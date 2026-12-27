@@ -853,6 +853,7 @@ gui-source-hand = bir dosya ya da bağlantı
 gui-source-from = Kaynak: { $source }
 gui-source-moved = { $name } şu kaynaktan kurulu: { $from }. Şu kaynaktakiyle değiştirilecek: { $to }.
 gui-source-orphan = { $name }: kaynağı { $source } artık ekli değil, bu yüzden güncelleme almaz.
+gui-source-orphan-short = güncelleme yok: kaynağı ekli değil
 gui-source-new = Bu sürümde yeni:
 gui-source-new-unchecked = PhoeCord kurulu sürümü denetlemişti, bunu denetlemedi.
 gui-source-repo = Kaynak kodu

@@ -853,6 +853,7 @@ gui-source-hand = file atau link
 gui-source-from = Dari sumber { $source }
 gui-source-moved = { $name } terpasang dari { $from }. Ini akan menggantinya dengan yang dari { $to }.
 gui-source-orphan = { $name }: sumbernya { $source } tidak ada lagi, jadi tidak mendapat pembaruan.
+gui-source-orphan-short = tanpa pembaruan: sumbernya tidak ada
 gui-source-new = Baru di versi ini:
 gui-source-new-unchecked = PhoeCord sudah memeriksa versi terpasang, tetapi belum yang ini.
 gui-source-repo = Kode sumber

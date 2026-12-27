@@ -149,8 +149,10 @@ pub enum Msg {
     Staged(Result<Box<Candidate>, Error>),
     Installed(Result<String, Error>),
     Removed(Result<String, Error>),
-    /// The catalog index was fetched.
-    Index(Result<Box<crate::index::Index>, Error>),
+    /// The lists of the catalog were fetched: the official one first.
+    Lists(Vec<crate::sources::Loaded>),
+    /// "Update all" is through.
+    Updated(Vec<crate::sources::Applied>),
 }
 
 /// Checks that the plugin code really loads; the window passes the WASM runtime's check, tests a

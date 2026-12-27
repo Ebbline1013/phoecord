@@ -858,6 +858,7 @@ gui-source-hand = файл или ссылка
 gui-source-from = Из источника { $source }
 gui-source-moved = { $name } уже установлен, источник: { $from }. Он будет заменён на тот, что здесь: { $to }.
 gui-source-orphan = { $name }: источник { $source } убран, поэтому обновлений не будет.
+gui-source-orphan-short = без обновлений: источник убран
 gui-source-new = Новое в этой версии:
 gui-source-new-unchecked = Установленную версию PhoeCord проверял, а эту нет.
 gui-source-repo = Исходный код

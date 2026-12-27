@@ -854,6 +854,7 @@ gui-source-hand = plik lub link
 gui-source-from = Ze źródła { $source }
 gui-source-moved = { $name } jest zainstalowane ze źródła: { $from }. Zostanie zastąpione wersją ze źródła: { $to }.
 gui-source-orphan = { $name }: źródło { $source } nie jest już dodane, więc nie będzie aktualizacji.
+gui-source-orphan-short = bez aktualizacji: źródło usunięte
 gui-source-new = Nowe w tej wersji:
 gui-source-new-unchecked = PhoeCord sprawdził zainstalowaną wersję, ale tej nie.
 gui-source-repo = Kod źródłowy

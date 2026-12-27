@@ -616,11 +616,8 @@ impl App {
                         let t = self.tr.f("gui-toast-plugin-removed", &[("name", &name)]);
                         self.toast(ctx, t, Tone::Neutral);
                     }
-                    packages::Msg::Index(r) => {
-                        // The error's words are shown in the list.
-                        let r = r.map(|i| *i).map_err(|e| self.package_error(&e));
-                        self.catalog.loaded(r);
-                    }
+                    packages::Msg::Lists(lists) => self.catalog.loaded(lists, &self.packages),
+                    packages::Msg::Updated(done) => self.updated(ctx, done),
                     packages::Msg::Installed(Err(e)) | packages::Msg::Removed(Err(e)) => {
                         self.leaving.clear();
                         self.reload_plugins();
@@ -1272,6 +1269,7 @@ impl eframe::App for App {
                 let area = Rect::from_min_max(pos2(side.right() + off, full.top()), full.max);
                 self.content(ui, area);
             });
+        self.ask_next_update();
         self.dialogs(ctx);
         self.drop_overlay(ctx);
         self.toasts(ctx);
