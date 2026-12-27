@@ -825,7 +825,6 @@ const HOW: InThree<Guide>[] = [
   },
   {
     slug: "share-a-plugin",
-    unreleased: true,
     title: ["How to share a PhoeCord plugin", "Как поделиться плагином для PhoeCord", "PhoeCord eklentisi nasıl paylaşılır?"],
     description: [
       "Put your plugin into PhoeCord's catalog: a release on GitHub, one button on Discord, a review of the code. How updates work and how a plugin gets built in.",

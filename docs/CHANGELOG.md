@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.8] - 2026-12-27
+
 ### Added
 
 - Plugin sources of your own: add the link of a list of plugins (`phoecord source add <link>`, or in the window under Plugins, Catalog, Advanced), install from it, and update everything with "Update all". PhoeCord says that it has not checked them. An update that wants new rights asks again, one by one.
@@ -12,6 +14,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- The language chosen on the first screens and on the terms is kept. It fell back to the system's language at the next start of the window.
 - ImageLink on an iPhone (`phoecord dev phone`): the link of a message that is only a link to a picture stays visible. Discord's old client on the iPhone hides it by a rule of its own. Nothing changes on the desktop and on Android. Seen on an iPhone in the old client (iOS 18.1.1); Phoenix on an iPhone was not tried.
 
 ### Changed
