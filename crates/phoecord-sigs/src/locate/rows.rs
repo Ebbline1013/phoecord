@@ -279,8 +279,8 @@ pub fn row_phones(ix: &Index<'_>, builder: usize) -> Vec<RowPhone> {
         return Vec::new();
     };
     let crowns: Vec<usize> = ix.literal(OWNER).iter().map(|func| func.start).collect();
-    let mut found = func
-        .flat_callers()
+    let callers = func.flat_callers();
+    let mut found = callers
         .iter()
         .filter(|row| super::entry_hookable(ix, row.start).is_ok())
         .filter_map(|row| phone_in(ix, row, builder, &crowns))
@@ -290,7 +290,8 @@ pub fn row_phones(ix: &Index<'_>, builder: usize) -> Vec<RowPhone> {
     if found.iter().any(|row| at(row) != at(&found[0])) {
         return Vec::new();
     }
-    if found.iter().any(|row| row.owner != found[0].owner) {
+    // A list that was not read would be left with no crown at all.
+    if found.len() != callers.len() || found.iter().any(|row| row.owner != found[0].owner) {
         found.iter_mut().for_each(|row| row.owner = None);
     }
     found
@@ -304,6 +305,8 @@ fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize, crowns: &[usize]) ->
     // Each field of the item copied into the frame: (slot, size) -> offset.
     let mut fields: Vec<((isize, u8), usize)> = Vec::new();
     let mut held: Vec<(Reg, u8, usize)> = Vec::new();
+    // Each byte of the item moved on from the register it was read into: (step, field).
+    let mut moved: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     flow::follow(isa, steps, isa.arg(1)?, |step, holds| {
         let index = at;
@@ -319,10 +322,16 @@ fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize, crowns: &[usize]) ->
         {
             fields.push(((slot, size), field));
         }
-        held.retain(|h| step.writes & 1 << h.0 == 0);
-        if flow::calls(step) {
-            held.clear();
+        if let Op::Move { src, .. } = step.op
+            && let Some(&(_, _, field)) = held.iter().find(|h| h.0 == src && h.1 == 1)
+        {
+            moved.push((index, field));
         }
+        let mut lost = step.writes;
+        if flow::calls(step) {
+            lost |= isa.caller_saved();
+        }
+        held.retain(|h| lost & 1 << h.0 == 0);
         if let Op::Load {
             reg,
             base,
@@ -346,7 +355,8 @@ fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize, crowns: &[usize]) ->
     let named = steps
         .iter()
         .position(|step| callee(step) == Some(builder))?;
-    // The avatar takes the status and the phone flag in one word, the flag in its second byte.
+    // The avatar takes the status and the phone flag in one word, the flag in its second byte. The
+    // flag is read back from the frame, or kept in a register (Canary 2.0.102222).
     let mut phones = (1..steps.len()).filter_map(|at| {
         let insn = matches!(steps[at].native, Native::X86(Mnemonic::Shl))
             .then(|| decode(ix, &steps[at]))
@@ -364,6 +374,9 @@ fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize, crowns: &[usize]) ->
                     offset,
                     size: 1,
                 } if reg == shifted => field(code.stack(from, base, offset)?, 1),
+                Op::Move { dst, .. } if dst == shifted => {
+                    moved.iter().find(|m| m.0 == from).map(|m| m.1)
+                }
                 _ => None,
             })
     });
@@ -371,25 +384,37 @@ fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize, crowns: &[usize]) ->
     let mut crowned = (0..steps.len())
         .filter(|&at| callee(&steps[at]).is_some_and(|target| crowns.contains(&target)));
     let crown = crowned.next().filter(|_| crowned.next().is_none());
-    let owner = crown.and_then(|crown| {
-        (crown.saturating_sub(CALL_REACH)..crown)
-            .rev()
-            .find_map(|at| match steps[at].op {
-                Op::CmpMem {
-                    base,
-                    offset,
-                    size: 1,
-                    value: 0,
-                } => field(code.stack(at, base, offset)?, 1),
-                _ => None,
-            })
-    });
+    let owner = crown
+        .and_then(|crown| asked_before(steps, crown))
+        .and_then(|(at, base, offset)| field(code.stack(at, base, offset)?, 1))
+        .filter(|&owner| owner != mobile);
     Some(RowPhone {
         func: row.start,
         user: argument(named, 0)?,
         mobile,
         owner,
     })
+}
+
+/// The flag that decides whether the call at `steps[call]` runs: the nearest byte before it
+/// compared with 0, where the very next step jumps past the call when it is 0. The step of the
+/// compare and the flag's place.
+fn asked_before(steps: &[Step], call: usize) -> Option<(usize, Reg, isize)> {
+    let (at, base, offset) = (call.saturating_sub(CALL_REACH)..call)
+        .rev()
+        .find_map(|at| match steps[at].op {
+            Op::CmpMem {
+                base,
+                offset,
+                size: 1,
+                value: 0,
+            } => Some((at, base, offset)),
+            _ => None,
+        })?;
+    let jump = steps.get(at + 1)?;
+    let past = matches!(jump.op, Op::Branch(to) if to > steps[call].at)
+        && matches!(jump.native, Native::X86(Mnemonic::Je));
+    past.then_some((at, base, offset))
 }
 
 /// The functions `row` calls with the id it formats `member-{}-{}` from, by
@@ -1291,5 +1316,55 @@ const fn store(step: &Step) -> Option<(Reg, Reg, isize)> {
             size: 8,
         } => Some((value, base, offset)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step(at: usize, native: Mnemonic, op: Op) -> Step {
+        Step {
+            at,
+            len: 2,
+            op,
+            writeback: None,
+            writes: 0,
+            native: Native::X86(native),
+        }
+    }
+
+    /// `cmp byte [rbp + 8], 0`, `jump` to `to`, a move and a call at 0x16.
+    fn asked(jump: Mnemonic, to: usize) -> [Step; 4] {
+        let flag = Op::CmpMem {
+            base: 5,
+            offset: 8,
+            size: 1,
+            value: 0,
+        };
+        [
+            step(0x10, Mnemonic::Cmp, flag),
+            step(0x12, jump, Op::Branch(to)),
+            step(0x14, Mnemonic::Mov, Op::Move { dst: 1, src: 6 }),
+            step(0x16, Mnemonic::Call, Op::Call(0x900)),
+        ]
+    }
+
+    #[test]
+    fn a_flag_that_skips_the_call_when_unset_is_the_owners() {
+        assert_eq!(asked_before(&asked(Mnemonic::Je, 0x40), 3), Some((0, 5, 8)));
+    }
+
+    #[test]
+    fn a_flag_that_does_not_decide_about_the_call_is_refused() {
+        // It skips only what comes before the call.
+        assert_eq!(asked_before(&asked(Mnemonic::Je, 0x14), 3), None);
+        assert_eq!(asked_before(&asked(Mnemonic::Je, 0x16), 3), None);
+        // The call runs when it is unset.
+        assert_eq!(asked_before(&asked(Mnemonic::Jne, 0x40), 3), None);
+        // Something else comes between the compare and the jump.
+        let mut apart = asked(Mnemonic::Je, 0x40);
+        apart.swap(1, 2);
+        assert_eq!(asked_before(&apart, 3), None);
     }
 }
