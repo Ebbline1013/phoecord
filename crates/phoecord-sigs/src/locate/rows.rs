@@ -16,6 +16,8 @@ use crate::{
 };
 
 const MEMBER_ID: &[u8] = b"member-{}-{}";
+/// The tooltip of the crown a member row draws.
+const OWNER: &[u8] = b"Server Owner";
 const DM_NAME_BOX: &[u8] = b"dm-name-bounds";
 const DM_STATUS: &[u8] = b"dm-status";
 /// How many steps before a call its arguments are set.
@@ -259,13 +261,16 @@ pub struct RowPhone {
     pub user: usize,
     /// Whether the member is on a phone: the status mark on the avatar is then a phone.
     pub mobile: usize,
+    /// Whether the member owns the server: the row then has the client's crown, with its tooltip.
+    pub owner: Option<usize>,
 }
 
 /// [`RowPhone`] of each function calling the member name builder at `builder` that has it; empty
 /// where none does (the large servers' and small servers' lists are different functions).
 ///
 /// A renderer copies the item's fields into its frame as it opens. The member's id is the slot
-/// handed to the name builder; the phone flag is the one packed with the status for the avatar.
+/// handed to the name builder; the phone flag is the one packed with the status for the avatar;
+/// the owner flag is the one tested before the call building the crown.
 pub fn row_phones(ix: &Index<'_>, builder: usize) -> Vec<RowPhone> {
     if ix.isa != (Isa::X86_64 { win64: true }) {
         return Vec::new();
@@ -273,22 +278,26 @@ pub fn row_phones(ix: &Index<'_>, builder: usize) -> Vec<RowPhone> {
     let Ok(func) = ix.func(builder) else {
         return Vec::new();
     };
-    let found = func
+    let crowns: Vec<usize> = ix.literal(OWNER).iter().map(|func| func.start).collect();
+    let mut found = func
         .flat_callers()
         .iter()
         .filter(|row| super::entry_hookable(ix, row.start).is_ok())
-        .filter_map(|row| phone_in(ix, row, builder))
+        .filter_map(|row| phone_in(ix, row, builder, &crowns))
         .collect::<Vec<_>>();
     // The renderers take one kind of item, so they agree where its fields are.
     let at = |row: &RowPhone| (row.user, row.mobile);
     if found.iter().any(|row| at(row) != at(&found[0])) {
         return Vec::new();
     }
+    if found.iter().any(|row| row.owner != found[0].owner) {
+        found.iter_mut().for_each(|row| row.owner = None);
+    }
     found
 }
 
-/// One renderer's [`RowPhone`].
-fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize) -> Option<RowPhone> {
+/// One renderer's [`RowPhone`]; `crowns` are the functions that may build the owner's crown.
+fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize, crowns: &[usize]) -> Option<RowPhone> {
     let isa = ix.isa;
     let code = Code::new(ix, row.flat_steps());
     let steps = &code.steps;
@@ -359,10 +368,27 @@ fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize) -> Option<RowPhone> 
             })
     });
     let mobile = phones.next().filter(|_| phones.next().is_none())?;
+    let mut crowned = (0..steps.len())
+        .filter(|&at| callee(&steps[at]).is_some_and(|target| crowns.contains(&target)));
+    let crown = crowned.next().filter(|_| crowned.next().is_none());
+    let owner = crown.and_then(|crown| {
+        (crown.saturating_sub(CALL_REACH)..crown)
+            .rev()
+            .find_map(|at| match steps[at].op {
+                Op::CmpMem {
+                    base,
+                    offset,
+                    size: 1,
+                    value: 0,
+                } => field(code.stack(at, base, offset)?, 1),
+                _ => None,
+            })
+    });
     Some(RowPhone {
         func: row.start,
         user: argument(named, 0)?,
         mobile,
+        owner,
     })
 }
 

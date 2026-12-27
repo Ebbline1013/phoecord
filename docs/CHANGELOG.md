@@ -34,6 +34,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- ForceOwnerCrown (Windows, Discord 2.0.x): the crown in the member list is Discord's own, with its "Server Owner" tooltip, instead of an emoji.
 - Discord Canary 2.0.102242 on macOS: PhoeCord finds Discord's picture builders again, and with them the server folder grid, the element styles and the image parts of its plugins.
 - macOS, Discord Canary 2.0.102242: the root view, where PhoeCord's toasts and a theme's background picture are drawn, and the chat's video player are found again.
 - Android (still off by default, `FORCE_PHOENIX`): the switch patch no longer hardcodes "phoenix". It defaults to it only where the preference was never set; an explicit choice, Phoenix's own "Switch Back" button among them, is read and honoured as before. Checked with a real account without Nitro: the old client comes back after an upgrade, with no manual edit, and stays after a restart.
