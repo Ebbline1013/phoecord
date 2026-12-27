@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.9] - 2026-12-27
+
 ### Fixed
 
 - Discord Canary 2.0.102247 (Windows, Linux, macOS): PhoeCord's own windows, the overlay, CtrlEnterSend and the clicks on PhoeCord's buttons are found again. The function behind them is looked for by ten names now, not by one.
