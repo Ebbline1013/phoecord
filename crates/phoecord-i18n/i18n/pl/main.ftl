@@ -880,7 +880,7 @@ cli-source-not-for-file = --source działa z id wtyczki, nie z plikiem ani linki
 cli-cat-official = Oficjalny katalog
 cli-cat-state-from = zainstalowane, źródło: { $source }
 cli-cat-source = Kod źródłowy: { $link }
-cli-update-confirm = Zaktualizować { $name }? [y/N]
+cli-update-confirm = Zaktualizować { $name }? [t/N]
 cli-update-needs-yes = Część aktualizacji przynosi coś nowego i nie została zainstalowana. Przeczytaj powyższe i uruchom polecenie ponownie z --yes.
 
 # phoecord check (task 2.2.6)

@@ -879,7 +879,7 @@ cli-source-not-for-file = --source bir eklenti ID'siyle kullanılır, dosya ya d
 cli-cat-official = Resmi katalog
 cli-cat-state-from = kurulu, kaynak: { $source }
 cli-cat-source = Kaynak kodu: { $link }
-cli-update-confirm = { $name } güncellensin mi? [y/N]
+cli-update-confirm = { $name } güncellensin mi? [e/H]
 cli-update-needs-yes = Bazı güncellemeler yeni bir şey getiriyor ve kurulmadı. Yukarıdakileri oku, sonra komutu --yes ile yeniden çalıştır.
 
 # phoecord check (task 2.2.6)

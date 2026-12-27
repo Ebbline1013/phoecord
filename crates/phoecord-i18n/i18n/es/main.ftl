@@ -878,7 +878,7 @@ cli-source-not-for-file = --source va con el id de un plugin, no con un archivo 
 cli-cat-official = Catálogo oficial
 cli-cat-state-from = instalado desde { $source }
 cli-cat-source = Código fuente: { $link }
-cli-update-confirm = ¿Actualizar { $name }? [y/N]
+cli-update-confirm = ¿Actualizar { $name }? [s/N]
 cli-update-needs-yes = Algunas actualizaciones traen algo nuevo y no se instalaron. Lee lo de arriba y vuelve a ejecutar el comando con --yes.
 
 # phoecord check (task 2.2.6)
