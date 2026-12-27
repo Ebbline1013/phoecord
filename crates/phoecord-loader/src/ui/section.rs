@@ -1,4 +1,4 @@
-//! What the four pages of PhoeCord's settings section show, and what a click on them does (task
+//! What the pages of PhoeCord's settings section show, and what a click on them does (task
 //! 2.3.24), as plain data. The models are [`super::phoecord_page`], [`super::plugins_page`],
 //! [`super::themes_page`] and [`super::backup`]; this module lays each out as a tree of [`Node`]s
 //! after Vencord's pages, which `hooks::section_draw` turns into the client's elements, and keeps
@@ -17,9 +17,12 @@
 //! Layouts adapted from Vencord's `src/components/settings/tabs/plugins` and `PluginModal`
 //! (GPL-3.0-or-later, <https://github.com/Vendicated/Vencord>); only the arrangement is taken.
 //!
+//! **Catalog (4.5.10):** the community catalog is a page of its own beside Plugins ([`catalog`]).
+//!
 //! **Text fields:** where the client's text input is located a [`Node::Field`] is one; elsewhere
 //! it is drawn as its value, and the search not at all. What is typed goes to [`State::typed`].
 
+pub mod catalog;
 mod languages;
 pub(super) mod text_replace;
 
@@ -134,6 +137,7 @@ pub const KEYS: &[&str] = &[
 pub enum SectionPage {
     PhoeCord,
     Plugins,
+    Catalog,
     Themes,
     Backup,
     /// The Experiments plugin's window as a page.
@@ -177,6 +181,8 @@ pub struct Button {
 pub enum FieldId {
     LanguageSearch(String),
     Search,
+    /// The search of the catalog.
+    CatalogSearch,
     Upstream,
     /// A text, number or list setting; a list is one item per line.
     Setting {
@@ -393,6 +399,16 @@ pub enum Press {
         key: String,
     },
     Install,
+    /// "Open the catalog", beside the count of updates on the Plugins page.
+    OpenCatalog,
+    /// Read the lists again.
+    CatalogRefresh,
+    CatalogUpdateAll,
+    /// Install or update the entry `id` of the list `source` (`None`: the official one).
+    CatalogInstall {
+        id: String,
+        source: Option<String>,
+    },
     AskRemove {
         id: String,
         name: String,
@@ -487,6 +503,15 @@ pub enum Effect {
         path: String,
     },
     Install,
+    /// Show the Catalog page.
+    OpenCatalog,
+    /// Read the lists again.
+    CatalogLoad,
+    CatalogUpdateAll,
+    CatalogInstall {
+        id: String,
+        source: Option<String>,
+    },
     /// A favourite added or taken away: the host keeps them.
     Favorite(String),
     /// A chat bar button switched on or off: the host keeps which are off.
@@ -556,6 +581,7 @@ pub struct State {
     text_replace: text_replace::Editor,
     page: Option<SectionPage>,
     pub view: plugins_page::View,
+    pub catalog: catalog::Catalog,
     /// The filter's list is open.
     pub filter_open: bool,
     /// The tags filter's list is open.
@@ -814,6 +840,13 @@ impl State {
                 text: text.clone(),
             },
             Press::Install => Effect::Install,
+            Press::OpenCatalog => Effect::OpenCatalog,
+            Press::CatalogRefresh => Effect::CatalogLoad,
+            Press::CatalogUpdateAll => Effect::CatalogUpdateAll,
+            Press::CatalogInstall { id, source } => Effect::CatalogInstall {
+                id: id.clone(),
+                source: source.clone(),
+            },
             Press::AskRemove { id, name } => {
                 self.pending = Some(Pending::Remove {
                     id: id.clone(),
@@ -901,6 +934,10 @@ impl State {
             FieldId::Search => {
                 self.view.query = text.to_string();
                 self.open = None;
+                return None;
+            }
+            FieldId::CatalogSearch => {
+                self.catalog.query = text.to_string();
                 return None;
             }
             FieldId::Window { plugin, field } => {
@@ -1360,26 +1397,36 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
 }
 
 /// The Plugins page. `loaded` is false while the proxy has not said which plugins there are.
-pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec<Node> {
+/// `local`: what is installed and what the catalog offers for it.
+pub fn plugins(
+    state: &State,
+    src: &Source<'_>,
+    loaded: bool,
+    local: &catalog::Local,
+    ui: Ui<'_>,
+) -> Vec<Node> {
     let plain = |key: &str| ui(key, &[]);
     let page = plugins_page::page(src, &state.view);
     let mut out = top(state, page.title, page.subtitle, ui);
     if !state.restart.is_empty() {
-        out.push(Node::Restart {
-            title: plain("phoenix-section-restart-required"),
-            body: plain("phoenix-section-restart-apply"),
-            button: Button {
-                label: plain("phoenix-pc-restart"),
-                tone: ButtonTone::Primary,
-                press: Press::RestartNow,
-            },
-        });
+        out.push(restart_card(ui));
     }
     let mut manage = vec![
         Node::Heading(plain("phoenix-plugins-manage")),
         Node::Muted(plain("phoenix-plugins-manage-icons")),
         Node::Muted(plain("phoenix-plugins-manage-cog")),
     ];
+    if !local.updates.is_empty() {
+        let count = local.updates.len().to_string();
+        out.push(card(vec![
+            Node::Text(ui("gui-catalog-updates", &[("count", &count)])),
+            Node::Buttons(vec![button(
+                plain("gui-catalog-title"),
+                ButtonTone::Primary,
+                Press::OpenCatalog,
+            )]),
+        ]));
+    }
     let mut buttons = vec![
         button(page.install_label, ButtonTone::Primary, Press::Install),
         button(
@@ -1480,6 +1527,36 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
         out.push(buttons_modal(&state.buttons, ui));
     }
     out
+}
+
+/// The Catalog page (4.5.10).
+pub fn catalog_page(state: &State, local: &catalog::Local, ui: Ui<'_>) -> Vec<Node> {
+    let plain = |key: &str| ui(key, &[]);
+    let mut out = top(
+        state,
+        plain("gui-catalog-title"),
+        plain("gui-catalog-sub"),
+        ui,
+    );
+    if !state.restart.is_empty() {
+        out.push(restart_card(ui));
+    }
+    out.extend(catalog::nodes(&state.catalog, local, ui));
+    out
+}
+
+/// "Restart required!" over the top of a page.
+fn restart_card(ui: Ui<'_>) -> Node {
+    let plain = |key: &str| ui(key, &[]);
+    Node::Restart {
+        title: plain("phoenix-section-restart-required"),
+        body: plain("phoenix-section-restart-apply"),
+        button: Button {
+            label: plain("phoenix-pc-restart"),
+            tone: ButtonTone::Primary,
+            press: Press::RestartNow,
+        },
+    }
 }
 
 /// The ids of the plugins that are on, whatever the search and the filter show.

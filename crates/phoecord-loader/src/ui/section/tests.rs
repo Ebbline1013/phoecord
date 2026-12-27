@@ -57,7 +57,9 @@ fn with_source<R>(config: &Config, extra: usize, f: impl FnOnce(&Source<'_>) -> 
 }
 
 fn list(state: &State, config: &Config, extra: usize) -> Vec<Node> {
-    with_source(config, extra, |src| plugins(state, src, true, &ui))
+    with_source(config, extra, |src| {
+        plugins(state, src, true, &Default::default(), &ui)
+    })
 }
 
 /// Every text on the page, however deep.
@@ -295,7 +297,7 @@ fn a_long_description_is_cut_to_two_lines_on_the_card_and_whole_in_the_modal() {
 #[test]
 fn while_the_proxy_has_not_answered_the_list_says_it_is_loading() {
     let page = with_source(&Config::default(), 0, |src| {
-        plugins(&State::default(), src, false, &ui)
+        plugins(&State::default(), src, false, &Default::default(), &ui)
     });
     assert!(words(&page).contains(&"phoenix-section-loading".to_string()));
     assert!(!has(&page, &Press::Enable("every_kind".into())));
@@ -443,7 +445,13 @@ fn all_plugins_go_off_after_a_confirm_and_come_back_with_one_click() {
     let page = list(&state, &config, 2);
     assert!(has(&page, &Press::AskAllOff) && !has(&page, &Press::BackOn));
     assert!(!has(
-        &with_source(&config, 2, |src| plugins(&state, src, false, &ui)),
+        &with_source(&config, 2, |src| plugins(
+            &state,
+            src,
+            false,
+            &Default::default(),
+            &ui
+        )),
         &Press::AskAllOff
     ));
 
@@ -493,7 +501,7 @@ fn turning_all_off_says_how_many_wait_for_a_restart() {
         ui: &plain,
         plugin_t: &|_, key| key.to_string(),
     };
-    let said = words(&plugins(&state, &src, true, &ui));
+    let said = words(&plugins(&state, &src, true, &Default::default(), &ui));
     assert!(said.contains(&"phoenix-plugins-all-off-body[count=2]".to_string()));
     assert!(said.contains(&"phoenix-plugins-all-off-restart[count=1]".to_string()));
     // Off asks for a restart, back on without one asks no more.
@@ -1340,7 +1348,7 @@ fn text_replace_card_has_settings_cog_and_modal_renders_tester_and_sections() {
         plugin_t: &|_, key| key.to_string(),
     };
     let mut state = State::default();
-    let page = plugins(&state, &src, true, &ui);
+    let page = plugins(&state, &src, true, &Default::default(), &ui);
     assert!(page.iter().any(|n| matches!(
         n,
         Node::Columns(cols) if cols.iter().any(|c| matches!(
@@ -1357,7 +1365,7 @@ fn text_replace_card_has_settings_cog_and_modal_renders_tester_and_sections() {
             )
             .is_none()
     );
-    let open = plugins(&state, &src, true, &ui);
+    let open = plugins(&state, &src, true, &Default::default(), &ui);
     assert_unique(&open);
     let modal = modal_of(&open).expect("TextReplace modal");
     let text = words(&modal.children);
