@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.10] - 2026-12-27
+
 ### Added
 
 - A Catalog page in PhoeCord's settings inside Discord, beside Plugins: the community plugins with a search, whether the team read each one, installing after the usual question about its rights, and "Update all". Your own sources are listed there too; you add them in the PhoeCord window.
