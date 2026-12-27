@@ -1,13 +1,12 @@
-//! The Catalog list of the Plugins tab: community plugins from the official list and from the
-//! user's own sources, install and update through the same staging and rights dialog as a file or
+//! The Catalog tab: community plugins from the official list and from the user's own sources, install and update through the same staging and rights dialog as a file or
 //! a link. The download is checked against the hash in its list (`phoecord-catalog`) before it is
-//! even unpacked. The sources are managed under "Advanced", closed by default.
+//! even unpacked. The sources are managed at the bottom of the tab.
 
-use crate::app::{App, Dialog};
+use crate::app::{App, Dialog, Tab};
 use crate::packages::{self, Installed};
 use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
-use eframe::egui::{self, Align, Layout};
+use eframe::egui::{self, Align, Layout, StrokeKind};
 use egui_phosphor::regular as icon;
 use phoecord_catalog::asks::plain;
 use phoecord_catalog::catalog;
@@ -17,7 +16,7 @@ use std::collections::{HashMap, VecDeque};
 
 #[derive(Default)]
 pub enum Load {
-    /// Nothing fetched yet: the lists are only read when the user opens the catalog, or when a
+    /// Nothing fetched yet: the lists are only read when the user opens the tab, or when a
     /// package installed from one exists (to offer its updates).
     #[default]
     Idle,
@@ -27,8 +26,8 @@ pub enum Load {
 
 #[derive(Default)]
 pub struct State {
-    /// The list is shown.
-    pub open: bool,
+    /// What is typed into the search.
+    query: String,
     pub load: Load,
     /// The user's sources, as `config.toml` has them.
     pub sources: Vec<CatalogSource>,
@@ -40,7 +39,6 @@ pub struct State {
     /// Installed packages whose source is no longer added: id, link.
     pub orphans: Vec<(String, String)>,
     auto_checked: bool,
-    advanced: bool,
     link: String,
     name: String,
     error: Option<String>,
@@ -101,14 +99,14 @@ enum Act {
 }
 
 impl App {
-    pub(crate) fn toggle_catalog(&mut self) {
-        self.catalog.open = !self.catalog.open;
+    /// The tab was opened: read the lists if they are missing or one of them failed.
+    pub(crate) fn open_catalog(&mut self) {
         let stale = match &self.catalog.load {
             Load::Idle => true,
             Load::Loading => false,
             Load::Ready(lists) => lists.iter().any(|l| l.index.is_err()),
         };
-        if self.catalog.open && stale {
+        if stale {
             self.load_catalog();
         }
     }
@@ -230,9 +228,9 @@ impl App {
         }
     }
 
-    pub(crate) fn catalog_section(&mut self, ui: &mut egui::Ui) {
-        // Updates are offered without the user opening the catalog, but only when something from
-        // a list is installed: nobody who never used the catalog is contacted.
+    /// Updates are offered without the user opening the catalog, but only when something from
+    /// a list is installed: nobody who never used the catalog is contacted.
+    fn check_for_updates(&mut self) {
         if !self.catalog.auto_checked {
             self.catalog.auto_checked = true;
             self.read_sources();
@@ -240,30 +238,44 @@ impl App {
                 self.load_catalog();
             }
         }
-        let updates = self.catalog.updates.len();
-        let pill = |app: &App, ui: &mut egui::Ui| {
-            let text = app
-                .tr
-                .f("gui-catalog-updates", &[("count", &updates.to_string())]);
-            widgets::pill(ui, egui::Id::new("catalog-updates"), &text, Tone::Warn);
-        };
-        if !self.catalog.open {
-            if updates > 0 {
-                pill(self, ui);
-                ui.add_space(theme::S4);
-            }
+    }
+
+    /// The Plugins tab's line about updates, which opens the Catalog tab; nothing without one.
+    pub(crate) fn catalog_updates_line(&mut self, ui: &mut egui::Ui) {
+        self.check_for_updates();
+        let count = self.catalog.updates.len();
+        if count == 0 {
             return;
         }
-        ui.horizontal(|ui| {
-            widgets::title(ui, self.tr.t("gui-catalog-title"));
-            if updates > 0 {
-                pill(self, ui);
-            }
-        });
-        ui.add_space(theme::S1);
-        widgets::muted(ui, self.tr.t("gui-catalog-sub"));
-        ui.add_space(theme::S3);
+        let text = self
+            .tr
+            .f("gui-catalog-updates", &[("count", &count.to_string())]);
+        if Button::new(&text, Kind::Secondary)
+            .icon(icon::STOREFRONT)
+            .show(ui)
+            .clicked()
+        {
+            let ctx = ui.ctx().clone();
+            self.go(&ctx, Tab::Catalog);
+        }
+        ui.add_space(theme::S4);
+    }
 
+    pub(crate) fn catalog_tab(&mut self, ui: &mut egui::Ui) {
+        self.check_for_updates();
+        // A screenshot run starts on the tab without coming to it.
+        if matches!(self.catalog.load, Load::Idle) {
+            self.load_catalog();
+        }
+        widgets::h1(ui, self.tr.t("gui-catalog-title"));
+        ui.add_space(theme::S1);
+        ui.scope(|ui| {
+            ui.set_max_width(560.0f32.min(ui.available_width()));
+            widgets::muted(ui, self.tr.t("gui-catalog-sub"));
+        });
+        ui.add_space(theme::S4);
+
+        let updates = self.catalog.updates.len();
         let mut act: Option<Act> = None;
         ui.horizontal(|ui| {
             let refresh = self.tr.t("gui-catalog-refresh");
@@ -285,8 +297,36 @@ impl App {
             {
                 act = Some(Act::UpdateAll);
             }
+            if updates > 0 {
+                let text = self
+                    .tr
+                    .f("gui-catalog-updates", &[("count", &updates.to_string())]);
+                widgets::pill(ui, egui::Id::new("catalog-updates"), &text, Tone::Warn);
+            }
         });
         ui.add_space(theme::S3);
+
+        let hint = format!(
+            "{}  {}",
+            icon::MAGNIFYING_GLASS,
+            self.tr.t("gui-plugins-search")
+        );
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut self.catalog.query)
+                .hint_text(egui::RichText::new(hint).color(color::FAINT))
+                .font(theme::regular(theme::T_BODY))
+                .margin(egui::Margin::symmetric(12, 9))
+                .desired_width(ui.available_width()),
+        );
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                resp.rect,
+                theme::radius(theme::R_CONTROL),
+                theme::stroke(1.5, color::ROSE),
+                StrokeKind::Inside,
+            );
+        }
+        ui.add_space(theme::S4);
 
         match &self.catalog.load {
             Load::Idle | Load::Loading => {
@@ -298,6 +338,9 @@ impl App {
                         act = Some(Act::Install(Box::new(e), origin));
                     }
                 }
+                if nothing_found(lists, &self.catalog.query) {
+                    widgets::muted(ui, self.tr.t("gui-plugins-no-match"));
+                }
             }
         }
         for (id, link) in &self.catalog.orphans {
@@ -307,14 +350,8 @@ impl App {
             );
             widgets::caption(ui, text);
         }
-        ui.add_space(theme::S2);
-        self.sources_fold(ui, &mut act);
-        ui.add_space(theme::S2);
-        let hide = self.tr.t("gui-catalog-hide");
-        if Button::new(&hide, Kind::Ghost).show(ui).clicked() {
-            self.catalog.open = false;
-        }
         ui.add_space(theme::S5);
+        self.sources_section(ui, &mut act);
 
         let ctx = ui.ctx().clone();
         match act {
@@ -369,7 +406,11 @@ impl App {
                 ui.add_space(theme::S2);
             }
             Ok(index) => {
-                for e in &index.plugins {
+                for e in index
+                    .plugins
+                    .iter()
+                    .filter(|e| matches(e, &self.catalog.query))
+                {
                     if self.catalog_row(ui, e, &list.origin) {
                         clicked = Some((e.clone(), list.origin.clone()));
                     }
@@ -469,25 +510,8 @@ impl App {
         }
     }
 
-    /// "Advanced": the user's own sources, closed until asked for.
-    fn sources_fold(&mut self, ui: &mut egui::Ui, act: &mut Option<Act>) {
-        let open = self.catalog.advanced;
-        let chevron = if open {
-            icon::CARET_DOWN
-        } else {
-            icon::CARET_RIGHT
-        };
-        let label = self.tr.t("gui-catalog-advanced");
-        if Button::new(&label, Kind::Ghost)
-            .icon(chevron)
-            .show(ui)
-            .clicked()
-        {
-            self.catalog.advanced = !open;
-        }
-        if !self.catalog.advanced {
-            return;
-        }
+    /// The user's own sources: the list, a link to add and "Remove".
+    fn sources_section(&mut self, ui: &mut egui::Ui, act: &mut Option<Act>) {
         widgets::text(
             ui,
             self.tr.t("gui-source-title"),
@@ -541,6 +565,25 @@ impl App {
     }
 }
 
+/// Whether `e` has `query` in its name, author or description, ignoring case.
+fn matches(e: &Entry, query: &str) -> bool {
+    let q = phoecord_i18n::fold(query.trim());
+    q.is_empty()
+        || [&e.name, &e.author, &e.description]
+            .iter()
+            .any(|s| phoecord_i18n::fold(s).contains(&q))
+}
+
+/// The lists have entries, and the search leaves none of them.
+fn nothing_found(lists: &[Loaded], query: &str) -> bool {
+    let mut entries = lists
+        .iter()
+        .filter_map(|l| l.index.as_ref().ok())
+        .flat_map(|i| &i.plugins)
+        .peekable();
+    entries.peek().is_some() && !entries.any(|e| matches(e, query))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -555,6 +598,19 @@ mod tests {
             origin,
             index: Ok(Index::parse(&text).unwrap()),
         }
+    }
+
+    #[test]
+    fn the_search_looks_at_name_author_and_description() {
+        let lists = [list(Origin::Official, "1.0.0")];
+        let e = &lists[0].index.as_ref().unwrap().plugins[0];
+        for q in ["", " n ", "a", "d"] {
+            assert!(matches(e, q), "{q:?}");
+        }
+        assert!(!matches(e, "p1"), "not the id");
+        assert!(nothing_found(&lists, "zzz"));
+        assert!(!nothing_found(&lists, "n"));
+        assert!(!nothing_found(&[], "zzz"), "nothing to search");
     }
 
     #[test]
