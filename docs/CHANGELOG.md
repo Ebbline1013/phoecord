@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- The build watch looks for Discord's new versions for iPhone too, in the App Store, and posts them with the Android ones in #discord-apk-builds: whether PhoeCord was tried on them, and an issue when it was not.
+
 ### Fixed
 
 - ImageLink on an iPhone (`phoecord dev phone`): the link of a message that is only a link to a picture stays visible. Discord's old client on the iPhone hides it by a rule of its own. Nothing changes on the desktop and on Android. Seen on an iPhone in the old client (iOS 18.1.1); Phoenix on an iPhone was not tried.
