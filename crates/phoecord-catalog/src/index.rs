@@ -47,13 +47,18 @@ pub struct Index {
 pub struct Mark {
     pub version: String,
     pub sha256: String,
+    /// The link of the user's source it came from ([`crate::sources`]); `None` for the official
+    /// catalog, which is what every mark written before sources existed means.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl Mark {
-    pub fn of(e: &Entry) -> Mark {
+    pub fn of(e: &Entry, source: Option<&str>) -> Mark {
         Mark {
             version: e.version.clone(),
             sha256: e.sha256.clone(),
+            source: source.map(str::to_string),
         }
     }
 
@@ -186,15 +191,18 @@ impl Index {
         self.plugins.iter().find(|e| e.id == id)
     }
 
-    /// Installed catalog packages for which the index has a newer version.
-    pub fn updates(&self, installed: &[Installed]) -> Vec<Update> {
+    /// Installed packages from this list for which it has a newer version. `source` is the
+    /// list's link, `None` for the official one: a package from another list is never offered.
+    pub fn updates(&self, installed: &[Installed], source: Option<&str>) -> Vec<Update> {
         installed
             .iter()
             .filter_map(|p| {
                 let have = p.manifest.as_ref()?.manifest.version.clone();
-                // Only what was installed from the catalog: a same-named package from elsewhere
-                // is never replaced by a catalog entry unless the user asks for it.
-                Mark::read(&p.dir)?;
+                // Only what was installed from this list: a same-named package from elsewhere
+                // is never replaced by an entry unless the user asks for it.
+                if Mark::read(&p.dir)?.source.as_deref() != source {
+                    return None;
+                }
                 let e = self.find(&p.id)?;
                 is_newer(&e.version, &have).then(|| Update {
                     id: p.id.clone(),

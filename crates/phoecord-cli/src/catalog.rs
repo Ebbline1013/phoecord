@@ -193,7 +193,7 @@ pub fn install(paths: &Paths, l: &Localizer, target: &str, yes: bool) -> Result<
     let Some(entry) = index.find(target) else {
         return fail(l, &Error::NotInCatalog(target.to_string()));
     };
-    match catalog::stage_entry(&s, entry, &verify) {
+    match catalog::stage_entry(&s, entry, None, &verify) {
         Ok(c) => finish(l, &s, c, &entry.author, yes),
         Err(e) => fail(l, &e),
     }
@@ -205,7 +205,7 @@ pub fn update(paths: &Paths, l: &Localizer, only: Option<&str>, yes: bool) -> Re
     let checking = l.t("plugin-check-first-js");
     let verify = s.verifier(move || println!("{checking}"));
     let index = load_index(l)?;
-    let mut ups = index.updates(&s.list());
+    let mut ups = index.updates(&s.list(), None);
     if let Some(id) = only {
         ups.retain(|u| u.id == id);
     }
@@ -225,7 +225,7 @@ pub fn update(paths: &Paths, l: &Localizer, only: Option<&str>, yes: bool) -> Re
         let Some(entry) = index.find(&u.id) else {
             continue;
         };
-        match catalog::stage_entry(&s, entry, &verify) {
+        match catalog::stage_entry(&s, entry, None, &verify) {
             Ok(c) => finish(l, &s, c, &entry.author, yes)?,
             // One tampered or broken download must not hide the other updates' answer.
             Err(e) => eprintln!("{}", explain(l, &e)),
@@ -258,7 +258,7 @@ pub fn list(paths: &Paths, l: &Localizer) -> Result<()> {
         return Ok(());
     }
     let installed = s.list();
-    let ups = index.updates(&installed);
+    let ups = index.updates(&installed, None);
     for e in &index.plugins {
         let state = if let Some(u) = ups.iter().find(|u| u.id == e.id) {
             tf(
