@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.7] - 2026-12-27
+
 ### Added
 
 - A trial for iPhone, for developers: `phoecord dev phone` lets one iPhone in the same Wi-Fi network use PhoeCord on the computer, without changing Discord on the phone. The phone opens a link with a secret key, new at every start; the first one to open it is the only one let in, and only Discord's traffic goes to the computer. Network plugins only. Seen on an iPhone with Discord's old client: MessageLogger keeps a deleted message on the screen, and with PhoeCord stopped the phone goes on without it. Not tried in Phoenix yet.

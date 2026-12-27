@@ -1,6 +1,6 @@
 # Plugins
 
-Checked against the code on 2026-12-25 (1.6.0; what 1.6.1 to 1.6.6 changed, on 2026-12-27) and against Vencord's plugin list on 2026-11-23 (173 entries). The site's tests check that every plugin registered in the code has a row here that starts with "done" or "partial". AlwaysTrust, NoUnblockToJump and ShowAllMessageButtons have no card on the Plugins page: they are switched in `config.toml`.
+Checked against the code on 2026-12-25 (1.6.0; what 1.6.1 to 1.6.7 changed, on 2026-12-27) and against Vencord's plugin list on 2026-11-23 (173 entries). The site's tests check that every plugin registered in the code has a row here that starts with "done" or "partial". AlwaysTrust, NoUnblockToJump and ShowAllMessageButtons have no card on the Plugins page: they are switched in `config.toml`.
 
 **Systems.** Which part of a plugin is off on the build at hand is said by `phoecord plugins` and the Plugins page (`parts-off.json`).
 
@@ -311,7 +311,7 @@ Plugins that were built and are gone (owner's rulings): no code, no settings, no
 | BlurNSFW | Blur NSFW attachments until hovered | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |
 | CollapseChannels | Keep the channel column at a fixed, narrow width | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |
 | CustomIdle | Change or disable auto-idle | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |
-| FontChanger | Swap Discord's fonts for installed ones (not a Vencord plugin) | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |
+| FontChanger | Swap Discord's fonts for installed ones (not a Vencord plugin) | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted. A font plugin comes back as FontLoader, by geetcr4ck (#1521; ruling 2026-12-27) |
 | IgnoreActivities | Hide chosen activities from your status | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |
 | OpenInApp | Open links in their apps | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить"): the plugin and its settings are deleted |
 | Questify | Tell about new and finished quests; hide claimed or all quests (not a Vencord plugin) | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить его"): the plugin and its settings are deleted |
