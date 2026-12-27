@@ -375,3 +375,60 @@ fn an_update_that_is_no_longer_checked_waits_for_a_yes() {
     let c = stage_entry(&s, &next, None, &ok).unwrap();
     assert!(s.new_in_update(&c).is_empty());
 }
+
+#[test]
+fn update_all_installs_the_quiet_ones_and_holds_the_ones_that_ask_more() {
+    let fx = Fixture::start();
+    let t = tempfile::tempdir().unwrap();
+    let s = store(t.path());
+    let a = custom(&fx, "/a.json");
+    let first = publish(&fx, "/a.json", "1.0.0", "\"notify\"");
+    install(&s, &first, a.link());
+    let installed = |s: &Store| s.list()[0].manifest.clone().unwrap().manifest.version;
+    let ups = |a: &Origin, s: &Store| pending(&load_all(vec![a.clone()]), &s.list());
+
+    publish(&fx, "/a.json", "1.1.0", "\"notify\"");
+    let done = apply(&s, &ups(&a, &s), &ok);
+    assert!(matches!(done[..], [Applied::Done(_)]), "{done:?}");
+    assert_eq!(installed(&s), "1.1.0");
+
+    publish(&fx, "/a.json", "1.2.0", "\"notify\", \"rest\"");
+    let done = apply(&s, &ups(&a, &s), &ok);
+    let [Applied::Ask(c, new)] = &done[..] else {
+        panic!("{done:?}");
+    };
+    assert_eq!(new.asks.rights, ["rest"]);
+    assert_eq!(installed(&s), "1.1.0", "not without a yes");
+    s.discard(c);
+
+    let e = publish(&fx, "/a.json", "1.3.0", "\"notify\"");
+    fx.serve("/a.json-1.3.0.zip", b"other bytes".to_vec());
+    assert_eq!(e.version, "1.3.0");
+    let done = apply(&s, &ups(&a, &s), &ok);
+    assert!(
+        matches!(&done[..], [Applied::Failed(_, Error::HashMismatch)]),
+        "{done:?}"
+    );
+    assert_eq!(installed(&s), "1.1.0");
+}
+
+#[test]
+fn replacing_a_package_from_somewhere_else_is_noticed() {
+    let fx = Fixture::start();
+    let t = tempfile::tempdir().unwrap();
+    let s = store(t.path());
+    let e = publish(&fx, "/a.json", "1.0.0", "");
+    let link = fx.url("/a.json");
+    let c = stage_entry(&s, &e, Some(&link), &ok).unwrap();
+    assert_eq!(moves(&s, &c), None, "nothing is installed");
+    s.commit(&c).unwrap();
+    let same = stage_entry(&s, &e, Some(&link), &ok).unwrap();
+    assert_eq!(moves(&s, &same), None);
+    let official = stage_entry(&s, &e, None, &ok).unwrap();
+    assert_eq!(
+        moves(&s, &official),
+        Some((Place::Source(link), Place::Official))
+    );
+    std::fs::remove_file(s.root.join("hello_wasm").join(crate::index::MARK_FILE)).unwrap();
+    assert_eq!(moves(&s, &official), Some((Place::Hand, Place::Official)));
+}

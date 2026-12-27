@@ -9,7 +9,7 @@
 use crate::catalog::{self, index_url};
 use crate::index::{Entry, Index, MAX_INDEX_BYTES, Mark};
 use crate::net;
-use crate::store::{Error, Installed};
+use crate::store::{Candidate, Error, Installed, NewInUpdate, Store, Verify};
 pub use phoecord_transport::config::CatalogSource;
 use phoecord_transport::config::Config;
 use std::path::Path;
@@ -367,6 +367,76 @@ pub fn orphans(sources: &[CatalogSource], installed: &[Installed]) -> Vec<(Strin
             (!sources.iter().any(|s| same_link(&s.link, &link))).then(|| (p.id.clone(), link))
         })
         .collect()
+}
+
+/// What happened to one of the updates given to [`apply`].
+#[derive(Clone, Debug)]
+pub enum Applied {
+    /// It brought nothing new and is installed.
+    Done(Candidate),
+    /// It waits in staging for the user's yes: [`Store::commit`] it, or [`Store::discard`].
+    Ask(Candidate, NewInUpdate),
+    /// Not installed; the others are not held back by it.
+    Failed(String, Error),
+}
+
+/// "Update all": download each update and install the ones that bring nothing new
+/// ([`Store::new_in_update`]). Only ever called for a click or a command of the user's.
+pub fn apply(store: &Store, updates: &[Pending], verify: &Verify) -> Vec<Applied> {
+    updates
+        .iter()
+        .map(|u| {
+            let failed = |e| Applied::Failed(u.entry.id.clone(), e);
+            let c = match catalog::stage_entry(store, &u.entry, u.origin.link(), verify) {
+                Ok(c) => c,
+                Err(e) => return failed(e),
+            };
+            let new = store.new_in_update(&c);
+            if !new.is_empty() {
+                return Applied::Ask(c, new);
+            }
+            match store.commit(&c) {
+                Ok(_) => Applied::Done(c),
+                Err(e) => {
+                    store.discard(&c);
+                    failed(e)
+                }
+            }
+        })
+        .collect()
+}
+
+/// Whether `which` means the official list (`--source official`).
+pub fn is_official_name(which: &str) -> bool {
+    OFFICIAL_NAMES.contains(&name_key(which).as_str())
+}
+
+/// Where a package is from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// A file or a link the user gave.
+    Hand,
+    Official,
+    /// The link of a source.
+    Source(String),
+}
+
+fn place(mark: Option<&Mark>) -> Place {
+    match mark {
+        None => Place::Hand,
+        Some(Mark { source: None, .. }) => Place::Official,
+        Some(Mark {
+            source: Some(link), ..
+        }) => Place::Source(link.clone()),
+    }
+}
+
+/// When `c` would replace a package from somewhere else: where that one is from, and where `c`
+/// is. Every surface says it before asking.
+pub fn moves(store: &Store, c: &Candidate) -> Option<(Place, Place)> {
+    let old = place(store.installed_from(c.id())?.as_ref());
+    let new = place(c.from_catalog.as_ref());
+    (old != new).then_some((old, new))
 }
 
 #[cfg(test)]
