@@ -257,9 +257,16 @@ pub fn origins(sources: &[CatalogSource]) -> Vec<Origin> {
 
 /// Fetch and validate one list. A list of the user's passes the same checks as the official
 /// one, and unless it is served by this computer its downloads must be `https://` links.
+///
+/// [`Entry::checked`] survives only from the official list: a source cannot call itself
+/// checked, and neither can a list that `PHOECORD_CATALOG_URL` puts in the official one's place.
 pub fn fetch(origin: &Origin) -> Result<Index, Error> {
     let Origin::Custom(source) = origin else {
-        return catalog::fetch_index(&index_url());
+        let mut index = catalog::fetch_index(&index_url())?;
+        if !official_is_checked() {
+            uncheck(&mut index);
+        }
+        return Ok(index);
     };
     let link = check_link(&source.link).map_err(|e| match e {
         SourceError::NotHttps => Error::NotHttps,
@@ -267,7 +274,7 @@ pub fn fetch(origin: &Origin) -> Result<Index, Error> {
     })?;
     let bytes = net::get(&link, MAX_INDEX_BYTES, true)?;
     let text = std::str::from_utf8(&bytes).map_err(|_| Error::Index("not UTF-8 text".into()))?;
-    let index = if net::is_loopback_http(&link) {
+    let mut index = if net::is_loopback_http(&link) {
         Index::parse(text)
     } else {
         Index::parse_strict(text)
@@ -284,7 +291,14 @@ pub fn fetch(origin: &Origin) -> Result<Index, Error> {
             e.id
         )));
     }
+    uncheck(&mut index);
     Ok(index)
+}
+
+fn uncheck(index: &mut Index) {
+    for e in &mut index.plugins {
+        e.checked = false;
+    }
 }
 
 /// A list and what fetching it gave.

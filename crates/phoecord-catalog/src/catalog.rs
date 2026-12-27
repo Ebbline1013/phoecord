@@ -6,9 +6,10 @@ use crate::net;
 use crate::store::{self, Candidate, Error, Store, Verify};
 use sha2::{Digest, Sha256};
 
-/// The index in the PhoeCord repository, as served from `main`.
+/// The common catalog, in a repository of its own, as served from `main`. PhoeCord 1.6.7 and
+/// older read `catalog/plugins.json` of the PhoeCord repository instead.
 pub const DEFAULT_URL: &str =
-    "https://raw.githubusercontent.com/Nanda070/phoecord/main/catalog/plugins.json";
+    "https://raw.githubusercontent.com/phoecord/phoecord-plugins/main/plugins.json";
 /// Overrides [`DEFAULT_URL`] (a mirror, or a test server). Plain `http://` is accepted only for
 /// this computer.
 pub const URL_ENV: &str = "PHOECORD_CATALOG_URL";
@@ -187,6 +188,8 @@ pub(crate) mod tests {
             download: fx.url("/hello.zip"),
             sha256: sha.unwrap_or_else(|| sha256_hex(zip)),
             rights: rights.iter().map(ToString::to_string).collect(),
+            checked: false,
+            repo: None,
         };
         let index = Index {
             schema_ref: None,

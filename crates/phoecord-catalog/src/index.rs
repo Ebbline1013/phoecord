@@ -14,8 +14,9 @@ pub const MAX_INDEX_BYTES: u64 = 1024 * 1024;
 /// File inside `plugins/<id>/` that says the package came from the catalog.
 pub const MARK_FILE: &str = ".catalog.json";
 
+/// A field this PhoeCord does not know is ignored, in an entry and in the list, so that the list
+/// can grow without breaking older copies. A known field with a wrong value is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Entry {
     /// snake_case, the same as `id` in the package's `plugin.toml`.
     pub id: String,
@@ -31,10 +32,16 @@ pub struct Entry {
     pub sha256: String,
     /// The rights the plugin asks for; `plugin.toml` may not ask for more.
     pub rights: Vec<String>,
+    /// A person of the PhoeCord team read the code of this version. Only the official list can
+    /// say so ([`crate::sources::fetch`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checked: bool,
+    /// HTTPS link to the source code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Index {
     #[serde(rename = "$schema", default, skip_serializing)]
     pub schema_ref: Option<String>,
@@ -51,6 +58,9 @@ pub struct Mark {
     /// catalog, which is what every mark written before sources existed means.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The team had read this version ([`Entry::checked`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checked: bool,
 }
 
 impl Mark {
@@ -59,6 +69,7 @@ impl Mark {
             version: e.version.clone(),
             sha256: e.sha256.clone(),
             source: source.map(str::to_string),
+            checked: e.checked && source.is_none(),
         }
     }
 
@@ -88,6 +99,18 @@ fn valid_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// A link a surface may open in the browser: `https://`, plain printable ASCII and no
+/// `user:password@`.
+fn is_repo_link(link: &str) -> bool {
+    crate::store::is_https(link)
+        && link.bytes().all(|b| b.is_ascii_graphic() && b != b'\\')
+        && !link[8..]
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or_default()
+            .contains('@')
 }
 
 impl Entry {
@@ -133,6 +156,14 @@ impl Entry {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         {
             return bad("sha256", "must be 64 lower-case hex digits");
+        }
+        if let Some(repo) = &self.repo
+            && !is_repo_link(repo)
+        {
+            return bad(
+                "repo",
+                "must be an https:// link without spaces or a user name",
+            );
         }
         let mut seen = HashSet::new();
         for r in &self.rights {
@@ -249,6 +280,20 @@ mod tests {
     }
 
     #[test]
+    fn unknown_fields_are_ignored_and_the_new_ones_are_optional() {
+        let i = Index::parse(&index(&entry("p1"))).unwrap();
+        assert_eq!((i.plugins[0].checked, &i.plugins[0].repo), (false, &None));
+        let grown = entry("p1").replace(
+            '}',
+            r#","checked":true,"repo":"https://github.com/a/b","stars":5}"#,
+        );
+        let text = index(&grown).replacen('{', r#"{"updated":"today","#, 1);
+        let i = Index::parse_strict(&text).unwrap();
+        assert!(i.plugins[0].checked);
+        assert_eq!(i.plugins[0].repo.as_deref(), Some("https://github.com/a/b"));
+    }
+
+    #[test]
     fn strict_mode_wants_https_even_for_this_computer() {
         let local = index(&entry("p1")).replace("https://example.com", "http://127.0.0.1:8080");
         assert!(Index::parse(&local).is_ok());
@@ -274,7 +319,18 @@ mod tests {
         bad(r#""N""#, r#""""#);
         bad(r#""schema":1"#, r#""schema":2"#);
         assert!(Index::parse(&index(&format!("{},{}", entry("p1"), entry("p1")))).is_err());
-        assert!(Index::parse(&index(&entry("p1").replace('}', r#","extra":1}"#))).is_err());
+        for repo in [
+            r#""http://example.com""#,
+            r#""https://a@example.com""#,
+            r#""https://exa mple.com""#,
+            r#""javascript:alert(1)""#,
+            "1",
+        ] {
+            let text = index(&entry("p1").replace('}', &format!(r#","repo":{repo}}}"#)));
+            assert!(Index::parse(&text).is_err(), "{repo}");
+        }
+        let text = index(&entry("p1").replace('}', r#","checked":"yes"}"#));
+        assert!(Index::parse(&text).is_err());
         assert!(Index::parse("not json").is_err());
     }
 

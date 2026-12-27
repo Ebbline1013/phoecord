@@ -50,6 +50,16 @@
           "items": {
             "enum": ["kv", "notify", "emit_send", "guilds", "fetch", "rest", "emit_dispatch", "plugins", "data"]
           }
+        },
+        "checked": {
+          "description": "A person of the PhoeCord team read the code of this version. Ignored in a list that is not the official one.",
+          "type": "boolean",
+          "default": false
+        },
+        "repo": {
+          "description": "HTTPS link to the source code.",
+          "type": "string",
+          "pattern": "^https://[^\\s/@]+(/[^\\s]*)?$"
         }
       }
     }

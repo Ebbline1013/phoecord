@@ -19,6 +19,9 @@ fn publish(fx: &Fixture, list: &str, version: &str, rights: &str) -> Entry {
         download: fx.url(&file),
         sha256: sha256_hex(&zip),
         rights: ["kv", "notify", "rest"].map(String::from).to_vec(),
+        // What a source says of itself, and no surface believes.
+        checked: true,
+        repo: None,
     };
     let index = Index {
         schema_ref: None,
@@ -147,7 +150,10 @@ fn there_are_at_most_twenty_sources_even_in_a_hand_edited_file() {
 fn one_broken_source_does_not_hide_the_others() {
     let fx = Fixture::start();
     publish(&fx, "/good.json", "1.0.0", "");
-    fx.serve("/junk.json", b"{\"schema\":1,\"\\u001b[2J\":1}".to_vec());
+    fx.serve(
+        "/junk.json",
+        b"{\"schema\":\"\\u001b[2J\",\"plugins\":[]}".to_vec(),
+    );
     let loaded = load_all(vec![
         custom(&fx, "/missing.json"),
         custom(&fx, "/junk.json"),
@@ -301,28 +307,71 @@ fn what_an_update_newly_asks_for_is_read_from_the_installed_package() {
     let e = publish(&fx, "/a.json", "1.0.0", "\"notify\"");
     let c = stage_entry(&s, &e, None, &ok).unwrap();
     assert!(
-        s.new_asks(&c).is_empty(),
+        s.new_in_update(&c).is_empty(),
         "a first install replaces nothing"
     );
     s.commit(&c).unwrap();
 
     let quiet = publish(&fx, "/a.json", "1.1.0", "\"notify\"");
     let c = stage_entry(&s, &quiet, None, &ok).unwrap();
-    assert!(s.new_asks(&c).is_empty());
+    assert!(s.new_in_update(&c).is_empty());
     s.discard(&c);
 
     // The list already named `rest` for 1.0.0: that is not what the user agreed to.
     let more = publish(&fx, "/a.json", "1.2.0", "\"notify\", \"rest\"");
     let c = stage_entry(&s, &more, None, &ok).unwrap();
-    assert_eq!(s.new_asks(&c).rights, ["rest"]);
+    assert_eq!(s.new_in_update(&c).asks.rights, ["rest"]);
     s.discard(&c);
 
     std::fs::write(s.root.join("hello_wasm/plugin.toml"), "broken").unwrap();
     let c = stage_entry(&s, &quiet, None, &ok).unwrap();
-    assert_eq!(s.new_asks(&c).rights, ["notify"]);
+    assert_eq!(s.new_in_update(&c).asks.rights, ["notify"]);
     assert_eq!(
         s.installed_from("hello_wasm").map(|m| m.is_some()),
         Some(true)
     );
     assert_eq!(s.installed_from("nothing"), None);
+}
+
+#[test]
+fn a_source_cannot_call_itself_checked() {
+    let fx = Fixture::start();
+    let t = tempfile::tempdir().unwrap();
+    let s = store(t.path());
+    let e = publish(&fx, "/a.json", "1.0.0", "");
+    assert!(e.checked, "the list says so");
+    let source = custom(&fx, "/a.json");
+    assert!(!fetch(&source).unwrap().plugins[0].checked);
+    // Nor does an entry that still says so when it is staged.
+    install(&s, &e, source.link());
+    assert!(!s.installed_from("hello_wasm").unwrap().unwrap().checked);
+}
+
+#[test]
+fn an_update_that_is_no_longer_checked_waits_for_a_yes() {
+    let fx = Fixture::start();
+    let t = tempfile::tempdir().unwrap();
+    let s = store(t.path());
+    // Entries as the official list gives them.
+    let first = publish(&fx, "/a.json", "1.0.0", "");
+    install(&s, &first, None);
+    assert!(s.installed_from("hello_wasm").unwrap().unwrap().checked);
+
+    let checked = publish(&fx, "/a.json", "1.1.0", "");
+    let c = stage_entry(&s, &checked, None, &ok).unwrap();
+    assert!(s.new_in_update(&c).is_empty());
+    s.discard(&c);
+
+    let mut unchecked = publish(&fx, "/a.json", "1.2.0", "");
+    unchecked.checked = false;
+    let c = stage_entry(&s, &unchecked, None, &ok).unwrap();
+    let new = s.new_in_update(&c);
+    assert!(new.unchecked && new.asks.is_empty() && !new.is_empty());
+    s.commit(&c).unwrap();
+
+    // Once accepted, the next unchecked version brings nothing new.
+    let mut next = publish(&fx, "/a.json", "1.3.0", "");
+    next.checked = false;
+    let c = stage_entry(&s, &next, None, &ok).unwrap();
+    assert!(s.new_in_update(&c).is_empty());
 }

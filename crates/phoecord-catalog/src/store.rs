@@ -92,6 +92,22 @@ pub struct Asks {
     pub fetch: Vec<String>,
 }
 
+/// What an update brings that the user has not said yes to.
+#[derive(Clone, Debug, Default)]
+pub struct NewInUpdate {
+    /// Events, rights and hosts the installed version did not ask for.
+    pub asks: Asks,
+    /// The installed version had been read by the team, this one has not.
+    pub unchecked: bool,
+}
+
+impl NewInUpdate {
+    /// Nothing new: the update needs no further question.
+    pub fn is_empty(&self) -> bool {
+        self.asks.is_empty() && !self.unchecked
+    }
+}
+
 /// A checked package waiting in `plugins-staging/` for the user's yes.
 #[derive(Clone, Debug)]
 pub struct Candidate {
@@ -214,19 +230,26 @@ impl Store {
             .map(|p| crate::index::Mark::read(&p.dir))
     }
 
-    /// What `c` asks for that the installed package it replaces did not, read from that
-    /// package's own manifest (not from what a list says about it). Everything, when the
-    /// installed manifest cannot be read; nothing, when `c` replaces nothing.
-    pub fn new_asks(&self, c: &Candidate) -> Asks {
+    /// What is new in `c` against the installed package it replaces. The asks are read from
+    /// that package's own manifest (not from what a list says about it): all of them are new
+    /// when it cannot be read. Nothing, when `c` replaces nothing.
+    pub fn new_in_update(&self, c: &Candidate) -> NewInUpdate {
         if c.replaces.is_none() {
-            return Asks::default();
+            return NewInUpdate::default();
         }
         let old: Asks = package::manifest_text(&self.root.join(c.id()))
             .ok()
             .filter(|text| PackageManifest::parse(text).is_ok())
             .and_then(|text| toml::from_str(&text).ok())
             .unwrap_or_default();
-        crate::asks::added(&old, &c.asks)
+        let was_checked = self
+            .installed_from(c.id())
+            .flatten()
+            .is_some_and(|m| m.checked);
+        NewInUpdate {
+            asks: crate::asks::added(&old, &c.asks),
+            unchecked: was_checked && !c.from_catalog.as_ref().is_some_and(|m| m.checked),
+        }
     }
 
     fn fresh_staging(&self) -> Result<PathBuf, Error> {
