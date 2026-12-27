@@ -64,9 +64,9 @@ export const PAGE: TPage = {
             "**Eklenti eklemek:** **{gui-plugins-from-file}** (.zip veya klasör), **{gui-plugins-from-link}** (yalnızca `https`) ya da pencereye sürükle. Kurulmadan önce hangi olayları okuduğunu, neler yapabildiğini ve hangi sitelere bağlandığını görürsün.",
           ],
           [
-            "**{gui-plugins-browse}:** plugins other people published in PhoeCord's catalog, with their updates.",
-            "**{gui-plugins-browse}:** плагины, которые другие люди опубликовали в каталоге PhoeCord, и их обновления.",
-            "**{gui-plugins-browse}:** başkalarının PhoeCord kataloğunda yayımladığı eklentiler ve güncellemeleri.",
+            "**{gui-plugins-browse}:** plugins other people published in PhoeCord's catalog, each marked whether the team read its code, with **{gui-catalog-update-all}**. Under **{gui-catalog-advanced}** you can add the link of a list of your own, which PhoeCord does not check.",
+            "**{gui-plugins-browse}:** плагины, которые другие люди опубликовали в каталоге PhoeCord, с пометкой, читала ли команда их код, и кнопка **{gui-catalog-update-all}**. В разделе **{gui-catalog-advanced}** можно добавить ссылку на свой список, его PhoeCord не проверяет.",
+            "**{gui-plugins-browse}:** başkalarının PhoeCord kataloğunda yayımladığı eklentiler; her birinde ekibin kodunu okuyup okumadığı yazar ve **{gui-catalog-update-all}** düğmesi var. **{gui-catalog-advanced}** altında kendi listenin bağlantısını ekleyebilirsin; PhoeCord onu denetlemez.",
           ],
           [
             "**{gui-plugins-vencord}** and **{gui-plugins-export}** / **{gui-plugins-import}:** [Moving your settings](/wiki/updates#plugin-list).",

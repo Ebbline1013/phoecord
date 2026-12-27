@@ -6,11 +6,17 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- Plugin sources of your own: add the link of a list of plugins (`phoecord source add <link>`, or in the window under Plugins, Catalog, Advanced), install from it, and update everything with "Update all". PhoeCord says that it has not checked them. An update that wants new rights asks again, one by one.
+- The plugin catalog is now one common list, in phoecord/phoecord-plugins. It says for each plugin whether the PhoeCord team read its code.
 - The build watch looks for Discord's new versions for iPhone too, in the App Store, and posts them with the Android ones in #discord-apk-builds: whether PhoeCord was tried on them, and an issue when it was not.
 
 ### Fixed
 
 - ImageLink on an iPhone (`phoecord dev phone`): the link of a message that is only a link to a picture stays visible. Discord's old client on the iPhone hides it by a rule of its own. Nothing changes on the desktop and on Android. Seen on an iPhone in the old client (iOS 18.1.1); Phoenix on an iPhone was not tried.
+
+### Changed
+
+- `phoecord update` installs an update that asks for nothing new without a question.
 
 ## [1.6.7] - 2026-12-27
 
