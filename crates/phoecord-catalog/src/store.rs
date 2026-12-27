@@ -105,6 +105,12 @@ pub struct Candidate {
     pub from_catalog: Option<crate::index::Mark>,
 }
 
+impl Asks {
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty() && self.rights.is_empty() && self.fetch.is_empty()
+    }
+}
+
 impl Candidate {
     pub fn id(&self) -> &str {
         &self.manifest.manifest.id
@@ -197,6 +203,30 @@ impl Store {
             .collect();
         out.sort_by(|a, b| a.id.cmp(&b.id));
         out
+    }
+
+    /// The installed package `id`: `None` when there is none, `Some(None)` when it did not come
+    /// from a list (a file or a link), else its mark.
+    pub fn installed_from(&self, id: &str) -> Option<Option<crate::index::Mark>> {
+        self.list()
+            .into_iter()
+            .find(|p| p.id == id)
+            .map(|p| crate::index::Mark::read(&p.dir))
+    }
+
+    /// What `c` asks for that the installed package it replaces did not, read from that
+    /// package's own manifest (not from what a list says about it). Everything, when the
+    /// installed manifest cannot be read; nothing, when `c` replaces nothing.
+    pub fn new_asks(&self, c: &Candidate) -> Asks {
+        if c.replaces.is_none() {
+            return Asks::default();
+        }
+        let old: Asks = package::manifest_text(&self.root.join(c.id()))
+            .ok()
+            .filter(|text| PackageManifest::parse(text).is_ok())
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default();
+        crate::asks::added(&old, &c.asks)
     }
 
     fn fresh_staging(&self) -> Result<PathBuf, Error> {
