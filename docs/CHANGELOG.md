@@ -8,15 +8,15 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - Phase 5, 5.5.2: FixImagesQuality and ValidReply seen on an iPhone in Discord's old client, 36 network plugins in all ([`ios-plugins.md`](phase-5/ai/ios-plugins.md)).
 - Phase 5, 5.5.2: the network plugins that work on an iPhone, all switched on together for about 14 minutes in Discord's old client: no crash, no error in the log ([`ios-plugins.md`](phase-5/ai/ios-plugins.md)).
+### Added
+
+- NixOS (x86_64): a flake, `nix run github:Nanda070/phoecord`, and a package for a system or home configuration ([`NIXOS.md`](NIXOS.md), #1601). PhoeCord runs in an FHS environment, so that the Discord Phoenix it downloads can start. Built in CI; not tried on a real NixOS system.
 
 ### Fixed
 
 - macOS Canary 2.0.102262 and 2.0.102263: PhoeCord's own pages in Discord's settings are found again (#1606, #1610). Checked in the files of the builds, not run on a Mac.
 - Windows Canary 2.0.102263: Translate's button can go into Discord's own message toolbar again. On Linux the searches for the tray picture, the badge pictures and the DM list's scroll find their functions; no hook uses them there yet (#1618). Checked in the files of the builds only.
 - **Discord+** looks finished where its picture does not load (Imgur is blocked in some countries, #1603): the panels now lie on a dark plum of the theme's own. A theme can set such a colour itself, `color` in `[background]`. A copy of Discord+ you edited is left as it is.
-### Added
-
-- NixOS (x86_64): a flake, `nix run github:Nanda070/phoecord`, and a package for a system or home configuration ([`NIXOS.md`](NIXOS.md), #1601). PhoeCord runs in an FHS environment, so that the Discord Phoenix it downloads can start. Built in CI; not tried on a real NixOS system.
 
 ### Changed
 
