@@ -520,19 +520,23 @@ impl VolumeSite {
         }
     }
 
-    /// The instruction's first four bytes; its `disp32` follows.
-    pub fn opcode(self) -> [u8; 4] {
-        let (operation, register) = match self {
-            // movss xmm6 / xmm2, mulss xmm6, divss xmm0, minss xmm6
+    /// The first four bytes the instruction may have; its `disp32` follows. The stream slider's
+    /// drag multiplies in `xmm0` since Canary 2.0.102253, in `xmm6` before.
+    pub fn opcodes(self) -> &'static [[u8; 4]] {
+        match self {
+            // movss xmm6
             VolumeSite::UserClamp | VolumeSite::StreamClamp | VolumeSite::EngineClamp => {
-                (0x10, 0x35)
+                &[[0xF3, 0x0F, 0x10, 0x35]]
             }
-            VolumeSite::MenuSliderMax => (0x10, 0x15),
-            VolumeSite::StreamDrag => (0x59, 0x35),
-            VolumeSite::StreamFill => (0x5E, 0x05),
-            VolumeSite::StreamKeys => (0x5D, 0x35),
-        };
-        [0xF3, 0x0F, operation, register]
+            // movss xmm2
+            VolumeSite::MenuSliderMax => &[[0xF3, 0x0F, 0x10, 0x15]],
+            // mulss xmm6, mulss xmm0
+            VolumeSite::StreamDrag => &[[0xF3, 0x0F, 0x59, 0x35], [0xF3, 0x0F, 0x59, 0x05]],
+            // divss xmm0
+            VolumeSite::StreamFill => &[[0xF3, 0x0F, 0x5E, 0x05]],
+            // minss xmm6
+            VolumeSite::StreamKeys => &[[0xF3, 0x0F, 0x5D, 0x35]],
+        }
     }
 }
 

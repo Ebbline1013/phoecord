@@ -4518,7 +4518,7 @@ fn install_volume_booster(
         let targets = groups.map(|(name, sites)| {
             let found = sites
                 .iter()
-                .map(|&s| scan.volume_load(s).map(|f| (f.rva, s.opcode())))
+                .map(|&s| scan.volume_load(s).map(|f| (f.rva, s.opcodes())))
                 .collect::<Result<Vec<_>, _>>();
             (name, found)
         });
@@ -4538,7 +4538,7 @@ fn install_volume_booster(
                 Ok(places) => {
                     let places: Vec<_> = places
                         .into_iter()
-                        .map(|(rva, opcode)| (base + rva as usize, opcode))
+                        .map(|(rva, opcodes)| (base + rva as usize, opcodes))
                         .collect();
                     // SAFETY: the host image is mapped for the life of the process; each address
                     // is the unique match of its locator, and the client has not run it yet.
