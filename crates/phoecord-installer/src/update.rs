@@ -1050,9 +1050,9 @@ pub fn plan(
             let args = if *kind == Kind::Deb {
                 vec!["dpkg".to_string(), "-i".into(), file]
             } else {
-                // The .rpm has no OpenPGP signature, and rpm 6 refuses such a package by default.
-                // The file was checked against the signed `SHA256SUMS` just before this; rpm
-                // still checks the package's own digests.
+                // Releases before 1.6.12 have no OpenPGP signature, and rpm 6 refuses such a
+                // package by default. The file was checked against the signed `SHA256SUMS` just
+                // before this; rpm still checks the package's own digests.
                 ["rpm", "-U", "--replacepkgs", "--nosignature", &file]
                     .map(String::from)
                     .to_vec()
