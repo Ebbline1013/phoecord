@@ -2,7 +2,7 @@
 
 How PhoeCord is built, why it is built this way, and what breaks when Discord ships an update.
 
-Checked against code: 2026-12-25, 1.5.11; what 1.6.0 changed, 1.6.0; the crates and Android, 2026-12-26, 1.6.2.
+Checked against code: 2026-12-25, 1.5.11; what 1.6.0 changed, 1.6.0; the crates and Android, 2026-12-26, 1.6.2; the crate list, the listen address and intercept list, the default plugins, the languages and the self-updating themes, 2026-12-28, 1.6.12.
 
 ---
 
@@ -68,7 +68,7 @@ Also: `phoecord-transport` (the boundary between a transport and the plugin chai
 The base is the proxy, which works with today's Discord; its migration is in the [Phase 1 plan](phase-1/README.md).
 
 1. The client sends `CONNECT host:443` to `127.0.0.1:18463`. Non-loopback connections are refused.
-2. A host on the `intercept` list (`discord.com`, `*.discord.com`, `discordapp.com`, `gateway*.discord.gg`) → TLS is terminated with a certificate from the local CA, and a separate TLS connection to Discord is opened and verified against `webpki-roots`. Everything else is `copy_bidirectional` without decryption.
+2. A host on the `intercept` list (`discord.com`, `canary.discord.com`, `ptb.discord.com`, `discordapp.com`, `gateway.discord.gg`, `gateway-*.discord.gg`) → TLS is terminated with a certificate from the local CA, and a separate TLS connection to Discord is opened and verified against `webpki-roots`. Everything else is `copy_bidirectional` without decryption.
 3. **REST**: the path is normalized (`/api/v9/x` → `/x`). The JSON body is decoded only if `Chain::wants(EventKind::RestRequest{..})`. `Verdict::Reply` answers locally (that is how `NoTrack` works).
 4. **Gateway**: encoding and compression come from the query (`encoding=json|etf`, `compress=zlib-stream|zstd-stream`). Every frame → `Val` → chain → back. Once any frame has been changed, everything after it is compressed with PhoeCord's own context, so the client always sees a valid stream.
 5. If no active plugin wants the Gateway, frames pass through without decoding.
@@ -413,7 +413,7 @@ Which entry points and UI features run is decided in one place, `phoecord_loader
 
 The app ships in **English** first; **Russian** is the full translation (ROADMAP 1.7), **Polish** (1.0.8), **Spanish** (1.4.1), **Turkish** (1.5.6) and **Indonesian** are community translations that may be partial. Docs and code comments stay English-only.
 
-- Format: [Fluent](https://projectfluent.org/) (`fluent-bundle`), one `.ftl` file per crate and language: `crates/<crate>/i18n/{en,ru,pl,es,tr,id}/main.ftl`.
+- Format: [Fluent](https://projectfluent.org/) (`fluent-bundle`), `.ftl` files per language (`en`, `ru`, `pl`, `es`, `tr`, `id`): `crates/phoecord-i18n/i18n/<lang>/main.ftl` for the app, `crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl` for the built-in plugins.
 - Language choice: `language` in `config.toml`, defaulting to the OS language, falling back to English for any missing key.
 - What is translated: CLI output, installer GUI, notifications, the in-client settings tab, slash command descriptions. Log lines stay English.
 - Plugins: `Host::t(key, args) -> String` (additive, `API_VERSION` stays 1; the default returns the key) answers from the calling plugin's own bundle in the user's language (`--lang`, `language`, OS language, `en`), then from its English bundle, then with the key. `args` are string values for `{ $name }` placeholders. A WASM package ships `i18n/<lang>.ftl` next to `plugin.toml` (loaded with the package and on every hot reload; WIT `host.t`, no right needed). A built-in plugin ships `crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl`, one file per plugin, listed in `phoecord_plugins::I18N`. The proxy keeps them in `Shared::strings` (`phoecord_i18n::PluginStrings`). `/phoecord` answers are built while the `commands` plugin runs, so their keys live in `commands.ftl`.
@@ -425,7 +425,7 @@ The app ships in **English** first; **Russian** is the full translation (ROADMAP
 
 - A local CA per install, name-constrained to Discord's domains; the key never leaves the computer ([`SECURITY.md`](../SECURITY.md)).
 - The proxy is loopback-only; only hosts on `intercept` are decrypted.
-- WASM plugins run in a sandbox with explicit rights in the manifest; native plugins are only built-in ones or ones the user installed by hand.
+- WASM plugins run in a sandbox with explicit rights in the manifest; native plugins are only the built-in ones: PhoeCord loads no other native code as a plugin.
 - The loader loads the real system DLL only by full path from `System32`, so it never becomes a DLL hijacking point itself.
 - No telemetry; `NoTrack` and `GlobalBadges` are on by default. What PhoeCord contacts on its own, beside what plugins you turn on ask for:
   - **GitHub, for updates**: at most once an hour `api.github.com` (the release list), then the release files; `[update] auto = false` turns it off (2.4.5, Q5).
