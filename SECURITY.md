@@ -58,6 +58,20 @@ It cannot read the token. Every other process of the same user can do this too, 
 
 Lines over 64 KiB, bad JSON and unknown messages drop the connection; at most 64 connections are served. Known limits: another user of the same PC who creates the same pipe name first can make the loader talk to them instead of the proxy; the proxy then reports that it could not create the pipe.
 
+## Flow (the experimental bypass's driver)
+
+Part of the bypass ([`docs/BYPASS.md`](docs/BYPASS.md)), Windows x64 only and off by default. Nothing of it is in PhoeCord's setup, archives or portable package: it is downloaded only when you ask for it on the setup window's Bypass tab. How it works, in full: [`docs/BYPASS-FLOW.md`](docs/BYPASS-FLOW.md).
+
+| | |
+|:---|:---|
+| **What is installed** | A folder `%ProgramFiles%\PhoeCord Flow` that only administrators can change, with PhoeCord's `phoecord-flow.exe`, other people's `winws2.exe` (zapret2), its scripts and data, Cygwin's DLL and the WinDivert driver, and a service `PhoeCordFlow`. The service runs as SYSTEM, with three of SYSTEM's privileges, only when PhoeCord starts it, never at boot. One administrator question |
+| **What it may do** | While it runs, the driver hands `winws2` the packets to the address ranges Discord uses (large shared ones, Cloudflare and Google among them) on a few ports, and Discord's voice discovery packet. Only connections of `phoecord.exe`, `Discord*.exe` and `Update.exe` (told by name) to Discord's host names, and voice, are changed; the rest goes on unchanged. It changes no DNS and no system setting |
+| **Who may talk to it** | A user signed in at this computer (also over Remote Desktop), administrators and SYSTEM, through the pipe `\\.\pipe\PhoeCordFlow`, one client at a time; nobody over the network, and no low-integrity process such as a browser's sandbox. Such a user may also start the service and see its state, not stop or change it |
+| **What it accepts** | Three requests: start a strategy by its name from the list built into the service, stop, and status; 512 bytes at most. No paths, options or programs. So any program of a signed-in user can start, switch or stop Flow, without rights of its own |
+| **How it is checked** | The package is in `SHA256SUMS` of the running version's release, signed with PhoeCord's key. The setup window checks it, and the elevated program checks it again inside the protected folder; other people's files must match hashes built into it, and are hashed again before each start. I have not reviewed those programs, and `winws2.exe` has no publisher's signature |
+| **When it stops** | When PhoeCord's connection closes, `winws2` ends and the driver is unloaded; the service ends after 30 seconds without a client |
+| **How to remove it** | Remove it on the Bypass tab, or uninstall PhoeCord: the service, the driver and the folder go, after one administrator question (refused, they stay and you are told). Its own program is deleted at the next restart. A PhoeCord update leaves an installed Flow as it is |
+
 ## Automatic updates
 
 An installed PhoeCord updates itself from this repository's GitHub Releases (task 2.4.5):
