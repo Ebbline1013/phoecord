@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use iced_x86::{Decoder, DecoderOptions, Instruction};
 
 use crate::{
-    Found,
+    Found, arm64,
     image::Format,
     index::{Func, Index, Isa, Op, Reg, Step, Value, flow},
     locate::{self, fields::TextFields, gpui::Gpui, gpui_layout::GpuiLayout},
@@ -1776,6 +1776,10 @@ pub struct AvatarLayout {
     /// 0 for none.
     #[serde(default)]
     pub plain: [usize; 2],
+    /// The two more of these macOS arm64 keeps, which folds no copies: a hook on [`Self::plain`]
+    /// has to be on these too. 0 for none.
+    #[serde(default)]
+    pub plain_copies: [usize; 2],
 }
 
 /// The type name of the custom status's thought bubble on a profile, a component.
@@ -1889,16 +1893,231 @@ pub fn status_dot_metrics(ix: &Index<'_>) -> Found<usize> {
 /// comparing its size byte with 13 (the sides past the table's), which no other component's
 /// does. Exactly one closure (0.1.0.2498, 2.0.101321 and 2.0.101329 have one each).
 pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
-    ix.memo("avatar_layout", || avatar_layout_now(ix))
+    ix.memo("avatar_layout", || {
+        if ix.isa == Isa::Aarch64 {
+            avatar_layout_arm64(ix)
+        } else {
+            avatar_layout_now(ix)
+        }
+    })
+}
+
+/// How many steps into an avatar's render its size byte is compared.
+const AVATAR_RENDER_HEAD: usize = 32;
+/// The sides the size byte indexes before the custom ones.
+const TABLE_SIDES: u64 = 13;
+/// How far past the size byte's compare the status byte's `0xff` is looked for.
+const STATUS_AFTER: usize = 8;
+
+/// [`avatar_layout`] on macOS arm64, found from the render out: `(out: x8, &mut Avatar: x0,
+/// window: x1, cx: x2)`. The closures are its small callers, `(out: x8, &&cell: x0, window: x1,
+/// cx: x2)`: two take the avatar out of a `RefCell`, four out of a plain cell, each group the same
+/// code ([`avatar_cell`]).
+fn avatar_layout_arm64(ix: &Index<'_>) -> Found<AvatarLayout> {
+    let mut found = Vec::new();
+    for render in ix
+        .heads(AVATAR_RENDER_HEAD, |head| {
+            avatar_bytes(ix.isa, head).is_some()
+        })
+        .iter()
+    {
+        let head = render.head(AVATAR_RENDER_HEAD);
+        let Some((size_at, status_at)) = avatar_bytes(ix.isa, &head) else {
+            continue;
+        };
+        let cells = render
+            .callers()
+            .iter()
+            .filter(|closure| closure.size() < SMALL)
+            .filter_map(|closure| {
+                let cell = avatar_cell(ix, &closure.steps(), render.start)?;
+                Some((cell, closure.start))
+            })
+            .collect::<Vec<_>>();
+        if !cells.is_empty() {
+            found.push((size_at, status_at, cells));
+        }
+    }
+    let [(size_at, status_at, cells)] = &found[..] else {
+        return Err(format!("the avatar's render matched {} times", found.len()));
+    };
+    let of = |at: usize| {
+        let mut closures = cells
+            .iter()
+            .filter(|((start, _), _)| *start == at)
+            .map(|&(_, closure)| closure)
+            .collect::<Vec<_>>();
+        closures.sort_unstable();
+        closures
+    };
+    let (borrowed, plain) = (of(8), of(0));
+    let len = cells[0].0.1;
+    let (render_closure, twin) = match borrowed[..] {
+        [one] => (one, None),
+        [one, twin] => (one, Some(twin)),
+        _ => return Err(format!("avatar render closures: {borrowed:x?}")),
+    };
+    if plain.len() > 4 || cells.iter().any(|((_, other), _)| *other != len) {
+        return Err(format!("avatar closures of other shapes: {cells:x?}"));
+    }
+    if *size_at >= len {
+        return Err(format!(
+            "avatar size byte {size_at:#x} past its {len:#x} bytes"
+        ));
+    }
+    let kept = |at: usize| plain.get(at).copied().unwrap_or(0);
+    Ok(AvatarLayout {
+        at: 8,
+        len,
+        size_at: *size_at,
+        render_closure,
+        twin,
+        status_at: status_at.filter(|&at| at < len),
+        plain: [kept(0), kept(1)],
+        plain_copies: [kept(2), kept(3)],
+    })
+}
+
+/// Where an avatar keeps its size and status bytes, as its render opens with them on arm64: `ldrb
+/// w8, [avatar, #size]; cmp w8, #13`, and `strb` of `0xff` to the status for the custom sides.
+fn avatar_bytes(isa: Isa, head: &[Step]) -> Option<(usize, Option<usize>)> {
+    let avatar = isa.slot_arg(0)?;
+    let mut held = Vec::new();
+    flow::follow(isa, head, avatar, |step, holds| {
+        held.push(match step.op {
+            Op::Load { base, .. } | Op::Store { base, .. } => holds(base),
+            _ => false,
+        });
+    });
+    let (at, size_at) = head.windows(2).enumerate().find_map(|(at, pair)| {
+        let Op::Load {
+            reg,
+            offset,
+            size: 1,
+            ..
+        } = pair[0].op
+        else {
+            return None;
+        };
+        let compared = pair[1].op
+            == Op::Cmp {
+                reg,
+                value: TABLE_SIDES,
+            };
+        (compared && *held.get(at)?).then_some((at, usize::try_from(offset).ok()?))
+    })?;
+    let mut none = None;
+    let status = head
+        .iter()
+        .enumerate()
+        .skip(at + 2)
+        .take(STATUS_AFTER)
+        .find_map(|(at, step)| {
+            if let Op::Imm { reg, value: 0xff } = step.op {
+                none = Some(reg);
+            }
+            match step.op {
+                Op::Store {
+                    value: Value::Reg(value),
+                    offset,
+                    size: 1,
+                    ..
+                } if Some(value) == none && held.get(at) == Some(&true) => {
+                    usize::try_from(offset).ok()
+                }
+                _ => None,
+            }
+        });
+    Some((size_at, status))
+}
+
+/// How an arm64 closure takes the avatar out of its cell before it calls `render`: where the
+/// avatar starts in the cell (8 past a `RefCell`'s flag, else 0) and its length.
+///
+/// It reads the cell's address through its captures, marks the cell empty (`-2` where the avatar
+/// starts, with the flag at `-1` before it in one store for a `RefCell`) and copies what follows
+/// the avatar's first word.
+fn avatar_cell(ix: &Index<'_>, steps: &[Step], render: usize) -> Option<(usize, usize)> {
+    const EMPTY: u64 = u64::MAX - 1;
+    let captures = ix.isa.slot_arg(0)?;
+    let (from, len) = (ix.isa.arg(1)?, ix.isa.arg(2)?);
+    let (at, cell) = steps
+        .iter()
+        .enumerate()
+        .find_map(|(at, step)| match step.op {
+            Op::Load {
+                reg,
+                base,
+                offset: 0,
+                size: 8,
+            } if base == captures => Some((at, reg)),
+            _ => None,
+        })?;
+    let word = |at: usize| Some(u64::from_le_bytes(ix.image.read(at, 8)?.try_into().ok()?));
+    let (mut emptied, mut copied) = (None, None);
+    let mut after = None;
+    let mut vectors = HashMap::<Reg, usize>::new();
+    flow::walk(ix.isa, steps, |index, step, regs| {
+        // The first call past the emptied cell copies the rest, the next one renders.
+        if index <= at || after.is_some() {
+            return;
+        }
+        match step.op {
+            Op::Store {
+                value: Value::Reg(value),
+                base,
+                offset: 0,
+                size: 8,
+            } if base == cell && regs[usize::from(value)] == flow::Val::Imm(EMPTY) => {
+                emptied = Some(0);
+            }
+            Op::Offset { reg, base, offset } if reg == from && base == cell => {
+                copied = Some(offset);
+            }
+            Op::Call(_) => {
+                after = Some((index, regs[usize::from(len)]));
+            }
+            _ => {}
+        }
+        let crate::index::Native::Arm64(insn) = step.native else {
+            return;
+        };
+        let Some(access) = arm64::float_access(insn).filter(|a| a.size == 16) else {
+            return;
+        };
+        if access.load {
+            vectors.remove(&access.regs.0);
+            if let flow::Val::Addr(page) = regs[usize::from(access.base)]
+                && let Some(constant) = page.checked_add_signed(access.offset)
+            {
+                vectors.insert(access.regs.0, constant);
+            }
+        } else if access.base == cell
+            && access.offset == 0
+            && let Some(&constant) = vectors.get(&access.regs.0)
+            && word(constant) == Some(u64::MAX)
+            && word(constant + 8) == Some(EMPTY)
+        {
+            emptied = Some(8);
+        }
+    });
+    let start = emptied?;
+    let (call, flow::Val::Imm(rest)) = after? else {
+        return None;
+    };
+    let renders = steps[call + 1..]
+        .iter()
+        .find_map(|step| match step.op {
+            Op::Call(target) => Some(target),
+            _ => None,
+        })
+        .map(|target| locate::rail::through_thunk(ix, target));
+    (copied == isize::try_from(start + 8).ok() && renders == Some(render))
+        .then_some((start, usize::try_from(rest).ok()? + 8))
 }
 
 fn avatar_layout_now(ix: &Index<'_>) -> Found<AvatarLayout> {
     const HEAD: usize = 24;
-    const RENDER_HEAD: usize = 32;
-    /// The sides the size byte indexes before the custom ones.
-    const TABLE_SIDES: u64 = 13;
-    /// How far past the size byte's compare the status byte's `0xff` is looked for.
-    const STATUS_AFTER: usize = 8;
     let (Some(cell_arg), Some(len_arg)) = (ix.isa.arg(1), ix.isa.arg(2)) else {
         return Err("no argument registers".to_owned());
     };
@@ -1943,7 +2162,7 @@ fn avatar_layout_now(ix: &Index<'_>) -> Found<AvatarLayout> {
                 let steps = ix.func(render).ok()?.steps();
                 steps
                     .iter()
-                    .take(RENDER_HEAD)
+                    .take(AVATAR_RENDER_HEAD)
                     .enumerate()
                     .find_map(|(at, step)| match step.op {
                         Op::CmpMem {
@@ -1982,6 +2201,7 @@ fn avatar_layout_now(ix: &Index<'_>) -> Found<AvatarLayout> {
             twin: None,
             status_at: status_at.filter(|&s| s < copy + 8),
             plain: [0; 2],
+            plain_copies: [0; 2],
         });
     }
     let mut layout = match found[..] {
@@ -2290,6 +2510,80 @@ mod tests {
         assert!(same(DATA + 16, MADE));
         assert!(!same(DATA + 32, MADE));
         assert!(!same(DATA, OTHER));
+    }
+
+    /// The closures macOS 2.0.102263 renders an avatar by, from a plain cell and from a `RefCell`.
+    #[test]
+    fn arm64_avatar_cells_are_read() {
+        /// `bl` from word `at` to the function at word `to`.
+        fn bl(at: u32, to: u32) -> u32 {
+            0x9400_0000 | (to - at)
+        }
+        const COPY: u32 = 22;
+        const RENDER: u32 = 23;
+        let cell = |words: Vec<u32>| {
+            let mut words = words;
+            words.resize(COPY as usize, 0xD503_201F);
+            words.extend([0xD65F_03C0; 2]);
+            // -1 and -2, the flag and the avatar's first word of an emptied `RefCell`.
+            words.extend([0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFE, 0xFFFF_FFFF]);
+            arm64_functions(&words, &[0, COPY as usize, RENDER as usize], |ix| {
+                let closure = ix.func(BASE).expect("the closure");
+                avatar_cell(ix, &closure.steps(), BASE + 4 * RENDER as usize)
+            })
+        };
+        let plain = |emptied: u32, from: u32| {
+            cell(vec![
+                0xF940_0008,                     // ldr x8, [x0]
+                0xF940_0109,                     // ldr x9, [x8]
+                0x9280_0000 | emptied << 5 | 10, // mov x10, #!emptied
+                0xF900_010A,                     // str x10, [x8]
+                0x9100_43E0,                     // add x0, sp, #0x10
+                0x9100_0101 | from << 10,        // add x1, x8, #from
+                0x5280_3802,                     // mov w2, #0x1c0
+                bl(7, COPY),
+                0x9100_23E0, // add x0, sp, #8
+                bl(9, RENDER),
+                0xD65F_03C0, // ret
+            ])
+        };
+        assert_eq!(plain(1, 8), Some((0, 0x1c8)));
+        assert_eq!(plain(0, 8), None); // -1 is no empty avatar
+        assert_eq!(plain(1, 16), None); // a copy from elsewhere
+        let borrowed = cell(vec![
+            0xF940_0016, // ldr x22, [x0]
+            0x9000_0008, // adrp x8, page
+            0x3DC0_1900, // ldr q0, [x8, #0x60]
+            0x3D80_02C0, // str q0, [x22]
+            0x9100_42C1, // add x1, x22, #0x10
+            0x5280_3802, // mov w2, #0x1c0
+            bl(6, COPY),
+            0xF900_02DF, // str xzr, [x22]
+            bl(8, RENDER),
+            0xD65F_03C0, // ret
+        ]);
+        assert_eq!(borrowed, Some((8, 0x1c8)));
+    }
+
+    /// How macOS 2.0.102263's avatar render opens.
+    #[test]
+    fn arm64_avatar_bytes_are_read() {
+        let read = |sides: u32| {
+            let words = [
+                0xAA00_03F8,               // mov x24, x0
+                0x3947_0C08,               // ldrb w8, [x0, #0x1c3]
+                0x7100_011F | sides << 10, // cmp w8, #sides
+                0x5400_0063,               // b.lo +12
+                0x5280_1FE8,               // mov w8, #0xff
+                0x3907_0B08,               // strb w8, [x24, #0x1c2]
+                0xD65F_03C0,               // ret
+            ];
+            arm64_functions(&words, &[0], |ix| {
+                avatar_bytes(ix.isa, &ix.func(BASE).expect("the render").steps())
+            })
+        };
+        assert_eq!(read(13), Some((0x1c3, Some(0x1c2))));
+        assert_eq!(read(12), None);
     }
 
     /// On real Windows builds (`PHOECORD_PHOENIX_EXE`, separated like `PATH`; client binaries never
