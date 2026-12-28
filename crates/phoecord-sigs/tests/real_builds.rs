@@ -1241,3 +1241,36 @@ fn the_playback_speed_controls_are_found_on_the_given_builds() {
         }
     }
 }
+
+/// What the hooks of the badge pictures, the tray icon, PinDMs' scroll and Translate's toolbar
+/// button take is found on each given build, Windows and Linux.
+#[test]
+fn the_picture_tray_scroll_and_toolbar_targets_are_found_on_the_given_builds() {
+    let builds = ["PHOECORD_PHOENIX_EXE", "PHOECORD_PHOENIX_ELF"].map(std::env::var_os);
+    for path in builds.iter().flatten().flat_map(std::env::split_paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let isa = parsed.desktop_isa().expect("desktop Phoenix build");
+        let ix = Index::new(parsed.image(), isa);
+        let picture = phoecord_sigs::table::elements::media_picture(&ix);
+        eprintln!("{name}: {picture:x?}");
+        let picture = picture.unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((picture.url, picture.animated), (0x68, 0x9b), "{name}");
+        let tray = phoecord_sigs::locate::system_badge::tray_icon(&ix);
+        let tray = tray.unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((tray.unread, tray.plain), (1, 0), "{name}");
+        let bar = phoecord_sigs::locate::hover_bar::hover_bar(&ix);
+        let bar = bar.unwrap_or_else(|e| panic!("{name}: {e}"));
+        eprintln!("{name}: {bar:x?}");
+        assert!(bar.mount.is_some(), "{name}");
+        assert!(
+            bar.component.is_some() || bar.node_component.is_some(),
+            "{name}"
+        );
+        let scroll = phoecord_sigs::table::lists::names(&ix, &|at| at)
+            .into_iter()
+            .find(|(n, _)| n == "dm_list_scroll_to");
+        assert!(matches!(scroll, Some((_, Ok(_)))), "{name}: {scroll:x?}");
+    }
+}
