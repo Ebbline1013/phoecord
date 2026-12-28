@@ -35,9 +35,11 @@
         ];
         nativeBuildInputs = [ pkgs.pkg-config ];
         buildInputs = [ pkgs.alsa-lib ];
-        # nixpkgs asks these two crates for the system's libraries; the releases build their own
+        # nixpkgs asks these crates for the system's libraries; the releases build their own
         # copies in, and the loader is preloaded into Discord, so this does too.
-        preBuild = "unset ZSTD_SYS_USE_PKG_CONFIG AWS_LC_SYS_USE_SYSTEM";
+        preBuild = ''
+          unset ZSTD_SYS_USE_PKG_CONFIG AWS_LC_SYS_USE_SYSTEM LIBSQLITE3_SYS_USE_PKG_CONFIG LIBZ_SYS_STATIC
+        '';
         # The tests run in ci.yml.
         doCheck = false;
         # Where `phoecord` looks for the loader from bin/ (`loader::PACKAGED_SO_DIR`).
