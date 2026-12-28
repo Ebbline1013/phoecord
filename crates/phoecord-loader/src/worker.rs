@@ -8098,6 +8098,7 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, covered: bool, log: 
             .as_ref()
             .is_none_or(|b| b.fit == crate::theme::BackgroundFit::Cover),
     );
+    crate::hooks::background::set_ground(theme.background.as_ref().and_then(|b| b.color));
     // An animated picture or an effect that is shown behind the client already.
     let image = theme
         .background

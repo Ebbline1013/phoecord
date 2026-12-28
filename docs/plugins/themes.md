@@ -86,6 +86,7 @@ image = "midnight.png"   # next to theme.toml or in the themes folder, or an abs
 # image = "https://example.com/picture.jpg"   # or an https link
 fit = "cover"            # optional: "cover" (default) fills the window, "contain" shows it whole
 effect = "waves"         # optional, Windows: "gradient", "waves", "stars" or "aurora" instead of the picture
+color = "#101014"        # optional: under the picture, what shows while it is not drawn
 ```
 
 An `https` link is loaded by the client's own image element, the way it loads avatars and
@@ -101,6 +102,10 @@ client's own image element draws the picture whole whatever `fit` says.
 The client's surfaces are opaque, so the picture shows only where the theme makes them
 translucent: translucent `[colors]` tokens, or `[remap]` for a colour no token sets.
 
+- `color` is painted under the picture, over the whole window: it shows while the picture loads,
+  where it cannot be loaded (a link to a host that is blocked), in the bars of `fit = "contain"`
+  and through a see-through part of the picture. Alone, without `image`, it draws nothing. Any
+  colour form of `[colors]`; use an opaque one.
 - png, jpg, webp, gif or apng, at most 32 MB (a file; a link is checked only for `https`).
 - Drawn as it is: Phoenix cannot blur (the window is drawn opaque, see
   `docs/phase-3/ai/ledger.md`), so a blurred or dimmed background is a picture that is already
