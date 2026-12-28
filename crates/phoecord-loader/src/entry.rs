@@ -5999,7 +5999,7 @@ fn install_view_wraps(
         shortcut_surface(&mut hooks, log);
         if avatar_known {
             avatar_surface(&mut hooks, &scan, base, log);
-            crate::worker::radial_status_surface(&mut hooks, &scan, base, log);
+            crate::worker::radial_status_surface(&mut hooks, None, &scan, base, log);
         } else if phoecord_transport::config::Config::load(
             &phoecord_transport::config::Paths::resolve().config,
         )
