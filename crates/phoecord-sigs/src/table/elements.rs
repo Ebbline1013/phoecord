@@ -2362,26 +2362,29 @@ mod tests {
     #[test]
     fn a_mac_image_source_is_made_of_a_text_right_before_the_image() {
         // The caller: bl source; `between`; bl new; ret. The source keeps its text with `string`,
-        // tags it `tag` and converts it. What it calls and the constructor are `ret` alone.
+        // tags it `tag` and converts it.
         let found = |between: u32, string: u32, tag: u32| {
-            let words = [
+            let mut words = vec![
                 0x9400_0004, // bl source
                 between,
-                0x9400_000B, // bl new
+                0x9400_001E, // bl new
                 RET,
                 0xD100_C3FF, // the source: sub sp, sp, #0x30
                 string,
-                0x9400_0006,            // bl string
+                0x9400_000A,            // bl string
                 0x5280_0008 | tag << 5, // mov w8, #tag
                 0xF900_03E8,            // str x8, [sp]
                 0x9100_03E0,            // mov x0, sp
-                0x9400_0002,            // bl convert
+                0x9400_000E,            // bl convert
                 RET,
-                RET, // string and convert
-                RET, // new
             ];
-            arm64_functions(&words, &[0, 4, 12, 13], |ix| {
-                image_source_arm64(ix, BASE + 13 * 4)
+            // The string's, the conversion's and the constructor, longer than an outlined stub.
+            for start in [16, 24, 32] {
+                words.resize(start + 7, 0xD503_201F);
+                words.push(RET);
+            }
+            arm64_functions(&words, &[0, 4, 16, 24, 32], |ix| {
+                image_source_arm64(ix, BASE + 32 * 4)
             })
         };
         // mov w2, #0x18 between; add x8, sp, #8
