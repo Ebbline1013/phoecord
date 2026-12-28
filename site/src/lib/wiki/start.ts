@@ -30,9 +30,9 @@ export const PAGE: TPage = {
         ] },
         { ul: [
           [
-            "**Plugins:** {#built} of them are built in, most named and set up as in Vencord. Only NoTrack and GlobalBadges are on from the start, you pick the rest. Plugins other people published are in the catalog, in the window and in Discord Phoenix. The list by topic: [Plugins](/wiki/plugins).",
-            "**Плагины:** встроено {#built}, большинство называется и настраивается как в Vencord. Сразу включены только NoTrack и GlobalBadges, остальное выбираете вы. Плагины от других людей лежат в каталоге, в окне и в Discord Phoenix. Список по темам: [Плагины](/wiki/plugins).",
-            "**Eklentiler:** {#built} tanesi yerleşik, çoğunun adı ve ayarları Vencord'daki gibi. Baştan yalnızca NoTrack ve GlobalBadges açıktır, gerisini sen seçersin. Başkalarının yayımladığı eklentiler katalogdadır: pencerede ve Discord Phoenix'te. Konulara göre liste: [Eklentiler](/wiki/plugins).",
+            "**Plugins:** {#built} of them are built in, most named and set up as in Vencord. Only a few are on from the start, such as NoTrack and GlobalBadges, you pick the rest. Plugins other people published are in the catalog, in the window and in Discord Phoenix. The list by topic: [Plugins](/wiki/plugins).",
+            "**Плагины:** встроено {#built}, большинство называется и настраивается как в Vencord. Сразу включены лишь несколько, например NoTrack и GlobalBadges, остальное выбираете вы. Плагины от других людей лежат в каталоге, в окне и в Discord Phoenix. Список по темам: [Плагины](/wiki/plugins).",
+            "**Eklentiler:** {#built} tanesi yerleşik, çoğunun adı ve ayarları Vencord'daki gibi. Baştan yalnızca birkaçı açıktır, örneğin NoTrack ve GlobalBadges; gerisini sen seçersin. Başkalarının yayımladığı eklentiler katalogdadır: pencerede ve Discord Phoenix'te. Konulara göre liste: [Eklentiler](/wiki/plugins).",
           ],
           [
             "**Looks:** ready themes, themes from a link, your own CSS rules, icon packs and moving backgrounds: [Themes](/wiki/themes).",

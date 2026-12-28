@@ -82,7 +82,7 @@ Plugin names match Vencord's. The full list with search: **[phoecord.dev/plugins
 - **Client:** BetterSettings, BetterSessions, Experiments, ClientTheme, USRBG, Decor, QuestMaster, CharacterCounter (Windows), LoadingQuotes (Windows), AppIcon (Windows), HorizontalServerList, CollapsibleUI, ChannelTabs
 - **Themes:** Default, High Contrast, Light, Midnight, ClearVision, system24, Catppuccin (four flavours), Cyberpunk, Modern Glass, Modern Glass Light, Dark Matter, Discord+ and NotAnotherAnimeTheme, which update themselves with PhoeCord (a theme you edited is kept); two of them can switch by the time of day or with Windows' light and dark
 
-Everything except NoTrack and GlobalBadges (PhoeCord badges on profiles) is off until you turn it on.
+On from the start are NoTrack, GlobalBadges (PhoeCord badges on profiles) and three that only repair mistakes of Discord's own: StickerServerIcons, FixCodeblockGap and ValidReply. Everything else is off until you turn it on.
 
 </details>
 

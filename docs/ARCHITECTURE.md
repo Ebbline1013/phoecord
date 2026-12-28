@@ -427,7 +427,7 @@ The app ships in **English** first; **Russian** is the full translation (ROADMAP
 - The proxy is loopback-only; only hosts on `intercept` are decrypted.
 - WASM plugins run in a sandbox with explicit rights in the manifest; native plugins are only the built-in ones: PhoeCord loads no other native code as a plugin.
 - The loader loads the real system DLL only by full path from `System32`, so it never becomes a DLL hijacking point itself.
-- No telemetry; `NoTrack` and `GlobalBadges` are on by default. What PhoeCord contacts on its own, beside what plugins you turn on ask for:
+- No telemetry; `NoTrack`, `GlobalBadges`, `StickerServerIcons`, `FixCodeblockGap` and `ValidReply` are on by default. What PhoeCord contacts on its own, beside what plugins you turn on ask for:
   - **GitHub, for updates**: at most once an hour `api.github.com` (the release list), then the release files; `[update] auto = false` turns it off (2.4.5, Q5).
   - **Discord, for Phoenix builds**: `discord.com/api/updates/…/manifests/latest`, when the app's Install tab shows Phoenix and, on Windows, at a launch of a Phoenix that PhoeCord installed; a newer build comes from Discord's download hosts (2.4.31).
   - **GitHub, for PhoeCord's badges**: `badges.json` of `phoecord/phoecord-badges` from `raw.githubusercontent.com`, once an hour while GlobalBadges is on. The whole list is downloaded and matched on the computer.

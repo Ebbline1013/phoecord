@@ -75,9 +75,9 @@ export const PAGE: TPage = {
       blocks: [
         { ul: [
           [
-            "**On and off:** on the **{phoenix-sidebar-plugins}** page in Discord's settings, on the window's **{gui-tab-plugins}** tab, with `phoecord enable` and `phoecord disable`, or with `/phoecord toggle` in chat. Only NoTrack and GlobalBadges are on from the start.",
-            "**Включить и выключить:** на странице **{phoenix-sidebar-plugins}** в настройках Discord, на вкладке **{gui-tab-plugins}** в окне, командами `phoecord enable` и `phoecord disable` или `/phoecord toggle` в чате. Сразу включены только NoTrack и GlobalBadges.",
-            "**Açmak ve kapatmak:** Discord ayarlarındaki **{phoenix-sidebar-plugins}** sayfasında, penceredeki **{gui-tab-plugins}** sekmesinde, `phoecord enable` ve `phoecord disable` komutlarıyla veya sohbette `/phoecord toggle` ile. Baştan yalnızca NoTrack ve GlobalBadges açıktır.",
+            "**On and off:** on the **{phoenix-sidebar-plugins}** page in Discord's settings, on the window's **{gui-tab-plugins}** tab, with `phoecord enable` and `phoecord disable`, or with `/phoecord toggle` in chat. On from the start are NoTrack, GlobalBadges and three that repair mistakes of Discord's own: StickerServerIcons, FixCodeblockGap and ValidReply (since 1.6.13).",
+            "**Включить и выключить:** на странице **{phoenix-sidebar-plugins}** в настройках Discord, на вкладке **{gui-tab-plugins}** в окне, командами `phoecord enable` и `phoecord disable` или `/phoecord toggle` в чате. Сразу включены NoTrack, GlobalBadges и три плагина, которые исправляют ошибки самого Discord: StickerServerIcons, FixCodeblockGap и ValidReply (с 1.6.13).",
+            "**Açmak ve kapatmak:** Discord ayarlarındaki **{phoenix-sidebar-plugins}** sayfasında, penceredeki **{gui-tab-plugins}** sekmesinde, `phoecord enable` ve `phoecord disable` komutlarıyla veya sohbette `/phoecord toggle` ile. Baştan açık olanlar: NoTrack, GlobalBadges ve Discord'un kendi hatalarını düzelten üç eklenti: StickerServerIcons, FixCodeblockGap ve ValidReply (1.6.13'ten beri).",
           ],
           [
             "**Names and ids:** names are Vencord's where Vencord has the plugin. In commands and in `config.toml` the id is used, the same name in small letters with underscores: MessageLogger is `message_logger`.",
