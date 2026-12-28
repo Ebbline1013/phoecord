@@ -79,7 +79,7 @@ export const PAGE: TPage = {
           [
             "**{phoenix-settings-install}** adds a plugin somebody else wrote. **{phoenix-sources-manage}** adds lists of plugins of your own.",
             "**{phoenix-settings-install}** добавляет плагин, который написал кто-то другой. **{phoenix-sources-manage}**: здесь добавляют свои списки плагинов.",
-            "**{phoenix-settings-install}** başkasının yazdığı bir eklentiyi ekler. **Manage sources** ile kendi eklenti listelerini eklersin.",
+            "**{phoenix-settings-install}** başkasının yazdığı bir eklentiyi ekler. **{phoenix-sources-manage}** ile kendi eklenti listelerini eklersin.",
           ],
           [
             "**Where a plugin is from** is written on it. A green tick marks the built-in ones and those from PhoeCord's catalog whose code the team has read.",
@@ -97,7 +97,7 @@ export const PAGE: TPage = {
         { p: [
           "Plugins other people published in PhoeCord's catalog (since 1.6.10). Look for one, see what it asks for and whether the team has read its code, then install or update it without leaving Discord. **{gui-catalog-update-all}** updates all of them, **{phoenix-sources-manage}** adds lists of your own, which PhoeCord does not check.",
           "Плагины, которые другие люди опубликовали в каталоге PhoeCord (с 1.6.10). Найдите нужный, посмотрите, что он просит и читала ли команда его код, и установите или обновите, не выходя из Discord. **{gui-catalog-update-all}** обновляет все сразу, **{phoenix-sources-manage}** добавляет свои списки, их PhoeCord не проверяет.",
-          "Başkalarının PhoeCord kataloğunda yayımladığı eklentiler (1.6.10'dan beri). Birini ara, ne istediğine ve ekibin kodunu okuyup okumadığına bak, sonra Discord'dan çıkmadan kur veya güncelle. **{gui-catalog-update-all}** hepsini günceller, **Manage sources** ile kendi listelerini eklersin; PhoeCord onları denetlemez.",
+          "Başkalarının PhoeCord kataloğunda yayımladığı eklentiler (1.6.10'dan beri). Birini ara, ne istediğine ve ekibin kodunu okuyup okumadığına bak, sonra Discord'dan çıkmadan kur veya güncelle. **{gui-catalog-update-all}** hepsini günceller, **{phoenix-sources-manage}** ile kendi listelerini eklersin; PhoeCord onları denetlemez.",
         ] },
       ],
     },
