@@ -36,6 +36,11 @@ pub fn set_shown_channel(shown: ShownChannel) {
     let _ = SHOWN_CHANNEL.set(shown);
 }
 
+/// The channel on screen, as [`set_shown_channel`] was told (PreviewMessage's window asks too).
+pub(crate) fn on_screen() -> Option<u64> {
+    SHOWN_CHANNEL.get().and_then(|shown| shown())
+}
+
 /// The channel of `GET /channels/{id}/messages` or `POST /channels/{id}/typing`: most likely the
 /// one shown.
 pub fn channel_of(method: &str, route: &str) -> Option<u64> {
@@ -95,8 +100,7 @@ impl JumpToTop {
 
     fn channel(&self) -> Option<u64> {
         self.shown
-            .or_else(|| SHOWN_CHANNEL.get().copied())
-            .and_then(|shown| shown())
+            .map_or_else(on_screen, |shown| shown())
             .or_else(|| *self.guessed())
     }
 
