@@ -497,7 +497,7 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<ImgNew> {
 }
 
 /// The builders of `sites` (each with the functions calling it) with the copies of one function
-/// taken for one: Canary 2.0.102250 links `img(&str)` twice, instruction for instruction and with
+/// taken for one: Canary 2.0.102250 links `img(&str)` twice on every system, instruction for instruction and with
 /// the same callees, and splits its few callers between the two.
 fn joined_copies(
     sites: BTreeMap<usize, Vec<usize>>,
