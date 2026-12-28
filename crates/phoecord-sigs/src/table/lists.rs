@@ -340,6 +340,10 @@ fn follow_given(
 ) {
     let mut holds = 0_u32;
     let mut slots = Vec::<isize>::new();
+    // Behind a jump or a return, what was held at the branches that lead there (see
+    // [`flow::follow`]).
+    let mut incoming = std::collections::HashMap::<usize, (u32, Vec<isize>)>::new();
+    let mut ended = false;
     match ix.isa.arg(given) {
         Some(reg) => holds = 1 << reg,
         None => slots
@@ -349,7 +353,22 @@ fn follow_given(
         ix.isa,
         &crate::locate::framed_steps(func),
         |at, step, regs| {
+            if let Some(joined) = incoming.remove(&step.at)
+                && ended
+            {
+                (holds, slots) = joined;
+            }
+            ended = matches!(step.op, Op::Jump(_) | Op::Ret);
             visit(at, step, holds);
+            if let Op::Branch(target) | Op::Jump(target) = step.op {
+                incoming
+                    .entry(target)
+                    .and_modify(|(at, kept)| {
+                        *at &= holds;
+                        kept.retain(|slot| slots.contains(slot));
+                    })
+                    .or_insert_with(|| (holds, slots.clone()));
+            }
             let slot = |base: Reg, offset: isize| match regs[usize::from(base)] {
                 Val::Stack(at) => Some(at + offset),
                 _ => None,

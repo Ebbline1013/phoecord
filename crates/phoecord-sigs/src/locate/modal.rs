@@ -351,6 +351,14 @@ fn into_any(ix: &Index<'_>, names: Vec<usize>, label: &str) -> Found<(usize, usi
             found.push((func.start, size));
         }
     }
+    // Canary 2.0.102263 has a second one that only copies the element into the wrapper its caller
+    // hands it: the one that makes the `AnyElement` calls that besides the copy (which Linux
+    // calls through a pointer, so it is not counted there).
+    if found.len() > 1 {
+        let calls = |start: usize| ix.func(start).map_or(0, |func| func.calls().len());
+        let most = found.iter().map(|&(start, _)| calls(start)).max();
+        found.retain(|&(start, _)| Some(calls(start)) == most);
+    }
     let (func, size) = one(label, &found)?;
     if size > layout::SCRATCH_CAP {
         return Err(format!(
@@ -483,24 +491,32 @@ fn div_id(ix: &Index<'_>) -> Found<usize> {
         }
     }
     let most = taken.values().map(BTreeSet::len).max().unwrap_or(0);
-    let best: Vec<usize> = taken
+    let checks_none = |callee: usize| {
+        ix.func(callee).is_ok_and(|func| {
+            func.steps().iter().any(|step| {
+                matches!(
+                    step.op,
+                    Op::Cmp { value: 0xFF, .. }
+                        | Op::CmpMem {
+                            value: 0xFF,
+                            size: 1,
+                            ..
+                        }
+                )
+            })
+        })
+    };
+    let mut best: Vec<usize> = taken
         .iter()
         .filter(|(_, ids)| ids.len() == most)
         .map(|(&callee, _)| callee)
         .collect();
+    // As many ids reach another function on macOS Canary 2.0.102263, which looks at no old id.
+    if best.len() > 1 {
+        best.retain(|&callee| checks_none(callee));
+    }
     let div_id = one("Div::id call with a known element id", &best)?;
-    let checks_none = ix.func(div_id)?.steps().iter().any(|step| {
-        matches!(
-            step.op,
-            Op::Cmp { value: 0xFF, .. }
-                | Op::CmpMem {
-                    value: 0xFF,
-                    size: 1,
-                    ..
-                }
-        )
-    });
-    if !checks_none {
+    if !checks_none(div_id) {
         return Err("Div::id element_id check failed".to_owned());
     }
     Ok(div_id)
