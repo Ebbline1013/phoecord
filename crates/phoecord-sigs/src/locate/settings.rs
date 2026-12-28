@@ -419,7 +419,8 @@ fn section_captures(
 }
 
 /// The page byte `steps` read off `this` or a copy of it: the `switched` one if they read it,
-/// else the first byte, unless `far`.
+/// else the first byte, unless `far`. Where neither is read in the order of the code, the
+/// `switched` one read along its branches (Canary 2.0.102263).
 fn page_byte(
     ix: &Index<'_>,
     steps: &[Step],
@@ -427,8 +428,7 @@ fn page_byte(
     switched: Option<usize>,
     far: bool,
 ) -> Option<usize> {
-    let mut read = Vec::new();
-    flow::follow(ix.isa, steps, this, |step, holds| {
+    let note = |read: &mut Vec<usize>, step: &Step, holds: &dyn Fn(Reg) -> bool| {
         match step.op {
             // Build 2383 compares the byte in place.
             Op::Load {
@@ -447,9 +447,17 @@ fn page_byte(
             }
             _ => {}
         }
+    };
+    let (mut straight, mut branched) = (Vec::new(), Vec::new());
+    flow::follow(ix.isa, steps, this, |step, holds| {
+        note(&mut straight, step, holds)
     });
-    let first = read.first().copied().filter(|_| !far);
-    switched.filter(|page| read.contains(page)).or(first)
+    flow::follow_branches(ix.isa, steps, this, |step, holds| {
+        note(&mut branched, step, holds)
+    });
+    let first = straight.first().copied().filter(|_| !far);
+    let picked = |read: &[usize]| switched.filter(|page| read.contains(page));
+    picked(&straight).or(first).or_else(|| picked(&branched))
 }
 
 /// Settings pages' loading placeholders, which only [`settings_section`] names several of. Every
