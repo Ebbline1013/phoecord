@@ -112,6 +112,7 @@ pub const NAMES: &[&str] = &[
     "status_dot_metrics",
     "status_bubble_render",
     "status_bubble_render_2",
+    "node_style_mut",
     "status_bubble_box",
     "banner_render",
     "banner_render_2",

@@ -1810,6 +1810,11 @@ fn radial_status_bubble_box(
     log: &Logger,
     out: crate::hooks::guard::LogFn,
 ) -> bool {
+    // The box and the node's `style_mut` (`node_style_mut`) are found on arm64, the detour has
+    // never run there: off until it was tried on a Mac.
+    if cfg!(target_os = "macos") {
+        return false;
+    }
     let Some(found) = crate::structural::current() else {
         return false;
     };

@@ -115,7 +115,13 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
             }),
         );
     }
-    put("status_bubble_box", status_bubble_box(ix));
+    let style = |bubble: usize| {
+        let style = &layout.as_ref().map_err(Clone::clone)?.style;
+        locate::status_bubble::node_style(ix, bubble, style)
+    };
+    let bubble_box = status_bubble_box(ix, &style);
+    put("node_style_mut", bubble_box.clone().and_then(style));
+    put("status_bubble_box", bubble_box);
     for (at, name) in ["avatar_render_3", "avatar_render_4"]
         .into_iter()
         .enumerate()
@@ -253,8 +259,9 @@ fn image_news(ix: &Index<'_>, layout: &GpuiLayout) -> Found<Vec<(usize, isize, b
                 size: 8,
                 ..
             } if base == sp || base == frame => Some(reg),
+            // arm64 stores the pointer and the length side by side.
             Op::StorePair {
-                values: [_, reg],
+                values: [reg, _],
                 base,
                 size: 8,
                 ..
@@ -268,9 +275,8 @@ fn image_news(ix: &Index<'_>, layout: &GpuiLayout) -> Found<Vec<(usize, isize, b
                 size: 8,
                 ..
             } if base == sp || base == frame => Some(reg),
-            // arm64 stores the pointer and the length side by side.
             Op::StorePair {
-                values: [reg, _],
+                values: [_, reg],
                 base,
                 size: 8,
                 ..
@@ -1829,9 +1835,14 @@ pub fn status_bubble_closures(ix: &Index<'_>) -> Found<Vec<usize>> {
 /// The builder of the status bubble's box (`status_bubble_box`), `(&mut props, cx) -> node`, on a
 /// build where the bubble is no component ([`locate::status_bubble::status_bubble_box`]). The hook
 /// on it writes the box's style through the client's node `style_mut`, so a build without that one
-/// has nothing for it either.
-pub fn status_bubble_box(ix: &Index<'_>) -> Found<usize> {
+/// has nothing for it either. On arm64 `style` finds that one from the box
+/// ([`locate::status_bubble::node_style`], also `node_style_mut`).
+fn status_bubble_box(ix: &Index<'_>, style: &dyn Fn(usize) -> Found<usize>) -> Found<usize> {
     let func = locate::status_bubble::status_bubble_box(ix)?;
+    if ix.isa == Isa::Aarch64 {
+        style(func).map_err(|e| format!("the status bubble's box needs the node style: {e}"))?;
+        return Ok(func);
+    }
     locate::header::message_header(ix)
         .and_then(|header| locate::header::node_text(ix, &header))
         .and_then(|text| locate::header::node_style(ix, &text))

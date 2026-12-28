@@ -286,6 +286,9 @@ pub const OPTIONAL_TABLE: &[&str] = &[
     "message_body_render_2",
     "message_body_render_3",
     "reaction_command_step_twin",
+    // A node's `style_mut` on arm64, for the clip of the status bubble's box; `node style` is it
+    // on x86-64.
+    "node_style_mut",
 ];
 
 /// View renders a build may not have: 2.0.x draws member rows as UI nodes (the `member nodes`
