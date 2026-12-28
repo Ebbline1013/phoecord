@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.15] - 2026-12-28
+
 ### Added
 
 - **PinDMs**: group chats go into the categories too (#1584). Right-click a group in the DM list: "Pin DMs" is there with the same entries as for a DM. A group you left loses its pin; the pins you have stay as they are. Windows and Linux.
