@@ -4,9 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.14] - 2026-12-28
+
 ### Fixed
 
-- Updates: a restart from inside Discord did not install a waiting update when that Discord had itself been started by an update, so the same version came back again and again. Only the launch an update starts skips the check now. With 1.6.13 and earlier: close Discord fully and open it from its shortcut, or press "Update to X" in the PhoeCord window.
+- Updates: a restart from inside Discord did not install a waiting update when that Discord had itself been started by an update, so the same version came back again and again. Only the launch an update starts skips the check now. With 1.6.13 and earlier: close Discord fully and open it from its shortcut, or press "Update now" in the PhoeCord window (Settings, Updates).
 
 ## [1.6.13] - 2026-12-28
 
