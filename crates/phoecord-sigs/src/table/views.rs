@@ -756,6 +756,10 @@ pub fn header_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Heade
 pub struct MemberNodes {
     /// `builder(user_id, ..) -> node`, reading `stack_args` words from the stack.
     pub builder: usize,
+    /// The builder's other copies, which macOS arm64 keeps ([`locate::rows::MemberName::Builder`]):
+    /// a hook on the builder has to be on each of them too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<usize>,
     pub stack_args: usize,
     /// The `call rel32`s of the builder in the row renderers.
     pub sites: Vec<usize>,
@@ -789,6 +793,7 @@ pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Membe
         sites,
         stack_args,
         adds,
+        copies,
     } = row.name
     else {
         return Err("the member row adds its name as a GPUI element (no node builder)".to_owned());
@@ -797,6 +802,7 @@ pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Membe
     let text = locate::header::node_text(ix, &header)?;
     Ok(MemberNodes {
         builder: rva(row.func),
+        copies: copies.into_iter().map(rva).collect(),
         stack_args,
         sites: sites.into_iter().map(rva).collect(),
         adds: adds.into_iter().map(rva).collect(),
