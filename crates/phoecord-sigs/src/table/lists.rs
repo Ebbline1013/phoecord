@@ -44,8 +44,9 @@
 
 use crate::{
     Found,
+    arm64::Insn,
     index::{
-        Func, Index, Op, Reg, Step, Value,
+        Func, Index, Isa, Native, Op, Reg, Step, Value,
         flow::{self, Val},
     },
 };
@@ -350,15 +351,39 @@ const IDLE_HEAD: usize = 48;
 /// loader's stub repeats before it forces a sync (with its `visible` byte, the fourth argument).
 /// The argument may be tested in a register it was moved to (2.0.101652 keeps it across an earlier
 /// call) or read back into from its stack slot (Canary 2.0.102113 on Linux); a register written
-/// since no longer holds it.
+/// since no longer holds it. arm64 has no compare with memory: `ldr xN, [xM]; cbnz xN`.
 fn idle_tested(ix: &Index<'_>, func: &Func<'_>) -> bool {
     let mut found = false;
+    let mut word = None;
     follow_given(ix, func, 2, |at, step, holds| {
-        found |= at < IDLE_HEAD
-            && matches!(
-                step.op,
-                Op::CmpMem { base, offset: 0, size: 8, value: 0 } if holds & 1 << base != 0
-            );
+        let tested = match (step.op, step.native) {
+            (
+                Op::CmpMem {
+                    base,
+                    offset: 0,
+                    size: 8,
+                    value: 0,
+                },
+                _,
+            ) => holds & 1 << base != 0,
+            (
+                _,
+                Native::Arm64(Insn::Cbz {
+                    rt, nonzero: true, ..
+                }),
+            ) => word == Some(rt),
+            _ => false,
+        };
+        found |= at < IDLE_HEAD && tested;
+        word = match step.op {
+            Op::Load {
+                reg,
+                base,
+                offset: 0,
+                size: 8,
+            } if holds & 1 << base != 0 => Some(reg),
+            _ => None,
+        };
     });
     found
 }
@@ -478,7 +503,8 @@ fn ids_shape(ix: &Index<'_>, func: &Func<'_>) -> bool {
     else {
         return false;
     };
-    let second_ret: u8 = 2;
+    // `rdx` of `rax:rdx`, `x1` of `x0, x1`.
+    let second_ret: Reg = if ix.isa == Isa::Aarch64 { 1 } else { 2 };
     if func.size() > DM_LIST_IDS {
         return false;
     }
@@ -521,10 +547,7 @@ mod tests {
     use super::*;
     use crate::{
         image::{Format, Segment, test_eh_frame},
-        index::{
-            Isa,
-            test_image::{BASE, image},
-        },
+        index::test_image::{BASE, arm64_functions, image},
     };
 
     /// `cmp qword [rdx], 0`: the idle test on the third argument itself.
@@ -779,5 +802,65 @@ mod tests {
             let (height, scroll, _) = found(ix);
             assert!(height.is_err() && scroll.is_err());
         });
+    }
+
+    const RET: u32 = 0xD65F_03C0;
+    const NOP: u32 = 0xD503_201F;
+
+    #[test]
+    fn a_mac_sync_step_tests_its_idle_word_and_hands_its_flag_on() {
+        // `idle`, then mov x2, `flag`; bl sync; ret. The sync calls the ids three times.
+        let step = |idle: [u32; 2], flag: u32| {
+            let words = [
+                idle[0],
+                idle[1],
+                0xAA00_03E2 | flag << 16,
+                0x9400_0002, // bl +2
+                RET,
+                0x9400_0006, // the sync: bl ids, three times
+                0x9400_0005,
+                0x9400_0004,
+                NOP, // longer than an outlined stub
+                NOP,
+                RET,
+                NOP, // the ids
+                NOP,
+                NOP,
+                NOP,
+                NOP,
+                RET,
+            ];
+            arm64_functions(&words, &[0, 5, 11], |ix| dm_list_sync(ix, BASE + 11 * 4))
+        };
+        // ldr x8, [x2]; cbnz x8, +2
+        let idle = [0xF940_0048, 0xB500_0048];
+        assert_eq!(step(idle, 4), Ok(BASE));
+        // Another argument as the flag.
+        assert!(step(idle, 5).is_err());
+        // The word of another argument, another word, and one that is loaded but not tested.
+        assert!(step([0xF940_0068, 0xB500_0048], 4).is_err());
+        assert!(step([0xF940_0448, 0xB500_0048], 4).is_err());
+        assert!(step([0xF940_0048, 0xB500_0049], 4).is_err());
+    }
+
+    #[test]
+    fn mac_ids_come_back_in_the_first_two_registers() {
+        let ids = |empty: [u32; 2]| {
+            let words = [
+                0xB940_0008, // ldr w8, [x0]
+                0xB940_0402, // ldr w2, [x0, #4]
+                0x9100_A020, // add x0, x1, #0x28
+                0x9400_0004, // bl
+                empty[0],
+                empty[1],
+                RET,
+                RET,
+            ];
+            arm64_functions(&words, &[0, 7], |ix| ids_shape(ix, &ix.func(BASE).unwrap()))
+        };
+        // mov w0, #8; mov x1, #0
+        assert!(ids([0x5280_0100, 0xD280_0001]));
+        // The length in x2.
+        assert!(!ids([0x5280_0100, 0xD280_0002]));
     }
 }
