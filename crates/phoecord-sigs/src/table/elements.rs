@@ -214,13 +214,17 @@ fn image_news(ix: &Index<'_>, layout: &GpuiLayout) -> Found<Vec<(usize, isize, b
     const LONGEST: usize = 0x200;
     let default = style_default(ix, layout)?;
     let style = isize::try_from(layout.style.bytes).map_err(|e| e.to_string())?;
-    let (Some(out), Some(source), Some(id), Some(id_len)) =
-        (ix.isa.arg(0), ix.isa.arg(1), ix.isa.arg(2), ix.isa.arg(3))
-    else {
+    // On arm64 the element goes to `x8` and the source is the first argument.
+    let (Some(out), Some(source), Some(id), Some(id_len)) = (
+        ix.isa.slot(),
+        ix.isa.slot_arg(0),
+        ix.isa.slot_arg(1),
+        ix.isa.slot_arg(2),
+    ) else {
         return Err("no argument registers".to_owned());
     };
     let sp = ix.isa.sp();
-    let frame: Reg = 5;
+    let frame: Reg = if ix.isa == Isa::Aarch64 { 29 } else { 5 };
     let mut news = Vec::new();
     for site in ix.call_sites(default) {
         let Some(func) = ix.function(site).filter(|f| f.size() <= LONGEST) else {
@@ -249,11 +253,24 @@ fn image_news(ix: &Index<'_>, layout: &GpuiLayout) -> Found<Vec<(usize, isize, b
                 size: 8,
                 ..
             } if base == sp || base == frame => Some(reg),
+            Op::StorePair {
+                values: [_, reg],
+                base,
+                size: 8,
+                ..
+            } if base == sp || base == frame => Some(reg),
             _ => None,
         });
         let value_is_id_len = holds_at(ix, &steps, id_len, |step| match step.op {
             Op::Store {
                 value: Value::Reg(reg),
+                base,
+                size: 8,
+                ..
+            } if base == sp || base == frame => Some(reg),
+            // arm64 stores the pointer and the length side by side.
+            Op::StorePair {
+                values: [reg, _],
                 base,
                 size: 8,
                 ..
@@ -325,6 +342,12 @@ pub fn image_builders(ix: &Index<'_>, layout: &GpuiLayout) -> Found<ImageBuilder
     /// The source's tag for a URI string.
     const URI: u64 = 5;
     let new = image_new(ix, layout)?;
+    if ix.isa == Isa::Aarch64 {
+        return Ok(ImageBuilders {
+            new,
+            source: image_source_arm64(ix, new)?,
+        });
+    }
     let (Some(source), Some(first)) = (ix.isa.arg(1), ix.isa.arg(0)) else {
         return Err("no argument registers".to_owned());
     };
@@ -403,6 +426,71 @@ pub fn image_builders(ix: &Index<'_>, layout: &GpuiLayout) -> Found<ImageBuilder
         new,
         source: one("ImageSource from a &str", &sources)?,
     })
+}
+
+/// `ImageSource` from a `&str` on arm64, `(x0: ptr, x1: len) -> x0`: the call whose result a caller
+/// of the constructor `new` leaves in `x0`, where the constructor takes its source, and that is
+/// [`source_from_str`].
+fn image_source_arm64(ix: &Index<'_>, new: usize) -> Found<usize> {
+    /// How many steps before the constructor's call the source is made: the id's address and
+    /// length and the element's place are set between.
+    const BEFORE: usize = 12;
+    let ret = ix.isa.ret();
+    let mut sources = Vec::new();
+    for site in ix.call_sites(new) {
+        let Some(caller) = ix.function(site) else {
+            continue;
+        };
+        let steps = caller.steps();
+        let Some(at) = steps.iter().position(|step| step.at == site) else {
+            continue;
+        };
+        let window = &steps[at.saturating_sub(BEFORE)..at];
+        let Some(call) = window.iter().rposition(flow::calls) else {
+            continue;
+        };
+        let Op::Call(made) = window[call].op else {
+            continue;
+        };
+        let handed = window[call + 1..].iter().all(|step| {
+            step.writes & 1 << ret == 0 && !matches!(step.op, Op::Branch(_) | Op::Jump(_) | Op::Ret)
+        });
+        if handed && ix.func(made).is_ok_and(|func| source_from_str(ix, &func)) {
+            sources.push(made);
+        }
+    }
+    sources.sort_unstable();
+    sources.dedup();
+    one("ImageSource from a &str", &sources)
+}
+
+/// Whether the arm64 function `func` makes an image source of a `&str`: two calls, the first
+/// handed `x0` and `x1` as they came (the string is made in the frame, through `x8`), then the
+/// source's tag for a URI stored below the string. Makers from a `String` or an `Arc` take one
+/// argument and make no string first.
+fn source_from_str(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    const URI: u64 = 5;
+    if func.size() > SMALL || func.calls().len() != 2 {
+        return false;
+    }
+    let steps = func.steps();
+    let Some(first) = steps.iter().position(flow::calls) else {
+        return false;
+    };
+    let given = steps[..first].iter().all(|step| step.writes & 0b11 == 0);
+    let regs = locate::regs_of(ix, &steps);
+    let tagged = steps[first + 1..]
+        .iter()
+        .zip(&regs[first + 1..])
+        .take_while(|(step, _)| !flow::calls(step))
+        .any(|(step, regs)| {
+            matches!(
+                step.op,
+                Op::Store { value, base, size: 8, .. }
+                    if base == ix.isa.sp() && flow::imm_of(value, regs) == Some(URI)
+            )
+        });
+    given && tagged
 }
 
 /// `fn(source, how) -> source`: how an animated picture plays. The profile header makes its banner
@@ -2123,7 +2211,7 @@ fn pane_submit_step(ix: &Index<'_>, add: usize) -> Found<usize> {
 mod tests {
     use super::*;
     use crate::file::BinaryFile;
-    use crate::index::test_image::{BASE, DATA, call, rip, x86_functions};
+    use crate::index::test_image::{BASE, DATA, arm64, arm64_functions, call, rip, x86_functions};
 
     #[test]
     fn a_setter_is_as_large_as_what_it_returns_from() {
@@ -2239,5 +2327,58 @@ mod tests {
                 );
             }
         }
+    }
+
+    const RET: u32 = 0xD65F_03C0;
+
+    #[test]
+    fn a_mac_value_tests_a_tag_inside_the_state() {
+        let tests = |load: u32, tag: u32| {
+            // `load`; cmp w9, #tag; ret
+            arm64(&[load, 0x7100_013F | tag << 10, RET], |ix| {
+                tests_field_tag(ix, BASE, 0)
+            })
+        };
+        // ldrb w9, [x0, #0x98]! and ldrb w9, [x0, #0x98]
+        assert!(tests(0x3849_8C09, 0x19));
+        assert!(tests(0x3942_6009, 0x19));
+        // The clone of a string of its own, another tag, another argument's string.
+        assert!(!tests(0x3940_0009, 0x19));
+        assert!(!tests(0x3849_8C09, 0x1A));
+        assert!(!tests(0x3849_8C29, 0x19));
+    }
+
+    #[test]
+    fn a_mac_image_source_is_made_of_a_text_right_before_the_image() {
+        // The caller: bl source; `between`; bl new; ret. The source keeps its text with `string`,
+        // tags it `tag` and converts it. What it calls and the constructor are `ret` alone.
+        let found = |between: u32, string: u32, tag: u32| {
+            let words = [
+                0x9400_0004, // bl source
+                between,
+                0x9400_000B, // bl new
+                RET,
+                0xD100_C3FF, // the source: sub sp, sp, #0x30
+                string,
+                0x9400_0006,            // bl string
+                0x5280_0008 | tag << 5, // mov w8, #tag
+                0xF900_03E8,            // str x8, [sp]
+                0x9100_03E0,            // mov x0, sp
+                0x9400_0002,            // bl convert
+                RET,
+                RET, // string and convert
+                RET, // new
+            ];
+            arm64_functions(&words, &[0, 4, 12, 13], |ix| {
+                image_source_arm64(ix, BASE + 13 * 4)
+            })
+        };
+        // mov w2, #0x18 between; add x8, sp, #8
+        assert_eq!(found(0x5280_0302, 0x9100_23E8, 5), Ok(BASE + 16));
+        // mov x0, x19: another source is handed on.
+        assert!(found(0xAA13_03E0, 0x9100_23E8, 5).is_err());
+        // mov x1, x0: the string is not made of both arguments as they came.
+        assert!(found(0x5280_0302, 0xAA00_03E1, 5).is_err());
+        assert!(found(0x5280_0302, 0x9100_23E8, 4).is_err());
     }
 }

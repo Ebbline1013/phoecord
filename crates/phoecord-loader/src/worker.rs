@@ -2449,13 +2449,18 @@ impl crate::hooks::menu_sink::MenuSink for InProcessMenu {
 }
 
 /// The client's image functions (2.4.12), for the surfaces that draw pictures. An error where the
-/// client's own image element is not located (arm64): the surface then says so and draws a link,
-/// a glyph or nothing. GPUI's `img` is no stand-in there, as it takes the app, which only the
+/// client's own image element is not located, and on macOS: the surface then says so and draws a
+/// link, a glyph or nothing. GPUI's `img` is no stand-in there, as it takes the app, which only the
 /// background has ([`background_images`]).
 pub fn located_images(
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
 ) -> Result<crate::hooks::image::Images, String> {
+    // The constructor returns through `x8` there, which `Images::at` calls without a thunk, and no
+    // picture was drawn on a Mac yet.
+    if cfg!(target_os = "macos") {
+        return Err("the client's image element is not tried on macOS yet".to_owned());
+    }
     let found = scan.element_image().map_err(|e| e.to_string())?;
     let abs = |rva: u32| base + rva as usize;
     // SAFETY: each address is the unique match of that function's locator in this image, and the
@@ -2470,7 +2475,7 @@ pub fn located_images(
 }
 
 /// The theme's background picture's builders: GPUI's `img(&str)` alone where the client's own
-/// image element is not located (arm64); it loads a URL through the client's HTTP client.
+/// image element is not used (macOS); it loads a URL through the client's HTTP client.
 fn background_images(
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
