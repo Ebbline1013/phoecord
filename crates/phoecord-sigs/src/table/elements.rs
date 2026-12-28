@@ -1592,8 +1592,14 @@ const STATUS_BUBBLE: &str = "discord_desktop_profile::nav::profile::status_bubbl
 /// `call_mut` is small (it takes the component out of the cell, renders it and turns the element
 /// into an `AnyElement`). Two on Stable 2.0.101321 (`0x14118dce0`, `0x1411b6650`), in address
 /// order.
+///
+/// Canary 2.0.102250 has no such component: plain functions with other arguments build the
+/// bubble, so there is no render of this shape to hook and none is reported.
 pub fn status_bubble_closures(ix: &Index<'_>) -> Found<Vec<usize>> {
     let image = ix.image;
+    if ix.text(STATUS_BUBBLE.as_bytes()).is_empty() {
+        return Err("the status bubble is no component on this build".to_owned());
+    }
     let mut closures = Vec::new();
     // 2.0.x pools names without a NUL (the bubble's is followed by the next one's letters), so a
     // hit is not told from a longer name by what follows it: the closures' shape is the check.
