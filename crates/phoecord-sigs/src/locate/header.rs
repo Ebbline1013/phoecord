@@ -619,17 +619,29 @@ pub struct NameStyle {
     pub height: f32,
 }
 
-/// The header name producers whose fourth argument is the name's color, an
-/// `Option<Hsla>`: a `u32` tag, then four `f32`s.
+/// The header name producers taking the name's color, an `Option<Hsla>` by pointer: a `u32` tag,
+/// then four `f32`s.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NameColor {
     pub producers: Vec<usize>,
+    /// Which argument the color is, from 0: the fourth, or the third since Canary 2.0.102263,
+    /// which hands the name over as one pointer, not as a pointer and a length.
+    pub arg: usize,
 }
 
 /// Locates [`NameColor`]: the producers that read the tag at the start of
-/// what their fourth argument points to, arm64 stepping past it to the color
-/// with the same load.
+/// what their fourth argument points to, or else their third.
 pub fn name_color(ix: &Index<'_>, header: &MessageHeader) -> Found<NameColor> {
+    [3, 2]
+        .into_iter()
+        .map(|arg| (arg, color_producers(ix, header, arg)))
+        .find(|(_, producers)| !producers.is_empty())
+        .map(|(arg, producers)| NameColor { producers, arg })
+        .ok_or_else(|| "no header name producer reads a color tag".into())
+}
+
+/// The header name producers taking the color as argument `arg`.
+fn color_producers(ix: &Index<'_>, header: &MessageHeader, arg: usize) -> Vec<usize> {
     let mut producers = header
         .sites
         .iter()
@@ -637,7 +649,7 @@ pub fn name_color(ix: &Index<'_>, header: &MessageHeader) -> Found<NameColor> {
         .collect::<Vec<_>>();
     producers.sort_unstable();
     producers.dedup();
-    producers.retain(|&producer| reads_color_tag(ix, producer));
+    producers.retain(|&producer| reads_color_tag(ix, producer, arg));
     if producers.is_empty() {
         // Canary 2.0.101584 passes the producer's node through several builder methods (an id,
         // a hover closure) before adding it, so the site's feeder is the last of those: the
@@ -661,20 +673,18 @@ pub fn name_color(ix: &Index<'_>, header: &MessageHeader) -> Found<NameColor> {
                     && callers
                         .iter()
                         .all(|caller| builders.contains(&caller.start))
-            }) && reads_color_tag(ix, callee)
+            }) && reads_color_tag(ix, callee, arg)
         });
     }
-    if producers.is_empty() {
-        return Err("no header name producer reads a color tag".into());
-    }
-    Ok(NameColor { producers })
+    producers
 }
 
-/// Whether `producer` reads the tag at the start of what its fourth argument points to, arm64
-/// stepping past it to the color with the same load.
-fn reads_color_tag(ix: &Index<'_>, producer: usize) -> bool {
+/// Whether `producer` reads the tag at the start of what its argument `arg` points to, arm64
+/// stepping past it to the color with the same load. The third argument was no pointer to a color
+/// for long, so there the color's own address must be taken too.
+fn reads_color_tag(ix: &Index<'_>, producer: usize, arg: usize) -> bool {
     const REACH: usize = 0x100;
-    let Some(color) = ix.isa.arg(3) else {
+    let Some(color) = ix.isa.arg(arg) else {
         return false;
     };
     let Ok(func) = ix.func(producer) else {
@@ -682,11 +692,18 @@ fn reads_color_tag(ix: &Index<'_>, producer: usize) -> bool {
     };
     let flat = func.flat_steps();
     let mut tagged = false;
+    let mut stepped = arg == 3;
     flow::follow(
         ix.isa,
         &flat[..flat.len().min(REACH)],
         color,
         |step, holds| {
+            if let Op::Offset {
+                base, offset: 4, ..
+            } = step.op
+            {
+                stepped |= holds(base);
+            }
             if let Op::CmpMem {
                 base,
                 offset: 0,
@@ -710,10 +727,11 @@ fn reads_color_tag(ix: &Index<'_>, producer: usize) -> bool {
             }) = step.native
             {
                 tagged |= holds(rn);
+                stepped |= holds(rn);
             }
         },
     );
-    tagged
+    tagged && stepped
 }
 
 /// The functions holding the header name calls.

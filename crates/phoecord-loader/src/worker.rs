@@ -6984,6 +6984,7 @@ fn header_nodes_hook(
         } else {
             Vec::new()
         },
+        color_arg: nodes.name_color_arg,
     };
     let decorate: header_nodes::Decorate =
         Box::new(move |message| row_ui::header_decor(&plugins, message));

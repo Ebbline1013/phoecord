@@ -11,7 +11,7 @@
 //!
 //! So this is the way (the locators are `phoecord_sigs::locate::header`; third-party code, EUPL-1.2: see LICENSES/):
 //!
-//! - the name's colour: the name producer takes it as its fourth argument, an `Option<Hsla>` by
+//! - the name's colour: the name producer takes it as its fourth or third argument, an `Option<Hsla>` by
 //!   pointer ([`NameColor`]); a detour on the producer passes a pointer to IrcColors' colour
 //!   instead, for the message the row is rendering;
 //! - what goes after the name: each display mode's header adds the name to its line with one
@@ -702,18 +702,20 @@ mod install {
         pub text: Option<[usize; 3]>,
         /// The name producers taking the colour.
         pub producers: Vec<usize>,
+        /// Which argument of theirs the colour is, from 0: 3, or 2 since Canary 2.0.102263.
+        pub color_arg: usize,
     }
 
     /// The most name calls and producers hooked.
     const SITES: usize = 3;
 
-    /// The producer up to its colour, then the rest of its registers and the stack words its
-    /// callers pass, all forwarded untouched: four registers and ten stack words on Windows x64.
+    /// The producer's registers and the stack words its callers pass, all forwarded untouched but
+    /// the colour: four registers and ten stack words on Windows x64.
     type ProducerFn = unsafe extern "C" fn(
         usize,
         usize,
         usize,
-        *const NameColor,
+        usize,
         usize,
         usize,
         usize,
@@ -736,6 +738,8 @@ mod install {
 
     static STATE: OnceLock<State> = OnceLock::new();
     static PRODUCERS: [AtomicUsize; SITES] = [const { AtomicUsize::new(0) }; SITES];
+    /// [`Found::color_arg`].
+    static COLOR_ARG: AtomicUsize = AtomicUsize::new(3);
     static LOGGED: AtomicU32 = AtomicU32::new(0);
     const LOG_APPENDED: u32 = 1;
     const LOG_TINTED: u32 = 2;
@@ -755,7 +759,7 @@ mod install {
     /// # Safety
     /// Every address must be from `phoecord_sigs::table::views::header_nodes` on this image: the
     /// `call rel32`s of `child_node`, the client's node functions with the signatures above, and
-    /// the name producers whose fourth argument is the name's colour by pointer.
+    /// the name producers taking the name's colour by pointer as argument `color_arg`.
     pub unsafe fn prepare(
         set: &mut HookSet,
         found: &Found,
@@ -787,6 +791,13 @@ mod install {
         if STATE.set(state).is_err() {
             return Err(HookError::Detour("header nodes already prepared".into()));
         }
+        if !matches!(found.color_arg, 2 | 3) {
+            return Err(HookError::Detour(format!(
+                "the name's colour is argument {}, which the hook does not swap",
+                found.color_arg
+            )));
+        }
+        COLOR_ARG.store(found.color_arg, Ordering::Release);
         // The producers first: a call pointed elsewhere cannot be taken back here.
         let detours: [usize; SITES] = [
             producer_detour::<0> as *const () as usize,
@@ -871,7 +882,7 @@ mod install {
         a0: usize,
         a1: usize,
         a2: usize,
-        color: *const NameColor,
+        a3: usize,
         a4: usize,
         a5: usize,
         s0: usize,
@@ -888,14 +899,16 @@ mod install {
             unsafe { std::mem::transmute(PRODUCERS[P].load(Ordering::Acquire)) };
         let Some(state) = STATE.get() else {
             // SAFETY: the producer's own arguments, unchanged.
-            return unsafe { original(a0, a1, a2, color, a4, a5, s0, s1, s2, s3, s4, s5, s6, s7) };
+            return unsafe { original(a0, a1, a2, a3, a4, a5, s0, s1, s2, s3, s4, s5, s6, s7) };
         };
+        let third = COLOR_ARG.load(Ordering::Acquire) == 2;
+        let color = if third { a2 } else { a3 } as *const NameColor;
         // Lives until the producer returns: it reads the colour during the call.
         let mut slot = NameColor {
             tag: 0,
             hsla: [0.0; 4],
         };
-        // SAFETY: the producer reads the same tag byte first (`cmp byte [arg3], 0`): the
+        // SAFETY: the producer reads the same tag byte first (`cmp byte [color], 0`): the
         // client's `Option<Hsla>` for the name, live for the call.
         let client_colored = !color.is_null() && unsafe { color.cast::<u8>().read() } != 0;
         let (given, named) = state.breaker.guard(
@@ -945,7 +958,12 @@ mod install {
         }
         // SAFETY: the producer's own arguments, the colour swapped for one of the same layout
         // that outlives the call.
-        unsafe { original(a0, a1, a2, given, a4, a5, s0, s1, s2, s3, s4, s5, s6, s7) }
+        let (a2, a3) = if third {
+            (given as usize, a3)
+        } else {
+            (a2, given as usize)
+        };
+        unsafe { original(a0, a1, a2, a3, a4, a5, s0, s1, s2, s3, s4, s5, s6, s7) }
     }
 }
 

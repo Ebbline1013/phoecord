@@ -691,9 +691,17 @@ pub struct HeaderNodes {
     /// `node_new`, `text_color` and `push_text`; `None` where [`locate::header::node_text`]
     /// missed (only the name's colour is then changed).
     pub text: Option<HeaderText>,
-    /// The producers whose fourth argument is the name's colour, an `Option<Hsla>` passed by
-    /// pointer; empty where [`locate::header::name_color`] missed.
+    /// The producers taking the name's colour, an `Option<Hsla>` passed by pointer; empty where
+    /// [`locate::header::name_color`] missed.
     pub name_color: Vec<usize>,
+    /// Which argument of theirs the colour is, from 0: 3, or 2 since Canary 2.0.102263.
+    #[serde(default = "fourth")]
+    pub name_color_arg: usize,
+}
+
+/// [`HeaderNodes::name_color_arg`] up to Canary 2.0.102253.
+const fn fourth() -> usize {
+    3
 }
 
 /// [`locate::header::NodeText`] as RVAs.
@@ -718,9 +726,10 @@ pub fn header_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Heade
             text_color: rva(text.color),
             push_text: rva(text.push),
         });
-    let name_color: Vec<usize> = locate::header::name_color(ix, &header)
-        .map(|found| found.producers.into_iter().map(rva).collect())
-        .unwrap_or_default();
+    let (name_color, name_color_arg) = locate::header::name_color(ix, &header).map_or_else(
+        |_| (Vec::new(), fourth()),
+        |found| (found.producers.into_iter().map(rva).collect(), found.arg),
+    );
     if text.is_none() && name_color.is_empty() {
         return Err(
             "neither the header's text functions nor its name colour were found".to_owned(),
@@ -735,6 +744,7 @@ pub fn header_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Heade
         child_node: rva(header.child_node),
         text,
         name_color,
+        name_color_arg,
     })
 }
 
