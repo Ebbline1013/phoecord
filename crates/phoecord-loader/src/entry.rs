@@ -569,6 +569,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         crate::hooks::element_ids::start(log, base, image_len() as usize, v.file_version.clone());
         crate::hooks::element_rules::start(log, base, image_len() as usize);
+        crate::hooks::plugin_parts::start(log);
         crate::hooks::icon_pack::start(log, base);
         #[cfg(target_arch = "x86_64")]
         {
