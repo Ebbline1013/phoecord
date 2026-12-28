@@ -150,6 +150,13 @@ pause_unfocused = true   # stand still while another program is in use
   code of a theme's own (a bad shader can hang the graphics driver for the whole computer), and
   Linux and macOS, where a still first frame or `image` shows as before.
 
+**From the theme editor.** "Save to PhoeCord" in the PhoeCord window copies an animated picture
+next to the theme as it is (`<name>.bg.gif`, `.bg.webp` or `.bg.png`), so it keeps moving. Blur and
+brightness are baked into still pictures only: `[background]` has no key for them, and the editor
+says so under the picture. An animation over 32 MB or 4K is saved as its baked first frame.
+"Open in editor" on such a theme takes its animated picture back into the editor. The CSS export
+keeps the chosen file as before.
+
 ## Element rules
 
 `[elements]` styles the client's own panels with CSS rules over Phoenix's element IDs: rounded
