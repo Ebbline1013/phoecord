@@ -35,6 +35,9 @@
         ];
         nativeBuildInputs = [ pkgs.pkg-config ];
         buildInputs = [ pkgs.alsa-lib ];
+        # nixpkgs asks zstd-sys for the system's library; the releases build its own copy in, and
+        # the loader is preloaded into Discord, so this does too.
+        preBuild = "unset ZSTD_SYS_USE_PKG_CONFIG";
         # The tests run in ci.yml.
         doCheck = false;
         # Where `phoecord` looks for the loader from bin/ (`loader::PACKAGED_SO_DIR`).
