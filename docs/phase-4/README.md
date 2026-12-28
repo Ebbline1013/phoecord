@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord did not have, as I picked them
 
 ## Status
 
-**I closed it on 25.12.2026** with release 1.6.0; the badges (4.5.3) came in 1.6.1. **33 tasks: 31 closed, 1 not needed (4.2.6), 1 open: 4.5.8 (meeeooooowwwwwww).** Owner of every task of stages 4.1 to 4.4: Nanda.
+**I closed it on 25.12.2026** with release 1.6.0; the badges (4.5.3) came in 1.6.1. **34 tasks: 32 closed, 1 not needed (4.2.6), 1 open: 4.5.8 (meeeooooowwwwwww).** Owner of every task of stages 4.1 to 4.4: Nanda.
 
 ## Decisions
 
