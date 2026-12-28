@@ -715,7 +715,14 @@ mod tests {
             let was = engine.cfg().is_enabled(id);
             assert_eq!(
                 was,
-                ["no_track", MESSAGE_LOGGER, BADGES].contains(&id.as_str()),
+                [
+                    "no_track",
+                    MESSAGE_LOGGER,
+                    BADGES,
+                    "fix_codeblock_gap",
+                    "valid_reply"
+                ]
+                .contains(&id.as_str()),
                 "{id}"
             );
             let said = run(&engine, "toggle", id);
