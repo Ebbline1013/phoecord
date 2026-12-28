@@ -481,7 +481,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "iphone",
           q: "Is there PhoeCord for iPhone?",
-          a: "Only as an experiment, since 1.6.7. The app on the iPhone is not changed: its traffic goes through PhoeCord on your computer in the same Wi-Fi. You start it with `phoecord dev phone` in a terminal and follow its steps, which include installing PhoeCord's certificate on the phone. The computer has to stay on. Only plugins that work over the network run, 22 were seen working in Discord's old client. Phoenix on an iPhone was not tried.",
+          a: "Only as an experiment, since 1.6.7. The app on the iPhone is not changed: its traffic goes through PhoeCord on your computer in the same Wi-Fi. You start it with `phoecord dev phone` in a terminal and follow its steps, which include installing PhoeCord's certificate on the phone. The computer has to stay on. Only plugins that work over the network run, 23 were seen working in Discord's old client. Phoenix on an iPhone was not tried.",
         },
         {
           id: "phone-apk",
@@ -960,7 +960,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "iphone",
           q: "Есть ли PhoeCord для iPhone?",
-          a: "Только как эксперимент, с версии 1.6.7. Приложение на iPhone не меняется: его трафик идёт через PhoeCord на вашем компьютере в той же сети Wi-Fi. Запустите в терминале `phoecord dev phone` и пройдите шаги, которые он покажет, среди них установка сертификата PhoeCord на телефон. Компьютер должен быть включён. Работают только сетевые плагины, 22 проверены в старом клиенте Discord. Phoenix на iPhone не пробовали.",
+          a: "Только как эксперимент, с версии 1.6.7. Приложение на iPhone не меняется: его трафик идёт через PhoeCord на вашем компьютере в той же сети Wi-Fi. Запустите в терминале `phoecord dev phone` и пройдите шаги, которые он покажет, среди них установка сертификата PhoeCord на телефон. Компьютер должен быть включён. Работают только сетевые плагины, 23 проверены в старом клиенте Discord. Phoenix на iPhone не пробовали.",
         },
         {
           id: "phone-apk",
@@ -1439,7 +1439,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "iphone",
           q: "iPhone için PhoeCord var mı?",
-          a: "Yalnızca deney olarak, 1.6.7'den beri. iPhone'daki uygulama değiştirilmez: trafiği aynı Wi-Fi ağındaki bilgisayarında çalışan PhoeCord'dan geçer. Terminalde `phoecord dev phone` komutunu çalıştır ve gösterdiği adımları izle; bunlardan biri PhoeCord sertifikasını telefona kurmaktır. Bilgisayar açık kalmalıdır. Yalnızca ağ üzerinden çalışan eklentiler çalışır, 22 tanesi Discord'un eski istemcisinde denendi. iPhone'da Phoenix denenmedi.",
+          a: "Yalnızca deney olarak, 1.6.7'den beri. iPhone'daki uygulama değiştirilmez: trafiği aynı Wi-Fi ağındaki bilgisayarında çalışan PhoeCord'dan geçer. Terminalde `phoecord dev phone` komutunu çalıştır ve gösterdiği adımları izle; bunlardan biri PhoeCord sertifikasını telefona kurmaktır. Bilgisayar açık kalmalıdır. Yalnızca ağ üzerinden çalışan eklentiler çalışır, 23 tanesi Discord'un eski istemcisinde denendi. iPhone'da Phoenix denenmedi.",
         },
         {
           id: "phone-apk",
