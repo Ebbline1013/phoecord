@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Your own menu in the member list no longer flickers: it has no Message and no Add Note, so a redraw was not told as a user menu and PhoeCord's entries came and went. Reported by UnLedMann. Not checked live.
+
 ## [1.6.14] - 2026-12-28
 
 ### Fixed
