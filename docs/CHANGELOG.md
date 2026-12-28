@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Your own menu in the member list no longer flickers: it has no Message and no Add Note, so a redraw was not told as a user menu and PhoeCord's entries came and went. Reported by UnLedMann. Not checked live.
+- Canary 2.0.102262 and 2.0.102263: PhoeCord's own pages in Discord's settings, its windows over Discord, PinDMs' categories, pictures in profile badges and IrcColors in message headers work with these builds again (#1604, #1605, #1606). StreamHD stays off there. Checked in the files of the builds, not live.
 
 ## [1.6.14] - 2026-12-28
 
