@@ -24,7 +24,11 @@ use std::{
     sync::{Arc, Mutex, OnceLock, PoisonError},
 };
 
-use crate::{arm64::Insn, image::Image, sorted};
+use crate::{
+    arm64::Insn,
+    image::{Format, Image},
+    sorted,
+};
 
 pub use crate::index::op::{Isa, Native, Op, Reg, Step, Value};
 use crate::{Found, one, registry::GatewayRegistry};
@@ -108,6 +112,13 @@ pub struct Index<'img> {
     strs: OnceLock<Cow<'static, [StrSlot]>>,
     registry: OnceLock<Found<GatewayRegistry>>,
     memos: Memos,
+}
+
+/// Whether `step` only forms a page's address in a Mach-O image. The `add` or load after it names
+/// what is on the page, also at its very start, so the page alone is no address the code loads:
+/// taken for one, it made every function using that page a loader of whatever begins it.
+fn bare_page(format: Format, step: &Step) -> bool {
+    format == Format::MachO && matches!(step.native, Native::Arm64(Insn::Adrp { .. }))
 }
 
 impl<'img> Index<'img> {
@@ -421,6 +432,9 @@ impl<'img> Index<'img> {
                     &mut steps,
                 );
                 for &step in &steps {
+                    if bare_page(self.image.format, &step) {
+                        continue;
+                    }
                     match step.op {
                         Op::Call(target) => calls.extend(pack(step.at, target)),
                         Op::Jump(target) if !(start..end).contains(&target) => {
@@ -1387,6 +1401,11 @@ pub(crate) mod test_image {
         starts: &[usize],
         read: impl Fn(&Index<'_>) -> T,
     ) -> T {
+        read(&Index::new(&arm64_image(words, starts), Isa::Aarch64))
+    }
+
+    /// The Mach-O image [`arm64_functions`] indexes.
+    pub fn arm64_image(words: &[u32], starts: &[usize]) -> Image<'static> {
         let mut code = words
             .iter()
             .flat_map(|word| word.to_le_bytes())
@@ -1407,7 +1426,53 @@ pub(crate) mod test_image {
         let len = code.len() - table;
         let mut image = image(Format::MachO, code);
         image.function_starts = Some(FunctionStarts::new(BASE + table, len, BASE - 1));
-        read(&Index::new(&image, Isa::Aarch64))
+        image
+    }
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::{
+        Op,
+        test_image::{BASE, arm64},
+    };
+
+    #[test]
+    fn a_page_alone_is_no_address_the_code_loads() {
+        // adrp x0, page; ldr x1, [x0, #8]; ret
+        let field = arm64(&[0x9000_0000, 0xF940_0401, 0xD65F_03C0], |ix| {
+            (ix.loads_of(BASE..BASE + 1), ix.loads_of(BASE + 8..BASE + 9))
+        });
+        assert_eq!(field, (vec![], vec![(BASE + 4, BASE + 8)]));
+        // adrp x0, page; add x0, x0, #0; ret: what begins the page.
+        let start = arm64(&[0x9000_0000, 0x9100_0000, 0xD65F_03C0], |ix| {
+            ix.loads_of(BASE..BASE + 1)
+        });
+        assert_eq!(start, [(BASE + 4, BASE)]);
+    }
+
+    #[test]
+    fn a_register_written_again_no_longer_holds_its_page() {
+        // adrp x0, page; add x0, x0, #0xc48; add x0, x0, #0x10; ret
+        let words = [0x9000_0000, 0x9131_2000, 0x9100_4000, 0xD65F_03C0];
+        let ops = arm64(&words, |ix| {
+            let steps = ix.func(BASE).unwrap().steps();
+            [steps[1].op, steps[2].op]
+        });
+        assert_eq!(
+            ops,
+            [
+                Op::Addr {
+                    reg: 0,
+                    target: BASE + 0xC48
+                },
+                Op::Offset {
+                    reg: 0,
+                    base: 0,
+                    offset: 0x10
+                },
+            ]
+        );
     }
 }
 
