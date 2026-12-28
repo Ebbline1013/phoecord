@@ -1328,6 +1328,53 @@ pub(crate) mod test_image {
         }
     }
 
+    /// Where [`x86_functions`] puts its data.
+    #[cfg(desktop_locators)]
+    pub const DATA: usize = BASE + 0x1000;
+
+    /// `call to` for the instruction at `at`.
+    #[cfg(desktop_locators)]
+    pub fn call(at: usize, to: usize) -> Vec<u8> {
+        rip(&[0xe8], at, to)
+    }
+
+    /// The instruction at `at` that `opcode` starts and the distance to `to` ends.
+    #[cfg(desktop_locators)]
+    pub fn rip(opcode: &[u8], at: usize, to: usize) -> Vec<u8> {
+        let next = at + opcode.len() + 4;
+        let by = i32::try_from(to.wrapping_sub(next).cast_signed()).unwrap();
+        [opcode, &by.to_le_bytes()].concat()
+    }
+
+    /// `read` over a Linux x86-64 image of `functions`, each at its offset from [`BASE`], with
+    /// `data` at [`DATA`].
+    #[cfg(desktop_locators)]
+    pub fn x86_functions<T>(
+        functions: &[(usize, Vec<u8>)],
+        data: &[u8],
+        read: impl Fn(&Index<'_>) -> T,
+    ) -> T {
+        const EH: usize = DATA + 0x1000;
+        let mut code = vec![0xcc; DATA - BASE];
+        let mut ranges = Vec::new();
+        for (at, bytes) in functions {
+            code[*at..at + bytes.len()].copy_from_slice(bytes);
+            ranges.push((BASE + at, BASE + at + bytes.len(), None));
+        }
+        let segment = |addr, bytes| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable: false,
+            writable: false,
+        };
+        let mut image = image(Format::Elf, code);
+        image.segments.push(segment(DATA, data.to_vec()));
+        let frames = crate::image::test_eh_frame(EH, &ranges);
+        image.segments.push(segment(EH, frames));
+        image.eh_frame_hdr = Some(EH);
+        read(&Index::new(&image, Isa::X86_64 { win64: false }))
+    }
+
     /// `read` over one arm64 function of `words` with the index it is in.
     pub fn arm64<T>(words: &[u32], read: impl Fn(&Index<'_>) -> T) -> T {
         arm64_functions(words, &[0], read)
