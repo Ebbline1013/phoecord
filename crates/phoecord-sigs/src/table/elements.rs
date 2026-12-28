@@ -410,24 +410,9 @@ pub fn image_builders(ix: &Index<'_>, layout: &GpuiLayout) -> Found<ImageBuilder
 /// its own (`Rc::make_mut`), then one byte is written there; how the picture fits its box is set by
 /// a twin the header calls on other sources, so the first after `source` is taken.
 fn image_play(ix: &Index<'_>, source: usize) -> Found<usize> {
-    const LARGEST: usize = 0x40;
     if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
         return Err("read on x86-64 only".to_owned());
     }
-    let ret = ix.isa.ret();
-    let sets_a_byte = |callee: usize| {
-        ix.func(callee).is_ok_and(|func| {
-            let steps = func.steps();
-            let Some(call) = steps.iter().position(|s| matches!(s.op, Op::Call(_))) else {
-                return false;
-            };
-            func.size() <= LARGEST
-                && func.calls().len() == 1
-                && steps[call..].iter().any(|s| {
-                    matches!(s.op, Op::Store { value: Value::Reg(_), base, size: 1, .. } if base == ret)
-                })
-        })
-    };
     let calls = ix
         .literal(locate::animate::HEADER_BANNER)
         .one("the profile header")?
@@ -436,11 +421,48 @@ fn image_play(ix: &Index<'_>, source: usize) -> Found<usize> {
         .iter()
         .enumerate()
         .filter(|&(_, &callee)| callee == source)
-        .filter_map(|(at, _)| calls[at..].iter().copied().find(|&c| sets_a_byte(c)))
+        .filter_map(|(at, _)| calls[at..].iter().copied().find(|&c| sets_a_byte(ix, c)))
         .collect::<Vec<_>>();
     found.sort_unstable();
     found.dedup();
     one("the picture's play setter", &found)
+}
+
+/// Whether `callee` is a small function whose one call hands it what it then stores a byte in.
+fn sets_a_byte(ix: &Index<'_>, callee: usize) -> bool {
+    const LARGEST: usize = 0x40;
+    let ret = ix.isa.ret();
+    ix.func(callee).is_ok_and(|func| {
+        let steps = func.steps();
+        let Some(call) = steps.iter().position(|s| matches!(s.op, Op::Call(_))) else {
+            return false;
+        };
+        // Linux keeps the cleanup after a panic behind the return, Windows elsewhere.
+        let last = steps.iter().rfind(|s| s.op == Op::Ret);
+        last.is_some_and(|last| last.at + usize::from(last.len) - callee <= LARGEST)
+            && func.calls().len() == 1
+            && steps[call..].iter().any(|s| {
+                matches!(s.op, Op::Store { value: Value::Reg(_), base, size: 1, .. } if base == ret)
+            })
+    })
+}
+
+/// The byte `wanted` was last loaded from in `steps`, `(base, offset)`, through the registers it
+/// was moved from: Linux adds 1 to it in another register and widens that into the argument.
+fn byte_behind(mut wanted: Reg, steps: &[Step]) -> Option<(Reg, isize)> {
+    for step in steps.iter().rev() {
+        match step.op {
+            Op::Load {
+                reg,
+                base,
+                offset,
+                size: 1,
+            } if reg == wanted => return Some((base, offset)),
+            Op::Move { dst, src } if dst == wanted => wanted = src,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The client's picture component, which draws a picture from its URL (a profile's badges).
@@ -467,17 +489,7 @@ pub fn media_picture(ix: &Index<'_>) -> Found<MediaPicture> {
         let scheme = steps.iter().position(
             |s| matches!(s.op, Op::Addr { target, .. } if ix.image.read(target, 3) == Some(b"://")),
         )?;
-        let load = |wanted: Reg, steps: &[Step]| {
-            steps.iter().rev().find_map(|s| match s.op {
-                Op::Load {
-                    reg,
-                    base,
-                    offset,
-                    size: 1,
-                } if reg == wanted => Some((base, offset)),
-                _ => None,
-            })
-        };
+        let load = byte_behind;
         // Loaded and compared, or compared where it is (Canary 2.0.102223), with 1 or, since
         // Canary 2.0.102263, with 0; there it is read so before some of the calls only.
         let (component, animated) = steps
@@ -2104,6 +2116,45 @@ mod tests {
     use super::*;
     use crate::file::BinaryFile;
     use crate::index::test_image::{BASE, DATA, call, rip, x86_functions};
+
+    #[test]
+    fn a_setter_is_as_large_as_what_it_returns_from() {
+        const MADE: usize = BASE + 0x200;
+        let sets = |before: usize, behind: usize| {
+            let mut code = vec![0x90; before];
+            code.extend(call(BASE + before, MADE));
+            code.extend([0x88, 0x98, 0x84, 0, 0, 0, 0xc3]); // mov [rax+84h], bl; ret
+            code.extend(vec![0x90; behind]);
+            x86_functions(&[(0, code), (0x200, vec![0xc3])], &[], |ix| {
+                sets_a_byte(ix, BASE)
+            })
+        };
+        assert!(sets(0, 0));
+        // The cleanup Linux keeps behind the return.
+        assert!(sets(0x18, 0x26));
+        assert!(!sets(0x40, 0));
+    }
+
+    #[test]
+    fn a_byte_is_followed_through_the_register_it_was_changed_in() {
+        const RSI: Reg = 6;
+        let code = |from: u8| {
+            vec![
+                0x41, 0x0f, 0xb6, 0x8e, 0xa1, 0, 0, 0, // movzx ecx, byte [r14+0A1h]
+                0xfe, 0xc1, // inc cl
+                0x0f, 0xb6, from, // movzx esi, cl
+                0xc3,
+            ]
+        };
+        let read = |from| {
+            x86_functions(&[(0, code(from))], &[], |ix| {
+                byte_behind(RSI, &ix.func(BASE).unwrap().steps())
+            })
+        };
+        assert_eq!(read(0xf1), Some((14, 0xa1)));
+        // movzx esi, dl
+        assert_eq!(read(0xf2), None);
+    }
 
     /// A `cx.new` compiled twice reads its entity's `TypeId` at two addresses; two that read
     /// different ones make different entities.
