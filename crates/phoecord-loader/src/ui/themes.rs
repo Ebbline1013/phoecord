@@ -560,7 +560,10 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     ),
     (
         "discord-plus",
-        &["d5c8e72716694ed563ddef097df59550e66ba75fd78908dcc1ad942f90929ec0"],
+        &[
+            "d5c8e72716694ed563ddef097df59550e66ba75fd78908dcc1ad942f90929ec0",
+            "b4cc5f799172a022eda86389c39890edce00ca7f66441e1290404209d7652eaf",
+        ],
     ),
     (
         "not-another-anime-theme",

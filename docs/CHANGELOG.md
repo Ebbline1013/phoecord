@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - macOS Canary 2.0.102262 and 2.0.102263: PhoeCord's own pages in Discord's settings are found again (#1606, #1610). Checked in the files of the builds, not run on a Mac.
+- **Discord+** looks finished where its picture does not load (Imgur is blocked in some countries, #1603): the panels now lie on a dark plum of the theme's own. A theme can set such a colour itself, `color` in `[background]`. A copy of Discord+ you edited is left as it is.
 
 ## [1.6.15] - 2026-12-28
 
