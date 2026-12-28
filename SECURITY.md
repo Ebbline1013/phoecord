@@ -80,7 +80,7 @@ One plugin keeps a sign-in of its own: if you sign in to Decor in its window, De
 
 ## Third-party plugins
 
-WASM plugins run in a sandbox with no access to files, network or the process, only through the host API, and only with the `rights` their `plugin.toml` lists (none by default). A plugin sees only the events its manifest subscribes to, and in them never the token, a password or another sign-in secret: a stand-in is in its place, and Discord still gets the real one. Each event has a time limit (50 ms soft with strikes, 1 s hard) and a 32 MiB memory limit. Native plugins are code with full rights: install them only from sources you trust.
+WASM plugins run in a sandbox with no access to files, network or the process, only through the host API, and only with the `rights` their `plugin.toml` lists (none by default). A plugin sees only the events its manifest subscribes to, and in them never the token, a password or another sign-in secret: a stand-in is in its place, and Discord still gets the real one. Each event has a time limit (50 ms soft with strikes, 1 s hard) and a 32 MiB memory limit. Native plugins are only the built-in ones, which are code with full rights: PhoeCord loads no other native code as a plugin.
 
 ## Plugin lists
 
