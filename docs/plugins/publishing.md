@@ -134,7 +134,7 @@ Every install shows what the plugin sees and can do and asks first ([Rights](rig
 
 ### Getting into the catalog
 
-The catalog is [phoecord/phoecord-plugins](https://github.com/phoecord/phoecord-plugins): one list for everybody, built into PhoeCord. How to add your plugin, step by step: [phoecord.dev/guides/share-a-plugin](https://phoecord.dev/guides/share-a-plugin). The rules and the check are in the README of that repository.
+The catalog is [phoecord/phoecord-plugins](https://github.com/phoecord/phoecord-plugins): one list for everybody, built into PhoeCord. It holds the source of every plugin in `plugins/<id>/`, and GitHub Actions builds from it the file people install, so you don't publish a zip for it: commit the lock file (`Cargo.lock` or `package-lock.json`), a `README.md` and a `LICENSE`. How to add your plugin, step by step: [phoecord.dev/guides/share-a-plugin](https://phoecord.dev/guides/share-a-plugin). The rules and the check are in the README of that repository.
 
 ### A source of your own
 
