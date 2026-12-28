@@ -23,8 +23,12 @@ const EVERY: Duration = Duration::from_secs(2);
 /// Discord's containers of `part`, as element rules' selectors.
 fn selectors(part: HidePart) -> &'static str {
     match part {
-        // The wrapper's ID is what the button row's render loads; `#gift` is the button's own.
-        HidePart::Gift => "#composer-scroller #gift, #composer-scroller #gift-button.wrap",
+        // On 2.0.102170 the button has no ID of its own: it is the container of the component
+        // `GiftIcon`, alone or inside PhoeCord's row of buttons. The IDs are other builds'.
+        HidePart::Gift => {
+            "#composer-scroller GiftIcon > div, #composer-scroller #gift, \
+             #composer-scroller #gift-button.wrap"
+        }
         HidePart::Gif => "#composer-scroller #gif",
         HidePart::Stickers => "#composer-scroller #sticker",
         HidePart::Emoji => "#composer-scroller #emoji",
@@ -117,8 +121,9 @@ fn run() {
         element_rules::set_own(element_rules::Owner::PluginParts, own, &log);
         refresh::want_frame();
         log.log(&match parts.as_slice() {
-            [] => "plugin parts: nothing hidden".to_string(),
-            parts => format!("plugin parts: hidden {}", listed(parts)),
+            [] => "plugin parts: no rules, nothing is asked to be hidden".to_string(),
+            // Whether a rule meets anything shows only as Discord draws.
+            parts => format!("plugin parts: rules in to hide {}", listed(parts)),
         });
         now = parts;
     }
@@ -135,7 +140,7 @@ mod tests {
     fn hides(css: &Elements, path: &str) -> bool {
         let path: Vec<Level> = path
             .split(" > ")
-            .map(|name| match name.split(':').next() {
+            .map(|name| match name.split(":nth").next() {
                 Some("div") | None => Level::EMPTY,
                 Some(name) => Level {
                     name: name.as_bytes(),
@@ -177,6 +182,38 @@ mod tests {
             "composer-scroller > div > gift-button.wrap"
         ));
         assert_eq!(css(&[]), None);
+    }
+
+    /// Paths recorded live on Windows Stable 2.0.102170, with PhoeCord's own buttons and without.
+    #[test]
+    fn the_gift_rule_meets_discords_button_and_none_of_ours() {
+        const ROW: &str = "composer-scroller > div:nth-child(1) > div:nth-child(3)";
+        const GIFT: &str = "discord_desktop_features_ui::gift_icon::GiftIcon > {}-{}";
+        let rules = parsed(&[HidePart::Gift]);
+        let ours = format!("{ROW} > phoecord-chat-bar-buttons");
+        assert!(hides(&rules, &format!("{ROW} > {GIFT}")));
+        assert!(hides(
+            &rules,
+            &format!("{ours} > div:nth-child(2) > {GIFT}")
+        ));
+        for kept in [
+            ROW.to_string(),
+            ours.clone(),
+            format!("{ours} > div:nth-child(2)"),
+            format!(
+                "{ours} > div:nth-child(1) > div:nth-child(2) > div > \
+                 chat-bar-silent_message_toggle-toggle"
+            ),
+            format!("{ROW} > {GIFT} > mana_foundation::leaf::Leaf"),
+        ] {
+            assert!(!hides(&rules, &kept), "{kept}");
+        }
+        for part in HidePart::ALL.into_iter().filter(|p| *p != HidePart::Gift) {
+            assert!(
+                !hides(&parsed(&[part]), &format!("{ROW} > {GIFT}")),
+                "{part:?}"
+            );
+        }
     }
 
     /// Against paths recorded on 2.0.101989. The gift button is in none of them.

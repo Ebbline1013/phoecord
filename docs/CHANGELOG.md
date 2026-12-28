@@ -16,6 +16,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- CollapsibleUI (Windows): hiding the message box's buttons takes the gift button too. On Discord 2.0.102170 it has no ID and stayed, unless PhoeCord had buttons of its own there.
 - Linux: the PhoeCord window can install an update of the `.rpm` again where rpm refuses packages without an OpenPGP signature (rpm 6's default). PhoeCord checks the file with its own signature first, as before.
 - JumpToTop (Windows, Linux) and PreviewMessage's window (Linux): the button by the chat input is for the channel on screen. A channel you had opened before is shown again without a request, and the message only you see then went to the channel loaded last.
 - Discord Canary 2.0.102250 (Windows, Linux): Discord's icon and picture builders are found again, and with them the server folder grid, the element styles, a theme's own icons and rules, and so is the GIF picker, for its provider buttons and BetterGifPicker. Checked in the files of the builds only, not in a running client (#1563, #1564).
