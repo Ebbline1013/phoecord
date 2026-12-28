@@ -30,12 +30,14 @@
 //! offset that shows the DM just selected. It takes every DM for one height, so PinDMs adds its
 //! header lines above that DM. Canary 2.0.102242 adds a sixth argument, a byte: whether the
 //! column has a block above the DMs that takes room only once it is scrolled far enough. The
-//! offset given and the offset answered then count that room, and the hook does too.
+//! offset given and the offset answered then count that room, and the hook does too. Linux passes
+//! the same arguments, the numbers in `xmm0`-`xmm1` and the rest in `rdi`, `rsi`, `rdx` and `cl`.
 //!
 //! `window_view_stack` is an offset, not a function: where a `Window` keeps the pointer of its
 //! stack of views being drawn (`Vec<EntityId>`, the length in the next word). Its last one while
 //! a row is drawn is the view that holds the DM list's rows, which the client draws again only
-//! when that view is dirty. All four are Windows only for now ([`crate::check`]).
+//! when that view is dirty. The loader uses all four on
+//! Windows only for now ([`crate::check`]); on Linux the row height has no function of its own.
 //!
 //! `rail_items_clone` has no structural locator yet: nothing tells the rail's item copy from the
 //! other `to_vec`s of 0x48-byte items (about 600 on 0.1.0.2498 and 2.0.x).
@@ -178,6 +180,10 @@ fn row_callees(ix: &Index<'_>) -> Vec<usize> {
     callees
 }
 
+/// Why [`dm_list_row_height`] misses on Linux, as of 2.0.102204 to 2.0.102263.
+const INLINED: &str = "no such function on Linux so far: the loop that collects the rows works \
+     their heights out itself";
+
 /// Among the functions up to [`HEIGHT_DEPTH`] calls below `sync`, the small one with one call
 /// site that reads its second argument (the section's state: a word and, right after it, a byte)
 /// and calls only the two functions the drawn rows take their heights from too: a top row's and
@@ -202,7 +208,10 @@ fn dm_list_row_height(ix: &Index<'_>, sync: &Func<'_>) -> Found<usize> {
         .into_iter()
         .filter(|&at| ix.func(at).is_ok_and(|f| height_shape(ix, &f, &drawn)))
         .collect();
-    crate::only(found, "dm list row height")
+    crate::only(found, "dm list row height").map_err(|missed| match ix.isa {
+        crate::index::Isa::X86_64 { win64: false } => format!("{missed} ({INLINED})"),
+        _ => missed,
+    })
 }
 
 /// Whether `func` has `dm_list_row_height`'s shape (see [`dm_list_row_height`]).
@@ -237,6 +246,51 @@ fn height_shape(ix: &Index<'_>, func: &Func<'_>, drawn: &[usize]) -> bool {
     reads(8).iter().any(|at| bytes.contains(&(at + 8))) && ix.call_sites(func.start).len() == 1
 }
 
+/// The one function `func` calls and how many times, if it calls no other. Linux loads it from
+/// its slot into a register first and calls that, but for a call further off.
+fn only_callee(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize)> {
+    let mut callees = func.calls();
+    let steps = func.steps();
+    let through = steps
+        .iter()
+        .filter(|s| flow::calls(s) && s.op == Op::Other)
+        .count();
+    if through > 0 {
+        // Which register each call goes through is not told, so there may be one such function.
+        let mut slots = steps
+            .iter()
+            .filter(|s| s.writes != 0 && is_mov(s))
+            .filter_map(|s| match s.op {
+                Op::Global {
+                    target,
+                    store: false,
+                } => ix.image.read_usize(target),
+                _ => None,
+            })
+            .filter(|&at| ix.image.is_code(at))
+            .collect::<Vec<_>>();
+        slots.sort_unstable();
+        slots.dedup();
+        let [callee] = slots[..] else {
+            return None;
+        };
+        callees.extend(std::iter::repeat_n(callee, through));
+    }
+    let first = *callees.first()?;
+    callees
+        .iter()
+        .all(|&c| c == first)
+        .then_some((first, callees.len()))
+}
+
+/// Whether `step` is a plain `mov`.
+const fn is_mov(step: &Step) -> bool {
+    matches!(
+        step.native,
+        crate::index::Native::X86(iced_x86::Mnemonic::Mov)
+    )
+}
+
 /// The function called once, by the sync's callee that reads the ids again (it follows the
 /// selected DM), that calls nothing but the zoom's reader, one of [`SCROLL_ZOOMS`] times; a
 /// drawn DM row reads the zoom too.
@@ -250,11 +304,10 @@ fn dm_list_scroll_to(ix: &Index<'_>, ids: usize, sync: &Func<'_>) -> Found<usize
         .flat_map(|follow| follow.calls())
         .filter(|&at| {
             ix.func(at).is_ok_and(|f| {
-                let calls = f.calls();
                 f.size() <= SCROLL_TO
-                    && SCROLL_ZOOMS.contains(&calls.len())
-                    && calls.iter().all(|c| *c == calls[0])
-                    && drawn.contains(&calls[0])
+                    && only_callee(ix, &f).is_some_and(|(zoom, times)| {
+                        SCROLL_ZOOMS.contains(&times) && drawn.contains(&zoom)
+                    })
             }) && ix.call_sites(at).len() == 1
         })
         .collect::<Vec<_>>();
@@ -639,6 +692,37 @@ mod tests {
         }
         img.eh_frame_hdr = Some(EH);
         read(&Index::new(&img, Isa::X86_64 { win64: true }));
+    }
+
+    #[test]
+    fn a_callee_loaded_into_a_register_is_told_where_it_is_the_only_one() {
+        use crate::index::test_image::{DATA, call, rip, x86_functions};
+        const ZOOM: usize = BASE + 0x100;
+        const OTHER: usize = BASE + 0x140;
+        // `slots` loads of a pointer into r12, three calls of r12, then a call of each of `then`.
+        let read = |slots: usize, then: &[usize]| {
+            let mut code = Vec::new();
+            for slot in 0..slots {
+                // mov r12, [rip + slot]
+                code.extend(rip(&[0x4c, 0x8b, 0x25], BASE + code.len(), DATA + slot * 8));
+            }
+            code.extend([0x41, 0xff, 0xd4].repeat(3)); // call r12
+            for &to in then {
+                code.extend(call(BASE + code.len(), to));
+            }
+            code.push(0xc3);
+            let functions = [(0, code), (0x100, vec![0xc3]), (0x140, vec![0xc3])];
+            let data = [ZOOM.to_le_bytes(), OTHER.to_le_bytes()].concat();
+            x86_functions(&functions, &data, |ix| {
+                only_callee(ix, &ix.func(BASE).unwrap())
+            })
+        };
+        assert_eq!(read(1, &[]), Some((ZOOM, 3)));
+        assert_eq!(read(1, &[ZOOM]), Some((ZOOM, 4)));
+        assert_eq!(read(1, &[OTHER]), None);
+        // Which of two pointers is called is not told; nor is one that comes from elsewhere.
+        assert_eq!(read(2, &[]), None);
+        assert_eq!(read(0, &[]), None);
     }
 
     #[test]
