@@ -61,6 +61,8 @@ Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable
 
 Download the installer for Windows, Linux or macOS from **[phoecord.dev/download](https://phoecord.dev/download)** or the [latest release](https://github.com/Nanda070/phoecord/releases/latest), run it, then open Discord with the **Discord Phoenix (PhoeCord)** shortcut. Installed copies update themselves.
 
+**NixOS (x86_64):** `nix run github:Nanda070/phoecord -- --help`, or add the flake to your configuration: [`docs/NIXOS.md`](docs/NIXOS.md). Built in CI, not yet tried on a real NixOS system.
+
 **Android (beta, arm64, Android 9 or later):** on the phone at **[phoecord.dev/android](https://phoecord.dev/android)**, without a computer, or from the Android page of the PhoeCord app on a PC. Beside the normal Discord it is an app of its own, called PhoeCord. Your own copy of Discord is patched on your side: there is no ready Discord APK of mine anywhere.
 
 **iPhone (experiment):** nothing to install from a store. `phoecord dev phone` in a terminal prints a link for the phone and the steps: PhoeCord's certificate and an automatic proxy for your Wi-Fi. The computer has to stay on while you use it. When you are done, remove both from the phone.
