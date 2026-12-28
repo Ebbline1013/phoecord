@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- Plugins can hide parts of Discord while they are on: the gift, GIF, sticker, emoji and apps buttons at the message box. A plugin names them (`hide = ["gift", "apps"]` in `plugin.toml`, `@hide gift, apps` in a `.js` file), the install window says which, an update that hides more asks first, and they come back without a restart when the plugin goes off (Windows, Linux, macOS on Apple Silicon; not on Android) (#1571).
+
 ### Changed
 
 - Linux: the release's `.rpm` is signed with PhoeCord's OpenPGP key, so `dnf install` accepts it where rpm asks for a signature: import `https://phoecord.dev/phoecord-rpm.asc` once. The `.deb` is as before.

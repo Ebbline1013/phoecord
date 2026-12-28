@@ -574,6 +574,13 @@ mod tests {
     }
 
     #[test]
+    fn the_example_that_hides_buttons_reads() {
+        let p = parse(include_str!("../../../examples/hide-buttons-js/plugin.js")).unwrap();
+        assert_eq!(p.manifest.hide, ["gift", "apps"]);
+        assert!(p.rights.is_empty());
+    }
+
+    #[test]
     fn wrong_headers_say_what_is_wrong() {
         for (source, why) in [
             ("export default {}", "must start with a comment"),
