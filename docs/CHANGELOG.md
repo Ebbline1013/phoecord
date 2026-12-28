@@ -8,6 +8,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - PinDMs on Windows: the header of an open category is a line of its own above the category's first DM, with the whole name, as in Vencord. It was a small label over that DM's row. Where Discord's list is not found (Linux, macOS, a build that changed) the label stays (#1526).
 
+### Fixed
+
+- Discord Canary 2.0.102250 (Windows, Linux): Discord's icon and picture builders are found again, and with them the server folder grid, the element styles, a theme's own icons and rules, and so is the GIF picker, for its provider buttons and BetterGifPicker. Checked in the files of the builds only, not in a running client. Not back yet: RadialStatus cannot hide the small circles of a profile's custom status bubble there, as Discord builds that bubble another way now (#1563, #1564).
+- PinDMs on Windows, Discord Canary 2.0.102242 and later: scrolling to a DM just selected counts the header lines above it again. Discord's function for it also counts a block above the DMs now, and so does PhoeCord. Not looked at live yet.
+
 ## [1.6.11] - 2026-12-28
 
 ### Added
