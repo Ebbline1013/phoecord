@@ -2096,6 +2096,7 @@ gui-bypass-health-works = Çalışıyor
 gui-bypass-health-blocked = Engellendi
 gui-bypass-health-unknown = Henüz kontrol edilmedi
 gui-bypass-health-voice-unknown = Bir aramaya katılınca belli olur
+gui-bypass-health-voice-again = Başka yol deneniyor, aramaya yeniden katıl
 gui-bypass-health-newer = Bilinmiyor
 gui-bypass-step = Kullanılan: { $step }
 gui-bypass-voice-step = Ses için: { $step }

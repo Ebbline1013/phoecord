@@ -2094,6 +2094,7 @@ gui-bypass-health-works = Funciona
 gui-bypass-health-blocked = Bloqueado
 gui-bypass-health-unknown = Aún sin comprobar
 gui-bypass-health-voice-unknown = Se sabrá cuando entres en una llamada
+gui-bypass-health-voice-again = Probando otra vía, vuelve a la llamada
 gui-bypass-health-newer = Desconocido
 gui-bypass-step = En uso: { $step }
 gui-bypass-voice-step = Para la voz: { $step }

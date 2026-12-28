@@ -2081,6 +2081,7 @@ gui-bypass-health-works = Działa
 gui-bypass-health-blocked = Zablokowane
 gui-bypass-health-unknown = Jeszcze nie sprawdzono
 gui-bypass-health-voice-unknown = Okaże się, gdy dołączysz do rozmowy
+gui-bypass-health-voice-again = Próbujemy inaczej, dołącz do rozmowy ponownie
 gui-bypass-health-newer = Nieznane
 gui-bypass-step = Teraz: { $step }
 gui-bypass-voice-step = Dla głosu: { $step }

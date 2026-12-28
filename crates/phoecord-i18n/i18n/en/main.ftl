@@ -2095,6 +2095,7 @@ gui-bypass-health-works = Works
 gui-bypass-health-blocked = Blocked
 gui-bypass-health-unknown = Not checked yet
 gui-bypass-health-voice-unknown = Known once you join a call
+gui-bypass-health-voice-again = Trying another way, join the call again
 gui-bypass-health-newer = Unknown
 gui-bypass-step = In use: { $step }
 gui-bypass-voice-step = For voice: { $step }

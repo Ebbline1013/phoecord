@@ -2091,6 +2091,7 @@ gui-bypass-health-works = Работает
 gui-bypass-health-blocked = Заблокировано
 gui-bypass-health-unknown = Ещё не проверено
 gui-bypass-health-voice-unknown = Станет известно, когда вы зайдёте в звонок
+gui-bypass-health-voice-again = Пробуем другой способ, зайдите в звонок ещё раз
 gui-bypass-health-newer = Неизвестно
 gui-bypass-step = Сейчас: { $step }
 gui-bypass-voice-step = Для голоса: { $step }

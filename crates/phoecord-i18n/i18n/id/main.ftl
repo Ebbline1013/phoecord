@@ -2100,6 +2100,7 @@ gui-bypass-health-works = Berfungsi
 gui-bypass-health-blocked = Diblokir
 gui-bypass-health-unknown = Belum dicek
 gui-bypass-health-voice-unknown = Diketahui setelah kamu masuk panggilan
+gui-bypass-health-voice-again = Mencoba cara lain, masuk panggilan lagi
 gui-bypass-health-newer = Tidak diketahui
 gui-bypass-step = Sedang dipakai: { $step }
 gui-bypass-voice-step = Untuk suara: { $step }
