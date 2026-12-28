@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Updates: opening the PhoeCord window, or a start of its background proxy, no longer installs a waiting update while Discord is open, which stopped PhoeCord's proxy under it. The update goes in once Discord is closed, or with "Update to X" in the window.
+- Turkish, Spanish, Polish and Indonesian: the strings that still showed in English are translated, among them the Catalog's source screens in Discord. In Russian, MessageLogger's setting names its history link as the message shows it.
 
 ## [1.6.12] - 2026-12-28
 
