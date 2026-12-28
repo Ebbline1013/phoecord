@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- Linux: the release's `.rpm` is signed with PhoeCord's OpenPGP key, so `dnf install` accepts it where rpm asks for a signature: import `https://phoecord.dev/phoecord-rpm.asc` once. The `.deb` is as before.
 - PinDMs on Windows: the header of an open category is a line of its own above the category's first DM, with the whole name, as in Vencord. It was a small label over that DM's row. Where Discord's list is not found (Linux, macOS, a build that changed) the label stays (#1526).
 - The common catalog holds the source of its plugins: a plugin comes in by a pull request with its code, and GitHub Actions builds the file people install from what was read. The list keeps its format, PhoeCord itself does not change. Asked for by callmejaf (#1559).
 

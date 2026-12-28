@@ -212,7 +212,7 @@ The run stops when the file is not an AArch64 library, is not stripped, lacks 16
 
 ## 3f. Installing and updating PhoeCord
 
-Which file to install: `PhoeCord_<version>_x64-setup.exe` (Windows), `PhoeCord_<version>_aarch64.dmg` (Mac, Apple Silicon only since 0.10.1; an Intel Mac builds from source), `PhoeCord_<version>_amd64.deb` (`sudo apt install ./<file>`, Debian/Ubuntu/Mint) or `PhoeCord_<version>_x86_64.rpm` (`sudo dnf install ./<file>`, Fedora/openSUSE). Other Linux distributions use the `phoecord-*-linux-x86_64.tar.gz` archive: the CLI and `libphoecord_loader.so` beside it, no window.
+Which file to install: `PhoeCord_<version>_x64-setup.exe` (Windows), `PhoeCord_<version>_aarch64.dmg` (Mac, Apple Silicon only since 0.10.1; an Intel Mac builds from source), `PhoeCord_<version>_amd64.deb` (`sudo apt install ./<file>`, Debian/Ubuntu/Mint) or `PhoeCord_<version>_x86_64.rpm` (`sudo rpm --import https://phoecord.dev/phoecord-rpm.asc` once, then `sudo dnf install ./<file>`, Fedora/openSUSE; without the key, or for an unsigned release, `sudo rpm -U --nosignature <file>`; see "The `.rpm`'s key" below). Other Linux distributions use the `phoecord-*-linux-x86_64.tar.gz` archive: the CLI and `libphoecord_loader.so` beside it, no window.
 
 An installed copy updates itself (2.4.5): it checks GitHub at most once an hour (in the background of the window and of `phoecord run`, and, since 1.0.2, a few seconds after the client of `phoecord launch` has started, never before it, with a 5 second budget for the lookup), downloads and verifies the new installer, and installs it at the first of these: the next start of the window or of `phoecord run`; the next `phoecord launch` (the "Discord Phoenix (PhoeCord)" shortcut) while no Discord runs, which hands over to the setup and has the new build start Discord (`/LAUNCHCLIENT` → `phoecord resume-launch`, arguments kept in `updates/relaunch.json` for 15 minutes; a failed setup still starts Discord with the old build); or a running `phoecord run`, which looks again every hour and installs once no Discord is running and no loader is connected (ruling 2026-12-11). While the setup of a launch-time update runs, a small "Updating PhoeCord to ..." window is on screen (Windows); it closes when Discord starts, or after the "did not install" line, and closes itself after 3 minutes. It runs from a copy, `%TEMP%\phoecord-splash\phoecord-splash-<pid>.exe`, and uses `updates/splash.json` / `updates/splash-end.json` (both removed when it closes); a window that stays up means the new build never started a client: read `phoecord.log`. On Phoenix, Discord shows a toast once after an update ("PhoeCord updated to …" with the release link) and once per version while one waits ("PhoeCord … is ready", within seconds of the download; restart Discord, Ctrl+R, to install it). The window's Settings shows the version and the last update error; `phoecord upgrade` checks now and says what it found. `updates/state.json` in the data folder holds the state (`last_check`, `pending`, `applied` with the window's `shown` and Discord's `toast_shown`, `ready_toast`, `error`); deleting the `updates` folder makes the next start check again from scratch.
 
@@ -231,6 +231,33 @@ An installed copy updates itself (2.4.5): it checks GitHub at most once an hour 
 | The shortcut opened nothing after an update | The setup took over and failed before `.onInstFailed`, or `updates/relaunch.json` was older than 15 minutes. Start the shortcut again; `phoecord upgrade` shows the last error. After two failed tries a download waits for `phoecord upgrade` and launches are no longer held up |
 | Updates should not happen | Turn off "Install updates automatically" in Settings, or set `[update] auto = false` in `config.toml`. A downloaded update then waits; `phoecord upgrade` still checks when asked |
 | Updating by hand | Install the new file over the old one: run the new setup (it keeps your settings), drag the new app into Applications, or install the new `.deb` / `.rpm`. Settings, the CA and plugins are in the data folder and stay |
+
+### The `.rpm`'s key
+
+rpm 6 can refuse a package without an OpenPGP signature, so the release signs the `.rpm` (`scripts/sign-rpm.sh`, in the step "Sign the .rpm" of `.github/actions/pack`, before any `SHA256SUMS`) and checks it against `packaging/phoecord-rpm.asc` alone. It signs on a tag and on `main`, never on a pull request or another branch. A tag fails without the secret or the public file; `main` without the secret builds an unsigned file with a notice. `package.yml` tries the script with throwaway keys on every change of the packaging (`scripts/test-sign-rpm.sh`). The public key is on the site at `https://phoecord.dev/phoecord-rpm.asc` (`pages.yml` copies it). The `.deb` is not signed, and installed copies still trust only the minisign signature of `SHA256SUMS`.
+
+**Make the key** (once, on a trusted computer, in a Linux shell or Git Bash, not PowerShell, whose `>` writes UTF-16):
+
+```bash
+gpg --quick-gen-key "PhoeCord releases" rsa4096 sign 0      # asks for a passphrase; 0 = never expires
+gpg --list-secret-keys "PhoeCord releases"                   # the fingerprint
+gpg --armor --export-secret-keys <fingerprint> | gh secret set RPM_SIGNING_KEY -R Nanda070/phoecord
+gh secret set RPM_SIGNING_PASSPHRASE -R Nanda070/phoecord    # asks for the value
+gpg --armor --output packaging/phoecord-rpm.asc --export <fingerprint>
+```
+
+Commit `packaging/phoecord-rpm.asc`, and keep the private key and its revocation certificate (`~/.gnupg/openpgp-revocs.d/`) with a backup, offline.
+
+**Renew.** A key made with an expiry: `gpg --quick-set-expire <fingerprint> 2y`, then export both again (the secret and the file) as above. A new key instead: make it, replace both secrets and the file, merge, so the site serves it, then tag; say in the release notes that the key changed. A user who has the old one removes it first (`rpm -qa 'gpg-pubkey*' --qf '%{NAME}-%{VERSION}-%{RELEASE} %{SUMMARY}\n'` lists them, `sudo rpm -e <name>`; on newer rpm `rpmkeys --list` and `sudo rpmkeys --erase <fingerprint>`) and imports the new file. Releases already published keep the old signature.
+
+**If it leaks.** Delete the secrets `RPM_SIGNING_KEY` and `RPM_SIGNING_PASSPHRASE` at once, make a new key as above, commit the new public file, and tell users in the release notes and on Discord to remove the old key (commands above) and import the new one: a key they imported stays trusted on their computer until they remove it, whatever we do. Publish the old key's revocation certificate too. A leaked `.rpm` key cannot push an automatic update: those need the minisign key.
+
+| Release run says | What to do |
+|:---|:---|
+| "the secret RPM_SIGNING_KEY is missing or empty" | Set the two secrets, then re-run (or delete the tag and push it again) |
+| "packaging/phoecord-rpm.asc is missing" | Commit the public key, delete the tag and push it again |
+| "rpmsign failed" | The passphrase does not fit the key, or the secret is not the armored private key |
+| "is not signed by the key in …" | The public file and the secret are of different keys (or the file was not exported again after a change) |
 
 ## 3g. New Phoenix builds in CI (`Discord build watch`)
 
