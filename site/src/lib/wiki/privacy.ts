@@ -57,7 +57,7 @@ export const PAGE: TPage = {
         { table: {
           head: [["Plugin", "Плагин", "Eklenti"], ["Site", "Сайт", "Site"], ["What it is asked", "О чём спрашивают", "Ne sorulur"]],
           rows: [
-            ["[Translate](/plugins/Translate)", "Google", ["The text you translate", "Текст, который вы переводите", "Çevirdiğin metin"]],
+            ["[Translate](/plugins/Translate)", "Google", ["The text you translate, and all new messages of the chats you switch automatic translation on for (since 1.6.13)", "Текст, который вы переводите, и все новые сообщения чатов, где вы включили автоперевод (с 1.6.13)", "Çevirdiğin metin ve otomatik çeviriyi açtığın sohbetlerdeki tüm yeni mesajlar (1.6.13'ten beri)"]],
             ["[TimezoneDB](/plugins/TimezoneDB)", "`timezonedb.catvibers.me`", ["The user IDs of message authors and of people you look at", "ID авторов сообщений и людей, которых вы смотрите", "Mesaj yazarlarının ve baktığın kişilerin kullanıcı kimlikleri"]],
             ["[ReviewDB](/plugins/ReviewDB)", "`manti.vendicated.dev`", ["The user ID of everybody whose profile you open", "ID каждого, чей профиль вы открываете", "Profilini açtığın herkesin kullanıcı kimliği"]],
             ["[Decor](/plugins/Decor)", "`decor.fieryflames.dev`", ["The user IDs of people you see. If you sign in to Decor to pick a decoration, it also sees your Discord name, ID and avatar", "ID людей, которых вы видите. Если войти в Decor, чтобы выбрать украшение, он видит и ваши имя, ID и аватар в Discord", "Gördüğün kişilerin kullanıcı kimlikleri. Süsleme seçmek için Decor'a giriş yaparsan Discord adını, kimliğini ve avatarını da görür"]],

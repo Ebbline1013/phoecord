@@ -516,10 +516,11 @@ impl Translate {
         drop(chats);
         if let Some(error) = notice {
             // Only the status: a network error may carry the address, which holds the text.
-            let why = error
-                .starts_with("HTTP ")
-                .then_some(error)
-                .unwrap_or_else(|| "network".into());
+            let why = if error.starts_with("HTTP ") {
+                error
+            } else {
+                "network".into()
+            };
             let title = host.t("translate-new-failed-title", &[]);
             let body = host.t("translate-new-failed", &[("error", &why)]);
             host.notify(&title, &body);
@@ -666,3 +667,7 @@ impl Translate {
         modal
     }
 }
+
+#[cfg(test)]
+#[path = "incoming_tests.rs"]
+mod tests;

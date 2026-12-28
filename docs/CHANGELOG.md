@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- **Translate**: "Translate new messages here" in the menu of a channel or a DM translates the new messages of that chat by itself while it is on screen (#1582). It is off everywhere at first, asks once before the first chat because all new text of the chat goes to Google, and the window of the languages lists the chats it is on for. Your own messages, messages in your language and messages without words stay as they are. Not seen live yet.
 - **FontLoader** (`font_loader`, off by default, Equicord port): load Google Fonts into Phoenix's interface and code block font slots from PhoeCord's Fonts settings page without restarting Discord. Downloads SFNT `.ttf`/`.otf` files into `<data>/plugins/font_loader/fonts/` on search or apply (no previews, cache-hit reapply on `READY`), working over both proxy (`fonts.sub`/`fonts.push`) and in-process transports. Not seen live yet.
 
 ### Changed
