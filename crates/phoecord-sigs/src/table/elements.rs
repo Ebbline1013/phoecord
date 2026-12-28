@@ -464,8 +464,9 @@ pub fn media_picture(ix: &Index<'_>) -> Found<MediaPicture> {
     let how = ix.isa.arg(1).ok_or("no second argument register")?;
     let read = |func: &Func<'_>| -> Option<MediaPicture> {
         let steps = func.steps();
-        let call = steps.iter().position(|s| s.op == Op::Call(play))?;
-        let before = &steps[call.saturating_sub(BEFORE)..call];
+        let scheme = steps.iter().position(
+            |s| matches!(s.op, Op::Addr { target, .. } if ix.image.read(target, 3) == Some(b"://")),
+        )?;
         let load = |wanted: Reg, steps: &[Step]| {
             steps.iter().rev().find_map(|s| match s.op {
                 Op::Load {
@@ -477,23 +478,29 @@ pub fn media_picture(ix: &Index<'_>) -> Found<MediaPicture> {
                 _ => None,
             })
         };
-        // Loaded and compared, or compared where it is (Canary 2.0.102223).
-        let (at, (component, animated)) =
-            before.iter().enumerate().find_map(|(at, s)| match s.op {
-                Op::Cmp { reg, value: 1 } => Some((at, load(reg, &before[..at])?)),
-                Op::CmpMem {
-                    base,
-                    offset,
-                    size: 1,
-                    value: 1,
-                } => Some((at, (base, offset))),
-                _ => None,
+        // Loaded and compared, or compared where it is (Canary 2.0.102223), with 1 or, since
+        // Canary 2.0.102263, with 0; there it is read so before some of the calls only.
+        let (component, animated) = steps
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.op == Op::Call(play))
+            .find_map(|(call, _)| {
+                let before = &steps[call.saturating_sub(BEFORE)..call];
+                let (at, field) = before.iter().enumerate().find_map(|(at, s)| match s.op {
+                    Op::Cmp { reg, value: 0 | 1 } => Some((at, load(reg, &before[..at])?)),
+                    Op::CmpMem {
+                        base,
+                        offset,
+                        size: 1,
+                        value: 0 | 1,
+                    } => Some((at, (base, offset))),
+                    _ => None,
+                })?;
+                // How it plays is another byte of the same component.
+                load(how, &before[at..])
+                    .filter(|&(base, offset)| base == field.0 && offset != field.1)
+                    .map(|_| field)
             })?;
-        // How it plays is another byte of the same component.
-        load(how, &before[at..]).filter(|&(base, _)| base == component)?;
-        let scheme = steps.iter().position(
-            |s| matches!(s.op, Op::Addr { target, .. } if ix.image.read(target, 3) == Some(b"://")),
-        )?;
         let url = steps[..scheme].iter().rev().find_map(|s| match s.op {
             Op::Offset { base, offset, .. } if base == component => Some(offset),
             _ => None,
