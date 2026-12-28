@@ -76,7 +76,7 @@ These do not hold 1.6.0 back.
 | **4.5.5** | ShowHiddenChannels comes back in part: channels you cannot open as "No Access" rows, and a card with what Discord still tells about them. Discord sends no names of them any more | Nanda | ✅ closed (2026-12-26) |
 | **4.5.6** | NoServerEmojis: `shownEmojis = currentServer` keeps the emoji of the server the channel is in; none in a DM. Windows | ibryew | ✅ closed (2026-12-26) |
 | **4.5.7** | ReadReceipts in group DMs; not in servers | ibryew | ✅ closed (2026-12-27) |
-| **4.5.8** | PlatformSpoofer: others see you on another device than the one you are on (a user's wish, #1506). Off by default, with a warning. For 1.6.6 | meeeooooowwwwwww | open |
+| **4.5.8** | PlatformSpoofer: others see you on another device than the one you are on (a user's wish, #1506). Off by default, with a warning. | meeeooooowwwwwww | open |
 | **4.5.9** | Custom plugin sources (a user's wish, #1541) | Nanda | ✅ closed (2026-12-27) |
 | **4.5.10** | The community catalog as a page of its own, inside Discord and in the window | Nanda | ✅ closed (2026-12-27) |
 | **4.5.11** | PinDMs: an open category's header on a line of its own, as in Vencord (#1526). Windows | ibryew | ✅ closed (2026-12-28) |
