@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- JumpToTop (Windows, Linux): the button by the chat input is for the channel on screen. A channel you had opened before is shown again without a request, and the message with the link then went to the channel loaded last.
 - Discord Canary 2.0.102250 (Windows, Linux): Discord's icon and picture builders are found again, and with them the server folder grid, the element styles, a theme's own icons and rules, and so is the GIF picker, for its provider buttons and BetterGifPicker. Checked in the files of the builds only, not in a running client. Not back yet: RadialStatus cannot hide the small circles of a profile's custom status bubble there, as Discord builds that bubble another way now (#1563, #1564).
 - PinDMs on Windows, Discord Canary 2.0.102242 and later: scrolling to a DM just selected counts the header lines above it again. Discord's function for it also counts a block above the DMs now, and so does PhoeCord. Not looked at live yet.
 
