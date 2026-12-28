@@ -69,7 +69,8 @@ if rpmkeys --dbpath "$work/db" --define "_pkgverify_level all" -K "$source_rpm";
 fi
 echo "ok: the unsigned file does not pass the check"
 
-# Fedora with rpm 6, told to refuse what has no signature it can check (rpm 6's own default).
+# Fedora with rpm 6, told to refuse what has no signature it can check (Fedora 45's default; 43
+# itself checks only digests).
 mkdir "$work/packages"
 cp "$rpm_file" "$work/packages/signed.rpm"
 cp "$source_rpm" "$work/packages/unsigned.rpm"
