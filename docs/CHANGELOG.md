@@ -9,6 +9,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Terms of use, version 2: they say which sites PhoeCord contacts and which plugins send data to other services, what the bypass and Flow do, and that plugins from outside run only in the sandbox. The PhoeCord window and `phoecord setup` ask you to accept them once more; Discord itself opens as before.
 - Setup window, Bypass tab: after a call that did not connect, Voice no longer says only "Blocked" while everything else works. It says that PhoeCord is trying another way and to join the call again.
 
+### Fixed
+
+- Updates: opening the PhoeCord window, or a start of its background proxy, no longer installs a waiting update while Discord is open, which stopped PhoeCord's proxy under it. The update goes in once Discord is closed, or with "Update to X" in the window.
+
 ## [1.6.12] - 2026-12-28
 
 ### Added
