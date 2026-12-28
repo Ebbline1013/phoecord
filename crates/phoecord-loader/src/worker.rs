@@ -2900,6 +2900,8 @@ pub fn prepare_macos_settings(
     // through the slot, so each is called through a thunk; `Entity::read` returns a pointer and
     // `__rust_dealloc` nothing, so they are called as they are.
     let inputs = crate::hooks::input::bar_len_for_build(build)
+        // The calls are written for arm64, but no field was drawn on a Mac yet: labels until then.
+        .filter(|_| !cfg!(target_os = "macos"))
         .ok_or_else(|| "the text field's size is not known on this build".to_owned())
         .and_then(|len| {
             scan.element_input()
@@ -4770,7 +4772,11 @@ pub fn character_counter_surface(
         Err(e) => return log.log(&format!("character counter: off ({e})")),
     };
     // Only the `PHOECORD_DEBUG_COMPOSER` probes use the client's text field functions.
-    let input = scan.element_input().ok();
+    // They are called as they are, without arm64's return slot, so not on macOS.
+    let input = scan
+        .element_input()
+        .ok()
+        .filter(|_| !cfg!(target_os = "macos"));
     // SAFETY: each address is the unique match of that function's locator in this image, and
     // the style's layout was located in it.
     let (builders, inputs) = unsafe {

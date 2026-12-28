@@ -1284,11 +1284,12 @@ fn input_value<'ix>(
     // `SharedString` clone (its tag compared at `+0`) and an entity read (`lea rsi, [rsi+0x28]`,
     // taken by the loose test above). `value` compares the tag of a field inside the state, so
     // the callees that compare it at a positive offset come next, the clear winner among them
-    // first, then the rest by count.
+    // first, then the rest by count. macOS Stable 2.0.102170 and Canary 2.0.102253 count two to
+    // one the same way.
     let in_state = ranked
         .iter()
         .copied()
-        .filter(|&(_, f)| ix.isa != crate::index::Isa::Aarch64 && tests_field_tag(ix, f))
+        .filter(|&(_, f)| tests_field_tag(ix, f, state))
         .collect::<Vec<_>>();
     let mut candidates = Vec::new();
     let mut add = |value: usize| {
@@ -1318,7 +1319,7 @@ fn opens_on_tag(ix: &Index<'_>, value: usize, state: Reg) -> bool {
     ix.func(value).is_ok_and(|func| {
         let steps = func.steps();
         if ix.isa == crate::index::Isa::Aarch64 {
-            return loads_tag(&steps[..steps.len().min(8)], state);
+            return loads_tag(&steps[..steps.len().min(8)], state, 0);
         }
         steps.iter().take(8).any(|step| {
             matches!(
@@ -1333,11 +1334,15 @@ fn opens_on_tag(ix: &Index<'_>, value: usize, state: Reg) -> bool {
     })
 }
 
-/// Whether the opening of the x86-64 function at `value` compares the tag byte of a
-/// `SharedString` at a positive offset of a pointer with [`ARC_STRING`] (`cmp byte ptr
-/// [rcx+0x98], 0x19`): a field of a struct, not a string of its own.
-fn tests_field_tag(ix: &Index<'_>, value: usize) -> bool {
+/// Whether the opening of the function at `value` compares the tag byte of a `SharedString` at a
+/// positive offset of a pointer with [`ARC_STRING`] (`cmp byte ptr [rcx+0x98], 0x19`, on arm64
+/// `ldrb w9, [x0, #0x98]!; cmp w9, #0x19` with the pointer in `state`): a field of a struct, not a
+/// string of its own.
+fn tests_field_tag(ix: &Index<'_>, value: usize, state: Reg) -> bool {
     ix.func(value).is_ok_and(|func| {
+        if ix.isa == Isa::Aarch64 {
+            return loads_tag(&func.head(8), state, 1);
+        }
         func.steps().iter().take(8).any(|step| {
             matches!(
                 step.op,
@@ -1352,19 +1357,22 @@ fn tests_field_tag(ix: &Index<'_>, value: usize) -> bool {
     })
 }
 
-/// Whether `opening` loads the tag byte of the `SharedString` at `state` and compares it with
-/// [`ARC_STRING`], as `FieldState::value` opens on arm64 (`ldrb w9, [x0, #0x98]!; cmp w9, #0x19`
-/// on macOS 2.0.101321). The `add x0, x1, #0x28` an entity read opens with is no tag test, which
-/// x86-64's looser test would take for one (P.89).
-fn loads_tag(opening: &[Step], state: Reg) -> bool {
+/// Whether `opening` loads the tag byte of a `SharedString` `least` bytes or more past `state` and
+/// compares it with [`ARC_STRING`], as `FieldState::value` opens on arm64 (`ldrb w9, [x0, #0x98]!;
+/// cmp w9, #0x19` on macOS 2.0.101321). The `add x0, x1, #0x28` an entity read opens with is no tag
+/// test, which x86-64's looser test would take for one (P.89).
+fn loads_tag(opening: &[Step], state: Reg, least: isize) -> bool {
     opening.iter().enumerate().any(|(at, step)| {
         let loaded = match (step.op, step.native) {
             (
                 Op::Load {
-                    reg, base, size: 1, ..
+                    reg,
+                    base,
+                    offset,
+                    size: 1,
                 },
                 _,
-            ) if base == state => Some(reg),
+            ) if base == state && offset >= least => Some(reg),
             // A pre-indexed load (`ldrb w9, [x0, #0x98]!`), which lowers to `Op::Other`.
             (
                 _,
@@ -1374,7 +1382,7 @@ fn loads_tag(opening: &[Step], state: Reg) -> bool {
                     imm,
                     load: true,
                 }),
-            ) if rn == state && imm > 0 => Some(rt),
+            ) if rn == state && imm > 0 && imm >= least => Some(rt),
             _ => None,
         };
         loaded.is_some_and(|reg| {
@@ -2202,9 +2210,10 @@ mod tests {
             let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
             let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
             let fields = locate::fields::text_fields(&ix).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let state = ix.isa.slot_arg(0).expect("x86-64 has a state register");
             let (value, read) =
                 input_value_read(&ix, &fields).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(tests_field_tag(&ix, value), "{name}: {value:#x}");
+            assert!(tests_field_tag(&ix, value, state), "{name}: {value:#x}");
             let reads = field_reads(&ix, &fields, false);
             assert!(reads.iter().any(|f| f.start == read), "{name}: {read:#x}");
             let mut followers = Vec::new();
@@ -2220,7 +2229,6 @@ mod tests {
             }
             followers.sort_unstable();
             followers.dedup();
-            let state = ix.isa.slot_arg(0).expect("x86-64 has a state register");
             let others = followers
                 .into_iter()
                 .filter(|&f| f != value && opens_on_tag(&ix, f, state));
