@@ -105,7 +105,8 @@ pub struct OpenServer {
 /// `Rail` side by side and checks the tag against 1 (`Some`) before it uses
 /// the id. Seen on Windows Stable 2.0.101321: `mov rcx, [r14+0x6d0]; mov rax,
 /// [r14+0x6d8]; ...; cmp rcx, 1`, and the server tile is handed the same two
-/// words to light up the open server's entry.
+/// words to light up the open server's entry. macOS arm64 loads both through
+/// the register it keeps `Rail` in and skips the id with a `cbz` on the tag.
 pub fn open_server(ix: &Index<'_>) -> Found<OpenServer> {
     let item = item(ix)?;
     let rail = ix.isa.slot_arg(0).ok_or("no register for the rail")?;
@@ -260,10 +261,12 @@ fn tagged_words(steps: &[Step], held: impl Fn(usize, Reg) -> bool) -> Vec<isize>
 }
 
 /// Whether `tag` is compared with 1 within [`TAG_REACH`] of `steps`, before
-/// anything writes it.
+/// anything writes it. arm64 leaves at `None` instead: `cbz tag`.
 fn compared_to_one(steps: &[Step], tag: Reg) -> bool {
     for step in steps.iter().take(TAG_REACH) {
-        if step.op == (Op::Cmp { reg: tag, value: 1 }) {
+        if step.op == (Op::Cmp { reg: tag, value: 1 })
+            || matches!(step.native, Native::Arm64(Insn::Cbz { rt, .. }) if rt == tag)
+        {
             return true;
         }
         if step.writes & 1 << tag != 0 || flow::calls(step) {
@@ -509,7 +512,7 @@ fn clears(ix: &Index<'_>, steps: &[Step], state: Reg) -> bool {
 }
 
 /// Where the `jmp [slot]` thunk at `target` leads, or `target` itself.
-pub(super) fn through_thunk(ix: &Index<'_>, target: usize) -> usize {
+pub(crate) fn through_thunk(ix: &Index<'_>, target: usize) -> usize {
     let Ok(func) = ix.func(target) else {
         return target;
     };
@@ -655,5 +658,29 @@ mod tests {
         for away in [&[0xFF, 0xE0][..], &[0xC3], &[0xEB, 0x00]] {
             assert!(fields(&[&KEEP, &CLEAR_RSI, &RELOAD_R15, away, &READ_R15]).is_empty());
         }
+    }
+
+    /// macOS: `Rail` kept in `x20`, the open server's two words loaded one by one and its tag
+    /// branched on.
+    #[test]
+    fn arm64_leaves_at_no_open_server_with_a_cbz() {
+        let fields = |words: &[u32]| {
+            crate::index::test_image::arm64(words, |ix| {
+                open_fields(ix.isa, &ix.func(BASE).unwrap().steps(), 0)
+            })
+        };
+        // mov x20, x0; ldr x9, [x20, #0x7b0]; ldr x8, [x20, #0x7b8]; <tested>; ret; ret
+        let read = |tested| {
+            fields(&[
+                0xAA00_03F4,
+                0xF943_DA89,
+                0xF943_DE88,
+                tested,
+                0xD65F_03C0,
+                0xD65F_03C0,
+            ])
+        };
+        assert_eq!(read(0xB400_0049), [0x7B0]); // cbz x9, #8
+        assert_eq!(read(0x5280_0029), [0isize; 0]); // mov w9, #1
     }
 }
