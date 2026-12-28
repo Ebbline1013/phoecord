@@ -91,9 +91,9 @@ export const PAGE: TPage = {
           "Bazı eklentiler kendi komutlarını getirir, örneğin `/phoecord tags`.",
         ] },
         { p: [
-          "NoBlockedMessages, NewGuildSettings, RelationshipNotifier and SpotifyShareCommands start to work after Discord is closed and opened again.",
-          "NoBlockedMessages, NewGuildSettings, RelationshipNotifier и SpotifyShareCommands начинают работать после того, как Discord закрыли и открыли снова.",
-          "NoBlockedMessages, NewGuildSettings, RelationshipNotifier ve SpotifyShareCommands, Discord kapatılıp yeniden açılınca çalışmaya başlar.",
+          "HideComposerButtons, NoBlockedMessages, NewGuildSettings and RelationshipNotifier start to work after Discord is closed and opened again.",
+          "HideComposerButtons, NoBlockedMessages, NewGuildSettings и RelationshipNotifier начинают работать после того, как Discord закрыли и открыли снова.",
+          "HideComposerButtons, NoBlockedMessages, NewGuildSettings ve RelationshipNotifier, Discord kapatılıp yeniden açılınca çalışmaya başlar.",
         ] },
       ],
     },
