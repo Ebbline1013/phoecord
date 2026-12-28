@@ -113,6 +113,7 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
             }),
         );
     }
+    put("status_bubble_box", status_bubble_box(ix));
     for (at, name) in ["avatar_render_3", "avatar_render_4"]
         .into_iter()
         .enumerate()
@@ -1594,7 +1595,8 @@ const STATUS_BUBBLE: &str = "discord_desktop_profile::nav::profile::status_bubbl
 /// order.
 ///
 /// Canary 2.0.102250 has no such component: plain functions with other arguments build the
-/// bubble, so there is no render of this shape to hook and none is reported.
+/// bubble, so there is no render of this shape to hook and none is reported. RadialStatus hooks
+/// the bubble's box there ([`status_bubble_box`]).
 pub fn status_bubble_closures(ix: &Index<'_>) -> Found<Vec<usize>> {
     let image = ix.image;
     if ix.text(STATUS_BUBBLE.as_bytes()).is_empty() {
@@ -1632,6 +1634,19 @@ pub fn status_bubble_closures(ix: &Index<'_>) -> Found<Vec<usize>> {
         return Err(format!("status bubble render closures: {closures:x?}"));
     }
     Ok(closures)
+}
+
+/// The builder of the status bubble's box (`status_bubble_box`), `(&mut props, cx) -> node`, on a
+/// build where the bubble is no component ([`locate::status_bubble::status_bubble_box`]). The hook
+/// on it writes the box's style through the client's node `style_mut`, so a build without that one
+/// has nothing for it either.
+pub fn status_bubble_box(ix: &Index<'_>) -> Found<usize> {
+    let func = locate::status_bubble::status_bubble_box(ix)?;
+    locate::header::message_header(ix)
+        .and_then(|header| locate::header::node_text(ix, &header))
+        .and_then(|text| locate::header::node_style(ix, &text))
+        .map_err(|e| format!("the status bubble's box needs the node style: {e}"))?;
+    Ok(func)
 }
 
 /// The source of `mana_gpui::components::avatar_status`, the status dot.
