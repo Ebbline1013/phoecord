@@ -28,7 +28,9 @@
 //!
 //! `dm_list_scroll_to` is `(offset: f64, view: f64, some: bool, dm, rows above) -> f64`: the
 //! offset that shows the DM just selected. It takes every DM for one height, so PinDMs adds its
-//! header lines above that DM.
+//! header lines above that DM. Canary 2.0.102242 adds a sixth argument, a byte: whether the
+//! column has a block above the DMs that takes room only once it is scrolled far enough. The
+//! offset given and the offset answered then count that room, and the hook does too.
 //!
 //! `window_view_stack` is an offset, not a function: where a `Window` keeps the pointer of its
 //! stack of views being drawn (`Vec<EntityId>`, the length in the next word). Its last one while
@@ -160,8 +162,9 @@ const ROW_HEIGHT: usize = 0x80;
 const HEIGHT_DEPTH: usize = 3;
 /// The largest `dm_list_scroll_to`.
 const SCROLL_TO: usize = 0x200;
-/// How many times `dm_list_scroll_to` reads the zoom (the row's height and both margins).
-const SCROLL_ZOOMS: usize = 3;
+/// How many times `dm_list_scroll_to` reads the zoom: for the row's height and both margins, and,
+/// since Canary 2.0.102242, for the block above the DMs in the offset given and the one answered.
+const SCROLL_ZOOMS: [usize; 2] = [3, 5];
 
 /// What the functions that draw a DM row (the loaders of `dm-item`) call.
 fn row_callees(ix: &Index<'_>) -> Vec<usize> {
@@ -235,8 +238,8 @@ fn height_shape(ix: &Index<'_>, func: &Func<'_>, drawn: &[usize]) -> bool {
 }
 
 /// The function called once, by the sync's callee that reads the ids again (it follows the
-/// selected DM), that calls nothing but the zoom's reader, [`SCROLL_ZOOMS`] times; a drawn DM
-/// row reads the zoom too.
+/// selected DM), that calls nothing but the zoom's reader, one of [`SCROLL_ZOOMS`] times; a
+/// drawn DM row reads the zoom too.
 fn dm_list_scroll_to(ix: &Index<'_>, ids: usize, sync: &Func<'_>) -> Found<usize> {
     let drawn = row_callees(ix);
     let mut found = sync
@@ -249,7 +252,7 @@ fn dm_list_scroll_to(ix: &Index<'_>, ids: usize, sync: &Func<'_>) -> Found<usize
             ix.func(at).is_ok_and(|f| {
                 let calls = f.calls();
                 f.size() <= SCROLL_TO
-                    && calls.len() == SCROLL_ZOOMS
+                    && SCROLL_ZOOMS.contains(&calls.len())
                     && calls.iter().all(|c| *c == calls[0])
                     && drawn.contains(&calls[0])
             }) && ix.call_sites(at).len() == 1
@@ -659,11 +662,15 @@ mod tests {
                 dm_list_row(ix, ids),
             )
         };
-        rows(8, 3, |ix| {
-            let at = [0xd0, 0x120, 0].map(|at| Ok(BASE + at));
-            let [height, scroll, row] = at;
-            assert_eq!(found(ix), (height, scroll, row));
-        });
+        // Three reads of the zoom, or five with the block above the DMs.
+        for zooms in SCROLL_ZOOMS {
+            rows(8, zooms, |ix| {
+                let at = [0xd0, 0x120, 0].map(|at| Ok(BASE + at));
+                let [height, scroll, row] = at;
+                assert_eq!(found(ix), (height, scroll, row));
+            });
+        }
+        rows(8, 4, |ix| assert!(found(ix).1.is_err()));
         // A byte elsewhere in the state, and a function that reads the zoom twice.
         rows(9, 2, |ix| {
             let (height, scroll, _) = found(ix);

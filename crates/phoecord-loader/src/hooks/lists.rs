@@ -655,7 +655,7 @@ mod install {
     use crate::hooks::early;
     use crate::signatures::Signature;
     use crate::ui::lists::{
-        DmCache, MAX_ENTRIES, On, dm_order, dm_section_order, scroll_with_lines,
+        DmCache, MAX_ENTRIES, On, dm_order, dm_section_order, scroll_with_block, scroll_with_lines,
     };
     use phoecord_plugins::pin_dms::shared_pins;
     use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
@@ -863,7 +863,7 @@ mod install {
     type RowHeight = unsafe extern "C-unwind" fn(usize, usize, usize) -> f32;
     type Row =
         unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize, usize) -> usize;
-    type ScrollTo = unsafe extern "C-unwind" fn(f64, f64, usize, usize, usize) -> f64;
+    type ScrollTo = unsafe extern "C-unwind" fn(f64, f64, usize, usize, usize, u8) -> f64;
 
     /// Prepares the detour over the DM list's row height at `target`
     /// ([`crate::hooks::found::DmListRowHeight`]): the row of an open category's first DM gets
@@ -957,21 +957,30 @@ mod install {
         some: usize,
         dm: usize,
         above: usize,
+        // Whether there is a block above the DMs, since Canary 2.0.102242. Older clients give no
+        // sixth argument and read none: then this is whatever their frame holds there, and
+        // `scroll_with_block` answers the same with it as without.
+        block: u8,
     ) -> f64 {
         // SAFETY: as in `on_row_height`; the function only computes, so it may be asked more
         // than once.
-        let scroll = |offset: f64, dm: usize| unsafe {
+        let scroll = |offset: f64, view: f64, dm: usize, block: u8| unsafe {
             std::mem::transmute::<usize, ScrollTo>(SCROLL_ORIGINAL.load(Ordering::Acquire))(
-                offset, view, some, dm, above,
+                offset, view, some, dm, above, block,
             )
         };
         // No DM selected: the client goes to the top.
         if some != 1 || !on().pin_dms {
-            return scroll(offset, dm);
+            return scroll(offset, view, dm, block);
         }
         let lines =
             std::panic::catch_unwind(|| super::lines_above(&shared_pins(), dm)).unwrap_or(0);
-        scroll_with_lines(offset, dm, lines, scroll)
+        if block == 0 {
+            return scroll_with_lines(offset, dm, lines, |offset, dm| scroll(offset, view, dm, 0));
+        }
+        scroll_with_block(offset, view, dm, lines, |offset, view, dm, block| {
+            scroll(offset, view, dm, u8::from(block))
+        })
     }
 
     /// The relocated sync step.

@@ -43,7 +43,7 @@
 //! | `dm_list_row_height` | entry of the function that gives a DM list row's height, `(row, state, rows) -> f32` (inline hook, calls through and adds the header line's room; structural only, Windows 2.0.x) | PinDMs' header line above a category's first DM (#1526) |
 //! | `dm_list_row` | entry of the function that draws one row of the DM list, `(out, state, section, row, section state, window, cx) -> out` (inline hook, calls through, then puts the header line above the element in `out`; structural only, Windows 2.0.x) | the same |
 //! | `window_view_stack` | offset in a `Window` of its stack of views being drawn (pointer, then length); its last one while a DM row is drawn is the view that holds the list's rows | the same |
-//! | `dm_list_scroll_to` | entry of the function that gives the DM list's offset showing the DM just selected, `(f64, f64, bool, dm, above) -> f64` (inline hook, calls through with the header lines above that DM; structural only, Windows 2.0.x) | the same |
+//! | `dm_list_scroll_to` | entry of the function that gives the DM list's offset showing the DM just selected, `(f64, f64, bool, dm, above, block) -> f64`, the last one since Canary 2.0.102242 (inline hook, calls through with the header lines above that DM; structural only, Windows 2.0.x) | the same |
 //! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.4, 2.3.14, 2.3.15, 2.3.17–2.3.19, 2.3.21, 2.3.23 |
 //! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match (per build), the menu slider's [`VolumeSite::in_callee`] bytes into the function called there (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*`, `picture_attachment_url` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (the user banner and decoration ones are hooked, `cdn`; the attachment one, `attachment_size`) | CDN pictures (2.3.8, 2.3.9) |
@@ -357,8 +357,8 @@ pub struct DmListRowHeight;
 /// and leaves its `AnyElement` in `out` (#1526).
 #[derive(Debug, PartialEq, Eq)]
 pub struct DmListRow;
-/// `(offset: f64, view: f64, some, dm, rows above) -> f64`: the DM list's offset that shows the
-/// DM just selected (#1526).
+/// `(offset: f64, view: f64, some, dm, rows above, block above) -> f64`: the DM list's offset that
+/// shows the DM just selected (#1526). The last argument is there since Canary 2.0.102242.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DmListScrollTo;
 

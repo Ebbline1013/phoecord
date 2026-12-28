@@ -288,6 +288,38 @@ pub fn scroll_with_lines(
     scroll(offset - room, at) + room
 }
 
+/// [`scroll_with_lines`] where the column has a block above the DMs that takes room only once it
+/// is scrolled far enough (Canary 2.0.102242 and later): the client takes that room off the offset
+/// it is given and adds it to the one it answers, and so the lines are counted in between.
+/// `scroll(offset, view, at, block)` is the client's own. How much room the block takes at an
+/// offset is read off its answers too, so a client that knows no block (it ignores the flag)
+/// gives the same as [`scroll_with_lines`].
+pub fn scroll_with_block(
+    offset: f64,
+    view: f64,
+    at: usize,
+    lines: usize,
+    scroll: impl Fn(f64, f64, usize, bool) -> f64,
+) -> f64 {
+    // Scrolled far above every row, the client answers with a row's bottom less the view.
+    const ABOVE: f64 = -1e12;
+    /// Less than a pixel's part: the client's own rounding.
+    const SAME: f64 = 0.01;
+    if lines == 0 {
+        return scroll(offset, view, at, true);
+    }
+    let bottom = scroll(ABOVE, 0.0, at, false);
+    let room_at = |x: f64| scroll(ABOVE, bottom - x, at, true) - x;
+    let given = offset - room_at(offset);
+    let shown = scroll_with_lines(given, at, lines, |offset, at| {
+        scroll(offset, view, at, false)
+    });
+    if (shown - given).abs() < SAME {
+        return offset;
+    }
+    shown + room_at(shown)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +358,57 @@ mod tests {
         }
         // An answer that is no row's height: the client's own.
         assert_eq!(scroll_with_lines(3.0, 1, 2, |offset, _| offset), 3.0);
+    }
+
+    #[test]
+    fn a_block_above_the_dms_is_counted_beside_the_lines() {
+        for zoom in [1.0, 0.8, 1.5] {
+            // The client's rule on Canary 2.0.102250: the block takes 60 px from 512 px on.
+            let block = |x: f64| if x / zoom >= 512.0 { 60.0 * zoom } else { 0.0 };
+            let scroll = |offset: f64, view: f64, at: usize, on: bool| {
+                let room = |x| if on { block(x) } else { 0.0 };
+                let given = offset - room(offset);
+                let top = at as f64 * 44.0 * zoom;
+                let bottom = top + 60.0 * zoom;
+                let shown = if given <= top && given + view >= bottom {
+                    given
+                } else if given > top {
+                    top
+                } else {
+                    bottom - view
+                };
+                if shown == given {
+                    offset
+                } else {
+                    shown + room(shown)
+                }
+            };
+            let lines = 2.0 * f64::from(LIST_LINE) * zoom;
+            let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-3, "{a} is not {b}");
+            for at in [3, 9, 11, 12, 40] {
+                let top = at as f64 * 44.0 * zoom + lines;
+                // From below the row's top is shown, under the block where that is out.
+                let up = scroll_with_block(5000.0, 200.0, at, 2, scroll);
+                near(up, top + block(top));
+                // Then it is in view, and from above its bottom is.
+                near(scroll_with_block(up, 200.0, at, 2, scroll), up);
+                let end = top + 60.0 * zoom - 200.0;
+                if end > 0.0 {
+                    near(
+                        scroll_with_block(0.0, 200.0, at, 2, scroll),
+                        end + block(end),
+                    );
+                }
+                // No lines: the client's own answer.
+                assert_eq!(
+                    scroll_with_block(700.0, 200.0, at, 0, scroll),
+                    scroll(700.0, 200.0, at, true)
+                );
+                // A client that knows no block.
+                let old = |offset, view, at, _| scroll(offset, view, at, false);
+                near(scroll_with_block(5000.0, 200.0, at, 2, old), top);
+            }
+        }
     }
 
     #[test]
