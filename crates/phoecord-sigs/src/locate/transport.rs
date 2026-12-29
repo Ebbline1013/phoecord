@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use crate::{
     Found,
     index::{
-        Func, Index, Op, Step, Value,
+        Func, Index, Op, Step,
         flow::{self, Val},
     },
     one,
@@ -195,7 +195,7 @@ pub fn gateway_send(ix: &Index<'_>) -> Found<usize> {
         .collect::<Vec<_>>();
     found.sort_unstable();
     found.dedup();
-    found.retain(|&callee| ix.func(callee).is_ok_and(|func| writes_op_key(&func)));
+    found.retain(|&callee| ix.func(callee).is_ok_and(|func| writes_op_key(ix, &func)));
     one("gateway frame encoder", &found)
         .or_else(|why| {
             encoder_before_send_text(ix, &sender).map_err(|second| format!("{why}; {second}"))
@@ -226,8 +226,13 @@ fn encoder_before_send_text(ix: &Index<'_>, sender: &Func<'_>) -> Found<usize> {
 /// output and the frame `String` in stack slots. Each holds the function called right before,
 /// when that one returned the frame through its own output slot.
 fn frame_sites(ix: &Index<'_>, caller: &Func<'_>, send_text: usize) -> Found<Vec<Option<usize>>> {
-    let out = usize::from(ix.isa.slot().ok_or("no return slot register")?);
-    let frame = usize::from(arg(ix, 2)?);
+    let slot = ix.isa.slot().ok_or("no return slot register")?;
+    let out = usize::from(slot);
+    // arm64 returns through `x8`, apart from the arguments: `send_text(x8 = out, x0 = session,
+    // x1 = frame)`. There the encoder's result is checked in its own slot and the frame moved to
+    // another before the call, so the call right before counts whichever slot it wrote.
+    let apart = ix.isa.arg(0) != Some(slot);
+    let frame = usize::from(arg(ix, if apart { 1 } else { 2 })?);
     let mut sites = Vec::new();
     let mut last = None;
     flow::walk(ix.isa, &caller.flat_steps(), |_, step, regs| {
@@ -238,7 +243,7 @@ fn frame_sites(ix: &Index<'_>, caller: &Func<'_>, send_text: usize) -> Found<Vec
             && let (Val::Stack(_), Val::Stack(slot)) = (regs[out], regs[frame])
         {
             sites.push(
-                last.filter(|&(_, written)| written == slot)
+                last.filter(|&(_, written)| apart || written == slot)
                     .map(|(encoder, _)| encoder),
             );
         }
@@ -252,17 +257,15 @@ fn frame_sites(ix: &Index<'_>, caller: &Func<'_>, send_text: usize) -> Found<Vec
     Ok(sites)
 }
 
-/// Whether `func` stores the two bytes `op` (the frame's first key) as a 16-bit immediate.
-fn writes_op_key(func: &Func<'_>) -> bool {
-    func.steps().iter().any(|step| {
-        matches!(
-            step.op,
-            Op::Store {
-                value: Value::Imm(0x706f),
-                size: 2,
-                ..
-            }
-        )
+/// Whether `func` stores the two bytes `op` (the frame's first key) as a 16-bit immediate, or on
+/// arm64 from a register a `mov` set (`mov w9, #0x706f; strh w9, [x8, #8]`).
+fn writes_op_key(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    const OP: u64 = 0x706f;
+    let steps = func.steps();
+    let regs = crate::locate::regs_of(ix, &steps);
+    steps.iter().zip(&regs).any(|(step, regs)| {
+        matches!(step.op, Op::Store { value, size: 2, .. }
+            if crate::locate::stored_imm(ix, regs, value) == Some(OP))
     })
 }
 
@@ -766,6 +769,21 @@ fn guild_versions_of(
             size: 8,
             ..
         } if holds(base) && !words.contains(&offset) => words.push(offset),
+        // arm64 reads some fields with a pre-indexed load (`mov x25, x0; ldr x27, [x25, #0x40]!`),
+        // which `Op` leaves out.
+        Op::Other => {
+            if let crate::index::Native::Arm64(crate::arm64::Insn::Writeback {
+                rn,
+                imm,
+                load: true,
+                ..
+            }) = step.native
+                && holds(rn)
+                && !words.contains(&imm)
+            {
+                words.push(imm);
+            }
+        }
         Op::Addr { target, .. } => {
             named |= ix.image.read(target, GUILD_VERSIONS.len()) == Some(GUILD_VERSIONS);
         }
@@ -780,10 +798,20 @@ fn guild_versions_of(
 
 /// `bytes`'s static `Bytes` vtable, `[clone, to_vec, to_mut, is_unique, drop]`: the one whose
 /// `clone` loads the vtable itself (a static `Bytes` clones into another static one), whose
-/// `is_unique` is `xor eax, eax; ret` and whose `drop` is a bare `ret`. The shared and promotable
-/// vtables' `drop`s free memory; nothing else has this shape.
+/// `is_unique` is `xor eax, eax; ret` (`mov w0, #0; ret` on arm64) and whose `drop` is a bare
+/// `ret`. The shared and promotable vtables' `drop`s free memory; nothing else has this shape.
 pub fn bytes_static(ix: &Index<'_>) -> Found<usize> {
+    const X86_RET: &[u8] = &[0xC3];
+    const X86_FALSE: &[u8] = &[0x31, 0xC0, 0xC3];
+    const ARM64_RET: &[u8] = &[0xC0, 0x03, 0x5F, 0xD6];
+    const ARM64_FALSE: &[u8] = &[0x00, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6];
     let image = ix.image;
+    let arm64 = ix.isa == crate::index::Isa::Aarch64;
+    let (ret, false_ret) = if arm64 {
+        (ARM64_RET, ARM64_FALSE)
+    } else {
+        (X86_RET, X86_FALSE)
+    };
     let starts_with = |addr: usize, code: &[u8]| {
         image
             .read(addr, code.len())
@@ -793,9 +821,13 @@ pub fn bytes_static(ix: &Index<'_>) -> Found<usize> {
     // instructions are read here, and one of them must load the vtable.
     let loads_itself = |clone: usize, vtable: usize| {
         image.read(clone, 0x20).is_some_and(|code| {
-            crate::x86::disasm(code, clone, 8)
-                .iter()
-                .any(|line| line.target == Some(vtable))
+            if arm64 {
+                adrp_adds(code, clone).contains(&vtable)
+            } else {
+                crate::x86::disasm(code, clone, 8)
+                    .iter()
+                    .any(|line| line.target == Some(vtable))
+            }
         })
     };
     let mut found = Vec::new();
@@ -807,9 +839,7 @@ pub fn bytes_static(ix: &Index<'_>) -> Found<usize> {
             let (Some(drop), Some(is_unique)) = (read(32), read(24)) else {
                 continue;
             };
-            if !(image.is_code(drop)
-                && starts_with(drop, &[0xC3])
-                && starts_with(is_unique, &[0x31, 0xC0, 0xC3]))
+            if !(image.is_code(drop) && starts_with(drop, ret) && starts_with(is_unique, false_ret))
             {
                 continue;
             }
@@ -822,6 +852,26 @@ pub fn bytes_static(ix: &Index<'_>) -> Found<usize> {
         }
     }
     one("static Bytes vtable", &found)
+}
+
+/// The addresses `adrp rd; add rd, rd, #imm` pairs make in arm64 `code` at `pc`.
+fn adrp_adds(code: &[u8], pc: usize) -> Vec<usize> {
+    use crate::arm64::Insn;
+    let mut pages = [None::<usize>; 32];
+    let mut made = Vec::new();
+    for (_, insn) in crate::arm64::decode_all(code, pc) {
+        match insn {
+            Insn::Adrp { rd, page } => pages[usize::from(rd) % 32] = Some(page),
+            Insn::AddImm { rd, rn, imm } => {
+                if let Some(page) = pages[usize::from(rn) % 32] {
+                    made.push(page + imm);
+                }
+                pages[usize::from(rd) % 32] = None;
+            }
+            _ => {}
+        }
+    }
+    made
 }
 
 #[cfg(test)]
