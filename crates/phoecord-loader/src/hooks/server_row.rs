@@ -45,7 +45,7 @@ pub const ID: &str = "phoecord-server-row";
 const BAR: &str = "phoecord-server-bar";
 /// The id of the window's body, under its title bar.
 const BODY: &[u8] = b"app-body";
-/// What holds it since Canary 2.0.102267.
+/// The body's box on Canary 2.0.102267 and later.
 const BODY_BOX: &[u8] = b"app-body-box";
 
 /// How far apart two entries' icons begin at 100% zoom: 40 pixels of icon and 8 between two.
@@ -540,12 +540,19 @@ pub(crate) unsafe fn lay_out(call: &Call) {
     let Some(stack) = (unsafe { found.stack(window) }) else {
         return;
     };
-    if stack
-        .len()
-        .checked_sub(1)
-        .and_then(|last| stack.name(last))
-        .filter(|name| *name == BODY || *name == BODY_BOX)
-        .is_none()
+    // Up to Canary 2.0.102263 the body itself is laid out as a container; since then the boxes
+    // right inside it are (seen live on Canary 2.0.102276).
+    let last = stack.len().checked_sub(1);
+    let is_body = |at: Option<usize>| {
+        at.and_then(|at| stack.name(at))
+            .is_some_and(|name| name == BODY || name == BODY_BOX)
+    };
+    // The body itself, once seen, is the only one: its boxes get no room of their own then.
+    static BODY_LAID_OUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if is_body(last) {
+        BODY_LAID_OUT.store(true, Ordering::Relaxed);
+    } else if BODY_LAID_OUT.load(Ordering::Relaxed)
+        || !is_body(last.and_then(|last| last.checked_sub(1)))
     {
         return;
     }
