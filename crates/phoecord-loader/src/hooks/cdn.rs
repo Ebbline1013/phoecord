@@ -305,6 +305,9 @@ mod install {
     use super::{Builder, OPTIONS, animated, read_asset};
     use crate::hook::{HookError, HookSet};
     use crate::hooks::ProcessMemory;
+    // On macOS `ProcessMemory` has a `read` of its own.
+    #[cfg(windows)]
+    use crate::hooks::abi::Memory;
     use crate::hooks::client_string::{put_string, read_frame};
     use crate::hooks::guard::{Breaker, LogFn};
     use crate::hooks::sticker_server_icons::{GuildIconFn, icon_hash};
