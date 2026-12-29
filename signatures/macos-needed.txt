@@ -118,6 +118,7 @@ menu icon
 menu submenu item
 sidebar captures
 view layout
+typing view
 text field
 element writes
 row owners
@@ -203,9 +204,25 @@ table gif_picker_render
 table server_tooltip_render
 table reaction_add
 table reaction_command_step
+view account_panel_render
 view app_render
+view channel_list_render
+view composer_render
 view dm_row_render
+view layer_host_render
+view media_viewer_render
+view message_row_render
+view profile_render
+view quest_bar_bounty_render
+view quest_bar_render
+view rail_action_render
+view rail_dm_render
+view rail_folder_render
+view rail_tile_render
 view video_player_render
+view video_view_render
+view voice_message_render
+view window_chrome_render
 check menu record layout
 plugin access_gate
 pane commands
