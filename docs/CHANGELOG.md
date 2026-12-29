@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.20] - 2026-12-29
+
 ### Added
 
 - UserVoiceShow on Windows: point at the voice icon in the member list and it says the server and the voice channel; click it and the channel opens. Only for channels you can see yourself. In the DM list, and on Linux and macOS, the icon is still only a picture. Needs a client restart. Asked for by eto.
