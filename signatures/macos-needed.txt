@@ -261,3 +261,5 @@ plugin voice_name_view
 plugin member_header
 table link_protocol_trusted
 table avatar_crop_zoom_slider_call
+avatar viewer
+plugin avatar_viewer
