@@ -15,6 +15,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - WhoReacted on Linux: the faces are back in the reaction button on Canary 2.0.102250 and later. Checked in the files of the builds, not run live.
+- CallTimer: two timers at once in a call, seen while a screen was shared. The second one is the fallback, and it now waits until the first has not been drawn for three seconds. Not seen live yet.
 - Canary 2.0.102272 on Windows, Linux and macOS: what the update hid is found again (#1642, #1643, #1644): plugins that change requests, custom pictures and element styles, voice row names, the "Translate" button in the message bar, the voice menu on Linux, and Ctrl+Enter, PhoeCord's dialogs and the open server on macOS. Checked in the files of the builds, not run live. HorizontalServerList and BetterFolders stay off on this Canary: Discord draws its server list in a new way there.
 
 ## [1.6.17] - 2026-12-29
