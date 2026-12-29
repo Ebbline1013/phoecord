@@ -18,7 +18,7 @@
 
 use crate::{
     Found,
-    index::{Func, Index, Isa},
+    index::{Func, Index, Isa, Op},
 };
 use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 use std::collections::HashMap;
@@ -381,6 +381,9 @@ const AVATAR_ZOOM_STEP: u64 = 0x3CCC_CCCD;
 /// step `0.05`, and loads [`AVATAR_ZOOM_LABEL`]. The `mov` is the one instruction of that
 /// function with that immediate.
 fn packed_avatar_zoom(ix: &Index<'_>) -> Found<usize> {
+    if ix.isa == Isa::Aarch64 {
+        return packed_avatar_zoom_arm64(ix);
+    }
     let mut found = Vec::new();
     for func in ix.literal(AVATAR_ZOOM_LABEL).iter() {
         let code = decode(ix, func.start, func.end);
@@ -398,6 +401,43 @@ fn packed_avatar_zoom(ix: &Index<'_>) -> Found<usize> {
                     .filter(|insn| packs_zoom(insn))
                     .map(|insn| insn.ip() as usize),
             );
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    crate::one("packed avatar crop range", &found)
+}
+
+/// [`packed_avatar_zoom`] on arm64, which builds the range in a register with `mov` and `movk`
+/// (Stable 2.0.102170): the first instruction of the ones making [`PACKED_AVATAR_ZOOM`], in the
+/// function that loads the label and also makes the step.
+fn packed_avatar_zoom_arm64(ix: &Index<'_>) -> Found<usize> {
+    let mut found = Vec::new();
+    for func in ix.literal(AVATAR_ZOOM_LABEL).iter() {
+        let steps = func.steps();
+        let makes = |value: u64| {
+            steps
+                .iter()
+                .any(|step| matches!(step.op, Op::Imm { value: v, .. } if v == value))
+        };
+        if !makes(AVATAR_ZOOM_STEP) {
+            continue;
+        }
+        for (at, step) in steps.iter().enumerate() {
+            let Op::Imm {
+                reg,
+                value: PACKED_AVATAR_ZOOM,
+            } = step.op
+            else {
+                continue;
+            };
+            let first = steps[..at]
+                .iter()
+                .rev()
+                .take_while(|before| matches!(before.op, Op::Imm { reg: r, .. } if r == reg))
+                .last()
+                .unwrap_or(step);
+            found.push(first.at);
         }
     }
     found.sort_unstable();

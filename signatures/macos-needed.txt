@@ -251,3 +251,13 @@ plugin settings_menu
 table server_menu_submenu
 check menus
 check server menu
+gif picker start
+send limit
+format bar
+plugin loading_tip
+plugin mention_avatars
+plugin voice_user_row
+plugin voice_name_view
+plugin member_header
+table link_protocol_trusted
+table avatar_crop_zoom_slider_call

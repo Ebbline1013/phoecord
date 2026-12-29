@@ -6,6 +6,7 @@
 
 use crate::{
     Found,
+    arm64::Insn,
     index::{Func, Index, Isa, Native, Op, Step, Value, flow},
     one,
 };
@@ -120,7 +121,12 @@ fn suspicious_download(ix: &Index<'_>) -> Found<usize> {
 /// 0x9b bytes with its unwinding code, where Windows' is 0x74.
 fn protocol_trusted(ix: &Index<'_>, download: usize) -> Found<usize> {
     const WRAPPER: usize = 0x80;
-    let small = if through_got(ix) { 0xC0 } else { WRAPPER };
+    // The Linux check is 0x9b bytes and macOS arm64's 0xc0 (Stable 2.0.102170).
+    let small = if through_got(ix) || ix.isa == Isa::Aarch64 {
+        0xC0
+    } else {
+        WRAPPER
+    };
     let classifiers = ix
         .func(download)?
         .callers()
@@ -154,9 +160,18 @@ fn protocol_trusted(ix: &Index<'_>, download: usize) -> Found<usize> {
 fn tests_after_call(func: &Func<'_>, callee: usize) -> bool {
     let steps = func.steps();
     steps.windows(2).any(|pair| {
-        matches!(pair[0].op, Op::Call(target) if target == callee)
-            && matches!(pair[1].native, Native::X86(iced_x86::Mnemonic::Test))
+        matches!(pair[0].op, Op::Call(target) if target == callee) && tests_answer(&pair[1])
     })
+}
+
+/// Whether `step` tests the answer a call just gave: x86's `test al, al`, or arm64's `tbz`/`tbnz`
+/// or `cbz`/`cbnz` of `w0`.
+fn tests_answer(step: &Step) -> bool {
+    matches!(
+        step.native,
+        Native::X86(iced_x86::Mnemonic::Test)
+            | Native::Arm64(Insn::Tbz { rt: 0, .. } | Insn::Cbz { rt: 0, .. })
+    )
 }
 
 /// `jump_rejection(out: *mut JumpRejection, client, message) -> out`: the one function that
@@ -194,11 +209,15 @@ fn checks_client_message_first(ix: &Index<'_>, func: &Func<'_>) -> bool {
             .iter()
             .any(|step| step.op == Op::Move { dst, src })
     };
-    moved(first, second)
-        && moved(second, third)
-        && steps
-            .get(call + 1)
-            .is_some_and(|step| matches!(step.native, Native::X86(iced_x86::Mnemonic::Test)))
+    // arm64 takes the out pointer in `x8`, so the two are in the check's own registers already.
+    let passed = if ix.isa == Isa::Aarch64 {
+        !steps[..call]
+            .iter()
+            .any(|step| step.writes & (1 << first | 1 << second) != 0)
+    } else {
+        moved(first, second) && moved(second, third)
+    };
+    passed && steps.get(call + 1).is_some_and(tests_answer)
 }
 
 /// The predicate `chat::EditLastMessage`'s scan calls on each message, newest first:
