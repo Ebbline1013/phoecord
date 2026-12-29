@@ -359,6 +359,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "sidebar captures",
     "sidebar list call",
     "view layout",
+    "typing view",
     "viewer layout",
     "text field",
     "interactivity",
@@ -865,6 +866,15 @@ impl Layouts {
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
+            ),
+            // On its own: inside "view layout" a miss was read by nobody, and Canary 2.0.102253
+            // ran without PhoeCord's windows and message marks until someone looked (#1626).
+            (
+                "typing view",
+                self.view_layout
+                    .clone()
+                    .and_then(|v| v.typing_shift)
+                    .map(|shift| format!("fields at {shift:#x}")),
             ),
             (
                 "viewer layout",
