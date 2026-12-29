@@ -5,7 +5,7 @@ use crate::arm64::Insn;
 use crate::{
     Found,
     index::{Index, Isa, Native, Op, Reg, Step, Value, flow},
-    locate::x86_frame,
+    locate::{image::reads_before_writing, x86_frame},
     one,
 };
 
@@ -322,7 +322,13 @@ pub fn list(ix: &Index<'_>) -> Found<List> {
         .iter()
         .filter(|func| {
             borrows(ix, func.start).is_some_and(|(offset, mutable, state)| {
-                mutable && offset == borrow && clears(ix, &func.steps(), state)
+                // Canary 2.0.102272 has a second method doing the same for a value it is handed.
+                mutable
+                    && offset == borrow
+                    && clears(ix, &func.steps(), state)
+                    && !ix.isa.arg(1).is_some_and(|value| {
+                        reads_before_writing(ix.isa, Some(ix.image), &func.steps(), value)
+                    })
             })
         })
         .map(|func| func.start)

@@ -490,7 +490,6 @@ fn div_id(ix: &Index<'_>) -> Found<usize> {
             }
         }
     }
-    let most = taken.values().map(BTreeSet::len).max().unwrap_or(0);
     let checks_none = |callee: usize| {
         ix.func(callee).is_ok_and(|func| {
             func.steps().iter().any(|step| {
@@ -506,20 +505,16 @@ fn div_id(ix: &Index<'_>) -> Found<usize> {
             })
         })
     };
-    let mut best: Vec<usize> = taken
+    // As many ids reach another function on macOS Canary 2.0.102263, which looks at no old id, and
+    // more of them on 2.0.102272.
+    taken.retain(|&callee, _| checks_none(callee));
+    let most = taken.values().map(BTreeSet::len).max().unwrap_or(0);
+    let best: Vec<usize> = taken
         .iter()
         .filter(|(_, ids)| ids.len() == most)
         .map(|(&callee, _)| callee)
         .collect();
-    // As many ids reach another function on macOS Canary 2.0.102263, which looks at no old id.
-    if best.len() > 1 {
-        best.retain(|&callee| checks_none(callee));
-    }
-    let div_id = one("Div::id call with a known element id", &best)?;
-    if !checks_none(div_id) {
-        return Err("Div::id element_id check failed".to_owned());
-    }
-    Ok(div_id)
+    one("Div::id call with a known element id", &best)
 }
 
 /// `Modal::subtitle`, the most called setter that checks an old
