@@ -64,6 +64,17 @@ pub fn site_url() -> Option<String> {
     })
 }
 
+/// PhoeCord's own site, for a network that lets nothing through to GitHub: it carries the files of
+/// the latest release under the same paths as the repository (`site/scripts/updates.mjs`). They are
+/// checked like GitHub's, so the site cannot ship anything the owner did not sign. `None` with a
+/// local mirror, as [`site_url`].
+pub fn mirror_url() -> Option<String> {
+    std::env::var_os("PHOECORD_UPDATE_URL")
+        .is_none()
+        .then(|| MIRROR.to_string())
+}
+const MIRROR: &str = "https://phoecord.dev";
+
 /// The version of this build.
 pub fn current_version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("the crate version is semver")
@@ -323,10 +334,11 @@ impl Fetch for LaunchFetch {
         if limit >= ASSET_LIMIT {
             return http_download(url, limit);
         }
-        // What is left of the budget, but never so little that a request cannot start.
+        // What is left of the budget, but never so little that a request cannot start: where
+        // GitHub used it all up, the site still has to answer.
         let timeout = Self::LOOKUP
             .saturating_sub(self.started.elapsed())
-            .max(std::time::Duration::from_secs(1));
+            .max(std::time::Duration::from_secs(3));
         http_get(url, limit, timeout)
     }
 }
@@ -334,6 +346,10 @@ impl Fetch for LaunchFetch {
 pub(crate) fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> Result<Vec<u8>> {
     http_get_told(url, limit, timeout, &|_, _| {})
 }
+
+/// How long a server has to take the connection, and then to begin its answer.
+const CONNECT: std::time::Duration = std::time::Duration::from_secs(15);
+const ANSWER: std::time::Duration = std::time::Duration::from_secs(30);
 
 fn small_agent(url: &str, timeout: std::time::Duration) -> Result<ureq::Agent> {
     let local = is_loopback_http(url);
@@ -344,6 +360,10 @@ fn small_agent(url: &str, timeout: std::time::Duration) -> Result<ureq::Agent> {
         .https_only(!local)
         .max_redirects(if local { 0 } else { 5 })
         .timeout_global(Some(timeout))
+        // A blocked GitHub does not answer at all: found out soon, not after all of `timeout`.
+        .timeout_resolve(Some(timeout.min(CONNECT)))
+        .timeout_connect(Some(timeout.min(CONNECT)))
+        .timeout_recv_response(Some(timeout.min(ANSWER)))
         .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
         .build();
     Ok(agent.into())
@@ -603,6 +623,8 @@ pub struct Updater<'a> {
     pub url: String,
     /// [`site_url`]: where to find the latest release when the API list fails.
     pub site: Option<String>,
+    /// [`mirror_url`]: where to look when GitHub cannot be reached.
+    pub mirror: Option<String>,
     /// `minisign.pub` text; [`UPDATE_KEY`] outside tests.
     pub key: String,
     pub fetch: &'a dyn Fetch,
@@ -620,6 +642,7 @@ impl<'a> Updater<'a> {
             arch: std::env::consts::ARCH.to_string(),
             url: releases_url(),
             site: site_url(),
+            mirror: mirror_url(),
             key: UPDATE_KEY.to_string(),
             fetch,
             portable: phoecord_core::portable::current().is_some(),
@@ -689,7 +712,29 @@ impl<'a> Updater<'a> {
         self.portable
     }
 
+    /// Asks GitHub, and [`Self::mirror`] when GitHub cannot be reached, for the list or for a file.
+    /// What was refused (a wrong signature or hash, a missing file) is not asked for elsewhere.
     fn check_now(&self, s: &mut State) -> Result<Checked> {
+        let github = match self.check_github(s) {
+            Err(e) if e.downcast_ref::<Refused>().is_none() => e,
+            done => return done,
+        };
+        let Some(mirror) = &self.mirror else {
+            return Err(github);
+        };
+        self.latest_from_site(mirror)
+            .and_then(|mut release| {
+                // The site has the files, not a page for every release.
+                release.page = format!("{mirror}/download");
+                self.take(s, &[release])
+            })
+            .map_err(|e| match e.downcast_ref::<Refused>() {
+                Some(_) => e,
+                None => anyhow!("{github:#}; {mirror}: {e:#}"),
+            })
+    }
+
+    fn check_github(&self, s: &mut State) -> Result<Checked> {
         let releases = match self
             .fetch
             .get(&self.url, LIST_LIMIT)
@@ -704,7 +749,12 @@ impl<'a> Updater<'a> {
                 None => return Err(api),
             },
         };
-        let Some(rel) = newest_after(&releases, &self.current) else {
+        self.take(s, &releases)
+    }
+
+    /// Downloads and checks the newest of `releases`, if this build is older.
+    fn take(&self, s: &mut State, releases: &[Release]) -> Result<Checked> {
+        let Some(rel) = newest_after(releases, &self.current) else {
             return Ok(Checked::UpToDate);
         };
         let version = rel.version.to_string();
@@ -1610,6 +1660,7 @@ mod tests {
             arch: "x86_64".into(),
             url: LIST.into(),
             site: None,
+            mirror: None,
             key: owner().public(),
             fetch,
             portable: false,
@@ -1826,6 +1877,81 @@ mod tests {
             .check(1, true)
             .unwrap_err();
         assert_eq!(format!("{e:#}"), "no route to https://api.test/releases");
+    }
+
+    /// Everything `f` answers under [`SITE`] is on PhoeCord's own site instead.
+    fn on_the_mirror(f: FakeFetch) -> FakeFetch {
+        FakeFetch {
+            bodies: f
+                .bodies
+                .into_iter()
+                .map(|(url, body)| (url.replace(SITE, MIRROR), body))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_blocked_github_falls_back_to_the_site() {
+        let t = tempfile::tempdir().unwrap();
+        let f = on_the_mirror(pages_only(&owner(), "phoecord 0.6.0"));
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.site = Some(SITE.into());
+        u.mirror = Some(MIRROR.into());
+        match u.check(1, true).unwrap() {
+            Checked::Ready(p) => {
+                assert_eq!(p.version, "0.6.0");
+                assert_eq!(p.page, "https://phoecord.dev/download");
+            }
+            other => panic!("expected a download, got {other:?}"),
+        }
+        let asked = f.asked.borrow().clone();
+        assert!(asked[0] == LIST && asked[1].starts_with(SITE), "{asked:?}");
+        assert!(u.state().error.is_none());
+
+        // The list came through, the installer did not: the file comes from the site.
+        let t = tempfile::tempdir().unwrap();
+        let mut f = on_the_mirror(pages_only(&owner(), "phoecord 0.6.0"));
+        let gh = github(b"setup", None);
+        f.bodies.extend(
+            gh.bodies
+                .into_iter()
+                .filter(|(url, _)| !url.ends_with(".exe")),
+        );
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.mirror = Some(MIRROR.into());
+        assert!(matches!(u.check(1, true).unwrap(), Checked::Ready(_)));
+
+        // Neither answers: both are named.
+        let f = FakeFetch::default();
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.dir = t.path().join("other");
+        u.mirror = Some(MIRROR.into());
+        let e = format!("{:#}", u.check(1, true).unwrap_err());
+        assert!(e.contains(LIST) && e.contains(MIRROR), "{e}");
+    }
+
+    #[test]
+    fn the_site_is_checked_like_github_and_never_overrules_it() {
+        let t = tempfile::tempdir().unwrap();
+        let f = on_the_mirror(pages_only(&TestKey::new(9), "phoecord 0.6.0"));
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.mirror = Some(MIRROR.into());
+        assert_eq!(
+            refused(u.check(1, true).unwrap_err()),
+            Refused::BadSignature
+        );
+        assert!(!f.asked.borrow().iter().any(|a| a.ends_with(".exe")));
+
+        // GitHub answered with a file that is not the signed one: refused, the site is not asked.
+        let f = github(b"setup", Some(b"another"));
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.mirror = Some(MIRROR.into());
+        assert!(matches!(
+            refused(u.check(1, true).unwrap_err()),
+            Refused::Mismatch(_)
+        ));
+        assert!(!f.asked.borrow().iter().any(|a| a.starts_with(MIRROR)));
     }
 
     #[test]

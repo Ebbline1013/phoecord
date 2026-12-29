@@ -428,7 +428,7 @@ The app ships in **English** first; **Russian** is the full translation (ROADMAP
 - WASM plugins run in a sandbox with explicit rights in the manifest; native plugins are only the built-in ones: PhoeCord loads no other native code as a plugin.
 - The loader loads the real system DLL only by full path from `System32`, so it never becomes a DLL hijacking point itself.
 - No telemetry; `NoTrack`, `GlobalBadges`, `USRBG`, `StickerServerIcons`, `FixCodeblockGap` and `ValidReply` are on by default. What PhoeCord contacts on its own, beside what plugins you turn on ask for:
-  - **GitHub, for updates**: at most once an hour `api.github.com` (the release list), then the release files; `[update] auto = false` turns it off (2.4.5, Q5).
+  - **GitHub, for updates**: at most once an hour `api.github.com` (the release list), then the release files; where GitHub can't be reached, the latest release's files on `phoecord.dev` (GitHub Pages; `site/scripts/updates.mjs` puts them there), signed and checked the same; `[update] auto = false` turns it off (2.4.5, Q5).
   - **Discord, for Phoenix builds**: `discord.com/api/updates/…/manifests/latest`, when the app's Install tab shows Phoenix and, on Windows, at a launch of a Phoenix that PhoeCord installed; a newer build comes from Discord's download hosts (2.4.31).
   - **GitHub, for PhoeCord's badges**: `badges.json` of `phoecord/phoecord-badges` from `raw.githubusercontent.com`, once an hour while GlobalBadges is on. The whole list is downloaded and matched on the computer.
   - **GitHub, for PhoeCord's banners**: `banners.json` of `phoecord/phoecord-banners`, in the same way while USRBG is on (Phoenix); the client loads a banner from there when it shows that profile.
