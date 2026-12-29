@@ -69,9 +69,9 @@ export const MESSAGES: Record<string, Help> = {
   },
   WhoReacted: {
     group: "messages",
-    en: "Up to five avatars of the people who reacted, with \"+N\" for the rest: inside the reaction on Linux, on a line under the message elsewhere. `/phoecord reactions` lists them. Super reactions are left out, and so are messages with more than ten different reactions.",
-    ru: "До пяти аватаров тех, кто поставил реакцию, и «+N» для остальных: на Linux внутри самой реакции, на других системах строкой под сообщением. `/phoecord reactions` выводит список. Суперреакции и сообщения, где больше десяти разных реакций, пропускаются.",
-    tr: "Tepki verenlerden en çok beş kişinin avatarı ve kalanlar için \"+N\": Linux'ta tepkinin içinde, diğer sistemlerde mesajın altında bir satırda. `/phoecord reactions` listeyi verir. Süper tepkiler ve ondan fazla farklı tepkisi olan mesajlar atlanır.",
+    en: "Up to five avatars of the people who reacted, with \"+N\" for the rest: inside the reaction on Windows and Linux, on a line under the message on macOS. `/phoecord reactions` lists them. Super reactions are left out, and so are messages with more than ten different reactions.",
+    ru: "До пяти аватаров тех, кто поставил реакцию, и «+N» для остальных: на Windows и Linux внутри самой реакции, на macOS строкой под сообщением. `/phoecord reactions` выводит список. Суперреакции и сообщения, где больше десяти разных реакций, пропускаются.",
+    tr: "Tepki verenlerden en çok beş kişinin avatarı ve kalanlar için \"+N\": Windows ve Linux'ta tepkinin içinde, macOS'ta mesajın altında bir satırda. `/phoecord reactions` listeyi verir. Süper tepkiler ve ondan fazla farklı tepkisi olan mesajlar atlanır.",
   },
   NoBlockedMessages: {
     group: "messages",

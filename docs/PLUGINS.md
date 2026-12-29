@@ -1,6 +1,6 @@
 # Plugins
 
-Checked against the code on 2026-12-25 (1.6.0; what 1.6.1 to 1.6.17 changed, and the settings, defaults and limits the rows name, on 2026-12-29) and against Vencord's plugin list on 2026-11-23 (173 entries). The site's tests check that every plugin registered in the code has a row here that starts with "done" or "partial". AlwaysTrust, NoUnblockToJump and ShowAllMessageButtons have no card on the Plugins page: they are switched in `config.toml`.
+Checked against the code on 2026-12-25 (1.6.0; what 1.6.1 to 1.6.18 changed, and the settings, defaults and limits the rows name, on 2026-12-29) and against Vencord's plugin list on 2026-11-23 (173 entries). The site's tests check that every plugin registered in the code has a row here that starts with "done" or "partial". AlwaysTrust, NoUnblockToJump and ShowAllMessageButtons have no card on the Plugins page: they are switched in `config.toml`.
 
 **Systems.** Which part of a plugin is off on the build at hand is said by `phoecord plugins` and the Plugins page (`parts-off.json`).
 
@@ -200,7 +200,7 @@ Total: 222 rows in the four tables below: 168 under "Vencord plugins" (a few of 
 | WebRichPresence (arRPC) | Rich Presence on web | ⛔ N/A | — | web only |
 | WebScreenShare | Screen share options (resolution, frame rate, encoding hint, sound) | 🎨 UI | 1.5.8 | done, seen live (P.104): `web_screen_share`, off by default, Windows x64, needs a restart: `resolution`, `fps` (60 at most above 1440p), `contentHint` and `streamAudio` (`system` or `off`), all `discord` by default; chosen sizes get Vencord's bitrate, up to 20 Mbit/s. They override Discord's stream window. Discord's own reductions for load and network still apply. Not ported: Vencord's per-stream window and choice of sound device |
 | WebScreenShareFixes | Screen share bitrate on web | ⛔ N/A | — | web only |
-| WhoReacted | Avatars of who reacted | 🌐 + 🎨 | 1.0.0 | done: `/phoecord reactions`, and up to five avatars per normal reaction, inside the button on Linux, elsewhere as a line under the message with "+N" (not seen live). No super reactions; messages with more than ten reaction groups are skipped. The avatars do not open profiles |
+| WhoReacted | Avatars of who reacted | 🌐 + 🎨 | 1.0.0 | done: `/phoecord reactions`, and up to five avatars per normal reaction, inside the button on Windows (seen live on Stable) and Linux (not seen live), on macOS as a line under the message with "+N" (not seen live). No super reactions; messages with more than ten reaction groups are skipped. The avatars do not open profiles |
 | XSOverlay | Notifications to XSOverlay in VR | ⛔ N/A | — | out of scope: needs a local UDP or WebSocket right (owner's ruling, 2026-11-26) |
 
 ## Vencord core modules
