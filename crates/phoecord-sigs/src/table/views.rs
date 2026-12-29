@@ -92,8 +92,10 @@ pub fn view_layout(ix: &Index<'_>) -> Found<ViewLayoutFound> {
 fn typing_shift(ix: &Index<'_>) -> Found<usize> {
     const HEAD: usize = 40;
     let gpui = locate::gpui::gpui(ix)?;
-    let render = locate::views::view_render(ix, TYPING, gpui.div_into_any)?;
-    let view = ix.isa.arg(1).ok_or("no second argument register")?;
+    // Only read: on macOS Canary 2.0.102275 the code generic over the view, whose closures hold
+    // the body, does as well as the render.
+    let render = locate::views::view_render_or_generic(ix, TYPING, gpui.div_into_any)?;
+    let view = ix.isa.slot_arg(0).ok_or("no view argument register")?;
     match server_tag(ix, render, view, HEAD) {
         Ok(found) => Ok(found),
         // Canary 2.0.101329 moved the body into a callee the render hands its view to, still in

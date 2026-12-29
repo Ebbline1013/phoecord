@@ -449,6 +449,9 @@ const RENDER_MIN: usize = 0x80;
 /// A render that only dispatches (the composer's, whose body the compiler split off) is longer
 /// than this; tried only when no render passes [`RENDER_MIN`].
 const DISPATCH_MIN: usize = 0x30;
+/// The same on arm64, where the composer's render is a field test and two tail calls of 0x2c bytes
+/// (macOS Stable 2.0.102170 and Canary 2.0.102275).
+const ARM64_DISPATCH_MIN: usize = 0x28;
 /// Whether `file` is GPUI's own `app.rs`, in whatever directory the client keeps its copy: Canary
 /// 2.0.101722 moved it from `gpui-pre` to `vendor/gpui`, and every view's render was lost with it.
 fn gpui_app(file: &str) -> bool {
@@ -469,11 +472,35 @@ const INTO_ANY_MAX: usize = 0x40;
 /// (`into_any`, the GPUI builders' `div_into_any`). The render is that call, the same from every
 /// loader of the name.
 pub fn view_render(ix: &Index<'_>, type_name: &[u8], into_any: usize) -> Found<usize> {
+    view_render_of(ix, type_name, into_any, false)
+}
+
+/// [`view_render`], or on arm64 the code generic over the view that its closure calls in place of
+/// it ([`names_its_view`]): enough to read the view's fields through, never to hook.
+pub fn view_render_or_generic(ix: &Index<'_>, type_name: &[u8], into_any: usize) -> Found<usize> {
+    view_render_of(ix, type_name, into_any, true)
+}
+
+fn view_render_of(
+    ix: &Index<'_>,
+    type_name: &[u8],
+    into_any: usize,
+    generic: bool,
+) -> Found<usize> {
     let what = String::from_utf8_lossy(type_name).into_owned();
     if ix.isa == crate::index::Isa::Aarch64 && !ARM64_READ.contains(&what.as_str()) {
         return Err(format!("{what} render: not read on arm64 yet"));
     }
     let mut found = view_render_candidates(ix, type_name, into_any);
+    if ix.isa == crate::index::Isa::Aarch64 && !generic && !found.is_empty() {
+        found.retain(|&render| !names_its_view(ix, render, type_name));
+        if found.is_empty() {
+            return Err(format!(
+                "{what} render: the view's closure calls code generic over the view (it loads the \
+                 view's own type name), not its render"
+            ));
+        }
+    }
     if found.len() > 1
         && let Some((_, text)) = DRAWN.iter().find(|(name, _)| name.as_bytes() == type_name)
     {
@@ -504,7 +531,12 @@ pub fn view_render_candidates(ix: &Index<'_>, type_name: &[u8], into_any: usize)
         )
         .collect::<Vec<_>>();
     let drawn_by = |names: &[&[u8]]| {
-        for render_min in [RENDER_MIN, DISPATCH_MIN] {
+        let tiers: &[usize] = if ix.isa == crate::index::Isa::Aarch64 {
+            &[RENDER_MIN, DISPATCH_MIN, ARM64_DISPATCH_MIN]
+        } else {
+            &[RENDER_MIN, DISPATCH_MIN]
+        };
+        for &render_min in tiers {
             let mut found = names
                 .iter()
                 .flat_map(|name| render_candidates(ix, name, into_any, render_min))
@@ -564,13 +596,82 @@ pub(super) fn moved_names(ix: &Index<'_>, type_name: &[u8]) -> Vec<Vec<u8>> {
     names
 }
 
+/// Whether the function at `render` loads the name of the view `type_name`, in whatever crate the
+/// build keeps it: the code generic over the view that some closures call in place of its render
+/// (a tracing span named after the view, macOS Canary 2.0.102275's `GuildHeaderView`,
+/// `ChannelRowView<..>` and `TypingIndicator`) does; no render read on arm64 does.
+fn names_its_view(ix: &Index<'_>, render: usize, type_name: &[u8]) -> bool {
+    const CLIENT: &[u8] = b"discord_desktop";
+    const LONGEST: usize = 0x100;
+    let Some(tail) = std::str::from_utf8(type_name)
+        .ok()
+        .and_then(|name| name.rmatch_indices("::").nth(1))
+        .map(|(at, _)| &type_name[at..])
+    else {
+        return false;
+    };
+    let ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let Ok(func) = ix.func(render) else {
+        return false;
+    };
+    func.steps().iter().any(|step| {
+        let (Op::Addr { target, .. } | Op::Global { target, .. }) = step.op else {
+            return false;
+        };
+        let Some(text) = ix.image.read(target, LONGEST) else {
+            return false;
+        };
+        if !text.starts_with(CLIENT) {
+            return false;
+        }
+        text.windows(tail.len())
+            .position(|window| window == tail)
+            .is_some_and(|found| {
+                let end = found + tail.len();
+                // The pool runs names together: one followed by another is taken where its
+                // loader passes the name's own length.
+                text[..found]
+                    .iter()
+                    .all(|&byte| ident(byte) || byte == b':')
+                    && (!text.get(end).is_some_and(|&byte| ident(byte))
+                        || passes_len(&func, step.at, end))
+            })
+    })
+}
+
 /// The views whose find on arm64 was read in the client's code (macOS Stable 2.0.102170 and
-/// Canary 2.0.102275). The search answers for most of the others there too, but not always with
-/// the render: for `DiscordApp` it gives a helper of 0xa0 bytes the wrapper calls first, for
-/// `GuildHeaderView` and `TypingIndicator` on that Canary GPUI's own code generic over the view.
-/// A name goes in here once its function was read.
-const ARM64_READ: &[&str] =
-    &["discord_desktop_private_channels::ui::sidebar::dm_row_view::DmRowView"];
+/// Canary 2.0.102275): each render the search gives is called by the view's own `call_mut`
+/// wrapper, and it or the body it calls panics at locations in the view's own source file
+/// (`RowView`, `ProfileView`, `TypingIndicator` and on that Canary `QuestBarBountyView` render
+/// through a short function calling the body; `ComposerView` tests a field and tail calls one of
+/// two). `DiscordApp` stays out: there the search gives a helper of 0xa0 bytes the wrapper calls
+/// first, and the root view is found by what it draws ([`super::app`]). Where a closure calls
+/// code generic over the view in place of its render (on that Canary `GuildHeaderView`,
+/// `ChannelRowView` and `TypingIndicator`), [`names_its_view`] turns it away. A name goes in here
+/// once its function was read.
+const ARM64_READ: &[&str] = &[
+    "discord_desktop::ui::user_panel_view::PanelView",
+    "discord_desktop::ui::sidebar::banner::GuildHeaderView",
+    "discord_desktop::workspace::ChromeView",
+    "discord_desktop_channel_list::channel_row_view::ChannelRowView",
+    "discord_desktop_channel_list::channels::ChannelListView",
+    "discord_desktop_chat::chat::pane_parts::ComposerView",
+    "discord_desktop_chat::chat::row_view::RowView",
+    "discord_desktop_chat::chat::typing::TypingIndicator",
+    "discord_desktop_chat::voice_messages::player::VoiceMessageView",
+    "discord_desktop_guild_rail::rail::tile_view::RailActionView",
+    "discord_desktop_guild_rail::rail::tile_view::RailDmView",
+    "discord_desktop_guild_rail::rail::tile_view::RailFolderView",
+    "discord_desktop_guild_rail::rail::tile_view::RailTileView",
+    "discord_desktop_guild_rail::rail::view::RailView",
+    "discord_desktop_media_viewer::video::VideoView",
+    "discord_desktop_media_viewer::view::Viewer",
+    "discord_desktop_private_channels::ui::sidebar::dm_row_view::DmRowView",
+    "discord_desktop_profile::nav::profile::ProfileView",
+    "discord_desktop_quests::nav::quest_bar::QuestBar",
+    "discord_desktop_quests::nav::quest_bar_bounty::QuestBarBountyView",
+    "discord_desktop_workspace::nav::layer_host::LayerHost",
+];
 
 /// Views whose closures call another function the same way as their render, with a text only the
 /// render loads: `(the name in [`VIEW_TYPES`], the text)`. From Canary 2.0.101584 a helper building
@@ -904,7 +1005,8 @@ mod tests {
         crate::index::test_image::arm64(&[0xD65F_03C0], |ix| {
             let asked = |name: &str| view_render(ix, name.as_bytes(), BASE).unwrap_err();
             assert!(asked("discord_desktop::app::DiscordApp").ends_with("not read on arm64 yet"));
-            assert!(asked(ARM64_READ[0]).ends_with("matched 0 times"));
+            let dm_row = "discord_desktop_private_channels::ui::sidebar::dm_row_view::DmRowView";
+            assert!(asked(dm_row).ends_with("matched 0 times"));
         });
     }
 
