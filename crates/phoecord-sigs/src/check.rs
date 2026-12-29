@@ -328,7 +328,7 @@ const WINDOWS_ONLY: &[&str] = &[
     "dm_list_scroll_to",
     "window_view_stack",
 ];
-const MACOS_ONLY: &[&str] = &["access_gate", "access_enforced"];
+const MACOS_ONLY: &[&str] = &["access_gate", "access_enforced", "row owners"];
 /// Plugin targets of Linux only (NoMiddleClickPaste's primary selection): elsewhere, and on a
 /// System V image that is not an ELF, their misses are listed apart.
 const LINUX_ONLY: &[&str] = &["read_from_primary", "middle_press"];
@@ -385,7 +385,9 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
     }
     for (name, found) in &targets.view_renders {
         let line = (format!("view {name}"), hex(found));
-        if OPTIONAL_VIEWS.contains(&name.as_str()) {
+        // The render that gives a node back is found on its own there.
+        let of_nodes = name == "rail_view_render" && targets.server_row_nodes.is_ok();
+        if of_nodes || OPTIONAL_VIEWS.contains(&name.as_str()) {
             optional.push(line);
         } else {
             required.push(line);
