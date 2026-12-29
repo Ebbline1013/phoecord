@@ -5103,7 +5103,16 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
             .then(|| voice.badge_of(user))
             .flatten()
             .map(|badge| {
-                let place = hints.then(|| voice_place(&voice, user)).flatten();
+                let place = hints.then(|| voice_place(&voice, user));
+                if let Some(Err(why)) = place {
+                    static SAID: std::sync::Once = std::sync::Once::new();
+                    SAID.call_once(|| {
+                        Logger::from_env().log(&format!(
+                            "voice badge: the first drawn without a hint or click ({why:?})"
+                        ));
+                    });
+                }
+                let place = place.and_then(Result::ok);
                 let hint = place.map(|place| member_nodes::Hint {
                     text: place.label,
                     user,
@@ -5181,7 +5190,7 @@ fn voice_on_at_start(config: &phoecord_transport::config::Config) -> bool {
 fn voice_place(
     voice: &phoecord_plugins::user_voice_show::Voice,
     user: u64,
-) -> Option<phoecord_plugins::user_voice_show::Place> {
+) -> Result<phoecord_plugins::user_voice_show::Place, phoecord_plugins::user_voice_show::NoPlace> {
     let permissions = phoecord_plugins::permissions_viewer::shared_permissions();
     voice.place_of(
         user,
@@ -5211,11 +5220,13 @@ fn voice_marks_surface(
     let clicked = Box::new(|user| {
         // Asked again: they may have moved since the row was drawn.
         let voice = phoecord_plugins::user_voice_show::shared_voice();
-        if let Some(place) = voice_place(&voice, user)
-            && let Err(e) = crate::client_link::open("user_voice_show", place.link())
-        {
-            Logger::from_env().log(&format!("voice badge: not opened ({e})"));
-        }
+        let opened = voice_place(&voice, user)
+            .map_err(|why| format!("{why:?}"))
+            .and_then(|place| crate::client_link::open("user_voice_show", place.link()));
+        Logger::from_env().log(&match opened {
+            Ok(()) => "voice badge: clicked".to_owned(),
+            Err(e) => format!("voice badge: clicked, not opened ({e})"),
+        });
     });
     let done = match crate::hook::global().lock() {
         // SAFETY: the structural locator's answer for this image, as absolute addresses.

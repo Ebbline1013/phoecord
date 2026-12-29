@@ -87,6 +87,16 @@ impl Badge {
     }
 }
 
+/// Why there is no [`Place`] to name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPlace {
+    NotInVoice,
+    /// A call in a DM, or a channel not heard of.
+    Unknown,
+    /// The account on screen does not see the channel, or it is not known whether it does.
+    NotSeen,
+}
+
 /// Where someone is in voice, for the badge's tooltip and click.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -312,17 +322,25 @@ impl Voice {
         user: u64,
         permissions: &Permissions,
         shown: Option<u64>,
-    ) -> Option<Place> {
+    ) -> Result<Place, NoPlace> {
         let place = {
             let state = self.0.lock();
-            let channel = state.voice.channel_of(user)?;
+            let channel = state.voice.channel_of(user).ok_or(NoPlace::NotInVoice)?;
             Place {
-                guild: state.guilds.channel(channel)?.guild_id,
+                guild: state
+                    .guilds
+                    .channel(channel)
+                    .ok_or(NoPlace::Unknown)?
+                    .guild_id,
                 channel,
                 label: state.channel_label(channel),
             }
         };
-        permissions.i_see(place.channel, shown).then_some(place)
+        if permissions.i_see(place.channel, shown) {
+            Ok(place)
+        } else {
+            Err(NoPlace::NotSeen)
+        }
     }
 
     /// The icon of the other user of the one-to-one DM `channel`, if they are in voice.
@@ -676,11 +694,14 @@ mod tests {
         let place = voice.place_of(7, &permissions, None).unwrap();
         assert_eq!(place.label, "Alpha / #Lounge");
         assert_eq!(place.link().app_url(), "discord://-/channels/1/12");
-        assert_eq!(voice.place_of(7, &permissions, Some(5)), Some(place));
-        assert_eq!(voice.place_of(8, &permissions, None), None, "hidden");
+        assert_eq!(voice.place_of(7, &permissions, Some(5)), Ok(place));
+        assert_eq!(voice.place_of(8, &permissions, None), Err(NoPlace::NotSeen));
         assert!(voice.badge_of(8).is_some(), "the badge stays");
-        assert_eq!(voice.place_of(9, &permissions, None), None, "not known");
-        assert_eq!(voice.place_of(6, &permissions, None), None, "not in voice");
+        assert_eq!(voice.place_of(9, &permissions, None), Err(NoPlace::Unknown));
+        assert_eq!(
+            voice.place_of(6, &permissions, None),
+            Err(NoPlace::NotInVoice)
+        );
     }
 
     #[test]
