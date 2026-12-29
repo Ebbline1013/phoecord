@@ -769,6 +769,9 @@ pub fn interactivity_layout(ix: &Index<'_>) -> Found<InteractivityLayout> {
     let this = ix.isa.arg(0).ok_or("no first argument register")?;
     let hover = isize::try_from(hover).map_err(|e| e.to_string())?;
     let cmps = |head: &[Step]| {
+        if ix.isa == crate::index::Isa::Aarch64 {
+            return arm64_field_tests(ix, head, this);
+        }
         head.iter()
             .filter_map(|step| match step.op {
                 Op::CmpMem {
@@ -815,6 +818,54 @@ pub fn interactivity_layout(ix: &Index<'_>) -> Found<InteractivityLayout> {
     match found[..] {
         [only] => Ok(only),
         _ => Err(format!("interactivity layouts: {found:x?}")),
+    }
+}
+
+/// `(offset, size, value)` for each field of `this` that `head` loads and then compares, in order:
+/// arm64's `cmp [base + offset], imm` is a load and a `cmp`, `ccmp`, `cbz` or `cbnz` of the loaded
+/// register (`ldrb w9, [x0, #0x4ef]; cbnz w9`, `ldr x10, [x8, #0x470]; ccmp x10, #0, #0, eq`).
+fn arm64_field_tests(ix: &Index<'_>, head: &[Step], this: Reg) -> Vec<(isize, u8, u64)> {
+    use crate::{arm64::Insn, index::Native};
+    let mut loaded = HashMap::<Reg, (isize, u8)>::new();
+    let mut tests = Vec::new();
+    flow::follow(ix.isa, head, this, |step, holds| {
+        let tested = match (step.op, step.native) {
+            (Op::Cmp { reg, value }, _) => Some((reg, value)),
+            (_, Native::Arm64(Insn::Cbz { rt, .. })) => Some((rt, 0)),
+            _ => ix.image.read_u32(step.at).and_then(ccmp_imm),
+        };
+        if let Some((reg, value)) = tested
+            && let Some(&(offset, size)) = loaded.get(&reg)
+        {
+            tests.push((offset, size, value));
+        }
+        match step.op {
+            Op::Load {
+                reg,
+                base,
+                offset,
+                size,
+            } if holds(base) => {
+                loaded.insert(reg, (offset, size));
+            }
+            _ => {
+                for reg in 0..32 {
+                    if step.writes & 1 << reg != 0 {
+                        loaded.remove(&reg);
+                    }
+                }
+            }
+        }
+    });
+    tests
+}
+
+/// `(rn, imm)` of an arm64 `ccmp rn, #imm, #nzcv, cond`.
+const fn ccmp_imm(word: u32) -> Option<(Reg, u64)> {
+    if word & 0x7FE0_0C10 == 0x7A40_0800 {
+        Some((((word >> 5) & 31) as Reg, ((word >> 16) & 31) as u64))
+    } else {
+        None
     }
 }
 

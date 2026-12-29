@@ -73,8 +73,11 @@ pub fn hover_style(
     gpui: &Gpui,
     layout: &crate::locate::gpui_layout::GpuiLayout,
 ) -> Found<HoverStyle> {
+    if ix.isa == Isa::Aarch64 {
+        return arm64_hover_style(ix, gpui, layout);
+    }
     if !matches!(ix.isa, Isa::X86_64 { .. }) {
-        return Err("hover style needs x86-64 code".to_owned());
+        return Err("hover style needs x86-64 or arm64 code".to_owned());
     }
     let arg0 = ix.isa.arg(0).ok_or("no first argument register")?;
     let div = isize::try_from(layout.div.interactivity).map_err(|err| err.to_string())?;
@@ -133,6 +136,29 @@ pub fn hover_style(
         slot: *slot,
         default: boxed_init(ix, init, layout.style.bytes).ok(),
     })
+}
+
+/// [`hover_style`] on arm64 (macOS): the hover box as the element styles find it, from the base
+/// box `Div::style_mut` loads and `Interactivity::paint`'s test of the cursor right after the hover
+/// box's. The style initializer is read as on x86-64 where it has that shape; a miss leaves it out.
+fn arm64_hover_style(
+    ix: &Index<'_>,
+    gpui: &Gpui,
+    layout: &crate::locate::gpui_layout::GpuiLayout,
+) -> Found<HoverStyle> {
+    use crate::locate::elements::{hover_slot, style_box};
+    let style = style_box(ix, gpui.div_style_mut, layout.div.interactivity)?;
+    let slot = hover_slot(ix, style, layout.style.mouse_cursor)?;
+    if slot == style || slot + 8 > layout.div.interactivity_size {
+        return Err(format!(
+            "hover style box {slot:#x} beside the base {style:#x} in an Interactivity of {:#x}",
+            layout.div.interactivity_size
+        ));
+    }
+    let default = boxed_init(ix, gpui.div_new, layout.div.interactivity_size)
+        .and_then(|init| boxed_init(ix, init, layout.style.bytes))
+        .ok();
+    Ok(HoverStyle { slot, default })
 }
 
 fn hover_cursor_test(ix: &Index<'_>, steps: &[Step], style: isize, cursor: isize) -> Option<usize> {
