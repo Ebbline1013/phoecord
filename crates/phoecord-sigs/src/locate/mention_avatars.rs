@@ -241,9 +241,9 @@ fn takes_args(ix: &Index<'_>, f: &Func<'_>, count: usize, slot: bool) -> bool {
         })
     };
     let reads = |i| {
-        ix.isa.arg(i).is_some_and(|r| {
-            reads_before_writing(ix.isa, Some(ix.image), &steps, r) || based(r)
-        })
+        ix.isa
+            .arg(i)
+            .is_some_and(|r| reads_before_writing(ix.isa, Some(ix.image), &steps, r) || based(r))
     };
     reads(count - 1) && !(count..8).any(reads)
 }

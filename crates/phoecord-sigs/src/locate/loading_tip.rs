@@ -125,13 +125,12 @@ fn tips(steps: &[Step], out: Reg, index: Reg) -> Option<usize> {
 fn draws(steps: &[Step], tip: Reg) -> bool {
     let head = &steps[..steps.len().min(HEAD)];
     let tag = (0..head.len()).any(|at| {
-        compared(head, at).is_some_and(|(base, offset, _, value)| {
-            base == tip && offset == 0 && value == KEYBINDS
-        }) || tests_plain(head, at, tip)
+        compared(head, at)
+            .is_some_and(|(base, offset, _, value)| base == tip && offset == 0 && value == KEYBINDS)
+            || tests_plain(head, at, tip)
     });
-    let drops = (0..steps.len()).any(|at| {
-        compared(steps, at).is_some_and(|(_, _, size, value)| size == 1 && value == ARC)
-    });
+    let drops = (0..steps.len())
+        .any(|at| compared(steps, at).is_some_and(|(_, _, size, value)| size == 1 && value == ARC));
     tag && drops
 }
 
@@ -277,7 +276,10 @@ mod tests {
         // `mov x19, x8`, `cmp x0, #0x39`, `str x8, [x19, #0x18]`, `str xzr, [x19]`: Stable
         // 2.0.102170's `pick`.
         let pick = [0xAA08_03F3, 0xF100_E41F, 0xF900_0E68, 0xF900_027F];
-        let (out, index) = (Isa::Aarch64.slot().unwrap(), Isa::Aarch64.slot_arg(0).unwrap());
+        let (out, index) = (
+            Isa::Aarch64.slot().unwrap(),
+            Isa::Aarch64.slot_arg(0).unwrap(),
+        );
         let steps = arm64(&pick, |ix| ix.func(BASE).map(|f| f.steps()).unwrap());
         assert_eq!(tips(&steps, out, index), Some(58));
         // `ldr x8, [x0]`, `cbz x8, +8`, `ldrb w8, [sp, #0x10]`, `cmp w8, #0x19`: its drawing.

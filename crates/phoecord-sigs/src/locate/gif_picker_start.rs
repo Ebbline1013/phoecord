@@ -117,7 +117,11 @@ fn mode_byte(render: &Func<'_>) -> Found<(usize, u8)> {
     // the one compared most.
     let count = |at: isize| offsets.iter().filter(|&&o| o == at).count();
     let most = offsets.iter().map(|&o| count(o)).max().unwrap_or(0);
-    let mut top: Vec<isize> = offsets.iter().copied().filter(|&o| count(o) == most).collect();
+    let mut top: Vec<isize> = offsets
+        .iter()
+        .copied()
+        .filter(|&o| count(o) == most)
+        .collect();
     top.dedup();
     let offset = crate::only(top, "GIF picker mode byte")?;
     let offset = usize::try_from(offset).map_err(|_| "GIF picker mode byte is negative")?;

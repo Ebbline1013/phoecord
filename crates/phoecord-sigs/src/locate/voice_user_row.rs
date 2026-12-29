@@ -296,24 +296,24 @@ pub(crate) fn picks_palette(ix: &Index<'_>, callee: usize) -> bool {
 
 fn is_picker(steps: &[Step]) -> bool {
     let loads = |at: isize| {
-        steps
-            .iter()
-            .any(|s| match s.op {
-                Op::Load {
-                    offset, size: 8, ..
-                } => offset == at,
-                // arm64 reads the tag and the pointer with one `ldp`.
-                Op::LoadPair {
-                    offset, size: 8, ..
-                } => offset == at || offset + 8 == at,
-                _ => false,
-            })
+        steps.iter().any(|s| match s.op {
+            Op::Load {
+                offset, size: 8, ..
+            } => offset == at,
+            // arm64 reads the tag and the pointer with one `ldp`.
+            Op::LoadPair {
+                offset, size: 8, ..
+            } => offset == at || offset + 8 == at,
+            _ => false,
+        })
     };
     let adds = |by: isize| {
         steps.iter().any(
             // arm64 adds into another register and picks with `csel`.
-            |s| matches!(s.op, Op::Offset { reg, base, offset }
-                if offset == by && (reg == base || matches!(s.native, Native::Arm64(_)))),
+            |s| {
+                matches!(s.op, Op::Offset { reg, base, offset }
+                if offset == by && (reg == base || matches!(s.native, Native::Arm64(_))))
+            },
         )
     };
     // What follows the picker in the image is decoded with it, so only its own part is asked
