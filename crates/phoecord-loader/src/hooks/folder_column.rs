@@ -191,7 +191,15 @@ pub unsafe fn prepare(
                 contains as ContainsFn as usize,
                 &CONTAINS,
             ),
-            (found.area, area as AreaFn as usize, &AREA),
+            (
+                found.area,
+                if found.area_node {
+                    area_node as server_row::AreaNodeFn as usize
+                } else {
+                    area as AreaFn as usize
+                },
+                &AREA,
+            ),
             (
                 found.transition,
                 transition as TransitionFn as usize,
@@ -272,6 +280,33 @@ unsafe extern "C-unwind" fn contains(set: usize, id: *const u64) -> bool {
     }
     // SAFETY: the client's own call.
     unsafe { std::mem::transmute::<usize, ContainsFn>(CONTAINS.load(Ordering::Acquire))(set, id) }
+}
+
+/// [`area`] where the area is a node (Canary 2.0.102272 and later): hidden as it is made where the
+/// folder is drawn open without its servers. The column's own area is not followed there yet.
+unsafe extern "C-unwind" fn area_node(node: usize, args: *const Captures) -> usize {
+    let drawing = DRAWING.try_with(Cell::get).unwrap_or_default();
+    let ours = drawing != Drawing::Nothing && active();
+    let rest = Captures::rest();
+    let args = if ours { &raw const rest } else { args };
+    // SAFETY: the client's own call, or live references read during it.
+    let mut returned = unsafe {
+        std::mem::transmute::<usize, server_row::AreaNodeFn>(AREA.load(Ordering::Acquire))(
+            node, args,
+        )
+    };
+    if ours && returned != 0 && drawing != Drawing::Column {
+        guard("placing a folder's servers", || {
+            let hidden = crate::hooks::style::Style {
+                height: Some(crate::hooks::style::Length::Px(0.0)),
+                clip: true,
+                ..Default::default()
+            };
+            // SAFETY: the node the closure just returned to its drawer.
+            unsafe { server_row::style_node(&mut returned, &hidden) };
+        });
+    }
+    returned
 }
 
 unsafe extern "C-unwind" fn area(out: usize, div: usize, args: *const Captures) -> usize {

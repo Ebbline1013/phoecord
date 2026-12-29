@@ -83,6 +83,41 @@ type WidthFn = unsafe extern "C-unwind" fn() -> f32;
 type BoxFn = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
 /// `fn(out, div, &Captures) -> out`, which sizes an open folder's servers.
 pub(crate) type AreaFn = unsafe extern "C-unwind" fn(usize, usize, *const Captures) -> usize;
+/// `fn(node, &Captures) -> node`, the same where an open folder's servers are a UI node (Canary
+/// 2.0.102272 and later).
+pub(crate) type AreaNodeFn = unsafe extern "C-unwind" fn(usize, *const Captures) -> usize;
+/// `style_mut(&mut node) -> *mut StyleRefinement`, the call every node style setter starts with.
+type StyleMutFn = unsafe extern "C-unwind" fn(*mut usize) -> *mut u8;
+/// [`StyleMutFn`] of this process, 0 until [`set_style_mut`].
+static STYLE_MUT: AtomicUsize = AtomicUsize::new(0);
+
+/// Gives the row and BetterFolders the client's `style_mut`, for an area that is a node.
+pub fn set_style_mut(at: usize) {
+    STYLE_MUT.store(at, Ordering::Release);
+}
+
+/// Whether [`set_style_mut`] was given one.
+pub fn has_style_mut() -> bool {
+    STYLE_MUT.load(Ordering::Acquire) != 0
+}
+
+/// Writes `wanted` into the style of the node `*node`, when none of its fields is set yet.
+///
+/// # Safety
+/// `node` is a live node handle the client is building, on its UI thread; the client's
+/// `style_mut` may hand it back moved, so the caller goes on with `*node`.
+pub(crate) unsafe fn style_node(node: &mut usize, wanted: &crate::hooks::style::Style) -> bool {
+    let at = STYLE_MUT.load(Ordering::Acquire);
+    if at == 0 || *node == 0 {
+        return false;
+    }
+    // SAFETY: the client's `style_mut`, with the caller's live handle.
+    unsafe {
+        let style = std::mem::transmute::<usize, StyleMutFn>(at)(node);
+        !style.is_null() && crate::hooks::style::write(style, wanted)
+    }
+}
+
 /// `fn(out, id, open: bool, cx, window, config) -> out`, a folder's open transition.
 pub(crate) type TransitionFn =
     unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
@@ -282,13 +317,24 @@ pub unsafe fn prepare(
         bottom,
         placements: tooltips.iter().map(|t| t.placement).collect(),
     };
+    if found.area_node && !has_style_mut() {
+        return Err("an open folder is a node on this build, and its style is not found".into());
+    }
     if LIVE.set(live).is_err() {
         return Err("prepared twice".into());
     }
     let mut hooks: Vec<(usize, usize, &AtomicUsize)> = vec![
         (found.width.func, width as *const () as usize, &WIDTH),
         (found.width.boxed, boxed as *const () as usize, &BOXED),
-        (found.area, area as *const () as usize, &AREA),
+        (
+            found.area,
+            if found.area_node {
+                area_node as *const () as usize
+            } else {
+                area as *const () as usize
+            },
+            &AREA,
+        ),
         (
             found.transition,
             transition as *const () as usize,
@@ -569,6 +615,42 @@ unsafe extern "C-unwind" fn area(out: usize, div: usize, args: *const Captures) 
         });
     }
     returned
+}
+
+/// [`area`] where the area is a node: the node is laid out in a row as it is made.
+unsafe extern "C-unwind" fn area_node(node: usize, args: *const Captures) -> usize {
+    let row = drawing() && active();
+    let rest = Captures::rest();
+    let args = if row { &raw const rest } else { args };
+    // SAFETY: the client's own call, or three live references read during it.
+    let mut returned = unsafe {
+        std::mem::transmute::<usize, AreaNodeFn>(AREA.load(Ordering::Acquire))(node, args)
+    };
+    if row && returned != 0 {
+        guard("turning a folder", || {
+            let row = Row::now();
+            let wanted = crate::hooks::style::Style {
+                flex: Some(crate::hooks::style::Direction::Row),
+                align: Some(crate::hooks::style::Align::Center),
+                width: Some(crate::hooks::style::Length::Auto),
+                gap: Some(-2.0 * row.side() / row.zoom.max(0.1)),
+                ..Default::default()
+            };
+            // SAFETY: the node the closure just returned to its drawer.
+            if !unsafe { style_node(&mut returned, &wanted) } {
+                once_said("an open folder's node keeps its own style: left as it is");
+            }
+        });
+    }
+    returned
+}
+
+/// Says `line` in the log the first time only.
+fn once_said(line: &str) {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !SAID.swap(true, Ordering::AcqRel) {
+        Logger::from_env().log(&format!("server row: {line}"));
+    }
 }
 
 /// Turns the `Div` of an open folder's server area at `div`, and notes it for [`lay_out`].

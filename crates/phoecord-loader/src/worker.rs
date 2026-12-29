@@ -418,6 +418,15 @@ fn server_row_surface(
     {
         return log.log("server row: off (no style functions)");
     }
+    if row.area_node {
+        match crate::structural::layouts().and_then(|l| l.member_nodes.as_ref().ok()?.style) {
+            Some(style_mut) => server_row::set_style_mut(base + style_mut),
+            None => {
+                return log
+                    .log("server row: off (an open folder is a node, and no node style is found)");
+            }
+        }
+    }
     row.folders.contains += base;
     row.area += base;
     row.transition += base;
@@ -480,6 +489,16 @@ fn folder_column_surface(
     list.folders.contains += base;
     list.area += base;
     list.transition += base;
+    if list.area_node && !crate::hooks::server_row::has_style_mut() {
+        match crate::structural::layouts().and_then(|l| l.member_nodes.as_ref().ok()?.style) {
+            Some(style_mut) => crate::hooks::server_row::set_style_mut(base + style_mut),
+            None => {
+                return log.log(&format!(
+                    "{PLUGIN}: off (an open folder is a node, and no node style is found)"
+                ));
+            }
+        }
+    }
     let in_row = crate::hooks::server_row::configured(&config).is_some();
     if in_row && settings.sidebar {
         log.log(&format!(
@@ -503,7 +522,13 @@ fn folder_column_surface(
             None
         }
     };
-    let column = settings.sidebar && !in_row && builders.styling.is_some();
+    // The column's own server area is followed as a `Div` only.
+    let column = settings.sidebar && !in_row && builders.styling.is_some() && !list.area_node;
+    if list.area_node && settings.sidebar && !in_row {
+        log.log(&format!(
+            "{PLUGIN}: no column on this build yet, folders open in the list"
+        ));
+    }
     let before = set.len();
     // SAFETY: each address is the structural locators' match for that function in this image.
     if let Err(e) = unsafe { folder_column::prepare(set, &list, rules, builders, settings, column) }
