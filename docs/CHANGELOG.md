@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.16] - 2026-12-29
+
 ### Added
 
 - NixOS (x86_64): a flake, `nix run github:Nanda070/phoecord`, and a package for a system or home configuration ([`NIXOS.md`](NIXOS.md), #1601). PhoeCord runs in an FHS environment, so that the Discord Phoenix it downloads can start. Built in CI; not tried on a real NixOS system.
@@ -17,7 +19,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- Canary 2.0.102253 and 2.0.102263, Windows and Linux: TypingTweaks, NoTypingAnimation and what needs the channel on screen (Translate, voice messages, FixEmbeds, shortcuts) find it again (#1626).
+- Canary 2.0.102253 and 2.0.102263, Windows and Linux: TypingTweaks, NoTypingAnimation and what needs the channel on screen (Translate, voice messages, FixEmbeds, shortcuts) find it again (#1626). TypingTweaks and JumpToTop seen on Windows Canary 2.0.102263.
 - PinDMs on Windows Canary 2.0.102253 and 2.0.102263: a category shows its header line again. Those builds no longer tell the row height function how many rows the DM list has, which PinDMs counted from.
 - Windows Canary 2.0.102253 and 2.0.102263, and Linux on the same builds: PhoeCord's windows (a PinDMs category, QuestMaster, Experiments), its toasts, the marks on messages and IrcColors were all off, because one number of the "is typing" line was not found in those builds. A number like that missing now turns off only TypingTweaks and NoTypingAnimation, and the log says so. Seen on Windows Canary 2.0.102263.
 - macOS Canary 2.0.102262 and 2.0.102263: PhoeCord's own pages in Discord's settings are found again (#1606, #1610). Checked in the files of the builds, not run on a Mac.
