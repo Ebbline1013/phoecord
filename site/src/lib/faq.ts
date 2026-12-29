@@ -66,7 +66,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "Does PhoeCord collect my data? Is there telemetry?",
-          a: "No telemetry, no analytics, no accounts, and nothing is sent to the developers. PhoeCord itself connects to the internet for these things: its update check on GitHub (at most once an hour, you can turn it off), a newer Discord Phoenix build on Discord's servers when you start a Phoenix that PhoeCord installed (Windows), and the community plugin catalog on GitHub (and lists you added yourself, from their sites) when you open it. It also reads the list of PhoeCord's badges from GitHub once an hour while GlobalBadges is on (it is on by default), fetches a theme or an icon pack (and a theme's picture that is a link) from its site, and, only with the bypass on and when your network gives false addresses for Discord, asks Cloudflare, Google or AdGuard DNS. Some plugins use a service of their own while they are on (for example Translate or USRBG); the plugin's page names it. TimezoneDB, while on with `lookUp` (the default), sends the Discord user ids of message authors, and of people whose local time you ask for, to `timezonedb.catvibers.me`; turn `lookUp` off to keep to your own list. The whole list: [what goes over the network](/wiki/privacy#network).",
+          a: "No telemetry, no analytics, no accounts, and nothing is sent to the developers. PhoeCord itself connects to the internet for these things: its update check on GitHub (at most once an hour, you can turn it off), a newer Discord Phoenix build on Discord's servers when you start a Phoenix that PhoeCord installed (Windows), and the community plugin catalog on GitHub (and lists you added yourself, from their sites) when you open it. It also reads the lists of PhoeCord's badges and banners from GitHub once an hour while GlobalBadges and USRBG are on (they are on by default), fetches a theme or an icon pack (and a theme's picture that is a link) from its site, and, only with the bypass on and when your network gives false addresses for Discord, asks Cloudflare, Google or AdGuard DNS. Some plugins use a service of their own while they are on (for example Translate or USRBG); the plugin's page names it. TimezoneDB, while on with `lookUp` (the default), sends the Discord user ids of message authors, and of people whose local time you ask for, to `timezonedb.catvibers.me`; turn `lookUp` off to keep to your own list. The whole list: [what goes over the network](/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -183,7 +183,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "switch-plugins",
           q: "How do I turn plugins on and off?",
-          a: "On Phoenix: in Discord's own settings, PhoeCord's section at the end of the sidebar, page **Plugins**. Anywhere: on the **Plugins** tab of the PhoeCord window, or with `phoecord enable <id>`, `phoecord disable <id>` and `phoecord toggle <id>`. On by default are `no_track`, `global_badges` and, since 1.6.13, three that repair mistakes of Discord's own: `sticker_server_icons`, `fix_codeblock_gap` and `valid_reply`; everything else is off until you turn it on. `phoecord plugins` lists them.",
+          a: "On Phoenix: in Discord's own settings, PhoeCord's section at the end of the sidebar, page **Plugins**. Anywhere: on the **Plugins** tab of the PhoeCord window, or with `phoecord enable <id>`, `phoecord disable <id>` and `phoecord toggle <id>`. On by default are `no_track`, `global_badges`, since 1.6.19 `usrbg` and, since 1.6.13, three that repair mistakes of Discord's own: `sticker_server_icons`, `fix_codeblock_gap` and `valid_reply`; everything else is off until you turn it on. `phoecord plugins` lists them.",
         },
         {
           id: "slash-commands",
@@ -308,7 +308,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "usrbg",
           q: "USRBG banners are missing, or a banner does not move.",
-          a: "Update PhoeCord, check that USRBG is on, and restart Discord after switching it. Animated (GIF) banners play too.",
+          a: "Update PhoeCord, check that USRBG is on and, since 1.6.19, that the USRBG banners are on in its settings, and restart Discord after switching it. Animated (GIF) banners play too.",
         },
         {
           id: "portable",
@@ -545,7 +545,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "PhoeCord собирает мои данные? Есть ли телеметрия?",
-          a: "Нет телеметрии, нет аналитики, нет аккаунтов, разработчикам ничего не отправляется. Сам PhoeCord выходит в сеть в таких случаях: проверяет свои обновления на GitHub (не чаще раза в час, можно отключить), ищет более новую сборку Discord Phoenix на серверах Discord, когда вы запускаете Phoenix, который поставил PhoeCord (Windows), и загружает каталог плагинов сообщества с GitHub (и списки, которые вы добавили сами, с их сайтов), когда вы его открываете. Ещё он раз в час читает с GitHub список значков PhoeCord, пока включён GlobalBadges (по умолчанию он включён), скачивает тему или набор иконок (и картинку темы, если она задана ссылкой) с их сайта, а при включённом обходе, когда ваша сеть выдаёт для Discord ложные адреса, спрашивает DNS от Cloudflare, Google или AdGuard. Некоторые плагины, пока включены, обращаются к своему сервису (например, Translate или USRBG); он назван на странице плагина. TimezoneDB, пока включён с `lookUp` (по умолчанию), отправляет на `timezonedb.catvibers.me` Discord ID авторов сообщений и людей, чьё местное время вы спрашиваете; выключите `lookUp`, чтобы пользоваться только своим списком. Полный список: [что уходит в сеть](/ru/wiki/privacy#network).",
+          a: "Нет телеметрии, нет аналитики, нет аккаунтов, разработчикам ничего не отправляется. Сам PhoeCord выходит в сеть в таких случаях: проверяет свои обновления на GitHub (не чаще раза в час, можно отключить), ищет более новую сборку Discord Phoenix на серверах Discord, когда вы запускаете Phoenix, который поставил PhoeCord (Windows), и загружает каталог плагинов сообщества с GitHub (и списки, которые вы добавили сами, с их сайтов), когда вы его открываете. Ещё он раз в час читает с GitHub списки значков и баннеров PhoeCord, пока включены GlobalBadges и USRBG (по умолчанию они включены), скачивает тему или набор иконок (и картинку темы, если она задана ссылкой) с их сайта, а при включённом обходе, когда ваша сеть выдаёт для Discord ложные адреса, спрашивает DNS от Cloudflare, Google или AdGuard. Некоторые плагины, пока включены, обращаются к своему сервису (например, Translate или USRBG); он назван на странице плагина. TimezoneDB, пока включён с `lookUp` (по умолчанию), отправляет на `timezonedb.catvibers.me` Discord ID авторов сообщений и людей, чьё местное время вы спрашиваете; выключите `lookUp`, чтобы пользоваться только своим списком. Полный список: [что уходит в сеть](/ru/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -662,7 +662,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "switch-plugins",
           q: "Как включать и выключать плагины?",
-          a: "В Phoenix: в настройках самого Discord, раздел PhoeCord в конце боковой панели, страница **Плагины**. Везде: на вкладке **Плагины** окна PhoeCord или командами `phoecord enable <id>`, `phoecord disable <id>`, `phoecord toggle <id>`. По умолчанию включены `no_track`, `global_badges` и, с версии 1.6.13, три плагина, которые исправляют ошибки самого Discord: `sticker_server_icons`, `fix_codeblock_gap` и `valid_reply`, остальное выключено, пока вы не включите. Список: `phoecord plugins`.",
+          a: "В Phoenix: в настройках самого Discord, раздел PhoeCord в конце боковой панели, страница **Плагины**. Везде: на вкладке **Плагины** окна PhoeCord или командами `phoecord enable <id>`, `phoecord disable <id>`, `phoecord toggle <id>`. По умолчанию включены `no_track`, `global_badges`, с версии 1.6.19 `usrbg` и, с версии 1.6.13, три плагина, которые исправляют ошибки самого Discord: `sticker_server_icons`, `fix_codeblock_gap` и `valid_reply`, остальное выключено, пока вы не включите. Список: `phoecord plugins`.",
         },
         {
           id: "slash-commands",
@@ -787,7 +787,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "usrbg",
           q: "Баннеры USRBG не видны, или баннер не двигается.",
-          a: "Обновите PhoeCord, проверьте, что USRBG включён, и после переключения перезапустите Discord. Анимированные (GIF) баннеры тоже двигаются.",
+          a: "Обновите PhoeCord, проверьте, что USRBG включён, а с версии 1.6.19 ещё и баннеры USRBG в его настройках, и после переключения перезапустите Discord. Анимированные (GIF) баннеры тоже двигаются.",
         },
         {
           id: "portable",
@@ -1024,7 +1024,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "PhoeCord verilerimi topluyor mu? Telemetri var mı?",
-          a: "Telemetri, analiz, hesap yok ve geliştiricilere hiçbir şey gönderilmez. PhoeCord'un kendisi internete şunlar için bağlanır: GitHub'daki güncelleme kontrolü (en fazla saatte bir, kapatabilirsin), PhoeCord'un kurduğu bir Phoenix'i başlattığında Discord sunucularındaki daha yeni bir Discord Phoenix sürümü (Windows) ve açtığında GitHub'daki topluluk eklentileri kataloğu (ve kendin eklediğin listeler, kendi sitelerinden). Ayrıca GlobalBadges açıkken (varsayılan olarak açık) PhoeCord rozetlerinin listesini saatte bir GitHub'dan okur, bir temayı veya simge paketini (ve temanın bağlantıyla verilen resmini) kendi sitesinden indirir; yalnızca engel aşma açıkken ve ağın Discord için yanlış adres verdiğinde de Cloudflare, Google veya AdGuard DNS'e sorar. Bazı eklentiler açıkken kendi hizmetlerini kullanır (örneğin Translate veya USRBG); hangisi olduğu eklentinin sayfasında yazar. TimezoneDB, `lookUp` ayarı açıkken (varsayılan böyle), mesaj yazanların ve yerel saatini sorduğun kişilerin Discord kullanıcı ID'lerini `timezonedb.catvibers.me` adresine gönderir. Yalnızca kendi listeni kullanmak için `lookUp` ayarını kapat. Tam liste: [ağa ne çıkar](/tr/wiki/privacy#network).",
+          a: "Telemetri, analiz, hesap yok ve geliştiricilere hiçbir şey gönderilmez. PhoeCord'un kendisi internete şunlar için bağlanır: GitHub'daki güncelleme kontrolü (en fazla saatte bir, kapatabilirsin), PhoeCord'un kurduğu bir Phoenix'i başlattığında Discord sunucularındaki daha yeni bir Discord Phoenix sürümü (Windows) ve açtığında GitHub'daki topluluk eklentileri kataloğu (ve kendin eklediğin listeler, kendi sitelerinden). Ayrıca GlobalBadges ve USRBG açıkken (varsayılan olarak açıklar) PhoeCord rozetlerinin ve afişlerinin listelerini saatte bir GitHub'dan okur, bir temayı veya simge paketini (ve temanın bağlantıyla verilen resmini) kendi sitesinden indirir; yalnızca engel aşma açıkken ve ağın Discord için yanlış adres verdiğinde de Cloudflare, Google veya AdGuard DNS'e sorar. Bazı eklentiler açıkken kendi hizmetlerini kullanır (örneğin Translate veya USRBG); hangisi olduğu eklentinin sayfasında yazar. TimezoneDB, `lookUp` ayarı açıkken (varsayılan böyle), mesaj yazanların ve yerel saatini sorduğun kişilerin Discord kullanıcı ID'lerini `timezonedb.catvibers.me` adresine gönderir. Yalnızca kendi listeni kullanmak için `lookUp` ayarını kapat. Tam liste: [ağa ne çıkar](/tr/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -1141,7 +1141,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "switch-plugins",
           q: "Eklentileri nasıl açıp kapatırım?",
-          a: "Phoenix'te: Discord'un kendi ayarlarında, kenar çubuğunun sonundaki PhoeCord bölümünde, **Eklentiler** sayfasında. Her yerde: PhoeCord penceresinin **Eklentiler** sekmesinde ya da `phoecord enable <id>`, `phoecord disable <id>` ve `phoecord toggle <id>` komutlarıyla. Varsayılan olarak `no_track`, `global_badges` ve 1.6.13'ten beri Discord'un kendi hatalarını düzelten üç eklenti açıktır: `sticker_server_icons`, `fix_codeblock_gap` ve `valid_reply`; geri kalan her şey sen açana kadar kapalıdır. `phoecord plugins` hepsini listeler.",
+          a: "Phoenix'te: Discord'un kendi ayarlarında, kenar çubuğunun sonundaki PhoeCord bölümünde, **Eklentiler** sayfasında. Her yerde: PhoeCord penceresinin **Eklentiler** sekmesinde ya da `phoecord enable <id>`, `phoecord disable <id>` ve `phoecord toggle <id>` komutlarıyla. Varsayılan olarak `no_track`, `global_badges`, 1.6.19'dan beri `usrbg` ve 1.6.13'ten beri Discord'un kendi hatalarını düzelten üç eklenti açıktır: `sticker_server_icons`, `fix_codeblock_gap` ve `valid_reply`; geri kalan her şey sen açana kadar kapalıdır. `phoecord plugins` hepsini listeler.",
         },
         {
           id: "slash-commands",
@@ -1266,7 +1266,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "usrbg",
           q: "USRBG bannerları yok veya bir banner hareket etmiyor.",
-          a: "PhoeCord'u güncelle, USRBG eklentisinin açık olduğuna bak ve açtıktan sonra Discord'u yeniden başlat. Hareketli (GIF) bannerlar da oynar.",
+          a: "PhoeCord'u güncelle, USRBG eklentisinin, 1.6.19'dan beri ayarlarındaki USRBG afişlerinin de açık olduğuna bak ve açtıktan sonra Discord'u yeniden başlat. Hareketli (GIF) bannerlar da oynar.",
         },
         {
           id: "portable",

@@ -51,9 +51,9 @@ export const TOOLS: Record<string, Help> = {
   },
   NoTrack: {
     group: "privacy",
-    en: "Discord's analytics and crash reports are not sent. It is on from the start, as GlobalBadges is; every other plugin is off until you switch it on. There is nothing to set.",
-    ru: "Аналитика и отчёты о сбоях Discord не отправляются. Включён сразу, как и GlobalBadges; остальные плагины выключены, пока вы их не включите. Настроек нет.",
-    tr: "Discord'un analizleri ve çökme raporları gönderilmez. GlobalBadges gibi baştan açık gelir; diğer eklentiler sen açana kadar kapalıdır. Ayarı yok.",
+    en: "Discord's analytics and crash reports are not sent. It is on from the start; most other plugins are off until you switch them on. There is nothing to set.",
+    ru: "Аналитика и отчёты о сбоях Discord не отправляются. Включён сразу; большинство остальных плагинов выключены, пока вы их не включите. Настроек нет.",
+    tr: "Discord'un analizleri ve çökme raporları gönderilmez. Baştan açık gelir; diğer eklentilerin çoğu sen açana kadar kapalıdır. Ayarı yok.",
   },
   SilentTyping: {
     group: "privacy",

@@ -1035,14 +1035,16 @@ mod tests {
         Config::load(&path).unwrap()
     }
 
-    /// StickerServerIcons is on by default and wants the hook: off, the others are seen alone.
-    const NO_ICONS: &str = "[plugins.sticker_server_icons]\nenabled = false\n";
+    /// StickerServerIcons and USRBG are on by default and want the hook: off, the others are seen
+    /// alone.
+    const NO_ICONS: &str =
+        "[plugins.sticker_server_icons]\nenabled = false\n[plugins.usrbg]\nenabled = false\n";
 
     #[test]
     fn the_hook_is_off_unless_a_plugin_wants_it() {
         let without_icons = |text: &str| config(&format!("{NO_ICONS}{text}"));
         assert!(wanted(&config("")), "StickerServerIcons, on by default");
-        assert!(!plugins_on(&config("")));
+        assert!(plugins_on(&config("")), "USRBG, on by default");
         assert!(!wanted(&without_icons("")));
         assert!(!wanted(&without_icons(
             "[plugins.picture_hook]\nbanners = { \"7\" = \"https://e.org/b.png\" }\n"
@@ -1052,10 +1054,12 @@ mod tests {
         )));
         // USRBG or Decor fill it themselves.
         for id in PLUGINS {
-            let cfg = without_icons(&format!("[plugins.{id}]\nenabled = true\n"));
+            // Both of the default ones off, then this one on.
+            let mut cfg = without_icons("");
+            cfg.set_enabled(id, true).unwrap();
             assert!(wanted(&cfg) && plugins_on(&cfg), "{id}");
         }
-        assert!(!plugins_on(&config(
+        assert!(!plugins_on(&without_icons(
             "[plugins.picture_hook]\nenabled = true\n"
         )));
     }

@@ -87,9 +87,9 @@ export const PEOPLE: Record<string, Help> = {
   },
   USRBG: {
     group: "people",
-    en: "People without a Nitro banner get the one they set in USRBG. Animated banners move. The setting decides which one wins when someone has both. The plugin downloads the whole list from `usrbg.is-hardly.online`, so the site does not learn whose profile you open.",
-    ru: "У людей без баннера Nitro появляется тот, что они задали в USRBG. Анимированные движутся. Настройка решает, какой показывать, если есть оба. Плагин скачивает весь список с `usrbg.is-hardly.online`, поэтому сайт не узнаёт, чей профиль вы открываете.",
-    tr: "Nitro afişi olmayanlar USRBG'de ayarladıkları afişi alır. Hareketli afişler oynar. İkisi de varsa hangisinin görüneceğini ayar belirler. Eklenti listenin tamamını `usrbg.is-hardly.online` adresinden indirir, yani site kimin profilini açtığını öğrenmez.",
+    en: "Banners on profiles without Nitro. It is on by default and shows those PhoeCord users asked for in #banners on our Discord server; everybody with PhoeCord sees them, and they stand before a Nitro banner. Animated ones move. With **{:setting-usrbg-banners}** on, people get their banner from USRBG too: that whole list comes from `usrbg.is-hardly.online`, which sees your IP address but not whose profile you open.",
+    ru: "Баннеры в профилях без Nitro. Включён по умолчанию и показывает те, что пользователи PhoeCord попросили в #banners на нашем сервере Discord. Их видят все, у кого есть PhoeCord, и они стоят впереди баннера Nitro. Анимированные движутся. С настройкой **{:setting-usrbg-banners}** видны и баннеры из USRBG: весь их список скачивается с `usrbg.is-hardly.online`, этот сайт видит ваш IP-адрес, но не то, чей профиль вы открываете.",
+    tr: "Profillerde Nitro'suz afişler. Varsayılan olarak açıktır ve PhoeCord kullanıcılarının Discord sunucumuzdaki #banners kanalında istediği afişleri gösterir; PhoeCord'u olan herkes görür ve Nitro afişinin önüne geçerler. Hareketliler oynar. **{:setting-usrbg-banners}** açıkken USRBG'deki afişler de görünür: listenin tamamı `usrbg.is-hardly.online` adresinden iner; bu site IP adresini görür ama kimin profilini açtığını görmez.",
   },
   FakeProfileThemes: {
     group: "people",

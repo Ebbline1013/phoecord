@@ -2033,12 +2033,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-global-badges-vault",
             ),
         ],
-        "usrbg" => vec![SettingSpec::new(
-            "nitroFirst",
-            SettingKind::Bool,
-            Val::Bool(true),
-            "setting-usrbg-nitro-first",
-        )],
+        "usrbg" => vec![
+            SettingSpec::new(
+                "usrbgBanners",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-usrbg-banners",
+            ),
+            SettingSpec::new(
+                "nitroFirst",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-usrbg-nitro-first",
+            ),
+        ],
         "quick_reply" => vec![SettingSpec::new(
             "shouldMention",
             SettingKind::Bool,
