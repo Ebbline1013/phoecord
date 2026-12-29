@@ -98,18 +98,57 @@ fn typing_shift(ix: &Index<'_>) -> Found<usize> {
         Ok(found) => Ok(found),
         // Canary 2.0.101329 moved the body into a callee the render hands its view to, still in
         // the second argument.
-        Err(callee) => {
-            let callee = callee.ok_or("TypingIndicator's render compares no view word with 2")?;
-            server_tag(ix, callee, view, HEAD).map_err(|_| {
-                "TypingIndicator's render and its body compare no view word with 2".to_owned()
-            })
-        }
+        Err(callee) => match callee.map(|callee| server_tag(ix, callee, view, HEAD)) {
+            Some(Ok(found)) => Ok(found),
+            _ => wrapped_server_tag(ix, render, HEAD),
+        },
     }
     .and_then(|offset| {
         offset
             .checked_sub(TYPING_GUILD)
             .ok_or_else(|| format!("TypingIndicator's server tag at {offset:#x}"))
     })
+}
+
+/// The server tag where the render's body sits inside tracing closures (Canary 2.0.102253 and
+/// 2.0.102263): the view goes down in their captures, and the body takes it in its first
+/// argument. The closures and the body are made for this render alone, so only functions with one
+/// caller are looked at, level by level; the first level that compares such a word tells it.
+fn wrapped_server_tag(ix: &Index<'_>, render: usize, head: usize) -> Found<usize> {
+    /// How deep the body may be: 6 calls on both builds.
+    const DEPTH: usize = 8;
+    let args = [0, 1].map(|n| ix.isa.arg(n));
+    let mut seen = vec![render];
+    let mut level = vec![render];
+    for _ in 0..DEPTH {
+        let mut below = level
+            .iter()
+            .filter_map(|&at| ix.func(at).ok())
+            .flat_map(|func| func.calls())
+            .filter(|at| !seen.contains(at))
+            .collect::<Vec<_>>();
+        below.sort_unstable();
+        below.dedup();
+        below.retain(|&at| {
+            ix.func(at)
+                .is_ok_and(|func| func.callers().one("closure caller").is_ok())
+        });
+        let mut tags = below
+            .iter()
+            .flat_map(|&at| {
+                args.into_iter()
+                    .flatten()
+                    .filter_map(move |arg| server_tag(ix, at, arg, head).ok().map(|tag| (at, tag)))
+            })
+            .collect::<Vec<_>>();
+        tags.dedup_by_key(|(_, tag)| *tag);
+        if !tags.is_empty() {
+            return crate::only(tags, "typing server tag").map(|(_, tag)| tag);
+        }
+        seen.extend(&below);
+        level = below;
+    }
+    Err("TypingIndicator's render and what it alone calls compare no view word with 2".into())
 }
 
 /// The offset of the first 8-byte word of the view (in `view` at `func`'s entry) that `func`
