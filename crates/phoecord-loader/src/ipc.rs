@@ -51,8 +51,8 @@
 //! | `favorites.get` | loader → proxy | `id` |
 //! | `favorites.value` | proxy → loader | `id`, `emojis?` (the account's favourite emoji, for FavoriteEmojiFirst) |
 //! | `plugins.list` | proxy → loader | `id`, `plugins` ([`PluginInfo`]), `more` (another `plugins.list` with this `id` follows) |
-//! | `pictures.sub` | loader → proxy | `banner`, `decoration` (that detour of the picture URL hook is in); the proxy keeps this connection and pushes `pictures.push` lines on it until it closes |
-//! | `pictures.push` | proxy → loader | `reset?`, `banners` (pairs of user id and URL, put), `remove` (user ids that no longer have one); see [`pictures_lines`] |
+//! | `pictures.sub` | loader → proxy | `banner`, `decoration` (that detour of the picture URL hook is in), `profile?` (the profile surface draws profile backgrounds); the proxy keeps this connection and pushes `pictures.push` lines on it until it closes |
+//! | `pictures.push` | proxy → loader | `reset?`, `banners` (pairs of user id and URL, put), `remove` (user ids that no longer have one), `decorations?`, `remove_decorations?`, `profiles?` (pairs of a user's key and URL), `remove_profiles?` (keys); see [`pictures_lines`] and [`profile_lines`] |
 //! | `channel.shown` | loader → proxy | `channel` (the one on screen now); the loader keeps the connection open and says each change on it |
 //! | `mic.sub` | loader → proxy | `pid?`; the loader can add sounds to the microphone; the proxy keeps this connection and pushes `mic.push` lines on it |
 //! | `mic.push` | proxy → loader | `id`, `until?`, `gain?`, `samples?`, `more?` (SoundboardToVoice: play a sound, or without `gain` ask about the microphone) |
@@ -454,6 +454,10 @@ pub enum Msg {
         banner: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         decoration: bool,
+        /// The profile surface draws profile backgrounds (USRBG's `profileBackgrounds`). An older
+        /// loader says nothing of them, and is pushed none.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        profile: bool,
     },
     /// A change to the proxy's picture overrides (pushed on a `pictures.sub` connection): `reset`
     /// first empties what the loader holds from the proxy; `banners` (by user) and `decorations`
@@ -471,6 +475,12 @@ pub enum Msg {
         decorations: Vec<(String, String)>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove_decorations: Vec<String>,
+        /// Profile backgrounds by the user's key in PhoeCord's lists, put; only to a loader that
+        /// subscribed with `profile`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        profiles: Vec<(String, String)>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        remove_profiles: Vec<String>,
     },
     /// Subscribe to Translate's per-message translations and known message channel IDs on the
     /// proxy transport: while this connection stays open, the proxy's Translate plugin shows its
@@ -1105,6 +1115,8 @@ pub fn banners_push(reset: bool, banners: Vec<(u64, String)>, remove: Vec<u64>) 
         remove,
         decorations: Vec::new(),
         remove_decorations: Vec::new(),
+        profiles: Vec::new(),
+        remove_profiles: Vec::new(),
     }
 }
 
@@ -1119,8 +1131,29 @@ pub fn decoration_lines(decorations: &[(String, String)], remove: &[String]) -> 
         remove: Vec::new(),
         decorations: decorations.to_vec(),
         remove_decorations: remove.to_vec(),
+        profiles: Vec::new(),
+        remove_profiles: Vec::new(),
     };
     let put = decorations.chunks(most).map(|c| push(c, &[]));
+    put.chain(remove.chunks(most).map(|c| push(&[], c)))
+        .collect()
+}
+
+/// The `pictures.push` lines that put the profile backgrounds `profiles` (a user's key and URL)
+/// into the loader's copy and take the keys `remove` out, each line within [`PICTURES_BUDGET`].
+pub fn profile_lines(profiles: &[(String, String)], remove: &[String]) -> Vec<Msg> {
+    // The longest URL, and room for a key of 32 hex digits.
+    let most = PICTURES_BUDGET / (2048 + 64);
+    let push = |profiles: &[(String, String)], remove: &[String]| Msg::PicturesPush {
+        reset: false,
+        banners: Vec::new(),
+        remove: Vec::new(),
+        decorations: Vec::new(),
+        remove_decorations: Vec::new(),
+        profiles: profiles.to_vec(),
+        remove_profiles: remove.to_vec(),
+    };
+    let put = profiles.chunks(most).map(|c| push(c, &[]));
     put.chain(remove.chunks(most).map(|c| push(&[], c)))
         .collect()
 }
@@ -2609,6 +2642,7 @@ mod tests {
             Msg::PicturesSub {
                 banner: true,
                 decoration: true,
+                profile: true,
             },
             Msg::PicturesPush {
                 reset: true,
@@ -2616,6 +2650,8 @@ mod tests {
                 remove: vec![6],
                 decorations: vec![("a_cat".into(), "https://decor.example/a_cat.png".into())],
                 remove_decorations: vec!["dog".into()],
+                profiles: vec![("6b23fe9b".into(), "https://raw.example/k-p-0.png".into())],
+                remove_profiles: vec!["old".into()],
             },
             banners_push(false, Vec::new(), Vec::new()),
         ]
@@ -2657,6 +2693,9 @@ mod tests {
         let lines = decoration_lines(&worn, &["x".into()]);
         assert!(lines.iter().all(|l| encode_line(l).is_ok()));
         assert!(lines.len() > 2 && decoration_lines(&[], &[]).is_empty());
+        let lines = profile_lines(&worn, &["x".into()]);
+        assert!(lines.iter().all(|l| encode_line(l).is_ok()));
+        assert!(lines.len() > 2 && profile_lines(&[], &[]).is_empty());
         // A loader from before decorations subscribes to banners alone.
         let old = br#"{"v":1,"type":"pictures.sub","banner":true}"#;
         assert_eq!(
@@ -2664,6 +2703,7 @@ mod tests {
             Msg::PicturesSub {
                 banner: true,
                 decoration: false,
+                profile: false,
             }
         );
     }

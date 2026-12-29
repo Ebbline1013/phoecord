@@ -585,11 +585,15 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 break end;
             }
             Msg::AvatarsSub => break serve_avatars(&mut writer, GATE_TICK),
-            Msg::PicturesSub { banner, decoration } => {
+            Msg::PicturesSub {
+                banner,
+                decoration,
+                profile,
+            } => {
                 break serve_pictures(
                     &mut writer,
                     &phoecord_plugins::picture_overrides::shared_pictures(),
-                    (banner, decoration),
+                    (banner, decoration, profile),
                     GATE_TICK,
                 );
             }
@@ -828,6 +832,7 @@ struct PicturePusher {
     started: bool,
     banners: HashMap<u64, String>,
     decorations: HashMap<String, String>,
+    profiles: HashMap<String, String>,
 }
 
 /// What takes `sent` to `now`: the entries to put and the keys that are gone.
@@ -854,12 +859,15 @@ impl PicturePusher {
         &mut self,
         banners: Vec<(u64, String)>,
         decorations: Vec<(String, String)>,
+        profiles: Vec<(String, String)>,
     ) -> Vec<Msg> {
         let first = !std::mem::replace(&mut self.started, true);
         let (put, gone) = difference(&mut self.banners, banners);
         let mut lines = ipc::pictures_lines(first, &put, &gone);
         let (put, gone) = difference(&mut self.decorations, decorations);
         lines.extend(ipc::decoration_lines(&put, &gone));
+        let (put, gone) = difference(&mut self.profiles, profiles);
+        lines.extend(ipc::profile_lines(&put, &gone));
         lines
     }
 }
@@ -871,16 +879,22 @@ impl PicturePusher {
 fn serve_pictures<W: Write>(
     writer: &mut W,
     model: &Arc<phoecord_plugins::picture_overrides::PictureOverrides>,
-    (banner, decoration): (bool, bool),
+    (banner, decoration, profile): (bool, bool, bool),
     tick: Duration,
 ) -> String {
     use phoecord_plugins::picture_overrides::Picture;
-    if !banner && !decoration {
+    if !banner && !decoration && !profile {
         return "pictures: the loader's detours are not in".to_string();
     }
     let _banner = banner.then(|| model.hook_remotely(Picture::Banner));
     let _decoration = decoration.then(|| model.hook_remotely(Picture::Decoration));
-    tracing::info!(banner, decoration, "pictures: the loader's detours are in");
+    let _profile = profile.then(|| model.hook_remotely(Picture::Profile));
+    tracing::info!(
+        banner,
+        decoration,
+        profile,
+        "pictures: the loader's detours are in"
+    );
     let mut pusher = PicturePusher::default();
     let mut told = false;
     loop {
@@ -892,7 +906,12 @@ fn serve_pictures<W: Write>(
         } else {
             Vec::new()
         };
-        let mut lines = pusher.next(banners, decorations);
+        let profiles = if profile {
+            model.profiles()
+        } else {
+            Vec::new()
+        };
+        let mut lines = pusher.next(banners, decorations, profiles);
         if !told
             && lines
                 .iter()
@@ -2069,13 +2088,16 @@ mod tests {
             left: 9,
             lines: Vec::new(),
         };
-        assert!(serve_pictures(&mut w, &model, (false, false), Duration::ZERO).contains("not in"));
+        assert!(
+            serve_pictures(&mut w, &model, (false, false, false), Duration::ZERO)
+                .contains("not in")
+        );
         assert!(w.lines.is_empty());
         let mut w = Limited {
             left: 3,
             lines: Vec::new(),
         };
-        let end = serve_pictures(&mut w, &model, (true, false), Duration::ZERO);
+        let end = serve_pictures(&mut w, &model, (true, false, false), Duration::ZERO);
         assert!(end.contains("write failed"), "{end}");
         assert!(!model.hooked(Picture::Banner), "let go with the connection");
         let msgs: Vec<Msg> = w
@@ -2108,7 +2130,7 @@ mod tests {
             left: 2,
             lines: Vec::new(),
         };
-        serve_pictures(&mut w, &model, (false, true), Duration::ZERO);
+        serve_pictures(&mut w, &model, (false, true, false), Duration::ZERO);
         let msgs = w.lines.split_inclusive(|b| *b == b'\n');
         let msgs: Vec<Msg> = msgs.map(|l| ipc::decode_line(l).unwrap()).collect();
         let cat = (
@@ -2120,16 +2142,45 @@ mod tests {
     }
 
     #[test]
+    fn a_loader_that_draws_profile_backgrounds_gets_them_and_marks_them_hooked() {
+        use phoecord_plugins::picture_overrides::{Picture, PictureOverrides};
+        let model = Arc::new(PictureOverrides::default());
+        assert!(model.set_banner(5, "https://usrbg.example/5"));
+        let key = (
+            "k".to_string(),
+            "https://raw.example/k-p-0123abcd.png".to_string(),
+        );
+        model.set_profiles(vec![key.clone()]);
+        let mut w = Limited {
+            left: 2,
+            lines: Vec::new(),
+        };
+        serve_pictures(&mut w, &model, (false, false, true), Duration::ZERO);
+        assert!(
+            !model.hooked(Picture::Profile),
+            "let go with the connection"
+        );
+        let msgs = w.lines.split_inclusive(|b| *b == b'\n');
+        let msgs: Vec<Msg> = msgs.map(|l| ipc::decode_line(l).unwrap()).collect();
+        assert_eq!(msgs[0], ipc::banners_push(true, Vec::new(), Vec::new()));
+        assert_eq!(msgs[1..], ipc::profile_lines(&[key], &[]));
+    }
+
+    #[test]
     fn the_picture_pusher_sends_only_the_difference() {
         let mut p = PicturePusher::default();
         let a = |u: u64, url: &str| (u, url.to_string());
         assert_eq!(
-            p.next(Vec::new(), Vec::new()),
+            p.next(Vec::new(), Vec::new(), Vec::new()),
             vec![ipc::banners_push(true, Vec::new(), Vec::new())]
         );
-        assert!(p.next(Vec::new(), Vec::new()).is_empty());
+        assert!(p.next(Vec::new(), Vec::new(), Vec::new()).is_empty());
         assert_eq!(
-            p.next(vec![a(5, "https://x/5"), a(6, "https://x/6")], Vec::new()),
+            p.next(
+                vec![a(5, "https://x/5"), a(6, "https://x/6")],
+                Vec::new(),
+                Vec::new()
+            ),
             vec![ipc::banners_push(
                 false,
                 vec![a(5, "https://x/5"), a(6, "https://x/6")],
@@ -2137,11 +2188,20 @@ mod tests {
             )]
         );
         assert_eq!(
-            p.next(vec![a(5, "https://x/5?new")], Vec::new()),
+            p.next(vec![a(5, "https://x/5?new")], Vec::new(), Vec::new()),
             vec![
                 ipc::banners_push(false, vec![a(5, "https://x/5?new")], Vec::new()),
                 ipc::banners_push(false, Vec::new(), vec![6]),
             ]
+        );
+        let k = |key: &str| (key.to_string(), format!("https://x/{key}-p-0.png"));
+        assert_eq!(
+            p.next(vec![a(5, "https://x/5?new")], Vec::new(), vec![k("aa")]),
+            ipc::profile_lines(&[k("aa")], &[])
+        );
+        assert_eq!(
+            p.next(vec![a(5, "https://x/5?new")], Vec::new(), Vec::new()),
+            ipc::profile_lines(&[], &["aa".into()])
         );
     }
 
