@@ -121,6 +121,13 @@ fn key(capture: usize, layout: Layout) -> Option<String> {
         .then(|| String::from_utf8(bytes).ok())?
 }
 
+/// How long one request for a redraw stands for the next ones. It ends before the redraw comes:
+/// a frame's clock counts whole milliseconds, so the redraw can be a little early, and one that
+/// asked for nothing would be the last.
+fn asked_until(now: Instant) -> Instant {
+    now + REFRESH / 2
+}
+
 impl State {
     fn button(&self, view: usize) -> Option<(Button, bool)> {
         if crate::start::engine().is_some_and(|engine| !engine.cfg().is_enabled(PLUGIN_ID)) {
@@ -197,7 +204,7 @@ impl State {
         }
         // SAFETY: this render is still on the UI thread with its own entity.
         if unsafe { self.frames.request_in(&ProcessMemory, window, cx, REFRESH) }.is_ok() {
-            requests.insert(id, now + REFRESH);
+            requests.insert(id, asked_until(now));
         }
     }
 }
@@ -384,6 +391,13 @@ mod tests {
             assert_eq!(find(wrong), None);
         }
         assert_eq!(group("8", &[shown[0].clone(), shown[0].clone()]), None);
+    }
+
+    #[test]
+    fn a_redraw_that_comes_a_little_early_asks_for_the_next_one() {
+        let now = Instant::now();
+        assert!(asked_until(now) < now + REFRESH - std::time::Duration::from_millis(20));
+        assert!(asked_until(now) > now);
     }
 
     #[test]
