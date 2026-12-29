@@ -162,10 +162,11 @@ const NEAR_METHOD_SLOT: isize = 0x80;
 /// Whether `func` is the list's wrapper: its head reads the `Option<Rc<dyn _>>` it is handed in
 /// its second argument (the pointer at `+0`, the vtable at `+0x10`), and it calls a method of
 /// that vtable far into it (from `min_slot` on: `mov rax, [rax + 0x168]` on 0.1.0.2498) through a
-/// register.
+/// register. arm64 returns through `x8`, so there the `dyn` is the first argument (macOS Stable
+/// 2.0.102170).
 fn dyn_call(ix: &Index<'_>, func: &Func<'_>, min_slot: isize) -> bool {
     const HEAD: usize = 24;
-    let Some(arg) = ix.isa.arg(1) else {
+    let Some(arg) = ix.isa.slot_arg(0) else {
         return false;
     };
     let steps = func.steps();
