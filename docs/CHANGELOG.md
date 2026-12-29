@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- macOS Canary 2.0.102267: PhoeCord's pages in Discord's settings and its text fields are found again (#1635). Checked in the files of the build, not run on a Mac.
 - Windows: a taskbar pin of "Discord Phoenix (PhoeCord)" no longer keeps a blank page after a Discord update removed the version its icon came from (#1631). PhoeCord gives it the new version's icon at the next start; an icon you chose stays.
 
 ## [1.6.16] - 2026-12-29

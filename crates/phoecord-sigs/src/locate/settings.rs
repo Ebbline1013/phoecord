@@ -372,17 +372,24 @@ fn section_captures(
 ) -> Found<Option<(usize, RenderCaptures)>> {
     let outer = ix.isa.slot_arg(1).ok_or("no third argument register")?;
     let mut loads = Vec::new();
-    flow::follow(ix.isa, head, outer, |step, holds| {
-        if let Op::Load {
+    flow::follow(ix.isa, head, outer, |step, holds| match step.op {
+        Op::Load {
             reg,
             base,
             offset,
             size: 8,
-        } = step.op
-            && holds(base)
-        {
-            loads.push((step.at, reg, offset));
+        } if holds(base) => loads.push((step.at, reg, offset)),
+        // macOS 2.0.102267 reads them two at a time.
+        Op::LoadPair {
+            regs,
+            base,
+            offset,
+            size: 8,
+        } if holds(base) => {
+            loads.push((step.at, regs[0], offset));
+            loads.push((step.at, regs[1], offset + 8));
         }
+        _ => {}
     });
     let after = |at: usize| head.iter().position(|step| step.at == at).map(|i| i + 1);
     let Some((page_offset, this)) = loads.iter().find_map(|&(at, reg, offset)| {
