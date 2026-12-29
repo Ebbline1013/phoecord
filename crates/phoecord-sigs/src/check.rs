@@ -19,7 +19,9 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
     let mut lines: Vec<Line> = Vec::new();
     let mut report = |name: &str, found: Found<String>| lines.push((name.to_owned(), found));
     let at = |addr: usize| format!("{addr:#x}");
-    let macho = false;
+    // VA-API (`va scaler lookup`) exists on Linux only; the macOS GStreamer build names
+    // `vapostproc` in an element-name table, with no lookup to skip.
+    let macho = image.format == crate::image::Format::MachO;
     let registry = ix.registry();
     let gateway_send = locate::gateway::send(ix);
     let ok_hint = gateway_send.as_ref().ok().map(|gw| gw.ok_tag);
