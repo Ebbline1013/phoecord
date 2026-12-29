@@ -21,6 +21,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS: the searches find what VolumeBooster, PinDMs, CtrlEnterSend, ComposerSelect, the client's text fields and pictures and, on Canary, RadialStatus' status bubble hook (#1621). No hook uses them on a Mac yet, so nothing changes there. Found in the files of three builds, not run on a Mac.
 - Windows Canary 2.0.102263: Translate's button can go into Discord's own message toolbar again. On Linux the searches for the tray picture, the badge pictures and the DM list's scroll find their functions; no hook uses them there yet (#1618). Checked in the files of the builds only.
 - **Discord+** looks finished where its picture does not load (Imgur is blocked in some countries, #1603): the panels now lie on a dark plum of the theme's own. A theme can set such a colour itself, `color` in `[background]`. A copy of Discord+ you edited is left as it is.
+- macOS (Apple Silicon) 2.0.102170, 2.0.102253 and 2.0.102263: `phoecord sigs` finds the server list's row, a server folder's click, opening a server, the member rows' name builder, the avatar's renders, the user panel's render, the profile's roles, a message's author and the header's name style. Nothing new is switched on there: CallTimer's time in the panel stack, AlwaysExpandRoles and BetterRoleDot stay off on these builds until they have run on a Mac. Found in the files, not run on a Mac.
 
 ## [1.6.15] - 2026-12-28
 
