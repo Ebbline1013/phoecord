@@ -4,10 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.21] - 2026-12-29
+
 ### Added
 
 - USRBG: profile backgrounds. A picture that PhoeCord users send in through our Discord bot, as banners, is drawn behind their whole profile card, under its content and darkened so the text stays readable. Every PhoeCord user sees it; the setting `profileBackgrounds` (on by default) turns it off. The list comes from the same GitHub repository as the banners, once an hour. Windows and Linux; found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
-
 - macOS: another picture for a banner, an avatar or a decoration (USRBG, Decor, EditUsers), StickerServerIcons and AlwaysAnimate's picture addresses can be tried with `PHOECORD_MAC_TRY=picture_urls`. Without the variable they stay off on a Mac, as before. Found in the files of Stable 2.0.102170, not tried live.
 - Updates: where GitHub does not open, PhoeCord takes the update from phoecord.dev. The signature and the hash are checked as before. The download page has links for the same case. Who is on an older version has to install this one by hand once.
 - macOS: CtrlEnterSend can be tried with `PHOECORD_MAC_TRY=ctrl_enter_send`: Enter starts a new line in the message box and Ctrl+Enter sends (#1657). Without the variable it stays off on a Mac, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
@@ -21,10 +22,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- HorizontalServerList works again on Canary 2.0.102272 and newer, on Windows and Linux: the row is under the title bar, where it belongs. An open folder still shows its servers in a column there; that is next (#1646). Seen live on Canary 2.0.102276.
 - Canary 2.0.102267 and newer on Windows and Linux: FakeNitro's `enableStreamQualityBypass` works on the "HD" button of the stream tile again. The update had moved the code PhoeCord started its search from, so only that half of the setting was off there. Checked in the files of the builds, not run live.
 - macOS: `phoecord sigs` now finds the context menus' parts on arm64 (the message menu's build call, the user and channel menus' rows passes, the channel and group chat menus' anchors, the server menu's record pass and submenu), the role menus, the search box's menu, the settings cog's menu and the chat's reply and edit commands, on Stable 2.0.102170 and Canary 2.0.102275. It no longer reads the server menu's records as 1 byte. This is the search only: no new hook runs on a Mac.
 - macOS: PhoeCord now finds the renders of most of Discord's views on a Mac (the account panel, the channel list, the message box, the messages, profiles, the server list's icons, the media viewer, voice messages and more), and where a window keeps the views it is drawing. Plugins that draw on these views had nothing to draw on there. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
-
 - macOS: `phoecord sigs` finds more of what PhoeCord needs on Stable 2.0.102170 and Canary 2.0.102275: the message header's text and the node style (also the member list's nodes), the font registration for theme fonts, the gateway's outgoing encoder, the hover style and the hitbox layout, the layout request, the settings fade, the settings sidebar's list, the page PhoeCord's settings show on and Clickable. The VA-API scaler check, which only Linux has, is no longer asked of a Mac. Found in the files of the builds, not run live.
 - WhoReacted: a reaction that comes in while you look at a DM shows the person's own avatar. It was Discord's default one, as the event of a DM does not carry the avatar. Servers were not affected.
 - Canary 2.0.102275 on Windows and Linux: what the update hid is found again (#1663, #1664): on Windows PhoeCord's windows, custom pictures and element styles, CtrlEnterSend and the DM names, on both the text you can select in PhoeCord's pages. Checked in the files of the builds, not run live. HorizontalServerList and BetterFolders stay off there, as on 2.0.102272 (#1646).
