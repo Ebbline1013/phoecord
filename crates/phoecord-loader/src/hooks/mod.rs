@@ -357,6 +357,8 @@ pub mod portable;
 #[cfg(windows)]
 pub mod portable_env;
 pub mod profile;
+/// Profile backgrounds: a picture behind a user's whole profile card (USRBG).
+pub mod profile_background;
 /// A log-only probe of `ProfileView`'s state where the viewed user's offset is not known.
 pub mod profile_probe;
 /// QuickSwitcherFilter (P.108): people who are no friends go last in the quick switcher's list.

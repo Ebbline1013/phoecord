@@ -171,6 +171,35 @@ type BodyEnd = unsafe extern "C-unwind" fn(usize, usize, usize) -> usize;
 /// The client's footer-appending function, once its call is redirected.
 static BODY: OnceLock<BodyEnd> = OnceLock::new();
 
+/// What draws into the card's body before anything else: a profile background
+/// ([`crate::hooks::profile_background`]), given the render and the body's `Div`.
+pub type BodyDraw = Box<dyn Fn(&RenderCall, usize) + Send + Sync>;
+
+/// The body's draw, once set.
+static BACKDROP: OnceLock<BodyDraw> = OnceLock::new();
+
+/// Whether the call that appends the card's footer is redirected ([`install_card`]): only then
+/// can a profile background be drawn.
+pub fn body_redirected() -> bool {
+    BODY.get().is_some()
+}
+
+/// Draws `draw` into every card's body from now on; `false` when one is set already.
+pub fn set_backdrop(draw: BodyDraw) -> bool {
+    BACKDROP.set(draw).is_ok()
+}
+
+/// Runs the body's draw for the render on this thread, if both are there.
+#[cfg_attr(not(native_hooks), allow(dead_code))]
+fn draw_backdrop(div: usize) {
+    if let (Some(draw), Some(call)) = (BACKDROP.get(), RENDERING.get()) {
+        // A panic must not unwind into the client's render.
+        if std::panic::catch_unwind(AssertUnwindSafe(|| draw(&call, div))).is_err() {
+            Logger::from_env().log("profile backgrounds: a draw into a profile's body failed");
+        }
+    }
+}
+
 /// How that function starts on 0.1.0.2498 up to 2.0.101652: it pushes an optional child into
 /// `body + 0x40`, a `Div`'s children. `push rbp, rsi; sub rsp, 0x58; lea rbp, [rsp+0x50];
 /// mov [rbp], -2; mov rsi, rcx; movups xmm0, [r8]; movups xmm1, [r8+0x10];
@@ -785,6 +814,8 @@ unsafe extern "C-unwind" fn card_body(out: usize, body: usize, footer: usize) ->
     // Windows: the call appends the footer, so the sections go in before it.
     #[cfg(windows)]
     {
+        // The background first: it reads the render's mark, which the sections take.
+        draw_backdrop(body);
         draw_into(body);
         // SAFETY: the client's own call, with its arguments.
         unsafe { end(out, body, footer) }
@@ -797,6 +828,7 @@ unsafe extern "C-unwind" fn card_body(out: usize, body: usize, footer: usize) ->
     {
         // SAFETY: the client's own call, with its arguments; it moves the body to `out`.
         let returned = unsafe { end(out, body, footer) };
+        draw_backdrop(out);
         draw_into(out);
         returned
     }

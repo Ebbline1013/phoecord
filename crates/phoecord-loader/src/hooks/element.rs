@@ -2379,6 +2379,67 @@ impl Builders {
         unsafe { self.layer(mem, out, children, true, ground) }
     }
 
+    /// Puts `picture` behind everything the `Div` at `div` (not yet an element) holds, as large
+    /// as it, under a `veil` of a translucent colour that keeps what is over it readable: a `div`
+    /// pinned to its four edges, holding the picture and then the veil, goes first among its
+    /// children ([`Builders::push_first`]), so it is painted over the `div`'s own background and
+    /// under its content. It takes no room. What lies outside the `div` is not drawn. `Ok(false)`
+    /// when there is no styling with its layout, a fresh `Div` does not look as expected, or the
+    /// children are not as `layout` says; the `div` is then left as it was.
+    ///
+    /// # Safety
+    /// As [`Builders::push_first`]; `picture` is used here and nowhere else.
+    pub unsafe fn backdrop(
+        &self,
+        mem: &dyn Memory,
+        layout: &ChildrenLayout,
+        div: usize,
+        picture: Child,
+        veil: Hsla,
+    ) -> Result<bool, ElementError> {
+        let Some(styling) = self.styling.filter(|_| self.layout) else {
+            return Ok(false);
+        };
+        let pinned = Style {
+            inset: Some([Some(0.0); 4]),
+            width: Some(style::Length::Fraction(1.0)),
+            height: Some(style::Length::Fraction(1.0)),
+            clip: true,
+            ..Style::default()
+        };
+        let shaded = Style {
+            background: Some(veil),
+            ..pinned
+        };
+        let location = (&raw const LOCATION) as usize;
+        let mut holder = DivSlot([0; DIV_ROOM]);
+        let mut shade = DivSlot([0; DIV_ROOM]);
+        // SAFETY: forwarded from the caller's contract; both `Div`s have just been made and their
+        // styles are their own. Nothing is moved until both took their styles: a `Div` given up
+        // here stays in the frame's arena unused.
+        let styled = unsafe {
+            (self.div)(address(&mut holder), location);
+            (self.div)(address(&mut shade), location);
+            style::write((styling.style)(address(&mut holder)) as *mut u8, &pinned)
+                && style::write((styling.style)(address(&mut shade)) as *mut u8, &shaded)
+        };
+        if !styled {
+            return Ok(false);
+        }
+        let mut element = AnySlot([0; 4]);
+        // SAFETY: each value is moved once: a push consumes an `AnyElement`, `into_any` a `Div`.
+        unsafe {
+            let mut picture = self.make(picture)?;
+            (self.push_child)(address(&mut holder) + CHILDREN, address(&mut picture));
+            let mut veil = AnySlot([0; 4]);
+            (self.into_any)(address(&mut veil), address(&mut shade));
+            (self.push_child)(address(&mut holder) + CHILDREN, address(&mut veil));
+            (self.into_any)(address(&mut element), address(&mut holder));
+        }
+        // SAFETY: forwarded; the element was made just now and is used once.
+        unsafe { self.push_first(mem, layout, div, Child::Ready(element.0)) }
+    }
+
     /// [`Builders::cover`] or, `behind`, [`Builders::underlay`].
     unsafe fn layer(
         &self,
@@ -4490,6 +4551,51 @@ mod push_first_tests {
         assert_eq!(after[0], stand_in::text_element("first"));
         assert_eq!(after[1], stand_in::text_element("a"));
         assert_eq!(after[3], stand_in::text_element("c"));
+    }
+
+    #[test]
+    fn a_backdrop_goes_first_pinned_and_veiled() {
+        let mut div = div();
+        let at = div.as_mut_ptr() as usize;
+        stand_in::take_raw();
+        stand_in::take_looks();
+        // SAFETY: the stand-in builders over a stand-in `Div`.
+        unsafe {
+            let layout = stand_in::STORING.probe_children(&Local).unwrap();
+            for text in ["name", "bio"] {
+                stand_in::STORING.push_into(at, Child::Text(text)).unwrap();
+            }
+            stand_in::take_raw();
+            stand_in::take_looks();
+            let veil = Hsla::rgb(0, 0.5);
+            assert_eq!(
+                stand_in::STORING.backdrop(&Local, &layout, at, Child::EmptyDiv, veil),
+                Ok(true)
+            );
+        }
+        let after = kept(&div);
+        assert_eq!(after.len(), 3);
+        assert_ne!(
+            after[0],
+            stand_in::text_element("name"),
+            "the backdrop goes first"
+        );
+        assert_eq!(after[1], stand_in::text_element("name"));
+        assert_eq!(after[2], stand_in::text_element("bio"));
+        let looks = stand_in::take_looks();
+        assert_eq!(
+            looks
+                .iter()
+                .filter(|l| l.layout.position == ABSOLUTE)
+                .count(),
+            2,
+            "the holder and the veil are pinned"
+        );
+        let veils: Vec<f32> = stand_in::take_raw()
+            .iter()
+            .filter_map(|(style, _)| crate::hooks::style::stand_in::background_alpha(style))
+            .collect();
+        assert_eq!(veils, [0.5], "only the veil is painted, translucent");
     }
 
     #[test]

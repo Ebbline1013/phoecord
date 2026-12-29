@@ -1456,7 +1456,9 @@ pub fn profile_surface(
     use crate::ui::profile;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !profile::PLUGINS.iter().any(|id| config.is_enabled(id)) {
+    let sections = profile::PLUGINS.iter().any(|id| config.is_enabled(id));
+    let backgrounds = profile_backgrounds_on(&config);
+    if !sections && !backgrounds {
         return;
     }
     let found = match scan.element_builders() {
@@ -1503,13 +1505,25 @@ pub fn profile_surface(
             out,
         )
     };
-    let client = match profile_kit(scan, base, log, builders) {
+    let kit = profile_kit(scan, base, log, builders);
+    // The profile backgrounds draw with the kit's builders, the picture with GPUI's `img` where it
+    // is located, so it covers the card.
+    let backdrop = kit.as_ref().map(|kit| match kit.builders.images {
+        Some(images) if images.img.is_none() => match located_img_picture(base) {
+            Ok(img) => kit.builders.with_images(images.with_img(img)),
+            Err(_) => kit.builders,
+        },
+        _ => kit.builders,
+    });
+    let client = match kit {
         Some(kit) => client.with_kit(kit),
         None => client,
     };
-    // On the proxy transport the client's profile answers never pass through the loader.
+    // On the proxy transport the client's profile answers never pass through the loader; the
+    // backgrounds alone do not need them.
     let client = match in_process() {
         Some(_) => client,
+        None if !sections => client,
         None => client.with_fetch(Box::new(fetch_profile)),
     };
     let into_any = base + found.target.into_any_rva as usize;
@@ -1539,6 +1553,57 @@ pub fn profile_surface(
             &slots,
             client,
         );
+    }
+    if backgrounds {
+        start_profile_backgrounds(log, backdrop);
+    }
+}
+
+/// Whether USRBG's profile backgrounds are on: the plugin and its `profileBackgrounds` (on by
+/// default).
+fn profile_backgrounds_on(config: &phoecord_transport::config::Config) -> bool {
+    config.is_enabled("usrbg")
+        && config
+            .plugins
+            .get("usrbg")
+            .and_then(|t| t.get("profileBackgrounds"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+}
+
+/// Draws profile backgrounds into the profile cards' bodies with `builders` (the profile kit's),
+/// once the profile surface redirected the body's call, and asks for their list.
+fn start_profile_backgrounds(log: &Logger, builders: Option<crate::hooks::element::Builders>) {
+    use crate::hooks::profile_background::{Backdrop, PhoenixBackdrop};
+    use phoecord_plugins::picture_overrides::{Picture, shared_pictures};
+    let Some(builders) = builders else {
+        log.log("profile backgrounds: off (no style functions)");
+        return;
+    };
+    if builders.images.is_none() {
+        log.log("profile backgrounds: off (no image builders)");
+        return;
+    }
+    if !crate::hooks::profile::body_redirected() {
+        log.log("profile backgrounds: off (the card's body call is not found)");
+        return;
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let pictures = shared_pictures();
+    // SAFETY: the builders are the client's own, and the draw runs only from the redirected call
+    // of `ProfileView`'s render that appends the card's footer, with the body's live `Div`.
+    let client =
+        unsafe { PhoenixBackdrop::new(builders, crate::hooks::ProcessMemory, out.clone()) };
+    let backdrop = Backdrop::new(client, crate::hooks::ProcessMemory, pictures.clone(), out);
+    if !crate::hooks::profile::set_backdrop(Box::new(move |call, body| backdrop.draw(call, body))) {
+        return;
+    }
+    if in_process().is_some() {
+        pictures.mark_hooked(Picture::Profile);
+        log.log("profile backgrounds: on, drawn into the card's body");
+    } else {
+        crate::hooks::picture_feed::start_profiles(&|l: &str| log.log(l));
     }
 }
 
