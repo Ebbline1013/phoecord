@@ -208,3 +208,12 @@ view dm_row_render
 view video_player_render
 check menu record layout
 plugin access_gate
+pane commands
+settings menu
+role menus
+search menu
+plugin pane_commands
+plugin settings_menu
+table server_menu_submenu
+check menus
+check server menu
