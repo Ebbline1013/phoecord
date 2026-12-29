@@ -3642,6 +3642,40 @@ pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
     }
 }
 
+/// The constants `steps` store, as `(value, size, base, offset)`: x86's `mov [base + offset], imm`,
+/// and arm64's store of a register a `mov`/`movk` just set, which nothing changed since.
+#[cfg(desktop_locators)]
+pub(crate) fn imm_stores(steps: &[Step]) -> Vec<(u64, u8, crate::index::Reg, isize)> {
+    let mut held = [None::<u64>; 32];
+    let mut stores = Vec::new();
+    for step in steps {
+        if let Op::Store {
+            value,
+            base,
+            offset,
+            size,
+        } = step.op
+        {
+            let value = match value {
+                crate::index::Value::Imm(v) => Some(v),
+                crate::index::Value::Reg(r) => held.get(usize::from(r)).copied().flatten(),
+            };
+            stores.extend(value.map(|v| (v, size, base, offset)));
+        }
+        for (r, slot) in held.iter_mut().enumerate() {
+            if step.writes & 1 << r != 0 {
+                *slot = None;
+            }
+        }
+        if let Op::Imm { reg, value } = step.op
+            && let Some(slot) = held.get_mut(usize::from(reg))
+        {
+            *slot = Some(value);
+        }
+    }
+    stores
+}
+
 /// [`stack_arity`] with the x86 floats on the stack counted in.
 #[cfg(desktop_locators)]
 pub(crate) fn places(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
