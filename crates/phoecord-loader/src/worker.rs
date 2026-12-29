@@ -7692,7 +7692,7 @@ pub fn ask_proxy_for_timeouts() {
 
 /// Whether the proxy runs `plugin` for this launch: the observer follows the same `config.toml`,
 /// and an in-process launch has no observer (its own plugins answer).
-fn proxy_runs(plugin: &str) -> bool {
+pub(crate) fn proxy_runs(plugin: &str) -> bool {
     crate::start::observer().is_some_and(|e| e.cfg().is_enabled(plugin))
 }
 

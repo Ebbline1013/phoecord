@@ -8,8 +8,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - macOS: RadialStatus can be tried with `PHOECORD_MAC_TRY=radial_status`: the ring and, on Canary 2.0.102250 and later, the status bubble without its small circles (#1581). Without the variable it stays off on a Mac, as before. Not tried live.
 
+### Changed
+
+- WhoReacted on Windows (x86-64): the faces are inside Discord's own reaction button, round and next to the count, as on Linux and in Vencord, not in a line under the message (#1647). Where the button is not found, the line stays. Turning the plugin on or off asks for a restart. Checked in the files of Stable 2.0.102170 and Canary 2.0.102267 and 2.0.102272, not run live.
+
 ### Fixed
 
+- WhoReacted on Linux: the faces are back in the reaction button on Canary 2.0.102250 and later. Checked in the files of the builds, not run live.
 - Canary 2.0.102272 on Windows, Linux and macOS: what the update hid is found again (#1642, #1643, #1644): plugins that change requests, custom pictures and element styles, voice row names, the "Translate" button in the message bar, the voice menu on Linux, and Ctrl+Enter, PhoeCord's dialogs and the open server on macOS. Checked in the files of the builds, not run live. HorizontalServerList and BetterFolders stay off on this Canary: Discord draws its server list in a new way there.
 
 ## [1.6.17] - 2026-12-29

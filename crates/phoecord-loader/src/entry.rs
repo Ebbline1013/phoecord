@@ -556,6 +556,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_mosaic(log);
             patched |= install_plain_folder_icon(log);
             patched |= install_mention_avatars(log, sigs, text, &v);
+            patched |= install_reaction_nodes(log, sigs, text, &v);
             patched |= install_member_header(log);
             patched |= install_voice_user_color(log);
             patched |= install_voice_name_view(log);
@@ -4098,6 +4099,55 @@ fn install_member_header(log: &Logger) -> bool {
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = log;
+        false
+    }
+}
+
+/// WhoReacted's faces inside the client's reaction buttons, if the plugin is on. Returns whether
+/// they are in place; the line under the message stays otherwise.
+fn install_reaction_nodes(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::reaction_nodes;
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+            structural: structural(),
+            build: v.file_version.as_deref().unwrap_or(""),
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let Ok(mut set) = crate::hook::global().lock() else {
+            log.log("who_reacted: off (hook set poisoned)");
+            return false;
+        };
+        let before = set.len();
+        // SAFETY: `scan` and `base` are the running client's.
+        if !unsafe { reaction_nodes::prepare(log, &mut set, &scan, base) } {
+            return false;
+        }
+        match set.install_since(before) {
+            Ok(()) => {
+                reaction_nodes::now_installed();
+                true
+            }
+            Err(e) => {
+                log.log(&format!("who_reacted: reaction buttons not hooked ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (log, sigs, text, v);
         false
     }
 }
