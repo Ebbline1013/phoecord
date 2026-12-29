@@ -11,6 +11,8 @@ menu-collapse-category = Kategoriyi daralt
 menu-expand-category = Kategoriyi genişlet
 pin-dms-not-a-dm = Sabitlemek için bu menüyü bir DM'de aç.
 pin-dms-not-a-dm-unpin = Sabitlemesini kaldırmak için bu menüyü bir DM'de aç.
+pin-dms-full = { $n } sohbet sabitli, en fazla bu kadar olabilir. Önce birinin sabitlemesini kaldır.
+pin-dms-full-categories = { $n } kategorin var, en fazla bu kadar olabilir. Önce birini sil.
 # Categories (Vencord's names).
 pin-dms-category-name = Sabit kategori { $n }
 pin-dms-new-category = Yeni kategori

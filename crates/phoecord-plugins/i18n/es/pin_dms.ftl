@@ -11,6 +11,8 @@ menu-collapse-category = Contraer categoría
 menu-expand-category = Expandir categoría
 pin-dms-not-a-dm = Abre este menú en un MD para fijarlo.
 pin-dms-not-a-dm-unpin = Abre este menú en un MD para desfijarlo.
+pin-dms-full = Tienes { $n } chats fijados, el máximo. Primero desfija uno.
+pin-dms-full-categories = Tienes { $n } categorías, el máximo. Primero elimina una.
 # Categories (Vencord's names).
 pin-dms-category-name = Categoría fijada { $n }
 pin-dms-new-category = Categoría nueva

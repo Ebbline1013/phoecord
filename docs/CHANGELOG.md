@@ -8,6 +8,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - UserVoiceShow on Windows: point at the voice icon in the member list and it says the server and the voice channel; click it and the channel opens. Only for channels you can see yourself. In the DM list, and on Linux and macOS, the icon is still only a picture. Needs a client restart. Asked for by eto.
 
+### Fixed
+
+- PinDMs: up to 1000 chats can be pinned instead of 100, and a click over a limit says so. The 101st pin did nothing, without a word.
+
 ## [1.6.19] - 2026-12-29
 
 ### Added

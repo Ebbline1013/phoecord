@@ -31,8 +31,9 @@ pub const SWATCHES: [u32; 20] = [
 pub const MIGRATED_NAME: &str = "Pinned";
 /// The most categories kept.
 pub const MAX_CATEGORIES: usize = 50;
-/// The most channels pinned, over all categories.
-pub const MAX_PINNED: usize = 100;
+/// The most channels pinned, over all categories: far more than anybody pins by hand, a bound for
+/// a broken store. (It was 100 up to 1.6.19, and people reached it.)
+pub const MAX_PINNED: usize = 1000;
 /// The longest category name kept, in characters.
 pub const MAX_NAME: usize = 64;
 

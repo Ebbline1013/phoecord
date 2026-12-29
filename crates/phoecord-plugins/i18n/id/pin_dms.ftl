@@ -11,6 +11,8 @@ menu-collapse-category = Ciutkan kategori
 menu-expand-category = Bentangkan kategori
 pin-dms-not-a-dm = Buka menu ini di DM untuk menyematkannya.
 pin-dms-not-a-dm-unpin = Buka menu ini di DM untuk melepas pin.
+pin-dms-full = Sudah ada { $n } obrolan yang disematkan, itu batasnya. Lepas satu pin dulu.
+pin-dms-full-categories = Sudah ada { $n } kategori, itu batasnya. Hapus satu dulu.
 # Categories (Vencord's names).
 pin-dms-category-name = Kategori Pin { $n }
 pin-dms-new-category = Kategori Baru

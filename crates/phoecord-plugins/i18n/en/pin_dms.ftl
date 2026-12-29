@@ -11,6 +11,8 @@ menu-collapse-category = Collapse category
 menu-expand-category = Expand category
 pin-dms-not-a-dm = Open this menu in a DM to pin it.
 pin-dms-not-a-dm-unpin = Open this menu in a DM to unpin it.
+pin-dms-full = You have { $n } pinned chats, the most there can be. Unpin one first.
+pin-dms-full-categories = You have { $n } categories, the most there can be. Delete one first.
 # Categories (Vencord's names).
 pin-dms-category-name = Pin Category { $n }
 pin-dms-new-category = New Category

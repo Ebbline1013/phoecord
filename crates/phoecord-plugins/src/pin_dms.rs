@@ -1325,6 +1325,9 @@ impl PinDms {
                 let name = host.t("pin-dms-category-name", &[("n", &n)]);
                 self.pins
                     .update(|cats| categories::new_category(cats, channel, &name).is_some());
+                if self.full(host, channel) {
+                    return;
+                }
                 self.save(host);
                 self.note_owner(host, account, [(channel, true)]);
                 self.edit(host, channel, true);
@@ -1335,10 +1338,36 @@ impl PinDms {
             // the store is written.
             _ => {
                 self.pins.apply(line, channel);
+                if matches!(line, Line::To(_)) && self.full(host, channel) {
+                    return;
+                }
                 self.save(host);
                 self.note_owner(host, account, [(channel, true)]);
             }
         }
+    }
+
+    /// Whether a click that pins left `channel` out because a limit is reached
+    /// ([`categories::MAX_PINNED`], [`categories::MAX_CATEGORIES`]); the user is told which.
+    fn full(&self, host: &mut dyn Host, channel: u64) -> bool {
+        let cats = self.pins.categories();
+        if categories::is_pinned(&cats, channel) {
+            return false;
+        }
+        let (key, n) = if categories::flatten(&cats).len() >= MAX_PINNED {
+            ("pin-dms-full", MAX_PINNED)
+        } else if cats.len() >= categories::MAX_CATEGORIES {
+            ("pin-dms-full-categories", categories::MAX_CATEGORIES)
+        } else {
+            return false;
+        };
+        host.log(&format!(
+            "pin_dms: {channel} not pinned: {n} is the most ({key})"
+        ));
+        let title = host.t("menu-pin-dms", &[]);
+        let body = host.t(key, &[("n", &n.to_string())]);
+        host.notify(&title, &body);
+        true
     }
 
     /// Opens the list of all categories: a button each (its dialog has Delete), so an empty
@@ -2653,6 +2682,33 @@ mod tests {
                 channel_id: Some(group),
             }),
         );
+    }
+
+    #[test]
+    fn a_pin_over_the_limit_says_so() {
+        let pins = Arc::new(Pins::default());
+        let p = PinDms::with_model(pins.clone());
+        let mut h = Rec::default();
+        let most = MAX_PINNED as u64;
+        for channel in 1..=most {
+            pins.update(|cats| match cats.is_empty() {
+                true => categories::new_category(cats, channel, "a").is_some(),
+                false => categories::pin_to(cats, 0, channel),
+            });
+        }
+        let full = h.t("pin-dms-full", &[("n", &most.to_string())]);
+        for entry in [TO0, NEW] {
+            h.notes.clear();
+            click(&p, &mut h, entry, None, Some(most + 1));
+            assert!(!pins.is_pinned(most + 1));
+            assert_eq!(h.notes.len(), 1, "told why");
+            assert_eq!(h.notes[0].1, full);
+        }
+        h.notes.clear();
+        click(&p, &mut h, MENU_UNPIN, None, Some(1));
+        click(&p, &mut h, TO0, None, Some(most + 1));
+        assert!(pins.is_pinned(most + 1), "room again");
+        assert!(h.notes.is_empty());
     }
 
     /// The DM 10 and the group 50 of account 1, in one category.
