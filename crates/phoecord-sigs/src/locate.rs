@@ -137,6 +137,8 @@ pub mod relative_time;
 #[cfg(desktop_locators)]
 pub mod role_menu;
 #[cfg(desktop_locators)]
+pub mod row_mark;
+#[cfg(desktop_locators)]
 pub mod rows;
 #[cfg(desktop_locators)]
 pub mod scale_fade;
