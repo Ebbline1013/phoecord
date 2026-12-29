@@ -343,7 +343,10 @@ mod tests {
         assert_eq!(model.banner(6), None);
         assert_eq!(model.decoration("dog"), None);
         assert_eq!(model.decoration("mine").as_deref(), Some(mine));
-        assert!(model.profiles().is_empty(), "the proxy's profile backgrounds go too");
+        assert!(
+            model.profiles().is_empty(),
+            "the proxy's profile backgrounds go too"
+        );
         assert_eq!(model.banner(9).as_deref(), Some(mine));
     }
 

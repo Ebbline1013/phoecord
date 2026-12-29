@@ -238,6 +238,8 @@ struct State {
     /// How many times the plugin looked for the banner detour since `READY`, for each list.
     waits: u32,
     own_waits: u32,
+    /// The same for the profile backgrounds and the loader's profile surface.
+    profile_waits: u32,
     /// The first banner given was logged (one line for a live check).
     told_first: bool,
 }
@@ -464,27 +466,37 @@ impl Usrbg {
         self.finish(host, OWN_TAG, after);
     }
 
-    /// Asks for the list of profile backgrounds now, unless it is on its way, nothing draws it,
-    /// or it is not wanted (then the pictures held go).
+    /// Asks for the list of profile backgrounds now, unless it is on its way or not wanted
+    /// (then the pictures held go).
     fn schedule_profiles(&self, host: &mut dyn Host) {
         if !profile_backgrounds(host) {
             self.pictures.set_profiles(Vec::new());
             return;
         }
-        if self.pictures.hooked(Picture::Profile) {
-            self.schedule(host, PROFILE_TAG, 0);
-        }
+        self.schedule(host, PROFILE_TAG, 0);
     }
 
     fn refresh_profiles(&self, host: &mut dyn Host) {
-        if !profile_backgrounds(host) || !self.pictures.hooked(Picture::Profile) {
-            // Switched off, or the loader went: the next banner list asks again.
+        if !profile_backgrounds(host) {
             self.state.lock().profiles_pending = None;
-            if !profile_backgrounds(host) {
-                self.pictures.set_profiles(Vec::new());
+            self.pictures.set_profiles(Vec::new());
+            return;
+        }
+        if !self.pictures.hooked(Picture::Profile) {
+            // Nothing draws them (yet): the loader may ask for them a moment after the banners.
+            // It looks again a few times, then the next banner list asks again.
+            let again = {
+                let mut st = self.state.lock();
+                st.profiles_pending = None;
+                st.profile_waits += 1;
+                st.profile_waits < HOOK_WAITS
+            };
+            if again {
+                self.schedule(host, PROFILE_TAG, HOOK_WAIT_MS);
             }
             return;
         }
+        self.state.lock().profile_waits = 0;
         let json = [("Accept", "application/json")];
         let list = match host.fetch_with("GET", own::PROFILES, &json, None) {
             Ok(HostResponse {
@@ -500,7 +512,7 @@ impl Usrbg {
         let after = match list {
             Ok(list) => {
                 let count = list.0.len();
-                let said = std::mem::replace(&mut self.state.lock().profiles, Some(count));
+                let said = self.state.lock().profiles.replace(count);
                 if said != Some(count) {
                     host.log(&format!("PhoeCord's profile backgrounds: {count}"));
                 }
@@ -634,7 +646,7 @@ impl Plugin for Usrbg {
                 // A proxy launch: the loader may subscribe a little later.
                 {
                     let mut st = self.state.lock();
-                    (st.waits, st.own_waits) = (0, 0);
+                    (st.waits, st.own_waits, st.profile_waits) = (0, 0, 0);
                 }
                 let hooked = self.pictures.hooked(Picture::Banner);
                 self.schedule_lists(host, if hooked { 0 } else { HOOK_WAIT_MS });
@@ -1013,7 +1025,8 @@ mod tests {
         assert_eq!(h.scheduled, [(0, OWN_TAG.to_string())]);
         h = own_arrives(&p, h, &[(5, GIF)]);
         assert_eq!(h.fetch_calls.len(), 1);
-        assert_eq!(h.scheduled[1], (own::REFRESH_MS, OWN_TAG.to_string()));
+        let own: Vec<_> = h.scheduled.iter().filter(|s| s.1 == OWN_TAG).collect();
+        assert_eq!(*own[1], (own::REFRESH_MS, OWN_TAG.to_string()));
         let (v, b) = profile(&p, &mut h, "/users/5/profile", NO_BANNER);
         assert_eq!(v, Verdict::Changed);
         assert_eq!(b.str_at(&["user_profile", "banner"]), Some(STAND_IN));
@@ -1141,13 +1154,24 @@ mod tests {
         let pictures = hooked();
         let p = Usrbg::with_pictures(pictures.clone());
         let mut h = own_arrives(&p, Rec::default(), &[(5, GIF)]);
-        assert!(profile_timers(&h).is_empty());
-        profiles_timer(&p, &mut h);
+        for _ in 0..HOOK_WAITS + 2 {
+            profiles_timer(&p, &mut h);
+        }
         assert!(
             h.fetch_calls
                 .iter()
                 .all(|c| c.0 != format!("GET {}", own::PROFILES))
         );
+        // It looks a few times, never with the network, then stops.
+        let timers = profile_timers(&h);
+        assert_eq!(timers.len(), HOOK_WAITS as usize);
+        assert!(timers[1..].iter().all(|t| t.0 == HOOK_WAIT_MS));
+        // The loader asks for them later: the next look downloads the list.
+        pictures.mark_hooked(Picture::Profile);
+        p.state.lock().profile_waits = 0;
+        h = h.answer_fetch("GET", own::PROFILES, 200, &own_list(&[(5, "0123abcd.png")]));
+        profiles_timer(&p, &mut h);
+        assert!(pictures.profile(5).is_some());
     }
 
     #[test]

@@ -223,10 +223,9 @@ mod tests {
         }
     }
 
-    fn backdrop(
-        id: Option<u64>,
-        seen: Arc<Seen>,
-    ) -> (Backdrop<Arc<Seen>, Id>, Arc<Mutex<Vec<String>>>) {
+    type Said = Arc<Mutex<Vec<String>>>;
+
+    fn backdrop(id: Option<u64>, seen: Arc<Seen>) -> (Backdrop<Arc<Seen>, Id>, Said) {
         let pictures = Arc::new(PictureOverrides::default());
         pictures.set_profiles(vec![(
             phoecord_plugins::usrbg::banner_key(USER),
@@ -291,6 +290,6 @@ mod tests {
     #[test]
     fn the_veil_is_translucent_black() {
         assert_eq!(veil(), Hsla::rgb(0, VEIL_ALPHA));
-        assert!(VEIL_ALPHA > 0.0 && VEIL_ALPHA < 1.0);
+        const { assert!(VEIL_ALPHA > 0.0 && VEIL_ALPHA < 1.0) };
     }
 }
