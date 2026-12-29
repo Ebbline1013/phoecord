@@ -17,7 +17,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- Windows Canary 2.0.102253 and 2.0.102263, and Linux on the same builds: PhoeCord's windows (a PinDMs category, QuestMaster, Experiments), its toasts, the marks on messages and IrcColors were all off, because one number of the "is typing" line was not found in those builds. Now only TypingTweaks and NoTypingAnimation wait for that number, and the log says so. Seen on Windows Canary 2.0.102263; the header line of a PinDMs category is still missing there.
+- PinDMs on Windows Canary 2.0.102253 and 2.0.102263: a category shows its header line again. Those builds no longer tell the row height function how many rows the DM list has, which PinDMs counted from.
+- Windows Canary 2.0.102253 and 2.0.102263, and Linux on the same builds: PhoeCord's windows (a PinDMs category, QuestMaster, Experiments), its toasts, the marks on messages and IrcColors were all off, because one number of the "is typing" line was not found in those builds. Now only TypingTweaks and NoTypingAnimation wait for that number, and the log says so. Seen on Windows Canary 2.0.102263.
 - macOS Canary 2.0.102262 and 2.0.102263: PhoeCord's own pages in Discord's settings are found again (#1606, #1610). Checked in the files of the builds, not run on a Mac.
 - macOS: the searches find what VolumeBooster, PinDMs, CtrlEnterSend, ComposerSelect, the client's text fields and pictures and, on Canary, RadialStatus' status bubble hook (#1621). No hook uses them on a Mac yet, so nothing changes there. Found in the files of three builds, not run on a Mac.
 - Windows Canary 2.0.102263: Translate's button can go into Discord's own message toolbar again. On Linux the searches for the tray picture, the badge pictures and the DM list's scroll find their functions; no hook uses them there yet (#1618). Checked in the files of the builds only.

@@ -17,7 +17,8 @@
 //! list. PinDMs sets `force` on the first such call after a change of its categories, so the
 //! list takes the new order at once, as it does after a real change of the DM data.
 //!
-//! `dm_list_row_height` is `(row, section state, rows) -> f32`, the height the sync gives a row it
+//! `dm_list_row_height` is `(row, section state, rows) -> f32` (no `rows` since Canary
+//! 2.0.102253 at the latest: the space after the last DM is no row there), the height the sync gives a row it
 //! hands the virtual list, before the zoom: a top row's own, a DM row's, or the space after the
 //! last one. The list goes by these heights until it has drawn a row; then by the drawn one's.
 //! PinDMs adds its header line's to a category's first DM.
