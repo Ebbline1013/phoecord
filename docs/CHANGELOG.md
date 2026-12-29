@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.17] - 2026-12-29
+
 ### Fixed
 
 - macOS Canary 2.0.102267: PhoeCord's pages in Discord's settings and its text fields are found again (#1635). Checked in the files of the build, not run on a Mac.
