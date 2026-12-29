@@ -6,6 +6,7 @@
 //! message on a node has to take it out in every function that hands a message to that reader
 //! ([`RowMark::clicks`]); where one of them could not be followed, nothing is found.
 
+use super::mention_avatars::matches_arity;
 use crate::{
     Found,
     index::{Func, Index, Isa, Op, Step, Value, flow, op},
@@ -40,6 +41,26 @@ pub struct RowMark {
     /// Every function that takes a message of the list and reads it: a click on a node goes
     /// through one of them.
     pub clicks: Vec<Taker>,
+}
+
+impl RowMark {
+    /// The same with every address, not the offset, through `to`.
+    #[must_use]
+    pub fn map(self, to: impl Fn(usize) -> usize) -> RowMark {
+        RowMark {
+            tooltip: to(self.tooltip),
+            string: to(self.string),
+            node_mut: to(self.node_mut),
+            message: self.message,
+            vtable: to(self.vtable),
+            clicks: (self.clicks.into_iter())
+                .map(|taker| Taker {
+                    func: to(taker.func),
+                    ..taker
+                })
+                .collect(),
+        }
+    }
 }
 
 /// A function that takes a message, an `&Rc<dyn Any>`, as its argument `arg` (from 0), one of its
@@ -94,6 +115,11 @@ pub fn row_mark(ix: &Index<'_>, builder: usize, svg_new: usize) -> Found<RowMark
     tooltips.retain(|&at| boxes_tooltip(ix, at, node_mut));
     let tooltip = one("a node's tooltip", &tooltips)?;
     let clicks = takers(ix, &reader, &id)?;
+    if !matches_arity(ix, &ix.func(tooltip)?, 5) {
+        return Err(format!(
+            "the tooltip {tooltip:#x} does not take five arguments"
+        ));
+    }
     let strings = ix.func(svg_new)?.calls();
     let string = one("the string of a node's icon", &strings)?;
     Ok(RowMark {
@@ -242,6 +268,11 @@ fn takers(ix: &Index<'_>, reader: &Func<'_>, id: &[u8]) -> Found<Vec<Taker>> {
                 others.push(caller);
             }
         }
+    }
+    if let Some(taker) =
+        (takers.iter()).find(|taker| !ix.func(taker.func).is_ok_and(|f| matches_arity(ix, &f, 4)))
+    {
+        return Err(format!("{:#x} takes more than four arguments", taker.func));
     }
     if takers.is_empty() {
         return Err("nothing hands the member list a message".to_owned());

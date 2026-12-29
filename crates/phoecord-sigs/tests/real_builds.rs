@@ -486,6 +486,12 @@ fn the_member_nodes_have_their_icon_leaf_on_the_given_builds() {
         eprintln!("{name}: {svg:x?}");
         assert!(svg.color + 8 <= svg.size && svg.size <= 0x100, "{name}");
         eprintln!("{name}: {:x?}", nodes.phones);
+        // The voice badge's tooltip and click: every build with node rows read so far has them.
+        let mark = nodes
+            .mark
+            .unwrap_or_else(|| panic!("{name}: a row's node takes no tooltip or click"));
+        eprintln!("{name}: {mark:x?}");
+        assert!(!mark.clicks.is_empty() && mark.message % 8 == 0, "{name}");
     }
 }
 

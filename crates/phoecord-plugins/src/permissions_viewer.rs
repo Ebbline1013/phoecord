@@ -819,6 +819,32 @@ impl Permissions {
             .map(|mask| mask & (1u64 << bit) != 0)
     }
 
+    /// Whether you see `channel`: `shown`, the account on screen, or while that is not known
+    /// every one of your accounts in its server. `false` where any of it is not known.
+    pub fn i_see(&self, channel: u64, shown: Option<u64>) -> bool {
+        let (guild, mine) = {
+            let state = self.lock();
+            let Some(guild) = state.channels.get(&channel).map(|c| c.guild) else {
+                return false;
+            };
+            let mine: Vec<u64> = match shown {
+                Some(me) => vec![me],
+                None => state
+                    .accounts
+                    .iter()
+                    .filter(|(_, guilds)| guilds.contains(&guild))
+                    .map(|(&me, _)| me)
+                    .collect(),
+            };
+            (guild, mine)
+        };
+        let sees = |&me: &u64| {
+            self.effective(guild, me, Some(channel))
+                .is_some_and(|mask| mask & VIEW_CHANNEL != 0)
+        };
+        !mine.is_empty() && mine.iter().all(sees)
+    }
+
     /// What `user` can do in the server, or in `channel` of it, as a bit mask. `None` when the
     /// server, the member's roles or the channel are not known.
     pub fn effective(&self, guild: u64, user: u64, channel: Option<u64>) -> Option<u64> {
@@ -1391,6 +1417,19 @@ mod tests {
             r#"{"guild_id":"5","user":{"id":"77"},"roles":[]}"#,
         );
         assert_eq!((can(5, 1), can(5, 2)), (Some(true), Some(false)));
+        // A channel hidden from one of them is seen only as the other.
+        let hide = format!(
+            r#"{{"guild_id":"5","id":"50","type":2,"permission_overwrites":[
+                {{"id":"5","type":0,"allow":"0","deny":"{0}"}},
+                {{"id":"51","type":0,"allow":"{0}","deny":"0"}}]}}"#,
+            set(&[VIEW])
+        );
+        assert!(model.i_see(50, None), "both see it");
+        see(1, "CHANNEL_UPDATE", &hide);
+        assert!(!model.i_see(50, None), "one of the two does not");
+        assert!(model.i_see(50, Some(1)));
+        assert!(!model.i_see(50, Some(2)));
+        assert!(!model.i_see(999, None), "a channel nothing told of");
         // The second leaves the shared server, then starts a session without 6.
         see(2, "GUILD_DELETE", r#"{"id":"5"}"#);
         assert_eq!((can(5, 1), can(5, 2)), (Some(true), None));

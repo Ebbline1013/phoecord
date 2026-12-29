@@ -18,17 +18,24 @@
 //! member list's badge after the name (`hooks::member_nodes`) and the DM list's
 //! (`hooks::dm_name`), both from [`Voice::badge_of`]: the client's own voice icons ([`Badge`]).
 //!
+//! In that member list the badge says where they are when you point at it, and a click on it opens
+//! the channel ([`Voice::place_of`]), as in Vencord: only for a server channel you can see
+//! yourself, by the permission model of [`crate::permissions_viewer`]. Windows only; elsewhere and
+//! in the DM list the badge is a picture.
+//!
 //! Not ported: Vencord's settings (`showInUserProfile`, `showVoiceChannelSectionHeader` and the
-//! rest) and a click that joins or opens the channel. Voice states of servers the proxy has not
+//! rest) and joining the channel by a click. Voice states of servers the proxy has not
 //! seen a `GUILD_CREATE` for are not listed, nor are people already in a DM call at connect time.
 
 use crate::bounded::Bounded;
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::header_marks::{HeaderMark, Mark, author_names};
+use crate::permissions_viewer::{Permissions, shared_permissions};
 use crate::state::{
     Guilds, Quiet, Shared, Users, VoiceStates, dispatch_data, is_one_of, private_channels,
     recipient_ids,
 };
+use phoecord_core::client_link::ClientLink;
 use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{BTreeMap, HashMap};
@@ -76,6 +83,26 @@ impl Badge {
             glyph,
             color,
             icon: icon_path(quiet),
+        }
+    }
+}
+
+/// Where someone is in voice, for the badge's tooltip and click.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub guild: u64,
+    pub channel: u64,
+    /// `Server / #channel`.
+    pub label: String,
+}
+
+impl Place {
+    /// The link the client opens the channel by.
+    pub fn link(&self) -> ClientLink {
+        ClientLink {
+            guild: Some(self.guild),
+            channel: self.channel,
+            message: None,
         }
     }
 }
@@ -277,6 +304,27 @@ impl Voice {
         Some(Badge::of(state.voice.quiet_of(user)))
     }
 
+    /// Where `user` is in voice, when it is a server's channel that you see yourself
+    /// ([`Permissions::i_see`]; `shown` is the account on screen). A channel hidden from you is not
+    /// named: its voice states reach the client all the same.
+    pub fn place_of(
+        &self,
+        user: u64,
+        permissions: &Permissions,
+        shown: Option<u64>,
+    ) -> Option<Place> {
+        let place = {
+            let state = self.0.lock();
+            let channel = state.voice.channel_of(user)?;
+            Place {
+                guild: state.guilds.channel(channel)?.guild_id,
+                channel,
+                label: state.channel_label(channel),
+            }
+        };
+        permissions.i_see(place.channel, shown).then_some(place)
+    }
+
     /// The icon of the other user of the one-to-one DM `channel`, if they are in voice.
     pub fn dm_icon(&self, channel: u64) -> Option<(&'static str, u32)> {
         let state = self.0.lock();
@@ -310,6 +358,8 @@ pub fn shared_voice() -> Voice {
 pub struct UserVoiceShow {
     manifest: Manifest,
     state: Shared<State>,
+    /// Which channels you see: PermissionsViewer's model, fed from here while that is off.
+    permissions: std::sync::Arc<Permissions>,
 }
 
 impl UserVoiceShow {
@@ -337,6 +387,7 @@ impl UserVoiceShow {
                 m
             },
             state,
+            permissions: shared_permissions(),
         }
     }
 
@@ -376,7 +427,9 @@ impl Plugin for UserVoiceShow {
 
     fn wants(&self, event: &EventKind) -> bool {
         match event {
-            EventKind::Dispatch { name } => wanted(name) || is_message(name),
+            EventKind::Dispatch { name } => {
+                wanted(name) || is_message(name) || Permissions::learns_from(name)
+            }
             EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
@@ -387,9 +440,13 @@ impl Plugin for UserVoiceShow {
         true
     }
 
-    fn on_event(&self, _host: &mut dyn Host, event: Event<'_>) -> Verdict {
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name, payload, .. } => {
+                if host.plugin_enabled("permissions_viewer") != Some(true) {
+                    self.permissions
+                        .observe_dispatch(name, payload, host.self_id());
+                }
                 let data = dispatch_data(payload);
                 if is_message(name) {
                     self.state.lock().see_message(data);
@@ -587,6 +644,43 @@ mod tests {
             voice.badge_of(7).map(|b| b.icon),
             Some("icons/HeadphonesSlash.svg")
         );
+    }
+
+    #[test]
+    fn a_place_is_named_only_where_you_see_it() {
+        let voice = Voice::default();
+        let permissions = Permissions::default();
+        let see = |name: &str, d: &str| {
+            let payload = j(&format!(r#"{{"op":0,"t":"{name}","d":{d}}}"#));
+            voice.observe(name, dispatch_data(&payload));
+            permissions.observe_dispatch(name, &payload, Some(5));
+        };
+        // Everyone sees 12 (VIEW_CHANNEL is 1 << 10); 13 is hidden from everyone.
+        see(
+            "READY",
+            r#"{"user":{"id":"5"},"merged_members":[[{"user_id":"5","roles":[]}]],
+               "guilds":[{"id":"1","name":"Alpha","properties":{"name":"Alpha","owner_id":"9"},
+                 "roles":[{"id":"1","permissions":"1024"}],
+                 "channels":[{"id":"12","name":"Lounge","type":2},{"id":"13","name":"Staff","type":2,
+                   "permission_overwrites":[{"id":"1","type":0,"allow":"0","deny":"1024"}]}]}]}"#,
+        );
+        let join = |user: u64, channel: u64| {
+            see(
+                "VOICE_STATE_UPDATE",
+                &format!(r#"{{"guild_id":"1","user_id":"{user}","channel_id":"{channel}"}}"#),
+            );
+        };
+        join(7, 12);
+        join(8, 13);
+        join(9, 14);
+        let place = voice.place_of(7, &permissions, None).unwrap();
+        assert_eq!(place.label, "Alpha / #Lounge");
+        assert_eq!(place.link().app_url(), "discord://-/channels/1/12");
+        assert_eq!(voice.place_of(7, &permissions, Some(5)), Some(place));
+        assert_eq!(voice.place_of(8, &permissions, None), None, "hidden");
+        assert!(voice.badge_of(8).is_some(), "the badge stays");
+        assert_eq!(voice.place_of(9, &permissions, None), None, "not known");
+        assert_eq!(voice.place_of(6, &permissions, None), None, "not in voice");
     }
 
     #[test]

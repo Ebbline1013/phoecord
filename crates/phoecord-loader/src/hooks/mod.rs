@@ -370,6 +370,9 @@ pub mod role_button;
 pub mod role_dots;
 /// BetterRoleContext's entries in the client's own role menus.
 pub mod role_menu;
+/// The tooltip and the click of UserVoiceShow's badge in the member list (2.0.x).
+#[cfg(feature = "dll")]
+pub mod row_mark;
 /// PlatformIndicators' phone in every status, on the member list's rows (2.0.x).
 #[cfg(feature = "dll")]
 pub mod row_phone;

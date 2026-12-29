@@ -129,8 +129,8 @@ export const VOICE: Record<string, Help> = {
   },
   UserVoiceShow: {
     group: "voice", on: "YPS",
-    en: "A speaker icon marks people who are in a voice channel: in the member list, in DMs and after names in chat, and a section on their profile names the channel. `/phoecord voice` lists them. On Linux only the DM list has the icon. A click on it does not open the channel.",
-    ru: "Значок динамика отмечает людей в голосовых каналах: в списке участников, в ЛС и после имён в чате, а раздел в профиле называет канал. `/phoecord voice` выводит список. На Linux значок есть только в списке ЛС. Щелчок по нему канал не открывает.",
-    tr: "Hoparlör simgesi ses kanalındaki kişileri gösterir: üye listesinde, DM'lerde ve sohbette adlardan sonra; profillerindeki bölüm kanalın adını söyler. `/phoecord voice` listeyi verir. Linux'ta simge yalnızca DM listesindedir. Simgeye tıklamak kanalı açmaz.",
+    en: "A speaker icon marks people who are in a voice channel: in the member list, in DMs and after names in chat, and a section on their profile names the channel. `/phoecord voice` lists them. On Linux only the DM list has the icon. On Windows the icon in the member list names the server and the channel when you point at it, and a click opens the channel, if you can see it yourself.",
+    ru: "Значок динамика отмечает людей в голосовых каналах: в списке участников, в ЛС и после имён в чате, а раздел в профиле называет канал. `/phoecord voice` выводит список. На Linux значок есть только в списке ЛС. На Windows значок в списке участников при наведении называет сервер и канал, а щелчок открывает канал, если он вам виден.",
+    tr: "Hoparlör simgesi ses kanalındaki kişileri gösterir: üye listesinde, DM'lerde ve sohbette adlardan sonra; profillerindeki bölüm kanalın adını söyler. `/phoecord voice` listeyi verir. Linux'ta simge yalnızca DM listesindedir. Windows'ta üye listesindeki simge, üzerine gelince sunucuyu ve kanalı söyler, tıklayınca kanalı açar; yalnızca kendiniz görebildiğiniz kanallarda.",
   },
 };

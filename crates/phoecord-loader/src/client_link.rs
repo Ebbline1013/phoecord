@@ -73,6 +73,17 @@ impl ClientLinkSink for Here {
     }
 }
 
+/// Opens `link`, which the user clicked on in the client's own window: it is for the account on
+/// screen, whichever that is.
+pub fn open(plugin: &str, link: ClientLink) -> Result<(), String> {
+    let asked = Asked {
+        link,
+        account: 0,
+        several: false,
+    };
+    Here.go(plugin, asked)
+}
+
 /// How long the second start may take to hand the link over before the log says it did not.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
 

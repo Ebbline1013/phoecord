@@ -822,6 +822,10 @@ pub struct MemberNodes {
     /// The renderers whose row item says whether the member is on a phone, with its offsets
     /// ([`locate::rows::row_phones`]; functions as RVAs). Empty where none was decoded.
     pub phones: Vec<locate::rows::RowPhone>,
+    /// What gives a node of the row a tooltip and a click ([`locate::row_mark`]; functions as
+    /// RVAs). `None` leaves the voice badge a picture.
+    #[serde(default)]
+    pub mark: Option<locate::row_mark::RowMark>,
 }
 
 /// [`MemberNodes`] where the member row builds its name with a node builder; `rva` turns an
@@ -850,6 +854,12 @@ pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Membe
         text_color: rva(text.color),
         push_text: rva(text.push),
         style: locate::header::node_style(ix, &text).ok().map(rva),
+        mark: header
+            .svg
+            .as_ref()
+            .ok()
+            .and_then(|svg| locate::row_mark::row_mark(ix, row.func, svg.new).ok())
+            .map(|mark| mark.map(rva)),
         svg: header.svg.ok().map(|svg| locate::header::NodeSvg {
             new: rva(svg.new),
             push: rva(svg.push),

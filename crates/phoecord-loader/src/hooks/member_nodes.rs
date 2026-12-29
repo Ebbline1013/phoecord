@@ -19,7 +19,8 @@
 //! PlatformIndicators' platforms ([`crate::hooks::member_row::presence`]). UserVoiceShow's voice
 //! badge (the reference mod voice-indicator) goes first, right after the name: the client's speaker,
 //! crossed microphone or crossed headphones icon in green or red
-//! (`phoecord_plugins::user_voice_show::Voice::badge_of`).
+//! (`phoecord_plugins::user_voice_show::Voice::badge_of`), with where they are as its tooltip and
+//! a click that opens the channel ([`super::row_mark`]).
 //!
 //! The list is narrow, so the tag gives way before the name ([`giving_way`]): its node's style is
 //! written through the client's `style_mut`, the call every node style setter starts with.
@@ -41,6 +42,15 @@ pub struct Piece {
     /// Narrows, to nothing if it must, before anything else on the row does ([`giving_way`]):
     /// StaffTags' tag, which matters less than the name.
     pub gives_way: bool,
+    /// Its tooltip, and whose place in voice a click on it opens ([`super::row_mark`]).
+    pub hint: Option<Hint>,
+}
+
+/// What the voice badge says when pointed at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub text: String,
+    pub user: u64,
 }
 
 /// The side of a platform icon, in pixels.
@@ -62,12 +72,13 @@ pub fn status_rgba(status: Status) -> u32 {
 }
 
 /// A voice badge as a piece: the client's icon, or the glyph, in the badge's colour.
-pub fn voice_piece(badge: Badge) -> Piece {
+pub fn voice_piece(badge: Badge, hint: Option<Hint>) -> Piece {
     Piece {
         text: badge.glyph.to_owned(),
         color: Some(badge.color << 8 | 0xff),
         icon: Some(badge.icon),
         gives_way: false,
+        hint,
     }
 }
 
@@ -114,7 +125,7 @@ pub fn whole() -> Style {
 /// one icon (or glyph) per platform the member is on, in its status colour. Empty when there is
 /// nothing to show. A row with the crown gets no tag: the crown already says who it is.
 pub fn pieces(
-    voice: Option<Badge>,
+    voice: Option<(Badge, Option<Hint>)>,
     marks: &[Icon],
     tag: Option<&Mark>,
     platforms: &[Indicator],
@@ -129,15 +140,16 @@ pub fn pieces(
         color: None,
         icon: None,
         gives_way: false,
+        hint: None,
     };
     let glyphs: String = marks.iter().map(|mark| mark.glyph()).collect();
     match voice {
         // The tag brings its own space.
         None if glyphs.is_empty() && tag.is_some() => {}
         None => out.push(plain(&format!(" {glyphs}"))),
-        Some(badge) => {
+        Some((badge, hint)) => {
             out.push(plain(" "));
-            out.push(voice_piece(badge));
+            out.push(voice_piece(badge, hint));
             if !glyphs.is_empty() {
                 out.push(plain(&glyphs));
             }
@@ -149,6 +161,7 @@ pub fn pieces(
             color: Some(tag.color << 8 | 0xff),
             icon: None,
             gives_way: true,
+            hint: None,
         });
         if !platforms.is_empty() {
             out.push(plain(" "));
@@ -160,6 +173,7 @@ pub fn pieces(
             color: Some(status_rgba(indicator.status)),
             icon: Some(crate::hooks::member_row::platform_icon(indicator.platform)),
             gives_way: false,
+            hint: None,
         });
     }
     out
@@ -556,6 +570,30 @@ mod install {
             )
         });
         for piece in pieces {
+            // A piece with a hint is a node of its own, which is what gets the tooltip.
+            if let (Some(svg), Some(path), Some(hint)) = (state.svg, piece.icon, &piece.hint) {
+                // SAFETY: as below; the node is PhoeCord's own until the row takes it.
+                let next = unsafe {
+                    let node = (state.node_new)();
+                    if node.is_null() {
+                        break;
+                    }
+                    let node = push_icon(svg, node, path, piece.color);
+                    if node.is_null() {
+                        break;
+                    }
+                    let node = crate::hooks::row_mark::dress(node, &hint.text, hint.user);
+                    if node.is_null() {
+                        break;
+                    }
+                    (state.child_node)(row, node)
+                };
+                if next.is_null() {
+                    break;
+                }
+                row = next;
+                continue;
+            }
             if let (Some(svg), Some(path)) = (state.svg, piece.icon) {
                 // SAFETY: as below, on the render thread inside the row renderer.
                 let next = unsafe { push_icon(svg, row, path, piece.color) };
@@ -752,13 +790,24 @@ mod tests {
     #[test]
     fn the_voice_badge_comes_right_after_the_name() {
         use phoecord_plugins::state::Quiet;
-        let p = pieces(Some(Badge::of(None)), &[Icon::Crown], None, &[]);
+        let hint = Hint {
+            text: "Alpha / #Lounge".into(),
+            user: 7,
+        };
+        let p = pieces(Some((Badge::of(None), None)), &[Icon::Crown], None, &[]);
         assert_eq!(p[0].text, " ");
         assert_eq!(p[1].icon, Some("icons/VoiceNormal.svg"));
         assert_eq!(p[1].color, Some(0x23a5_5aff));
         assert_eq!(p[2].text, "👑");
-        let alone = pieces(Some(Badge::of(Some(Quiet::Deafened))), &[], None, &[]);
+        let alone = pieces(
+            Some((Badge::of(Some(Quiet::Deafened)), Some(hint.clone()))),
+            &[],
+            None,
+            &[],
+        );
         assert_eq!(alone.len(), 2, "no empty marks piece");
+        assert_eq!(p[1].hint, None);
+        assert_eq!((&alone[0].hint, &alone[1].hint), (&None, &Some(hint)));
         assert_eq!(alone[1].icon, Some("icons/HeadphonesSlash.svg"));
         assert_eq!(alone[1].color, Some(0xf23f_43ff));
         let facts = RowFacts {

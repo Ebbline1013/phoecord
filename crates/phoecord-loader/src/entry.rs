@@ -5038,13 +5038,13 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
     let platform_flag =
         |key| platforms_on && crate::worker::plugin_flag(&config, "platform_indicators", key, true);
     let phones = platform_flag("colorMobileIndicator");
+    let hints = voice_marks_surface(nodes.mark.as_ref(), base, voice_on_at_start(&config), log);
     let native_crown = row_flags_surface(&nodes.phones, base, phones, on.force_owner_crown, log);
     if phones {
         phones_surface(base, log);
     }
     let platforms = platform_flag("list");
-    let voice_on = config.is_enabled("user_voice_show")
-        && crate::worker::plugin_flag(&config, "user_voice_show", "showInMemberList", true);
+    let voice_on = voice_on_at_start(&config);
     let staff = config.is_enabled(staff_tags::PLUGIN_ID);
     if !on.force_owner_crown && !on.show_hidden_things && !platforms && !voice_on && !staff {
         // Located, so a plugin switched on (after a restart) draws.
@@ -5099,7 +5099,17 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
         } else {
             Vec::new()
         };
-        let badge = voice_on.then(|| voice.badge_of(user)).flatten();
+        let badge = voice_on
+            .then(|| voice.badge_of(user))
+            .flatten()
+            .map(|badge| {
+                let place = hints.then(|| voice_place(&voice, user)).flatten();
+                let hint = place.map(|place| member_nodes::Hint {
+                    text: place.label,
+                    user,
+                });
+                (badge, hint)
+            });
         let crowned = marks.contains(&crate::ui::name::Icon::Crown);
         if native_crown {
             marks.retain(|mark| *mark != crate::ui::name::Icon::Crown);
@@ -5157,6 +5167,81 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
             false
         }
     }
+}
+
+/// Whether UserVoiceShow puts its badge into the member list.
+#[cfg(target_arch = "x86_64")]
+fn voice_on_at_start(config: &phoecord_transport::config::Config) -> bool {
+    config.is_enabled("user_voice_show")
+        && crate::worker::plugin_flag(config, "user_voice_show", "showInMemberList", true)
+}
+
+/// Where `user` is in voice, when the account on screen sees that channel.
+#[cfg(target_arch = "x86_64")]
+fn voice_place(
+    voice: &phoecord_plugins::user_voice_show::Voice,
+    user: u64,
+) -> Option<phoecord_plugins::user_voice_show::Place> {
+    let permissions = phoecord_plugins::permissions_viewer::shared_permissions();
+    voice.place_of(
+        user,
+        &permissions,
+        phoecord_transport::on_screen::of_the_client(),
+    )
+}
+
+/// The tooltip and the click of UserVoiceShow's badge ([`crate::hooks::row_mark`]); whether they
+/// are in. Without them the badge is a picture.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn voice_marks_surface(
+    mark: Option<&phoecord_sigs::locate::row_mark::RowMark>,
+    base: usize,
+    on: bool,
+    log: &Logger,
+) -> bool {
+    use crate::hooks::{row_mark, skip::skipped};
+    if !on || skipped("voice_marks") {
+        return false;
+    }
+    let Some(mark) = mark else {
+        log.log("voice badge: no hint or click on this build");
+        return false;
+    };
+    let mark = mark.clone().map(|rva| base + rva);
+    let clicked = Box::new(|user| {
+        // Asked again: they may have moved since the row was drawn.
+        let voice = phoecord_plugins::user_voice_show::shared_voice();
+        if let Some(place) = voice_place(&voice, user)
+            && let Err(e) = crate::client_link::open("user_voice_show", place.link())
+        {
+            Logger::from_env().log(&format!("voice badge: not opened ({e})"));
+        }
+    });
+    let done = match crate::hook::global().lock() {
+        // SAFETY: the structural locator's answer for this image, as absolute addresses.
+        Ok(mut set) => set
+            .install_new(|set| unsafe { row_mark::prepare(set, &mark, clicked) })
+            .map_err(|e| e.to_string()),
+        Err(_) => Err("hook set poisoned".to_owned()),
+    };
+    match &done {
+        Ok(()) => {
+            row_mark::ready();
+            log.log("voice badge: hint and click on");
+        }
+        Err(e) => log.log(&format!("voice badge: no hint or click ({e})")),
+    }
+    done.is_ok()
+}
+
+#[cfg(all(not(windows), target_arch = "x86_64"))]
+fn voice_marks_surface(
+    _mark: Option<&phoecord_sigs::locate::row_mark::RowMark>,
+    _base: usize,
+    _on: bool,
+    _log: &Logger,
+) -> bool {
+    false
 }
 
 /// PlatformIndicators' phone (`phones`) and ForceOwnerCrown's crown (`crown`) in the member list's
