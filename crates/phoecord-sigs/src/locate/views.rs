@@ -381,6 +381,51 @@ pub(super) fn wrapped_render(
     })
 }
 
+/// [`wrapped_render`] of a view whose render gives a UI node back (Canary 2.0.102272): the node, a
+/// pointer in the return register, goes on as the next call's second argument, past its slot.
+/// The render and that next call, the node's `into_any_element`.
+fn wrapped_node_render(ix: &Index<'_>, wrapper: &Func<'_>) -> Option<(usize, usize)> {
+    let node = ix.isa.slot_arg(0)?;
+    let steps = wrapper.steps();
+    let calls = steps
+        .iter()
+        .enumerate()
+        .filter_map(|(at, step)| match step.op {
+            Op::Call(callee) => Some((at, callee)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    calls.windows(2).find_map(|pair| {
+        let ((at, render), (next_at, next)) = (pair[0], pair[1]);
+        let last = steps[at + 1..next_at]
+            .iter()
+            .rfind(|step| step.writes & (1 << node) != 0)?;
+        (callee_size(ix, render) > RENDER_MIN
+            && callee_size(ix, next) <= INTO_ANY_MAX
+            && matches!(last.op, Op::Move { dst, src } if dst == node && src == ix.isa.ret()))
+        .then_some((render, next))
+    })
+}
+
+/// The render of the view `type_name` where it gives a UI node back, and the function that makes
+/// an element of that node: [`view_render`] for the other shape.
+pub fn view_node_render(ix: &Index<'_>, type_name: &str) -> Found<(usize, usize)> {
+    let of = |name: &[u8]| {
+        closures(ix, name)
+            .iter()
+            .filter_map(|wrapper| wrapped_node_render(ix, wrapper))
+            .collect::<Vec<_>>()
+    };
+    let mut found = of(type_name.as_bytes());
+    if found.is_empty() {
+        let moved = moved_names(ix, type_name.as_bytes());
+        found = moved.iter().flat_map(|name| of(name)).collect();
+    }
+    found.sort_unstable();
+    found.dedup();
+    crate::only(found, &format!("{type_name} render of a node"))
+}
+
 /// How long the function at `callee` is, 0 where there is none or where it only jumps on: such a
 /// thunk has no unwind entry, so the size the index gives it reaches over the leaves after it
 /// (Canary 2.0.101828 and 2.0.101917's second `into_any_element`, 5 bytes read as 0xc0).
@@ -593,8 +638,34 @@ fn render_candidates(
     into_any: usize,
     render_min: usize,
 ) -> Vec<usize> {
-    let image = ix.image;
     let mut found = Vec::<(usize, bool)>::new();
+    for wrapper in closures(ix, type_name) {
+        // The return slot and the element: the first two arguments on x86-64, `x8` and `x0` on
+        // arm64.
+        if let Some(render) = ix
+            .isa
+            .slot()
+            .zip(ix.isa.slot_arg(0))
+            .and_then(|regs| wrapped_render(ix, &wrapper, into_any, regs, render_min))
+        {
+            found.push((render, plain(ix, &wrapper, render_min)));
+        }
+    }
+    found.sort_unstable();
+    found.dedup_by_key(|(render, _)| *render);
+    // A closure that does more than render the view (the message list's, which calls the row's
+    // render-sized helpers several times) gives way to the plain ones, which call one.
+    if found.len() > 1 && found.iter().any(|&(_, plain)| plain) {
+        found.retain(|&(_, plain)| plain);
+    }
+    found.into_iter().map(|(render, _)| render).collect()
+}
+
+/// The `call_mut` of every closure built by code that names `type_name` and borrowing an entity as
+/// `Entity::update` does.
+fn closures<'a>(ix: &'a Index<'a>, type_name: &[u8]) -> Vec<Func<'a>> {
+    let image = ix.image;
+    let mut found = Vec::new();
     for hit in ix.text(type_name) {
         // Only the name itself, not a longer one it starts (`…::DmRowView` in `…::DmRowViewModel`).
         // 2.0.x pools names without a NUL, so a name followed by another is taken where its
@@ -635,27 +706,11 @@ fn render_candidates(
                 if wrapper.size() > WRAPPER || borrows < 2 {
                     continue;
                 }
-                // The return slot and the element: the first two arguments on x86-64, `x8` and
-                // `x0` on arm64.
-                if let Some(render) = ix
-                    .isa
-                    .slot()
-                    .zip(ix.isa.slot_arg(0))
-                    .and_then(|regs| wrapped_render(ix, &wrapper, into_any, regs, render_min))
-                {
-                    found.push((render, plain(ix, &wrapper, render_min)));
-                }
+                found.push(wrapper);
             }
         }
     }
-    found.sort_unstable();
-    found.dedup_by_key(|(render, _)| *render);
-    // A closure that does more than render the view (the message list's, which calls the row's
-    // render-sized helpers several times) gives way to the plain ones, which call one.
-    if found.len() > 1 && found.iter().any(|&(_, plain)| plain) {
-        found.retain(|&(_, plain)| plain);
-    }
-    found.into_iter().map(|(render, _)| render).collect()
+    found
 }
 
 /// Whether `func` sets `len` as an immediate within a few steps of the load at `site`.

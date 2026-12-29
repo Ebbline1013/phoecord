@@ -1629,12 +1629,17 @@ pub const LOCATORS: &[Locator] = &[
         run: |ix| {
             let folders = server_row::folders(ix)?;
             let width = server_row::rail_width(ix)?;
+            let area = match server_row::folder_area(ix) {
+                Ok(area) => hookable(ix, area)?,
+                Err(div) => server_row::nodes(ix)
+                    .map(|nodes| format!("{nodes:x?}"))
+                    .map_err(|node| format!("{div}; as nodes: {node}"))?,
+            };
             Ok(format!(
-                "list width {} ({} calls beside the list), box {}, folder area {}, transition {}, open folders at self+{:#x}",
+                "list width {} ({} calls beside the list), box {}, folder area {area}, transition {}, open folders at self+{:#x}",
                 hookable(ix, width.func)?,
                 width.beside.len(),
                 hookable(ix, width.boxed)?,
-                hookable(ix, server_row::folder_area(ix)?)?,
                 hookable(ix, server_row::folder_transition(ix)?)?,
                 folders.open
             ))

@@ -193,6 +193,10 @@ pub struct Targets {
     pub rail: Found<Rail>,
     /// The server list in a row (HorizontalServerList).
     pub server_row: Found<ServerRow>,
+    /// Its render and its open folder's area where they give UI nodes back, as RVAs: `server_row`
+    /// misses there, and nothing hooks these yet (#1646).
+    #[serde(default = "server_row_nodes_not_run")]
+    pub server_row_nodes: Found<crate::locate::server_row::RailNodes>,
     /// What opens and closes a server folder, and where a server keeps its id
     /// (`locate::folder_switch`): BetterFolders' settings that open and close folders.
     #[serde(default = "folder_switch_not_run")]
@@ -517,6 +521,10 @@ fn tray_icon_not_run() -> Found<TrayIcon> {
 }
 
 fn folder_grid_not_run() -> Found<FolderGrid> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn server_row_nodes_not_run() -> Found<crate::locate::server_row::RailNodes> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1199,6 +1207,16 @@ fn nav_line(n: &Found<NavSlot>) -> Result<String, String> {
         .map_err(Clone::clone)
 }
 
+/// [`crate::locate::server_row::nodes`] as RVAs from `base`.
+fn server_row_nodes(ix: &Index<'_>, base: usize) -> Found<crate::locate::server_row::RailNodes> {
+    let rva = |addr: usize| addr.wrapping_sub(base);
+    crate::locate::server_row::nodes(ix).map(|nodes| crate::locate::server_row::RailNodes {
+        render: rva(nodes.render),
+        into_any: rva(nodes.into_any),
+        area: rva(nodes.area),
+    })
+}
+
 /// [`ServerRow`] with its code as RVAs from `base`.
 fn server_row(ix: &Index<'_>, base: usize) -> Found<ServerRow> {
     use crate::locate::server_row as row;
@@ -1272,6 +1290,7 @@ impl Targets {
             user_menu: Err(not_x86()),
             rail: Err(not_x86()),
             server_row: Err(not_x86()),
+            server_row_nodes: Err(not_x86()),
             folder_switch: Err(not_x86()),
             rail_tooltips: Err(not_x86()),
             open_server: Err(not_x86()),
@@ -1496,6 +1515,7 @@ impl Targets {
                 })
             }),
             server_row: server_row(ix, base),
+            server_row_nodes: server_row_nodes(ix, base),
             folder_switch: crate::locate::folder_switch::folder_switch(ix).map(|f| {
                 crate::locate::folder_switch::FolderSwitch {
                     toggle: rva(f.toggle),
@@ -1848,7 +1868,10 @@ impl Targets {
                             r.folders.open
                         )
                     })
-                    .map_err(Clone::clone),
+                    .map_err(|div| match &self.server_row_nodes {
+                        Ok(nodes) => format!("found as nodes, no hooks for those yet: {nodes:x?}"),
+                        Err(node) => format!("{div}; as nodes: {node}"),
+                    }),
             ),
             (
                 "folder_switch",

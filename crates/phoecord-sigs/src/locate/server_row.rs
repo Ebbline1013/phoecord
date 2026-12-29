@@ -18,7 +18,7 @@ use crate::{
         entry_hookable, framed_steps,
         image::reads_before_writing,
         rail::{folders as folder_drawer, item, through_thunk, until_written},
-        selectable, stack_arg, stack_arity,
+        selectable, stack_arg, stack_arity, views,
     },
     one,
 };
@@ -264,6 +264,47 @@ pub fn folder_area(ix: &Index<'_>) -> Found<usize> {
     })
 }
 
+/// The server list where its parts are UI nodes, each a pointer that goes in and comes back, and no
+/// longer a `Div` written through a return slot (Canary 2.0.102272 on Windows and Linux).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RailNodes {
+    /// `RailView::render(self, window, cx) -> node`.
+    pub render: usize,
+    /// `into_any(out: &mut AnyElement, node) -> out`, which takes the render's node.
+    pub into_any: usize,
+    /// [`folder_area`] as `fn(node, &[&sliding, &height, &progress]) -> node`.
+    pub area: usize,
+}
+
+/// [`RailNodes`]. The hooks of [`folder_area`] and of the render have the other signature and must
+/// not be installed over these.
+pub fn nodes(ix: &Index<'_>) -> Found<RailNodes> {
+    let area = drawer_call(ix, "server area of a node", |target| {
+        let Ok(found) = ix.func(target) else {
+            return false;
+        };
+        let (Some(node), Some(arg)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
+            return false;
+        };
+        let steps = found.flat_steps();
+        let reads = |reg| reads_before_writing(ix.isa, Some(ix.image), &steps, reg);
+        found.callers().len() == 1
+            && captures_area(ix, &steps, arg)
+            && stack_arity(ix, &found).is_none()
+            && reads(node)
+            && !(2..8).filter_map(|i| ix.isa.arg(i)).any(reads)
+    })?;
+    let (render, into_any) =
+        views::view_node_render(ix, "discord_desktop_guild_rail::rail::view::RailView")?;
+    entry_hookable(ix, render)?;
+    entry_hookable(ix, area)?;
+    Ok(RailNodes {
+        render,
+        into_any,
+        area,
+    })
+}
+
 /// The closure branches on `*args[0]`, then reads one float through each
 /// of `args[1]` and `args[2]` on the sliding path.
 fn captures_area(ix: &Index<'_>, steps: &[Step], arg: Reg) -> bool {
@@ -281,7 +322,7 @@ fn captures_area(ix: &Index<'_>, steps: &[Step], arg: Reg) -> bool {
                 return None;
             };
             let flag = matches!(test.op,
-               Op::CmpMem { base, offset: 0, size: 1, value: 0 }
+               Op::CmpMem { base, offset: 0, size: 1, value: 0 | 1 }
                | Op::Load { base, offset: 0, size: 1, .. } if base == reg
             );
             (base == arg && flag).then_some((at + 3, skip))
@@ -1450,6 +1491,27 @@ mod tests {
         };
         assert!(matches(16));
         assert!(!matches(24));
+    }
+
+    #[test]
+    fn a_nodes_area_asks_whether_the_flag_is_one() {
+        // Canary 2.0.102272: the node in rcx, the captures in rdx.
+        let matches = |flag: u8, other: u8| {
+            let code = vec![
+                0x48, 0x8B, 0x02, // mov rax, [rdx]
+                0x80, 0x38, flag, // cmp byte [rax], flag
+                0x75, 0x10, // jne <ret>
+                0x48, 0x8B, 0x42, 0x08, // mov rax, [rdx + 8]
+                0x48, 0x8B, 0x4A, other, // mov rcx, [rdx + 0x10]
+                0xF3, 0x0F, 0x10, 0x30, // movss xmm6, [rax]
+                0xF3, 0x0F, 0x10, 0x39, // movss xmm7, [rcx]
+                0xC3,
+            ];
+            check(code, |ix, steps| captures_area(ix, steps, 2))
+        };
+        assert!(matches(1, 0x10));
+        assert!(!matches(2, 0x10));
+        assert!(!matches(1, 0x18));
     }
 
     fn arm64<T>(words: &[u32], read: impl Fn(&Index<'_>, &[Step]) -> T) -> T {

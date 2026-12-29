@@ -718,6 +718,7 @@ pub(crate) mod tests {
             user_menu: miss(),
             rail: miss(),
             server_row: miss(),
+            server_row_nodes: miss(),
             folder_switch: miss(),
             rail_tooltips: miss(),
             open_server: miss(),
