@@ -476,7 +476,7 @@ pub fn view_render(ix: &Index<'_>, type_name: &[u8], into_any: usize) -> Found<u
 }
 
 /// [`view_render`], or on arm64 the code generic over the view that its closure calls in place of
-/// it ([`names_its_view`]): enough to read the view's fields through, never to hook.
+/// it ([`takes_more_than_a_render`]): enough to read the view's fields through, never to hook.
 pub fn view_render_or_generic(ix: &Index<'_>, type_name: &[u8], into_any: usize) -> Found<usize> {
     view_render_of(ix, type_name, into_any, true)
 }
@@ -493,11 +493,11 @@ fn view_render_of(
     }
     let mut found = view_render_candidates(ix, type_name, into_any);
     if ix.isa == crate::index::Isa::Aarch64 && !generic && !found.is_empty() {
-        found.retain(|&render| !names_its_view(ix, render, type_name));
+        found.retain(|&render| !takes_more_than_a_render(ix, render));
         if found.is_empty() {
             return Err(format!(
-                "{what} render: the view's closure calls code generic over the view (it loads the \
-                 view's own type name), not its render"
+                "{what} render: the view's closure calls code generic over the view, which takes \
+                 the render's body as an argument, not its render"
             ));
         }
     }
@@ -596,47 +596,34 @@ pub(super) fn moved_names(ix: &Index<'_>, type_name: &[u8]) -> Vec<Vec<u8>> {
     names
 }
 
-/// Whether the function at `render` loads the name of the view `type_name`, in whatever crate the
-/// build keeps it: the code generic over the view that some closures call in place of its render
-/// (a tracing span named after the view, macOS Canary 2.0.102275's `GuildHeaderView`,
-/// `ChannelRowView<..>` and `TypingIndicator`) does; no render read on arm64 does.
-fn names_its_view(ix: &Index<'_>, render: usize, type_name: &[u8]) -> bool {
-    const CLIENT: &[u8] = b"discord_desktop";
-    const LONGEST: usize = 0x100;
-    let Some(tail) = std::str::from_utf8(type_name)
-        .ok()
-        .and_then(|name| name.rmatch_indices("::").nth(1))
-        .map(|(at, _)| &type_name[at..])
-    else {
-        return false;
-    };
-    let ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+/// Whether the function at `render` takes more arguments than a render's `(self, window, cx)`: it
+/// keeps its fourth or fifth argument register before writing it. The code generic over a view
+/// that some closures call in place of its render (on macOS Canary 2.0.102275 for
+/// `GuildHeaderView`, `ChannelRowView<..>` and `TypingIndicator`: a tracing span named after the
+/// view) takes the render's body and another function there; no render read on arm64 does.
+fn takes_more_than_a_render(ix: &Index<'_>, render: usize) -> bool {
+    /// How far into the function its arguments are kept.
+    const HEAD: usize = 24;
+    let extra = [3, 4].map(|n| ix.isa.arg(n));
     let Ok(func) = ix.func(render) else {
         return false;
     };
-    func.steps().iter().any(|step| {
-        let (Op::Addr { target, .. } | Op::Global { target, .. }) = step.op else {
-            return false;
+    let mut written = 0u32;
+    for step in func.steps().iter().take(HEAD) {
+        let kept = match step.op {
+            Op::Move { src, .. } => Some(src),
+            Op::Store {
+                value: Value::Reg(reg),
+                ..
+            } => Some(reg),
+            _ => None,
         };
-        let Some(text) = ix.image.read(target, LONGEST) else {
-            return false;
-        };
-        if !text.starts_with(CLIENT) {
-            return false;
+        if kept.is_some_and(|reg| extra.contains(&Some(reg)) && written & 1 << reg == 0) {
+            return true;
         }
-        text.windows(tail.len())
-            .position(|window| window == tail)
-            .is_some_and(|found| {
-                let end = found + tail.len();
-                // The pool runs names together: one followed by another is taken where its
-                // loader passes the name's own length.
-                text[..found]
-                    .iter()
-                    .all(|&byte| ident(byte) || byte == b':')
-                    && (!text.get(end).is_some_and(|&byte| ident(byte))
-                        || passes_len(&func, step.at, end))
-            })
-    })
+        written |= step.writes;
+    }
+    false
 }
 
 /// The views whose find on arm64 was read in the client's code (macOS Stable 2.0.102170 and
@@ -647,7 +634,7 @@ fn names_its_view(ix: &Index<'_>, render: usize, type_name: &[u8]) -> bool {
 /// two). `DiscordApp` stays out: there the search gives a helper of 0xa0 bytes the wrapper calls
 /// first, and the root view is found by what it draws ([`super::app`]). Where a closure calls
 /// code generic over the view in place of its render (on that Canary `GuildHeaderView`,
-/// `ChannelRowView` and `TypingIndicator`), [`names_its_view`] turns it away. A name goes in here
+/// `ChannelRowView` and `TypingIndicator`), [`takes_more_than_a_render`] turns it away. A name goes in here
 /// once its function was read.
 const ARM64_READ: &[&str] = &[
     "discord_desktop::ui::user_panel_view::PanelView",
@@ -1008,6 +995,18 @@ mod tests {
             let dm_row = "discord_desktop_private_channels::ui::sidebar::dm_row_view::DmRowView";
             assert!(asked(dm_row).ends_with("matched 0 times"));
         });
+    }
+
+    #[test]
+    fn code_keeping_a_fourth_or_fifth_argument_is_no_render() {
+        let more = |words: &[u32]| {
+            crate::index::test_image::arm64(words, |ix| takes_more_than_a_render(ix, BASE))
+        };
+        // macOS Canary 2.0.102275's code generic over a view: `mov x26, x3`, `str x4, [sp, #0x28]`.
+        assert!(more(&[0xAA03_03FA, 0xD65F_03C0]));
+        assert!(more(&[0xF900_17E4, 0xD65F_03C0]));
+        // The composer's render sets `x3` for the call it ends in, and keeps nothing there.
+        assert!(!more(&[0xAA01_03E3, 0xAA03_03FA, 0xD65F_03C0]));
     }
 
     #[test]
