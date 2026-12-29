@@ -148,9 +148,6 @@ fn open_fields(isa: Isa, steps: &[Step], rail: Reg) -> Vec<isize> {
     })
 }
 
-/// The stack pointer on x86-64.
-const RSP: Reg = 4;
-
 /// Where a register holds the rail again, loaded from the frame word the head kept it in: `(load,
 /// last step it holds in, register)`. Only a word that no other general-purpose store in the
 /// function writes, and nothing takes the address of, and only up to the register's next write, a
@@ -161,6 +158,7 @@ fn reloads(
     steps: &[Step],
     held: impl Fn(usize, Reg) -> bool,
 ) -> Vec<(usize, usize, Reg)> {
+    let sp = isa.sp();
     let kept_at = steps
         .iter()
         .enumerate()
@@ -168,26 +166,36 @@ fn reloads(
         .find_map(|(at, step)| match step.op {
             Op::Store {
                 value: Value::Reg(reg),
-                base: RSP,
+                base,
                 offset,
                 size: 8,
-            } if held(at, reg) => Some((at, offset)),
+            } if base == sp && held(at, reg) => Some((at, offset)),
+            // macOS Canary 2.0.102272 keeps it beside the return slot.
+            Op::StorePair {
+                values,
+                base,
+                offset,
+                size: 8,
+            } if base == sp => values
+                .iter()
+                .zip([offset, offset + 8])
+                .find(|&(&reg, _)| held(at, reg))
+                .map(|(_, offset)| (at, offset)),
             _ => None,
         });
     let Some((kept_at, slot)) = kept_at else {
         return Vec::new();
     };
     let overlaps = |offset: isize, size: u8| offset < slot + 8 && slot < offset + isize::from(size);
-    let changed = steps.iter().enumerate().any(|(at, step)| match step.op {
+    // The opening saves registers there before `sp` moves on arm64.
+    let changed = steps[kept_at + 1..].iter().any(|step| match step.op {
         Op::Store {
-            base: RSP,
-            offset,
-            size,
-            ..
-        } => at != kept_at && overlaps(offset, size),
-        Op::Offset {
-            base: RSP, offset, ..
-        } => offset == slot,
+            base, offset, size, ..
+        } if base == sp => overlaps(offset, size),
+        Op::StorePair {
+            base, offset, size, ..
+        } if base == sp => overlaps(offset, 2 * size),
+        Op::Offset { base, offset, .. } => base == sp && offset == slot,
         _ => false,
     });
     if changed {
@@ -200,10 +208,10 @@ fn reloads(
         .filter_map(|(at, step)| match step.op {
             Op::Load {
                 reg,
-                base: RSP,
+                base,
                 offset,
                 size: 8,
-            } if offset == slot => {
+            } if base == sp && offset == slot => {
                 let to = steps[at + 1..]
                     .iter()
                     .position(|step| {
@@ -688,5 +696,30 @@ mod tests {
         };
         assert_eq!(read(0xB400_0049), [0x7B0]); // cbz x9, #8
         assert_eq!(read(0x5280_0029), [0isize; 0]); // mov w9, #1
+    }
+
+    /// macOS Canary 2.0.102272: `Rail` kept in the frame beside the return slot, over a register the
+    /// opening saved at the same offset of an earlier `sp`.
+    #[test]
+    fn arm64_reads_the_rail_back_from_the_pair_it_was_kept_in() {
+        let read = |kept| {
+            let words = [
+                0xA901_6FFC, // stp x28, x27, [sp, #0x10]
+                0xD134_83FF, // sub sp, sp, #0xd20
+                kept,
+                0xAA1F_03E0, // mov x0, xzr
+                0xF940_0BE8, // ldr x8, [sp, #0x10]
+                0xF943_D909, // ldr x9, [x8, #0x7b0]
+                0xF943_DD08, // ldr x8, [x8, #0x7b8]
+                0xB400_0049, // cbz x9, #8
+                0xD65F_03C0,
+                0xD65F_03C0,
+            ];
+            crate::index::test_image::arm64(&words, |ix| {
+                open_fields(ix.isa, &ix.func(BASE).unwrap().steps(), 0)
+            })
+        };
+        assert_eq!(read(0xA900_83E8), [0x7B0]); // stp x8, x0, [sp, #8]
+        assert!(read(0xA900_87E8).is_empty()); // stp x8, x1, [sp, #8]
     }
 }

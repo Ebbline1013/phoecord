@@ -343,6 +343,30 @@ mod tests {
         assert_eq!(palette_reads(&steps), vec![0x1fc]);
     }
 
+    /// Windows Canary 2.0.102272: `mov ebx, [rax+0x6b4]` is kept for the hovered name, and
+    /// `mov edx, [rax+0x1fc]` goes to the next call.
+    #[test]
+    fn a_colour_kept_over_the_calls_is_not_the_name_s() {
+        let read = |at, reg, offset| {
+            step(
+                at,
+                Op::Load {
+                    reg,
+                    base: RAX,
+                    offset,
+                    size: 4,
+                },
+            )
+        };
+        let isa = Isa::X86_64 { win64: true };
+        let steps = [read(0, 3, 0x6b4), read(4, 2, 0x1fc)];
+        assert!(kept(isa, &steps, 0x6b4));
+        assert!(!kept(isa, &steps, 0x1fc));
+        // Read a second time for a call.
+        let twice = [read(0, 3, 0x6b4), read(4, 2, 0x6b4)];
+        assert!(!kept(isa, &twice, 0x6b4));
+    }
+
     #[test]
     fn other_loads_are_not_the_colour() {
         let mut steps = vec![pick(0, RAX)];
