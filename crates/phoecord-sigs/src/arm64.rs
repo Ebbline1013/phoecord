@@ -1348,6 +1348,34 @@ pub fn call_site_patch(site: usize, stub: usize) -> Option<[u8; 8]> {
 mod tests {
     use super::*;
 
+    /// The words of `code` as bytes.
+    fn bytes(code: &[u32]) -> Vec<u8> {
+        code.iter().flat_map(|word| word.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn the_stride_is_the_size_the_length_of_the_vec_is_multiplied_by() {
+        // The server menu's record pass on 2.0.102170: stp x1, x2, [sp]; stp x3, x4, [sp, #0x10];
+        // ldp x9, x10, [x0]; ldr x11, [x0, #0x10]; mov w12, #0x4b0; madd x11, x11, x12, x10.
+        let pass = [
+            0xA900_0BE1,
+            0xA901_13E3,
+            0xA940_2809,
+            0xF940_080B,
+            0x5280_960C,
+            0x9B0C_296B,
+        ];
+        assert_eq!(vec_stride(&bytes(&pass), 0), Some(0x4b0));
+        // The Vec in another register: no length read.
+        assert_eq!(vec_stride(&bytes(&pass), 1), None);
+        // ldp x10, x11, [x0, #8]: the length is the second word.
+        let pair = [0xA940_AC0A, 0x5280_960C, 0x9B0C_296B];
+        assert_eq!(vec_stride(&bytes(&pair), 0), Some(0x4b0));
+        // A call before the multiply ends the head.
+        let called = [0xF940_080B, 0x9400_0000, 0x5280_960C, 0x9B0C_296B];
+        assert_eq!(vec_stride(&bytes(&called), 0), None);
+    }
+
     #[test]
     fn adrp_reaches_pages_both_ways() {
         // adrp x16, 0x2000 at 0x1000 is +1 page.
