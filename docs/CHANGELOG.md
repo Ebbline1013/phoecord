@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: a taskbar pin of "Discord Phoenix (PhoeCord)" no longer keeps a blank page after a Discord update removed the version its icon came from (#1631). PhoeCord gives it the new version's icon at the next start; an icon you chose stays.
+
 ## [1.6.16] - 2026-12-29
 
 ### Added
