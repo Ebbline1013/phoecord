@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - macOS: MessageClickActions can be tried with `PHOECORD_MAC_TRY=message_clicks`: a double click on a message replies to it or edits it, a click with Backspace held deletes it (#1657). Without the variable nothing changes on a Mac. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
+- macOS: BetterSearch's filters in the search box's menu can be tried with `PHOECORD_MAC_TRY=search_menu` (#1657). Without the variable the menu stays as Discord made it; typed filters work either way. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 
 ## [1.6.22] - 2026-12-30
 
