@@ -227,10 +227,10 @@ fn sysv_mount(
 
 /// Whether `func(node, id, id_len)` sets the element id as Linux Canary 2.0.102113 and 2.0.102198
 /// do: the id is an enum there, built on the stack (a tag byte, then the `id` and `id_len` it was
-/// given and `-1`) and copied whole to `+0x60` of the node's boxed style, where Stable 2.0.102170
+/// given and `-1`) and copied whole to `+0x60` (`+0xa0` since 2.0.102272) of the node's boxed style, where Stable 2.0.102170
 /// writes the two words to `+0x70` and `+0x78` themselves.
 fn sets_tagged_id(ix: &Index<'_>, func: usize) -> Option<bool> {
-    const ID: isize = 0x60;
+    const IDS: [isize; 2] = [0x60, 0xa0];
     let (id, len) = (ix.isa.arg(1)?, ix.isa.arg(2)?);
     let func = ix.func(func).ok()?;
     let steps = func.steps();
@@ -262,7 +262,7 @@ fn sets_tagged_id(ix: &Index<'_>, func: usize) -> Option<bool> {
         built
             && steps
                 .iter()
-                .any(|s| matches!(s.op, Op::Offset { reg, base, offset: ID } if reg == base)),
+                .any(|s| matches!(s.op, Op::Offset { reg, base, offset } if reg == base && IDS.contains(&offset))),
     )
 }
 
@@ -376,7 +376,9 @@ fn node_mount(
         && has(body(wrap)?.get(..50)?, &[0x0f, 0x28, 0xf1])
         // Stable stores ptr/len directly. Canary stores a tagged static string.
         && ((has(body(set_id)?, &[0x48, 0x89, 0x78, 0x70]) && has(body(set_id)?, &[0x48,0x89,0x70,0x78]))
-            || (has(body(set_id)?, &[0xc6,0x45,0xc8,0x18]) && has(body(set_id)?, &[0x4c,0x89,0x45,0xd8]) && has(body(set_id)?, &[0x48,0x83,0xc1,0x60])))
+            || (has(body(set_id)?, &[0xc6,0x45,0xc8,0x18]) && has(body(set_id)?, &[0x4c,0x89,0x45,0xd8]) && (has(body(set_id)?, &[0x48,0x83,0xc1,0x60])
+                // 0xa0 since Canary 2.0.102272.
+                || has(body(set_id)?, &[0x48,0x81,0xc1,0xa0,0,0,0]))))
         && has(body(*name)?, &[0x80, 0xa0, 0xfc, 0, 0, 0, 0xfb])
         && has(inner, &[0x48, 0x8d, 0xbe, 0xb0, 0, 0, 0])
         && has(inner, &[0x48, 0x8b, 0x81, 0xd0, 0, 0, 0])
