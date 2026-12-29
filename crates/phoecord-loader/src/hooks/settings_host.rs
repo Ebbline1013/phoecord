@@ -839,6 +839,8 @@ impl Host {
         lock(&self.cache).config = None;
         let config = self.config();
         crate::ui::show_button::apply(&config);
+        // The sound tests set the player's files up themselves, and these would wipe them.
+        #[cfg(not(test))]
         crate::hooks::sounds::apply(&config);
         crate::hooks::loading_tip::apply(&config);
         crate::hooks::quick_switcher::apply(&config);
