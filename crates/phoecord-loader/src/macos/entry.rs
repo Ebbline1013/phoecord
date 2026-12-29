@@ -315,6 +315,16 @@ fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
         }
     };
     for switch in wanted {
+        if switch == tweaks::Switch::ExpandRoles
+            && let Some(why) = crate::hooks::skip::not_run_on_mac("expand_roles")
+        {
+            log.log(&format!(
+                "{}: {} off ({why})",
+                switch.plugin(),
+                switch.label()
+            ));
+            continue;
+        }
         let patches = match switch.patches(&targets.tweaks) {
             Ok(patches) => patches,
             Err(e) => {

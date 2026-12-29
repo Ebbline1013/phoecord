@@ -792,6 +792,11 @@ fn prepare_mac_panel_stack(
         PANEL_STACK.store(2, Ordering::Release);
         return;
     }
+    if let Some(why) = crate::hooks::skip::not_run_on_mac("call_timer_stack") {
+        log.log(&format!("panel stack: off ({why})"));
+        PANEL_STACK.store(2, Ordering::Release);
+        return;
+    }
     let placed = scan
         .user_panel()
         .map_err(|e| e.to_string())
@@ -863,7 +868,16 @@ pub fn prepare_macos_views(
                 "view layout: build {} (profile user at {:#x})",
                 scan.build, layout.profile_user
             ));
-            role_dots_surface(&mut hooks, scan, base, log);
+            // The places of the window and the app above are 2.0.101321's. The builder found on
+            // 2.0.102170 and later takes 12 arguments after the return slot, not 14, so those
+            // places are past its own there.
+            if version == "2.0.101321" {
+                role_dots_surface(&mut hooks, scan, base, log);
+            } else {
+                log.log(
+                    "role dots: off (the roles builder's arguments are not read on this build)",
+                );
+            }
         }
         _ => log.log("role dots: off (the viewed user's offset is not known on this build)"),
     }
