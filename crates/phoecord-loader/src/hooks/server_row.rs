@@ -45,6 +45,8 @@ pub const ID: &str = "phoecord-server-row";
 const BAR: &str = "phoecord-server-bar";
 /// The id of the window's body, under its title bar.
 const BODY: &[u8] = b"app-body";
+/// What holds it since Canary 2.0.102267.
+const BODY_BOX: &[u8] = b"app-body-box";
 
 /// How far apart two entries' icons begin at 100% zoom: 40 pixels of icon and 8 between two.
 const PITCH: f32 = 48.0;
@@ -538,7 +540,13 @@ pub(crate) unsafe fn lay_out(call: &Call) {
     let Some(stack) = (unsafe { found.stack(window) }) else {
         return;
     };
-    if stack.len().checked_sub(1).and_then(|last| stack.name(last)) != Some(BODY) {
+    if stack
+        .len()
+        .checked_sub(1)
+        .and_then(|last| stack.name(last))
+        .filter(|name| *name == BODY || *name == BODY_BOX)
+        .is_none()
+    {
         return;
     }
     let bottom = LIVE.get().is_some_and(|live| live.bottom);
