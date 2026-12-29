@@ -4,9 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-### Fixed
+## [1.6.19] - 2026-12-29
 
-- FavoriteEmojiFirst on Windows: your favourite emoji really come first in the `:` list, as in Vencord. Only their scores were raised until now, which did not always put them on top. Needs a client restart.
 ### Added
 
 - PhoeCord's own profile banners, without Nitro, in USRBG, which is on by default now. People ask for one in #banners on our Discord server, somebody of the team looks at the picture, and everybody with PhoeCord sees it on that person's profile. The list comes from GitHub once an hour and is matched on the computer. On the same profile it stands before a Nitro and a USRBG banner.
@@ -15,6 +14,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - USRBG: the banners of the USRBG database are a setting of the plugin now, `usrbgBanners`, off by default: their list comes from the third-party server `usrbg.is-hardly.online`. Who had USRBG switched on keeps them.
 - The terms of use name the new list, so PhoeCord asks to accept them once more.
+
+### Fixed
+
+- FavoriteEmojiFirst on Windows: your favourite emoji really come first in the `:` list, as in Vencord. Only their scores were raised until now, which did not always put them on top. Needs a client restart.
 
 ## [1.6.18] - 2026-12-29
 
