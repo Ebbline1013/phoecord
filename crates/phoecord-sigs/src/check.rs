@@ -522,7 +522,16 @@ fn server_menu(
     }
     let rva = table("server_menu_records")
         .map_err(|e| format!("no push helper and no record pass ({e})"))?;
-    let base = image.pdata.map_or(0, |p| p.image_base);
+    // RVAs count from the image base on Windows, from `__TEXT` on macOS ([`Targets::locate`]).
+    let base = image.pdata.map_or_else(
+        || {
+            image
+                .function_starts
+                .as_ref()
+                .map_or(0, |starts| starts.text)
+        },
+        |p| p.image_base,
+    );
     let size = record_pass_size(image, abi, base.wrapping_add(rva))
         .ok_or("the record pass multiplies by no record size")?;
     if SERVER_RECORD_SIZES.contains(&size) {
@@ -538,6 +547,10 @@ fn server_menu(
 /// its first 0x60 bytes, as the loader reads it (`hooks::context_menu::record_pass_size`).
 fn record_pass_size(image: &Image<'_>, abi: x86::Abi, entry: usize) -> Option<usize> {
     const PROLOGUE: usize = 0x60;
+    // macOS Phoenix is arm64: the records in `x0`, past the return slot `x8`.
+    if image.format == crate::image::Format::MachO {
+        return crate::arm64::vec_stride(image.read(entry, PROLOGUE)?, 0);
+    }
     let records = match abi {
         x86::Abi::Win64 => x86::Register::RDX,
         x86::Abi::SysV => x86::Register::RSI,

@@ -386,6 +386,90 @@ pub const fn madd(insn: Insn) -> Option<(Reg, Reg, Reg, Reg)> {
     }
 }
 
+/// The element size the straight-line head of `code` multiplies the length of the `Vec` whose
+/// address `vec` holds by: the length read at `+0x10` (`ldr`, or the second word of an `ldp` at
+/// `+8`), the size set with `mov`, then `madd`/`mul` of the two. The arm64 form of
+/// [`crate::x86::vec_stride`] (the server menu's record pass, `mov w12, #0x4b0; madd x11, x11,
+/// x12, x10` on 2.0.102170).
+#[must_use]
+pub fn vec_stride(code: &[u8], vec: Reg) -> Option<usize> {
+    const LEN: usize = 0x10;
+    let mut len = 0u32;
+    let mut imm = [None::<u64>; 32];
+    for (_, insn) in decode_all(code, 0) {
+        let wrote = match insn {
+            Insn::Load {
+                rt,
+                rn,
+                offset: LEN,
+                size: 8,
+            } if rn == vec => {
+                len |= 1 << rt;
+                Some(rt)
+            }
+            Insn::MovZ { rd, imm: value, .. } => {
+                imm[usize::from(rd)] = Some(value);
+                len &= !(1 << rd);
+                None
+            }
+            Insn::Bl { .. } | Insn::B { .. } | Insn::Ret | Insn::Br { .. } | Insn::Blr { .. } => {
+                return None;
+            }
+            Insn::Load { rt: rd, .. }
+            | Insn::LoadReg { rt: rd, .. }
+            | Insn::AddImm { rd, .. }
+            | Insn::MovReg { rd, .. }
+            | Insn::MovK { rd, .. }
+            | Insn::MovN { rd, .. }
+            | Insn::Adrp { rd, .. } => {
+                len &= !(1 << rd);
+                Some(rd)
+            }
+            Insn::Other(word) if word & 0xFFC0_0000 == 0xA940_0000 => {
+                // ldp xT, xT2, [xN, #imm7 * 8]
+                let (rt, rt2) = ((word & 0x1F) as Reg, ((word >> 10) & 0x1F) as Reg);
+                let offset = sign_extend((word >> 15) & 0x7F, 7) * 8;
+                let rn = ((word >> 5) & 0x1F) as Reg;
+                len &= !(1 << rt | 1 << rt2);
+                imm[usize::from(rt)] = None;
+                imm[usize::from(rt2)] = None;
+                if rn == vec && offset == 8 {
+                    len |= 1 << rt2;
+                } else if rn == vec && offset == 0x10 {
+                    len |= 1 << rt;
+                }
+                if rt == vec || rt2 == vec {
+                    return None;
+                }
+                continue;
+            }
+            _ => match madd(insn) {
+                Some((_, n, m, _)) => {
+                    let held = |r: Reg| len & (1 << r) != 0;
+                    let size = |r: Reg| imm[usize::from(r)];
+                    let by = match (held(n), held(m)) {
+                        (true, false) => size(m),
+                        (false, true) => size(n),
+                        _ => None,
+                    };
+                    if let Some(by) = by {
+                        return usize::try_from(by).ok();
+                    }
+                    None
+                }
+                None => None,
+            },
+        };
+        if let Some(rt) = wrote {
+            imm[usize::from(rt)] = None;
+            if rt == vec {
+                return None;
+            }
+        }
+    }
+    None
+}
+
 /// A load or store of floating-point registers through a base register and an immediate, which
 /// [`decode`] leaves as [`Insn::Other`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
