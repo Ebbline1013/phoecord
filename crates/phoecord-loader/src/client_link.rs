@@ -11,7 +11,7 @@
 //! come up as a Discord of its own, without PhoeCord.
 //!
 //! Windows only: Linux and macOS hand links over in other ways, which were not read.
-//! **Not run on Phoenix yet.**
+//! Seen live on Windows Stable 2.0.102170 (UserVoiceShow's badge, 2026-12-29).
 
 use phoecord_core::client_link::ClientLink;
 use phoecord_transport::client_link::{Asked, ClientLinkSink, on_screen};
