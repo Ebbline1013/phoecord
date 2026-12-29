@@ -18,6 +18,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - macOS Canary 2.0.102262 and 2.0.102263: PhoeCord's own pages in Discord's settings are found again (#1606, #1610). Checked in the files of the builds, not run on a Mac.
+- macOS: the searches find what VolumeBooster, PinDMs, CtrlEnterSend, ComposerSelect, the client's text fields and pictures and, on Canary, RadialStatus' status bubble hook (#1621). No hook uses them on a Mac yet, so nothing changes there. Found in the files of three builds, not run on a Mac.
 - Windows Canary 2.0.102263: Translate's button can go into Discord's own message toolbar again. On Linux the searches for the tray picture, the badge pictures and the DM list's scroll find their functions; no hook uses them there yet (#1618). Checked in the files of the builds only.
 - **Discord+** looks finished where its picture does not load (Imgur is blocked in some countries, #1603): the panels now lie on a dark plum of the theme's own. A theme can set such a colour itself, `color` in `[background]`. A copy of Discord+ you edited is left as it is.
 
