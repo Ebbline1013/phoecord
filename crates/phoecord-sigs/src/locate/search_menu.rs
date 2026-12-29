@@ -45,9 +45,6 @@ pub struct SearchMenu {
 
 /// Locates [`SearchMenu`].
 pub fn search_menu(ix: &Index<'_>) -> Found<SearchMenu> {
-    if !matches!(ix.isa, Isa::X86_64 { .. }) {
-        return Err("only x86-64 is supported".to_owned());
-    }
     let draw = ix.literal(SUGGESTED).one("search row drawing")?;
     let row = draw.callers().one("search row")?;
     let menu = row.callers().one("search menu")?;
@@ -124,7 +121,13 @@ fn choice(ix: &Index<'_>, draw: &Func<'_>, row: &Func<'_>) -> Found<usize> {
             continue;
         }
         for caller in callers.iter().filter(|func| func.size() <= CHOICE) {
-            let hands_on = caller.calls().into_iter().any(|callee| {
+            // The names are asked for first, then handed on: macOS 2.0.102170 has another small
+            // caller of a common callee that hands its Vec on first and calls it only on unwinding.
+            let calls = caller.calls();
+            let Some(asked) = calls.iter().position(|&callee| callee == names.start) else {
+                continue;
+            };
+            let hands_on = calls[asked + 1..].iter().any(|&callee| {
                 callee != names.start
                     && ix.call_sites(callee).len() == 1
                     && ix.function(callee).is_some_and(|callee| {
