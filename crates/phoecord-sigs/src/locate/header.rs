@@ -964,10 +964,22 @@ fn converts_color(ix: &Index<'_>, func: usize, push_child: usize) -> bool {
     let (Some(convert), Some(set)) = (at(*convert), at(*set)) else {
         return false;
     };
-    let into = regs[convert][usize::from(node)];
-    carries(ix.isa, &steps, convert, color, color)
+    // arm64 returns the converted color through `x8` and passes the color as the conversion's
+    // only argument: `mov x0, x1; add x8, sp, #0x10; bl convert; add x1, sp, #0x10; bl set`.
+    let (into_reg, color_in) = match ix.isa.slot() {
+        Some(slot) if ix.isa == Isa::Aarch64 => (slot, node),
+        _ => (node, color),
+    };
+    let into = regs[convert][usize::from(into_reg)];
+    carries(ix.isa, &steps, convert, color, color_in)
         && matches!(into, Val::Stack(_))
         && regs[set][usize::from(color)] == into
+}
+
+/// The argument a color setter's conversion takes the color in: the second after the output, the
+/// first on arm64, whose output goes through `x8`.
+fn color_arg(ix: &Index<'_>) -> usize {
+    usize::from(ix.isa != Isa::Aarch64)
 }
 
 /// Whether `func` loads through its argument `index` in its first steps, as a pointer.
@@ -1094,7 +1106,7 @@ pub fn node_text(ix: &Index<'_>, header: &MessageHeader) -> Found<NodeText> {
         shared.retain(|&func| {
             straight_calls(ix, func)
                 .first()
-                .is_some_and(|&(_, convert)| !derefs_arg(ix, convert, 1))
+                .is_some_and(|&(_, convert)| !derefs_arg(ix, convert, color_arg(ix)))
         });
     }
     let color = only(shared, "node text_color")?;
@@ -1192,11 +1204,11 @@ fn tagged_pushes(ix: &Index<'_>, steps: &[Step], tag: u64) -> Vec<usize> {
     for (at, step) in steps.iter().enumerate() {
         match step.op {
             Op::Store {
-                value: Value::Imm(value),
+                value,
                 base,
                 offset,
                 size: 4,
-            } if value == tag => {
+            } if crate::locate::stored_imm(ix, &regs[at], value) == Some(tag) => {
                 if let Val::Stack(sp) = regs[at][usize::from(base)] {
                     tagged.push(sp + offset);
                 }

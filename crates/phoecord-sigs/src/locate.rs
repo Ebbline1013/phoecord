@@ -391,6 +391,23 @@ pub(crate) fn memory_operand(insn: &iced_x86::Instruction) -> Option<(Reg, isize
     ))
 }
 
+/// The constant a store writes: an immediate, or on arm64 the zero register or a register a
+/// `mov` set (`str wzr, [sp, #0x10]`, `mov w8, #1; str w8, [sp]`).
+pub(crate) fn stored_imm(
+    ix: &Index<'_>,
+    regs: &flow::Regs,
+    value: crate::index::Value,
+) -> Option<u64> {
+    match value {
+        crate::index::Value::Imm(imm) => Some(imm),
+        crate::index::Value::Reg(_) if ix.isa.is_zero(value) => Some(0),
+        crate::index::Value::Reg(reg) => match regs[usize::from(reg)] {
+            Val::Imm(imm) => Some(imm),
+            _ => None,
+        },
+    }
+}
+
 /// Each step's registers before it.
 #[cfg(desktop_locators)]
 pub(crate) fn regs_of(ix: &Index<'_>, steps: &[Step]) -> Vec<Regs> {
@@ -2008,6 +2025,13 @@ fn hands_on_to_platform(ix: &Index<'_>, func: &Func<'_>) -> bool {
                 offset: 8,
                 size: 8,
             } if set & 1 << base != 0 => Some(reg),
+            // arm64 loads the `Arc`'s data and vtable words together: `ldp x8, x9, [x0]`.
+            Op::LoadPair {
+                regs: [_, reg],
+                base,
+                offset: 0,
+                size: 8,
+            } if set & 1 << base != 0 => Some(reg),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -2019,9 +2043,25 @@ fn hands_on_to_platform(ix: &Index<'_>, func: &Func<'_>) -> bool {
                     offset: FIRST_METHOD,
                     size: 8,
                     ..
+                }
+                | Op::LoadPair {
+                    base,
+                    offset: FIRST_METHOD,
+                    size: 8,
+                    ..
                 },
                 _,
             ) => Some(base),
+            // `ldp x10, x9, [x9, #0x10]`: the method is the second word.
+            (
+                Op::LoadPair {
+                    base,
+                    offset,
+                    size: 8,
+                    ..
+                },
+                _,
+            ) if offset + 8 == FIRST_METHOD => Some(base),
             (Op::Other, Native::X86(_)) if flow::calls(step) => x86_memory(ix, step)
                 .and_then(|(base, offset, _)| (offset == FIRST_METHOD).then_some(base)),
             _ => None,
