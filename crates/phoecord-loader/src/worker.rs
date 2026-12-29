@@ -1293,7 +1293,7 @@ fn show_theme(state: &ThemeState, log: &Logger) {
     }
     #[cfg(windows)]
     crate::hooks::colour_remap::set_remap(&theme.remap);
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     apply_background(theme, state.look.covers, log);
 }
 
@@ -1343,8 +1343,8 @@ pub fn client_tint(config: &std::path::Path, log: &Logger) -> Option<crate::them
     tint.or_else(|| Tint::parse(DEFAULT_COLOR))
 }
 
-/// The theme on Linux (3.4.4): the structural `ManaTheme` hook only (the palette accessor's AOB,
-/// the colour remap and the background picture are Windows' for now), prepared in `set`. Returns
+/// The theme on Linux (3.4.4): the structural `ManaTheme` hook only (the palette accessor's AOB
+/// and the colour remap are Windows' for now), prepared in `set`. Returns
 /// what [`start_linux_theme`] needs once the set is installed.
 pub fn prepare_linux_theme(
     log: &Logger,
@@ -1415,6 +1415,8 @@ pub struct LinuxTheme {
 /// Logs the installed theme hook and starts its live reload.
 pub fn start_linux_theme(log: &Logger, t: LinuxTheme) {
     log.log(&t.line);
+    #[cfg(target_os = "linux")]
+    apply_background(&t.theme, false, log);
     watch_theme(t.path, t.config, t.theme);
 }
 
@@ -8118,7 +8120,11 @@ pub fn toolbox_surface(
 /// while the background surface is not registered. The loopback server starts on the first
 /// picture. `covered`: the animated background ([`crate::backdrop`]) shows it, or something else in
 /// its place.
-#[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos"))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    target_os = "macos",
+    target_os = "linux"
+))]
 pub(crate) fn apply_background(theme: &crate::theme::Theme, covered: bool, log: &Logger) {
     use crate::theme::serve::PictureServer;
     static SERVER: std::sync::OnceLock<Option<PictureServer>> = std::sync::OnceLock::new();

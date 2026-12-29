@@ -7,6 +7,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - macOS Canary 2.0.102267: PhoeCord's pages in Discord's settings and its text fields are found again (#1635). Checked in the files of the build, not run on a Mac.
+- Themes on Linux: the `[background]` picture is handed to Discord there too, at the start and at every change of the theme (#1620). Not seen on a real Linux Phoenix yet.
+- Catalog, "Manage sources": a source with a long link no longer runs over the plugin count while it asks about deleting (#1557).
 - Windows: a taskbar pin of "Discord Phoenix (PhoeCord)" no longer keeps a blank page after a Discord update removed the version its icon came from (#1631). PhoeCord gives it the new version's icon at the next start; an icon you chose stays.
 - PhoeCord window: the welcome and the terms screens have the same language list as Settings, with "System" and the current language shown (#1629). The button there stepped through six languages and saved each press. "System" now also names the language it stands for.
 - PhoeCord window: the lists (language, theme fonts) are dark on a Windows with the light theme too; they were white.
