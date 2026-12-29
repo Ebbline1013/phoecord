@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.22] - 2026-12-30
+
 ### Added
 
 - macOS: more of what plugins need is now found in the files of Stable 2.0.102170 and Canary 2.0.102275: SplitLargeMessages' send limit, FormattingBar, BetterGifPicker's start, LoadingQuotes' tip, MentionAvatars, RoleColorEverywhere's member list and voice users, the trusted link check, UnlockedAvatarZoom's range and the avatar viewer's flags. Their hooks are not on a Mac yet, so nothing changes in the client for now.
