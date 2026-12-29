@@ -583,6 +583,10 @@ pub struct ServerRow {
     pub folders: crate::locate::server_row::Folders,
     /// The closure that sizes an open folder's servers.
     pub area: usize,
+    /// Whether [`ServerRow::area`] is `fn(node, &captures) -> node` (Canary 2.0.102272 and later)
+    /// and not `fn(out, div, &captures) -> out`.
+    #[serde(default)]
+    pub area_node: bool,
     /// The folder's open transition.
     pub transition: usize,
     pub width: crate::locate::server_row::RailWidth,
@@ -1223,12 +1227,19 @@ fn server_row(ix: &Index<'_>, base: usize) -> Found<ServerRow> {
     let rva = |addr: usize| addr.wrapping_sub(base);
     let folders = row::folders(ix)?;
     let width = row::rail_width(ix)?;
+    let (area, area_node) = match row::folder_area(ix) {
+        Ok(area) => (area, false),
+        Err(div) => row::nodes(ix)
+            .map(|nodes| (nodes.area, true))
+            .map_err(|node| format!("{div}; as nodes: {node}"))?,
+    };
     Ok(ServerRow {
         folders: row::Folders {
             contains: rva(folders.contains),
             ..folders
         },
-        area: rva(row::folder_area(ix)?),
+        area: rva(area),
+        area_node,
         transition: rva(row::folder_transition(ix)?),
         width: row::RailWidth {
             func: rva(width.func),
@@ -1859,19 +1870,17 @@ impl Targets {
                     .as_ref()
                     .map(|r| {
                         format!(
-                            "list width {:#010x} ({} calls beside the list), box {:#010x}, folder area {:#010x}, transition {:#010x}, open folders +{:#x}",
+                            "list width {:#010x} ({} calls beside the list), box {:#010x}, folder area {:#010x}{}, transition {:#010x}, open folders +{:#x}",
                             r.width.func,
                             r.width.beside.len(),
                             r.width.boxed,
                             r.area,
+                            if r.area_node { " (a node)" } else { "" },
                             r.transition,
                             r.folders.open
                         )
                     })
-                    .map_err(|div| match &self.server_row_nodes {
-                        Ok(nodes) => format!("found as nodes, no hooks for those yet: {nodes:x?}"),
-                        Err(node) => format!("{div}; as nodes: {node}"),
-                    }),
+                    .map_err(Clone::clone),
             ),
             (
                 "folder_switch",
