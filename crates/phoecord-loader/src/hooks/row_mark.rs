@@ -35,7 +35,7 @@ struct VTable {
     drop: usize,
     size: usize,
     align: usize,
-    type_id: extern "win64" fn(*mut [u8; 16], usize) -> *mut [u8; 16],
+    type_id: extern "C" fn(*mut [u8; 16], usize) -> *mut [u8; 16],
 }
 
 /// A type of nobody's: 16 random bytes, which the client compares with its own types' hashes.
@@ -43,7 +43,7 @@ const TYPE: [u8; 16] = [
     0x5e, 0x1b, 0xc7, 0x42, 0x90, 0x3d, 0xf8, 0x6a, 0x27, 0xb4, 0x0c, 0xe9, 0x71, 0xd6, 0x83, 0x3f,
 ];
 
-extern "win64" fn type_id(out: *mut [u8; 16], _: usize) -> *mut [u8; 16] {
+extern "C" fn type_id(out: *mut [u8; 16], _: usize) -> *mut [u8; 16] {
     // SAFETY: the caller's room for the 16 bytes a `type_id` returns.
     unsafe { out.write_unaligned(TYPE) };
     out
