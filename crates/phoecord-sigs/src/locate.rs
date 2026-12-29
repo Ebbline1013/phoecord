@@ -3642,6 +3642,80 @@ pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
     }
 }
 
+/// `steps` with arm64's compare of a value just loaded read as x86's compare in memory: the `cmp`
+/// (or `cmn`) of a register one of the [`FOLD_REACH`] steps before loaded becomes
+/// `Op::CmpMem` of where it was loaded from, and a `cbz`/`cbnz` of one gets a `CmpMem` with 0 put
+/// in front of it, at its address. Nothing changes on x86.
+#[cfg(desktop_locators)]
+pub(crate) fn fold_compares(steps: Vec<Step>) -> Vec<Step> {
+    const FOLD_REACH: usize = 3;
+    let mut out: Vec<Step> = Vec::with_capacity(steps.len());
+    for (at, step) in steps.iter().enumerate() {
+        let tested = match (step.op, step.native) {
+            (_, Native::Arm64(Insn::Cbz { rt, .. })) => Some((rt, 0, false)),
+            (Op::Cmp { reg, value }, Native::Arm64(_)) => Some((reg, value, true)),
+            _ => None,
+        };
+        let loaded = tested.and_then(|(reg, value, replace)| {
+            for prev in steps[at.saturating_sub(FOLD_REACH)..at].iter().rev() {
+                let from = match prev.op {
+                    Op::Load {
+                        reg: into,
+                        base,
+                        offset,
+                        size,
+                    } if into == reg => Some((base, offset, size)),
+                    Op::LoadPair {
+                        regs,
+                        base,
+                        offset,
+                        size,
+                    } if regs.contains(&reg) => Some((
+                        base,
+                        offset + if regs[0] == reg { 0 } else { isize::from(size) },
+                        size,
+                    )),
+                    _ => None,
+                };
+                if from.is_some() {
+                    return from.map(|(base, offset, size)| (base, offset, size, value, replace));
+                }
+                if prev.writes & 1 << reg != 0 {
+                    return None;
+                }
+            }
+            None
+        });
+        match loaded {
+            Some((base, offset, size, value, true)) => out.push(Step {
+                op: Op::CmpMem {
+                    base,
+                    offset,
+                    size,
+                    value,
+                },
+                ..*step
+            }),
+            Some((base, offset, size, value, false)) => {
+                out.push(Step {
+                    op: Op::CmpMem {
+                        base,
+                        offset,
+                        size,
+                        value,
+                    },
+                    writes: 0,
+                    writeback: None,
+                    ..*step
+                });
+                out.push(*step);
+            }
+            None => out.push(*step),
+        }
+    }
+    out
+}
+
 /// The constants `steps` store, as `(value, size, base, offset)`: x86's `mov [base + offset], imm`,
 /// and arm64's store of a register a `mov`/`movk` just set, which nothing changed since.
 #[cfg(desktop_locators)]

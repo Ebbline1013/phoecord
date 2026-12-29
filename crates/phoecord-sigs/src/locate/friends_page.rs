@@ -18,7 +18,8 @@
 //! The tabs' texts come from one function with a jump table on the tab's number; which number is
 //! which tab is read from the keys its cases load.
 //!
-//! Windows and Linux x86-64.
+//! Windows and Linux x86-64, and macOS arm64, whose loads and compares are read as one
+//! ([`crate::locate::fold_compares`]).
 
 use crate::{
     Found,
@@ -72,7 +73,7 @@ pub struct TabLabel {
 pub fn friends_page(ix: &Index<'_>) -> Found<FriendsPage> {
     let list = loader(ix, RESULTS, usize::MAX)?;
     super::floats::no_floats(ix, list.start)?;
-    let steps = list.steps();
+    let steps = crate::locate::fold_compares(list.steps());
     let (kept, key) = only(cache_key(&steps), "friends page cache key")?;
     let mut callees = list.calls();
     callees.sort_unstable();
@@ -84,7 +85,7 @@ pub fn friends_page(ix: &Index<'_>) -> Found<FriendsPage> {
     let (row_size, user, relationship) = only(
         callees
             .iter()
-            .flat_map(|func| friend_ids(&func.steps()))
+            .flat_map(|func| friend_ids(&crate::locate::fold_compares(func.steps())))
             .collect(),
         "friends page row",
     )?;
@@ -229,17 +230,9 @@ fn gathers(ix: &Index<'_>, func: &Func<'_>, row_size: usize) -> bool {
 
 /// Whether `steps` write the pointer of an empty `Vec` of 8-aligned items into its second word.
 fn writes_empty_vec(steps: &[Step]) -> bool {
-    steps.iter().any(|step| {
-        matches!(
-            step.op,
-            Op::Store {
-                value: Value::Imm(8),
-                offset: 8,
-                size: 8,
-                ..
-            }
-        )
-    })
+    crate::locate::imm_stores(steps)
+        .iter()
+        .any(|&(value, size, _, offset)| value == 8 && size == 8 && offset == 8)
 }
 
 fn has_constant(steps: &[Step], value: u64) -> bool {
