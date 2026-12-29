@@ -2046,6 +2046,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(true),
                 "setting-usrbg-nitro-first",
             ),
+            SettingSpec::new(
+                "profileBackgrounds",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-usrbg-profile-backgrounds",
+            ),
         ],
         "quick_reply" => vec![SettingSpec::new(
             "shouldMention",

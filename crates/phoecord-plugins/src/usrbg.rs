@@ -45,8 +45,17 @@
 //! loader subscribes a moment after the client starts, often after `READY`: until it does, the
 //! plugin looks again every [`HOOK_WAIT_MS`], at most [`HOOK_WAITS`] times, without the network.
 //!
+//! **Profile backgrounds** come the same way: people send a picture to the bot, which writes
+//! `profiles.json` beside `banners.json` ([`own::PROFILES`], the same shape; the picture is
+//! `<key>-p-<8 hex digits>.<ext>`). The list is downloaded with the banner list's rhythm, every
+//! [`own::REFRESH_MS`], and only while the loader's profile surface can draw it
+//! ([`PictureOverrides::hooked`] for [`Picture::Profile`]); a list that is not there is an empty
+//! one. It goes whole into [`PictureOverrides`] (keys, not user ids: the list names none), and the
+//! loader draws a user's picture behind their whole profile card when it draws the card.
+//!
 //! Settings (`[plugins.usrbg]`): `usrbgBanners` (`false`): the USRBG list too; `nitroFirst`
-//! (`true`): the Nitro banner when a user has both it and a USRBG one.
+//! (`true`): the Nitro banner when a user has both it and a USRBG one; `profileBackgrounds`
+//! (`true`): pictures behind whole profile cards.
 //! Not ported: `voiceBackground` (USRBG banners behind voice chat tiles) needs a hook on Phoenix's
 //! voice tile *(2)*. The hook is installed when the client starts, so switching the plugin on
 //! takes a restart of the client, as Vencord's patches do. Needs a live Phoenix run (2.5.1),
@@ -77,6 +86,12 @@ pub const HOOK_WAITS: u32 = 8;
 const LOST: Duration = Duration::from_secs(120);
 const TAG: &str = "refresh";
 const OWN_TAG: &str = "own";
+const PROFILE_TAG: &str = "profiles";
+
+/// A user's key in PhoeCord's lists (banners and profile backgrounds), as the bot makes it.
+pub fn banner_key(user: u64) -> String {
+    own::key(user)
+}
 
 /// PhoeCord's own list of banners:
 ///
@@ -94,6 +109,9 @@ mod own {
     pub const LIST: &str =
         "https://raw.githubusercontent.com/phoecord/phoecord-banners/main/banners.json";
     pub const PICTURES: &str = "https://raw.githubusercontent.com/phoecord/phoecord-banners/main/";
+    /// The list of profile backgrounds, in the same shape as [`LIST`].
+    pub const PROFILES: &str =
+        "https://raw.githubusercontent.com/phoecord/phoecord-banners/main/profiles.json";
     /// How often the list is downloaded again.
     pub const REFRESH_MS: u64 = 60 * 60 * 1000;
     /// How long after a failed download it is tried again.
@@ -140,6 +158,15 @@ mod own {
             let key = key(user);
             let file = self.0.get(&key)?;
             Some(format!("{PICTURES}{key}-{file}"))
+        }
+
+        /// The list as profile backgrounds: each key with its picture,
+        /// `<key>-p-<8 hex digits>.<ext>`.
+        pub fn profile_urls(&self) -> Vec<(String, String)> {
+            self.0
+                .iter()
+                .map(|(key, file)| (key.clone(), format!("{PICTURES}{key}-p-{file}")))
+                .collect()
         }
     }
 }
@@ -197,6 +224,10 @@ struct State {
     own: Option<own::Banners>,
     /// When its download is due, as `pending` for the other one.
     own_pending: Option<Instant>,
+    /// The same for the list of profile backgrounds.
+    profiles_pending: Option<Instant>,
+    /// How many profile backgrounds the last list had (`None`: none came yet), for the log.
+    profiles: Option<usize>,
     list: Option<List>,
     /// When the scheduled download is due (cleared when it has finished).
     pending: Option<Instant>,
@@ -215,19 +246,19 @@ impl State {
     /// Whether a download is to come or running. One long past its time is lost: the plugin was
     /// off when its timer was due.
     fn busy(&self, tag: &str) -> bool {
-        let pending = if tag == OWN_TAG {
-            self.own_pending
-        } else {
-            self.pending
+        let pending = match tag {
+            OWN_TAG => self.own_pending,
+            PROFILE_TAG => self.profiles_pending,
+            _ => self.pending,
         };
         pending.is_some_and(|due| due + LOST > Instant::now())
     }
 
     fn set_pending(&mut self, tag: &str, due: Option<Instant>) {
-        if tag == OWN_TAG {
-            self.own_pending = due;
-        } else {
-            self.pending = due;
+        match tag {
+            OWN_TAG => self.own_pending = due,
+            PROFILE_TAG => self.profiles_pending = due,
+            _ => self.pending = due,
         }
     }
 
@@ -313,6 +344,11 @@ fn theirs(host: &dyn Host) -> bool {
     flag(host, "usrbgBanners", false)
 }
 
+/// Whether pictures behind whole profile cards are wanted.
+fn profile_backgrounds(host: &dyn Host) -> bool {
+    flag(host, "profileBackgrounds", true)
+}
+
 impl Usrbg {
     /// The plugin, filling the overrides the loader's hook reads.
     pub fn new() -> Usrbg {
@@ -367,6 +403,13 @@ impl Usrbg {
     }
 
     fn refresh(&self, host: &mut dyn Host, tag: &str) {
+        if tag == PROFILE_TAG {
+            return self.refresh_profiles(host);
+        }
+        if tag == OWN_TAG {
+            // The profile backgrounds follow PhoeCord's banner list.
+            self.schedule_profiles(host);
+        }
         if !self.pictures.hooked(Picture::Banner) {
             // Nothing could show it (yet); no request for nothing.
             let again = {
@@ -419,6 +462,57 @@ impl Usrbg {
             }
         };
         self.finish(host, OWN_TAG, after);
+    }
+
+    /// Asks for the list of profile backgrounds now, unless it is on its way, nothing draws it,
+    /// or it is not wanted (then the pictures held go).
+    fn schedule_profiles(&self, host: &mut dyn Host) {
+        if !profile_backgrounds(host) {
+            self.pictures.set_profiles(Vec::new());
+            return;
+        }
+        if self.pictures.hooked(Picture::Profile) {
+            self.schedule(host, PROFILE_TAG, 0);
+        }
+    }
+
+    fn refresh_profiles(&self, host: &mut dyn Host) {
+        if !profile_backgrounds(host) || !self.pictures.hooked(Picture::Profile) {
+            // Switched off, or the loader went: the next banner list asks again.
+            self.state.lock().profiles_pending = None;
+            if !profile_backgrounds(host) {
+                self.pictures.set_profiles(Vec::new());
+            }
+            return;
+        }
+        let json = [("Accept", "application/json")];
+        let list = match host.fetch_with("GET", own::PROFILES, &json, None) {
+            Ok(HostResponse {
+                status: 200..=299,
+                body: Some(b),
+                ..
+            }) => own::Banners::parse(&b).ok_or_else(|| "not in the expected shape".to_owned()),
+            // No list yet: nobody has a profile background.
+            Ok(HostResponse { status: 404, .. }) => Ok(own::Banners(HashMap::new())),
+            Ok(HostResponse { status, .. }) => Err(format!("HTTP {status}")),
+            Err(e) => Err(e),
+        };
+        let after = match list {
+            Ok(list) => {
+                let count = list.0.len();
+                let said = std::mem::replace(&mut self.state.lock().profiles, Some(count));
+                if said != Some(count) {
+                    host.log(&format!("PhoeCord's profile backgrounds: {count}"));
+                }
+                self.pictures.set_profiles(list.profile_urls());
+                own::REFRESH_MS
+            }
+            Err(why) => {
+                host.log(&format!("PhoeCord's profile backgrounds: {why}"));
+                own::RETRY_MS
+            }
+        };
+        self.finish(host, PROFILE_TAG, after);
     }
 
     fn refresh_usrbg(&self, host: &mut dyn Host) {
@@ -557,6 +651,7 @@ impl Plugin for Usrbg {
                 match tag {
                     Some(TAG) => self.refresh(host, TAG),
                     Some(OWN_TAG) => self.refresh(host, OWN_TAG),
+                    Some(PROFILE_TAG) => self.refresh(host, PROFILE_TAG),
                     _ => {}
                 }
                 Verdict::Pass
@@ -979,6 +1074,80 @@ mod tests {
             Some(&(own::RETRY_MS, OWN_TAG.to_string()))
         );
         assert_eq!(pictures.banner(5), own_url("ffffffff.jpg"));
+    }
+
+    fn profiles_timer(p: &Usrbg, h: &mut Rec) {
+        let frame = Rec::timer_frame(PROFILE_TAG).to_json().to_string();
+        ev(p, h, TIMER_EVENT, &frame);
+    }
+
+    fn profile_timers(h: &Rec) -> Vec<(u64, String)> {
+        h.scheduled
+            .iter()
+            .filter(|s| s.1 == PROFILE_TAG)
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn profile_backgrounds_follow_our_banner_list_while_the_loader_draws_them() {
+        let pictures = hooked();
+        pictures.mark_hooked(Picture::Profile);
+        let p = Usrbg::with_pictures(pictures.clone());
+        let mut h = own_arrives(&p, Rec::default(), &[(5, GIF)]);
+        assert_eq!(profile_timers(&h), [(0, PROFILE_TAG.to_string())]);
+        h = h.answer_fetch("GET", own::PROFILES, 200, &own_list(&[(5, "0123abcd.png")]));
+        profiles_timer(&p, &mut h);
+        assert_eq!(
+            pictures.profile(5),
+            Some(format!("{}{}-p-0123abcd.png", own::PICTURES, own::key(5)))
+        );
+        assert_eq!(pictures.profile(6), None);
+        assert_eq!(pictures.banner(5), None, "no banner from this list");
+        assert_eq!(
+            profile_timers(&h)[1],
+            (own::REFRESH_MS, PROFILE_TAG.to_string())
+        );
+        assert!(
+            h.logs
+                .iter()
+                .any(|l| l == "PhoeCord's profile backgrounds: 1")
+        );
+        // A failure keeps the list; a list that is gone is an empty one.
+        h = h.answer_fetch("GET", own::PROFILES, 500, "{}");
+        profiles_timer(&p, &mut h);
+        assert!(pictures.profile(5).is_some());
+        assert_eq!(
+            profile_timers(&h).last(),
+            Some(&(own::RETRY_MS, PROFILE_TAG.to_string()))
+        );
+        h = h.answer_fetch("GET", own::PROFILES, 404, "{}");
+        profiles_timer(&p, &mut h);
+        assert_eq!(pictures.profile(5), None);
+        // Switched off: the pictures go and nothing is downloaded.
+        h = h.answer_fetch("GET", own::PROFILES, 200, &own_list(&[(5, "0123abcd.png")]));
+        profiles_timer(&p, &mut h);
+        assert!(pictures.profile(5).is_some());
+        h.settings
+            .insert("profileBackgrounds".into(), Val::Bool(false));
+        let calls = h.fetch_calls.len();
+        profiles_timer(&p, &mut h);
+        assert_eq!(pictures.profile(5), None);
+        assert_eq!(h.fetch_calls.len(), calls);
+    }
+
+    #[test]
+    fn without_the_profile_surface_no_profile_list_is_downloaded() {
+        let pictures = hooked();
+        let p = Usrbg::with_pictures(pictures.clone());
+        let mut h = own_arrives(&p, Rec::default(), &[(5, GIF)]);
+        assert!(profile_timers(&h).is_empty());
+        profiles_timer(&p, &mut h);
+        assert!(
+            h.fetch_calls
+                .iter()
+                .all(|c| c.0 != format!("GET {}", own::PROFILES))
+        );
     }
 
     #[test]
