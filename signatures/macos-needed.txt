@@ -13,9 +13,11 @@ host allocator
 access enforced
 gpui layouts
 style offsets
+hover style
 img builders
 icon names
 native modal
+header text
 build expiry
 media fetch
 spotify auto pause
@@ -23,6 +25,7 @@ spotify idle activity
 gpui builders
 composer buttons
 message header
+node style
 header name color
 composer gift
 native text fields
@@ -42,11 +45,13 @@ stream quality
 stream gates
 stream hd gate
 streamer mode
+settings fade
 animation settings
 message context menu
 user menu builder
 voice join
 menu submenu
+clickable
 commands
 client new
 staff flag
@@ -91,9 +96,11 @@ channel toolbar
 ready text
 ready session
 resolve font
+add fonts
 name font
 layout bounds
 element styles
+element nodes
 element svg
 window refresh
 http_send
@@ -104,9 +111,12 @@ rust_alloc
 rust_dealloc
 gateway_inflate
 gateway_frame
+gateway_send
 gateway_send_text
 frame_schedule
 app_notify
+bytes_static_vtable
+client_state
 overlay_render
 mana_theme
 switch row layout
@@ -117,11 +127,13 @@ menu item size
 menu icon
 menu submenu item
 sidebar captures
+sidebar list call
 view layout
 typing view
 text field
+interactivity
 element writes
-row owners
+member nodes
 header nodes
 message body colors
 pending delete
@@ -143,6 +155,7 @@ plugin stream_hd
 plugin animate_emoji
 plugin animate_gifs
 plugin animate_stickers
+plugin settings_fade
 plugin svg
 plugin img
 plugin nav_nitro
@@ -161,6 +174,7 @@ plugin hover_bar
 plugin build_expiry
 plugin element_ids
 plugin element_rules
+plugin add_fonts
 plugin name_font
 plugin layout_bounds
 table element_div
@@ -183,6 +197,7 @@ table server_menu_dispatch
 table settings_sidebar_row
 table settings_sidebar_row_vtable
 table settings_sidebar_clone_weak
+table settings_sidebar_list
 table link_suspicious_download
 table picture_url_avatar
 table picture_url_user_banner
@@ -224,6 +239,7 @@ view video_view_render
 view voice_message_render
 view window_chrome_render
 check menu record layout
+check member list
 plugin access_gate
 pane commands
 settings menu
@@ -234,3 +250,4 @@ plugin settings_menu
 table server_menu_submenu
 check menus
 check server menu
+row owners
