@@ -66,7 +66,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "Does PhoeCord collect my data? Is there telemetry?",
-          a: "No telemetry, no analytics, no accounts, and nothing is sent to the developers. PhoeCord itself connects to the internet for these things: its update check on GitHub (at most once an hour, you can turn it off), a newer Discord Phoenix build on Discord's servers when you start a Phoenix that PhoeCord installed (Windows), and the community plugin catalog on GitHub (and lists you added yourself, from their sites) when you open it. It also reads the lists of PhoeCord's badges and banners from GitHub once an hour while GlobalBadges and USRBG are on (they are on by default), fetches a theme or an icon pack (and a theme's picture that is a link) from its site, and, only with the bypass on and when your network gives false addresses for Discord, asks Cloudflare, Google or AdGuard DNS. Some plugins use a service of their own while they are on (for example Translate or USRBG); the plugin's page names it. TimezoneDB, while on with `lookUp` (the default), sends the Discord user ids of message authors, and of people whose local time you ask for, to `timezonedb.catvibers.me`; turn `lookUp` off to keep to your own list. The whole list: [what goes over the network](/wiki/privacy#network).",
+          a: "No telemetry, no analytics, no accounts, and nothing is sent to the developers. PhoeCord itself connects to the internet for these things: its update check on GitHub, or on phoecord.dev where GitHub doesn't open (at most once an hour, you can turn it off), a newer Discord Phoenix build on Discord's servers when you start a Phoenix that PhoeCord installed (Windows), and the community plugin catalog on GitHub (and lists you added yourself, from their sites) when you open it. It also reads the lists of PhoeCord's badges and banners from GitHub once an hour while GlobalBadges and USRBG are on (they are on by default), fetches a theme or an icon pack (and a theme's picture that is a link) from its site, and, only with the bypass on and when your network gives false addresses for Discord, asks Cloudflare, Google or AdGuard DNS. Some plugins use a service of their own while they are on (for example Translate or USRBG); the plugin's page names it. TimezoneDB, while on with `lookUp` (the default), sends the Discord user ids of message authors, and of people whose local time you ask for, to `timezonedb.catvibers.me`; turn `lookUp` off to keep to your own list. The whole list: [what goes over the network](/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -137,7 +137,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "update-by-hand",
           q: "How do I update by hand?",
-          a: "Install the new file over the old one; your settings, plugins and themes stay. Step by step: [updating PhoeCord](/guides/update-phoecord).",
+          a: "Install the new file over the old one; your settings, plugins and themes stay. Step by step: [updating PhoeCord](/guides/update-phoecord). If GitHub doesn't open for you, the [download page](/download#mirror) has the same files from this site.",
         },
         {
           id: "uninstall",
@@ -550,7 +550,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "PhoeCord собирает мои данные? Есть ли телеметрия?",
-          a: "Нет телеметрии, нет аналитики, нет аккаунтов, разработчикам ничего не отправляется. Сам PhoeCord выходит в сеть в таких случаях: проверяет свои обновления на GitHub (не чаще раза в час, можно отключить), ищет более новую сборку Discord Phoenix на серверах Discord, когда вы запускаете Phoenix, который поставил PhoeCord (Windows), и загружает каталог плагинов сообщества с GitHub (и списки, которые вы добавили сами, с их сайтов), когда вы его открываете. Ещё он раз в час читает с GitHub списки значков и баннеров PhoeCord, пока включены GlobalBadges и USRBG (по умолчанию они включены), скачивает тему или набор иконок (и картинку темы, если она задана ссылкой) с их сайта, а при включённом обходе, когда ваша сеть выдаёт для Discord ложные адреса, спрашивает DNS от Cloudflare, Google или AdGuard. Некоторые плагины, пока включены, обращаются к своему сервису (например, Translate или USRBG); он назван на странице плагина. TimezoneDB, пока включён с `lookUp` (по умолчанию), отправляет на `timezonedb.catvibers.me` Discord ID авторов сообщений и людей, чьё местное время вы спрашиваете; выключите `lookUp`, чтобы пользоваться только своим списком. Полный список: [что уходит в сеть](/ru/wiki/privacy#network).",
+          a: "Нет телеметрии, нет аналитики, нет аккаунтов, разработчикам ничего не отправляется. Сам PhoeCord выходит в сеть в таких случаях: проверяет свои обновления на GitHub, а если он не открывается, на phoecord.dev (не чаще раза в час, можно отключить), ищет более новую сборку Discord Phoenix на серверах Discord, когда вы запускаете Phoenix, который поставил PhoeCord (Windows), и загружает каталог плагинов сообщества с GitHub (и списки, которые вы добавили сами, с их сайтов), когда вы его открываете. Ещё он раз в час читает с GitHub списки значков и баннеров PhoeCord, пока включены GlobalBadges и USRBG (по умолчанию они включены), скачивает тему или набор иконок (и картинку темы, если она задана ссылкой) с их сайта, а при включённом обходе, когда ваша сеть выдаёт для Discord ложные адреса, спрашивает DNS от Cloudflare, Google или AdGuard. Некоторые плагины, пока включены, обращаются к своему сервису (например, Translate или USRBG); он назван на странице плагина. TimezoneDB, пока включён с `lookUp` (по умолчанию), отправляет на `timezonedb.catvibers.me` Discord ID авторов сообщений и людей, чьё местное время вы спрашиваете; выключите `lookUp`, чтобы пользоваться только своим списком. Полный список: [что уходит в сеть](/ru/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -621,7 +621,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "update-by-hand",
           q: "Как обновить вручную?",
-          a: "Установите новый файл поверх старого; настройки, плагины и темы останутся. По шагам: [обновление PhoeCord](/ru/guides/update-phoecord).",
+          a: "Установите новый файл поверх старого; настройки, плагины и темы останутся. По шагам: [обновление PhoeCord](/ru/guides/update-phoecord). Если GitHub у вас не открывается, те же файлы есть на [странице загрузки](/ru/download#mirror) с этого сайта.",
         },
         {
           id: "uninstall",
@@ -1034,7 +1034,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "PhoeCord verilerimi topluyor mu? Telemetri var mı?",
-          a: "Telemetri, analiz, hesap yok ve geliştiricilere hiçbir şey gönderilmez. PhoeCord'un kendisi internete şunlar için bağlanır: GitHub'daki güncelleme kontrolü (en fazla saatte bir, kapatabilirsin), PhoeCord'un kurduğu bir Phoenix'i başlattığında Discord sunucularındaki daha yeni bir Discord Phoenix sürümü (Windows) ve açtığında GitHub'daki topluluk eklentileri kataloğu (ve kendin eklediğin listeler, kendi sitelerinden). Ayrıca GlobalBadges ve USRBG açıkken (varsayılan olarak açıklar) PhoeCord rozetlerinin ve afişlerinin listelerini saatte bir GitHub'dan okur, bir temayı veya simge paketini (ve temanın bağlantıyla verilen resmini) kendi sitesinden indirir; yalnızca engel aşma açıkken ve ağın Discord için yanlış adres verdiğinde de Cloudflare, Google veya AdGuard DNS'e sorar. Bazı eklentiler açıkken kendi hizmetlerini kullanır (örneğin Translate veya USRBG); hangisi olduğu eklentinin sayfasında yazar. TimezoneDB, `lookUp` ayarı açıkken (varsayılan böyle), mesaj yazanların ve yerel saatini sorduğun kişilerin Discord kullanıcı ID'lerini `timezonedb.catvibers.me` adresine gönderir. Yalnızca kendi listeni kullanmak için `lookUp` ayarını kapat. Tam liste: [ağa ne çıkar](/tr/wiki/privacy#network).",
+          a: "Telemetri, analiz, hesap yok ve geliştiricilere hiçbir şey gönderilmez. PhoeCord'un kendisi internete şunlar için bağlanır: GitHub'daki, GitHub açılmıyorsa phoecord.dev'deki güncelleme kontrolü (en fazla saatte bir, kapatabilirsin), PhoeCord'un kurduğu bir Phoenix'i başlattığında Discord sunucularındaki daha yeni bir Discord Phoenix sürümü (Windows) ve açtığında GitHub'daki topluluk eklentileri kataloğu (ve kendin eklediğin listeler, kendi sitelerinden). Ayrıca GlobalBadges ve USRBG açıkken (varsayılan olarak açıklar) PhoeCord rozetlerinin ve afişlerinin listelerini saatte bir GitHub'dan okur, bir temayı veya simge paketini (ve temanın bağlantıyla verilen resmini) kendi sitesinden indirir; yalnızca engel aşma açıkken ve ağın Discord için yanlış adres verdiğinde de Cloudflare, Google veya AdGuard DNS'e sorar. Bazı eklentiler açıkken kendi hizmetlerini kullanır (örneğin Translate veya USRBG); hangisi olduğu eklentinin sayfasında yazar. TimezoneDB, `lookUp` ayarı açıkken (varsayılan böyle), mesaj yazanların ve yerel saatini sorduğun kişilerin Discord kullanıcı ID'lerini `timezonedb.catvibers.me` adresine gönderir. Yalnızca kendi listeni kullanmak için `lookUp` ayarını kapat. Tam liste: [ağa ne çıkar](/tr/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -1105,7 +1105,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "update-by-hand",
           q: "Elle nasıl güncellerim?",
-          a: "Yeni dosyayı eskisinin üstüne kur; ayarların, eklentilerin ve temaların kalır. Adım adım: [PhoeCord'u güncellemek](/tr/guides/update-phoecord).",
+          a: "Yeni dosyayı eskisinin üstüne kur; ayarların, eklentilerin ve temaların kalır. Adım adım: [PhoeCord'u güncellemek](/tr/guides/update-phoecord). GitHub sende açılmıyorsa aynı dosyalar bu siteden [indirme sayfasında](/tr/download#mirror) var.",
         },
         {
           id: "uninstall",

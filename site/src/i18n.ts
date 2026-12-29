@@ -143,6 +143,7 @@ const en = {
     lead: "Pick your system. The installer sets everything up and keeps PhoeCord up to date on its own.",
     release: "Release",
     allFiles: "All files and checksums",
+    mirror: "GitHub doesn't open for you? The same files from this site:",
     os: {
       windows: { name: "Windows", note: "Windows 10 and 11, x64", button: "Download installer (.exe)" },
       macos: { name: "macOS", note: "Apple Silicon (M series)", arm: "Apple Silicon (.dmg)", intel: "Intel Mac: no download since 0.10.1, build from source.", intelLink: "How" },
@@ -345,6 +346,7 @@ const ru: typeof en = {
     lead: "Выберите систему. Установщик всё настроит и дальше сам будет обновлять PhoeCord.",
     release: "Релиз",
     allFiles: "Все файлы и контрольные суммы",
+    mirror: "GitHub не открывается? Те же файлы с этого сайта:",
     os: {
       windows: { name: "Windows", note: "Windows 10 и 11, x64", button: "Скачать установщик (.exe)" },
       macos: { name: "macOS", note: "Apple Silicon (серия M)", arm: "Apple Silicon (.dmg)", intel: "Intel Mac: с 0.10.1 готовой сборки нет, соберите из исходников.", intelLink: "Как" },
@@ -547,6 +549,7 @@ const tr: typeof en = {
     lead: "Sistemini seç. Kurulum programı her şeyi ayarlar, sonra PhoeCord kendini günceller.",
     release: "Sürüm",
     allFiles: "Tüm dosyalar ve sağlama toplamları",
+    mirror: "GitHub açılmıyor mu? Aynı dosyalar bu siteden:",
     os: {
       windows: { name: "Windows", note: "Windows 10 ve 11, x64", button: "Kurulum dosyasını indir (.exe)" },
       macos: { name: "macOS", note: "Apple Silicon (M serisi)", arm: "Apple Silicon (.dmg)", intel: "Intel işlemcili Mac: 0.10.1'den beri hazır indirme yok, kaynak koddan derle.", intelLink: "Nasıl?" },

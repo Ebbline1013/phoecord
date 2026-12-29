@@ -5,7 +5,7 @@
 export const REPO = "https://github.com/Nanda070/phoecord";
 export const LATEST = `${REPO}/releases/latest`;
 
-export type Target = "windows" | "macosArm" | "deb" | "rpm";
+export type Target = "windows" | "macosArm" | "deb" | "rpm" | "archive";
 
 export interface Release {
   tag: string | null;
@@ -18,6 +18,7 @@ const PATTERNS: Record<Target, RegExp> = {
   macosArm: /_aarch64\.dmg$/,
   deb: /_amd64\.deb$/,
   rpm: /_x86_64\.rpm$/,
+  archive: /-linux-x86_64\.tar\.gz$/,
 };
 
 function fallback(): Release {

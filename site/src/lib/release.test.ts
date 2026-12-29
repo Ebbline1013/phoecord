@@ -33,6 +33,6 @@ test("each button takes its own file", async () => {
     "phoecord-v1.4.4-linux-x86_64.tar.gz", "phoecord-v1.4.4-windows-x86_64.zip", "PhoeCord-Portable-0.1.1-win-x64.zip"];
   const assets = names.map((name) => ({ name, browser_download_url: name }));
   const [r, portable] = await withReply(async () => Response.json({ tag_name: "v1.4.4", html_url: "u", assets }));
-  assert.deepEqual(r.assets, { windows: names[0], macosArm: names[1], deb: names[2], rpm: names[3] });
+  assert.deepEqual(r.assets, { windows: names[0], macosArm: names[1], deb: names[2], rpm: names[3], archive: names[4] });
   assert.equal(portable.zip, names[6]);
 });
