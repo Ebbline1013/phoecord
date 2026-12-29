@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Canary 2.0.102275 on Windows and Linux: what the update hid is found again (#1663, #1664): on Windows PhoeCord's windows, custom pictures and element styles, CtrlEnterSend and the DM names, on both the text you can select in PhoeCord's pages. Checked in the files of the builds, not run live. HorizontalServerList and BetterFolders stay off there, as on 2.0.102272 (#1646).
 - TextReplace: a link that one of your rules writes is now cleaned by ClearURLs and rewritten by FixEmbeds, as a link you type is. The rules ran after both, so it went out with its `utm_source` and as `x.com`. The rules now run before every other plugin that changes the text you send.
 
 ## [1.6.20] - 2026-12-29
