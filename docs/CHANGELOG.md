@@ -4,13 +4,15 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- macOS: more of what plugins need is now found in the files of Stable 2.0.102170 and Canary 2.0.102275: SplitLargeMessages' send limit, FormattingBar, BetterGifPicker's start, LoadingQuotes' tip, MentionAvatars, RoleColorEverywhere's member list and voice users, the trusted link check, UnlockedAvatarZoom's range and the avatar viewer's flags. Their hooks are not on a Mac yet, so nothing changes in the client for now.
+
 ## [1.6.21] - 2026-12-29
 
 ### Added
 
 - USRBG: profile backgrounds. A picture that PhoeCord users send in through our Discord bot, as banners, is drawn behind their whole profile card, under its content and darkened so the text stays readable. Every PhoeCord user sees it; the setting `profileBackgrounds` (on by default) turns it off. The list comes from the same GitHub repository as the banners, once an hour. Windows and Linux; found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
-- macOS: more of what plugins need is now found in the files of Stable 2.0.102170 and Canary 2.0.102275: SplitLargeMessages' send limit, FormattingBar, BetterGifPicker's start, LoadingQuotes' tip, MentionAvatars, RoleColorEverywhere's member list and voice users, the trusted link check and UnlockedAvatarZoom's range. Their hooks are not on a Mac yet, so nothing changes in the client for now.
-- macOS: more of what plugins need is now found in the files of Stable 2.0.102170 and Canary 2.0.102275: SplitLargeMessages' send limit, FormattingBar, BetterGifPicker's start, LoadingQuotes' tip, MentionAvatars, RoleColorEverywhere's member list and voice users, the trusted link check, UnlockedAvatarZoom's range and the avatar viewer's flags. Their hooks are not on a Mac yet, so nothing changes in the client for now.
 - macOS: another picture for a banner, an avatar or a decoration (USRBG, Decor, EditUsers), StickerServerIcons and AlwaysAnimate's picture addresses can be tried with `PHOECORD_MAC_TRY=picture_urls`. Without the variable they stay off on a Mac, as before. Found in the files of Stable 2.0.102170, not tried live.
 - Updates: where GitHub does not open, PhoeCord takes the update from phoecord.dev. The signature and the hash are checked as before. The download page has links for the same case. Who is on an older version has to install this one by hand once.
 - macOS: CtrlEnterSend can be tried with `PHOECORD_MAC_TRY=ctrl_enter_send`: Enter starts a new line in the message box and Ctrl+Enter sends (#1657). Without the variable it stays off on a Mac, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
