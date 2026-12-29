@@ -858,7 +858,7 @@ pub fn prepare_macos_views(
                 profile_user: 0x718,
                 member_user: 0,
                 member_element: 0,
-                typing_shift: 0,
+                typing_shift: Some(0),
             })
         });
     match layout {
@@ -5006,6 +5006,9 @@ pub fn typing_surface(
         );
         return;
     }
+    let Some(shift) = crate::hooks::view_layout::current().typing_shift else {
+        return log.log("typing line: off (the typing view's fields are not known on this build)");
+    };
     let found = match scan.element_builders() {
         Ok(found) => found,
         Err(e) => return log.log(&format!("typing line: off ({e})")),
@@ -5055,7 +5058,7 @@ pub fn typing_surface(
         } else {
             "NoTypingAnimation"
         },
-        crate::hooks::view_layout::current().typing_shift,
+        shift,
         if images && tweaks { "on" } else { "off" },
         if still { "still" } else { "moving" }
     ));
