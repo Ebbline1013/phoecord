@@ -810,7 +810,7 @@ mod tests {
         let old = t.path().join("phoenix-2.0.100000").join("Discord.exe");
         let with = |icon: &Path| crate::shortcut::tests::lnk_with_icon(&icon.display().to_string());
         std::fs::write(&pin, with(&old)).unwrap();
-        assert_eq!(start(&listed, false), [pin.clone()]);
+        assert_eq!(start(&listed, false), std::slice::from_ref(&pin));
         std::fs::write(&pin, with(&t.path().join("mine.ico"))).unwrap();
         assert!(start(&listed, false).is_empty(), "the user's own icon");
     }

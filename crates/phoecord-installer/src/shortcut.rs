@@ -578,8 +578,8 @@ fn icon_of(lnk: &[u8]) -> Option<String> {
     for bit in STRINGS.into_iter().filter(|bit| flags & bit != 0) {
         let len = 2 * u16_at(at)?;
         if bit == STRINGS[4] {
-            let units = bytes(at + 2, len)?.chunks_exact(2);
-            let units: Vec<u16> = units.map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let units = bytes(at + 2, len)?.as_chunks().0.iter();
+            let units: Vec<u16> = units.map(|c| u16::from_le_bytes(*c)).collect();
             return String::from_utf16(&units).ok();
         }
         at += 2 + len;
