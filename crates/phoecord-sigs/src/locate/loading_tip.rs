@@ -176,6 +176,10 @@ fn compared(steps: &[Step], at: usize) -> Option<(Reg, isize, u8, u64)> {
 mod tests {
     use super::*;
     use crate::image::{DataHits, Format, Image, Segment};
+    use crate::index::{
+        Isa,
+        test_image::{BASE, arm64},
+    };
     use std::borrow::Cow;
 
     const TEXT: usize = 0x10_0000;
@@ -266,5 +270,20 @@ mod tests {
         assert_eq!(after(&[1, 7, 2, 3], 7), Some(2));
         assert_eq!(after(&[1, 7], 7), None);
         assert_eq!(after(&[7, 2, 7, 3], 7), None);
+    }
+
+    #[test]
+    fn arm64_writes_the_tip_through_x8_and_tests_the_tag_for_zero() {
+        // `mov x19, x8`, `cmp x0, #0x39`, `str x8, [x19, #0x18]`, `str xzr, [x19]`: Stable
+        // 2.0.102170's `pick`.
+        let pick = [0xAA08_03F3, 0xF100_E41F, 0xF900_0E68, 0xF900_027F];
+        let (out, index) = (Isa::Aarch64.slot().unwrap(), Isa::Aarch64.slot_arg(0).unwrap());
+        let steps = arm64(&pick, |ix| ix.func(BASE).map(|f| f.steps()).unwrap());
+        assert_eq!(tips(&steps, out, index), Some(58));
+        // `ldr x8, [x0]`, `cbz x8, +8`, `ldrb w8, [sp, #0x10]`, `cmp w8, #0x19`: its drawing.
+        let draw = [0xF940_0008, 0xB400_0048, 0x3940_43E8, 0x7100_651F];
+        let steps = arm64(&draw, |ix| ix.func(BASE).map(|f| f.steps()).unwrap());
+        assert!(draws(&steps, 0));
+        assert!(!draws(&steps[2..], 0), "no tag test");
     }
 }

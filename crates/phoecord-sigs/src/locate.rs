@@ -3970,6 +3970,47 @@ mod tests {
     use super::Frame;
 
     #[test]
+    fn arm64_loads_and_compares_read_as_compares_in_memory() {
+        use crate::index::{
+            Op,
+            test_image::{BASE, arm64},
+        };
+        // `ldr x8, [x0, #0x10]`, `cmn x8, #1`, `ldrb w9, [x0, #0x18]`, `cbz w9, +8`,
+        // `mov w8, #8`, `str x8, [x1, #8]`.
+        let words = [
+            0xF940_0808,
+            0xB100_051F,
+            0x3940_6009,
+            0x3400_0049,
+            0x5280_0108,
+            0xF900_0428,
+        ];
+        let steps = arm64(&words, |ix| ix.func(BASE).map(|f| f.steps()).unwrap());
+        let folded = super::fold_compares(steps.clone());
+        assert_eq!(folded.len(), steps.len() + 1);
+        assert_eq!(
+            folded[1].op,
+            Op::CmpMem {
+                base: 0,
+                offset: 0x10,
+                size: 8,
+                value: u64::MAX
+            }
+        );
+        assert_eq!(
+            folded[3].op,
+            Op::CmpMem {
+                base: 0,
+                offset: 0x18,
+                size: 1,
+                value: 0
+            }
+        );
+        assert_eq!(folded[4].op, steps[3].op, "the branch stays");
+        assert_eq!(super::imm_stores(&steps), vec![(8, 8, 1, 8)]);
+    }
+
+    #[test]
     fn the_busiest_is_no_one_when_two_are() {
         assert_eq!(
             super::busiest("x", [(3, 'a'), (9, 'b'), (9, 'c'), (12, 'd')]),
