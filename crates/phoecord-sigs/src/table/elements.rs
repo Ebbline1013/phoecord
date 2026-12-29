@@ -2495,6 +2495,15 @@ mod tests {
     use crate::file::BinaryFile;
     use crate::index::test_image::{BASE, DATA, arm64, arm64_functions, call, rip, x86_functions};
 
+    /// macOS Stable 2.0.102170's hitbox check tests the hover box with `ccmp x10, #0, #0, eq`.
+    #[test]
+    fn a_ccmp_compares_a_register_with_its_immediate() {
+        assert_eq!(ccmp_imm(0xFA40_0940), Some((10, 0)));
+        assert_eq!(ccmp_imm(0x7A42_0960), Some((11, 2)));
+        // `cmp w9, #0xff` is no `ccmp`.
+        assert_eq!(ccmp_imm(0x7103_FD3F), None);
+    }
+
     #[test]
     fn a_setter_is_as_large_as_what_it_returns_from() {
         const MADE: usize = BASE + 0x200;

@@ -883,6 +883,24 @@ mod tests {
 
     const BASE: usize = 0x1_4000_0000;
     const TEXT: usize = BASE + 0x1000;
+
+    /// macOS Stable 2.0.102170's static `Bytes` clone: `stp x2, xzr, [x8, #0x10]; adrp x9, ..;
+    /// add x9, x9, #0xd10; stp x9, x1, [x8]; ret` loads its own vtable.
+    #[test]
+    fn an_arm64_clone_makes_the_address_of_its_vtable() {
+        let pc = 0x1_0e4d_6104;
+        let code = [
+            0xA901_7D02_u32,
+            0xF006_1A09,
+            0x9134_4129,
+            0xA900_0509,
+            0xD65F_03C0,
+        ]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect::<Vec<_>>();
+        assert_eq!(adrp_adds(&code, pc), vec![0x1_1a81_9d10]);
+    }
     const RDATA: usize = BASE + 0x8000;
     const PDATA: usize = BASE + 0x9000;
 
