@@ -306,6 +306,11 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "Yes: CharacterCounter (off by default) shows a muted \"152/2000\" in the chat bar's button row (4000 with Nitro), turning yellow, orange and red as you near the limit. It works on Windows in Discord Phoenix Stable; it is not on Linux or macOS. If it ever misbehaves, start Discord with the environment variable `PHOECORD_DRAFT_READER=off`.",
         },
         {
+          id: "own-banner",
+          q: "How do I get a profile banner without Nitro?",
+          a: "Since 1.6.19 PhoeCord has its own. On our Discord server open **#banners**, press **Set my banner** and send a PNG, JPG or GIF up to 10 MB, or press **Take it from USRBG** if you have one there. Somebody of the team looks at it and the bot writes you the answer; after a yes it shows within an hour or two. People with PhoeCord 1.6.19 or newer on Discord Phoenix see it, others see your usual profile. **Remove it** takes it off. Seen working on Windows, not tried on Linux and macOS yet.",
+        },
+        {
           id: "usrbg",
           q: "USRBG banners are missing, or a banner does not move.",
           a: "Update PhoeCord, check that USRBG is on and, since 1.6.19, that the USRBG banners are on in its settings, and restart Discord after switching it. Animated (GIF) banners play too.",
@@ -785,6 +790,11 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "Да: CharacterCounter (по умолчанию выключен) показывает тусклое «152/2000» в ряду кнопок над полем ввода (4000 с Nitro), жёлтое, оранжевое и красное по мере приближения к лимиту. Работает на Windows в Discord Phoenix Stable, в Linux и macOS его нет. Если он когда-нибудь глючит, запустите Discord с переменной окружения `PHOECORD_DRAFT_READER=off`.",
         },
         {
+          id: "own-banner",
+          q: "Как получить баннер в профиль без Nitro?",
+          a: "С версии 1.6.19 у PhoeCord есть свои баннеры. На нашем сервере Discord откройте **#banners**, нажмите **Set my banner** и отправьте PNG, JPG или GIF до 10 МБ, или **Take it from USRBG**, если у вас уже есть баннер там. Кто-то из команды посмотрит картинку, и бот напишет вам ответ; после одобрения баннер появится через час или два. Его видят те, у кого PhoeCord 1.6.19 или новее в Discord Phoenix, остальные видят обычный профиль. Кнопка **Remove it** убирает баннер. На Windows проверено, на Linux и macOS ещё не пробовали.",
+        },
+        {
           id: "usrbg",
           q: "Баннеры USRBG не видны, или баннер не двигается.",
           a: "Обновите PhoeCord, проверьте, что USRBG включён, а с версии 1.6.19 ещё и баннеры USRBG в его настройках, и после переключения перезапустите Discord. Анимированные (GIF) баннеры тоже двигаются.",
@@ -1262,6 +1272,11 @@ export const FAQ: Record<Lang, Category[]> = {
           id: "character-counter",
           q: "Karakter sayacı var mı?",
           a: "Evet: CharacterCounter (varsayılan olarak kapalı) mesaj kutusunun düğme sırasında soluk bir \"152/2000\" gösterir (Nitro ile 4000); sınıra yaklaştıkça sarı, turuncu ve kırmızı olur. Windows'ta Discord Phoenix Stable'da çalışır, Linux ve macOS'ta yok. Bir sorun çıkarırsa Discord'u `PHOECORD_DRAFT_READER=off` ortam değişkeniyle başlat.",
+        },
+        {
+          id: "own-banner",
+          q: "Nitro olmadan profil afişini nasıl alırım?",
+          a: "1.6.19'dan beri PhoeCord'un kendi afişleri var. Discord sunucumuzda **#banners** kanalını aç, **Set my banner** düğmesine bas ve en fazla 10 MB'lık bir PNG, JPG veya GIF gönder; USRBG'de zaten varsa **Take it from USRBG** düğmesine bas. Ekipten biri resme bakar ve bot sana yanıtı yazar; onaydan sonra bir iki saat içinde görünür. Onu Discord Phoenix'te PhoeCord 1.6.19 veya daha yenisi olanlar görür, diğerleri normal profilini görür. **Remove it** afişi kaldırır. Windows'ta çalıştığı görüldü, Linux ve macOS'ta henüz denenmedi.",
         },
         {
           id: "usrbg",
