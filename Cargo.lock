@@ -4285,6 +4285,7 @@ dependencies = [
  "phoecord-android-bridge",
  "phoecord-android-ui",
  "phoecord-core",
+ "phoecord-i18n",
  "phoecord-plugin-runtime",
  "phoecord-plugins",
  "phoecord-transport",
