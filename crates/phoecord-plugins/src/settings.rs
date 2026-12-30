@@ -2615,7 +2615,8 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
         ],
         "web_screen_share" => {
             use crate::web_screen_share::{
-                AS_DISCORD, AUDIO, AUDIO_CHOICES, FPS, HINT, HINTS, RATES, RESOLUTION, RESOLUTIONS,
+                AS_DISCORD, AUDIO, AUDIO_APP, AUDIO_CHOICES, FPS, HINT, HINTS, RATES, RESOLUTION,
+                RESOLUTIONS,
             };
             let choice = |key: &'static str, values: &[&str], label: &'static str| {
                 SettingSpec::choice(
@@ -2625,7 +2626,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                     label,
                 )
             };
-            vec![
+            let mut specs = vec![
                 choice(
                     RESOLUTION,
                     &RESOLUTIONS,
@@ -2634,7 +2635,18 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 choice(FPS, &RATES, "setting-web-screen-share-fps"),
                 choice(HINT, &HINTS, "setting-web-screen-share-hint"),
                 choice(AUDIO, &AUDIO_CHOICES, "setting-web-screen-share-audio"),
-            ]
+            ];
+            // Linux, where the loader knows what plays.
+            if let Some(apps) = crate::web_screen_share::apps() {
+                let values = std::iter::once(AS_DISCORD.to_owned()).chain(apps);
+                specs.push(SettingSpec::choice(
+                    AUDIO_APP,
+                    values.map(Val::Str).collect(),
+                    Val::Str(AS_DISCORD.into()),
+                    "setting-web-screen-share-app",
+                ));
+            }
+            specs
         }
         "stream_codec_selector" => vec![
             SettingSpec::choice(
