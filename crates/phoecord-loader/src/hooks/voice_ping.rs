@@ -32,7 +32,7 @@ const AT: Placement = Placement {
 fn style(quality: Quality) -> Style {
     let color = match quality {
         Quality::Good => 0x3b_a5_5d,
-        Quality::Poor => 0xf0_b2_32,
+        Quality::Poor => 0xf0b232,
         Quality::Bad => 0xf2_3f_43,
     };
     Style {
