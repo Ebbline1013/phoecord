@@ -20,15 +20,13 @@ Visual plugins and panels are in scope, not only network ones: every 🎨 plugin
 | Layer | What it means | Count |
 |:---|:---|---:|
 | 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | 43 |
-| 🌐 + 🎨 | The data part in the proxy, the on-screen part with UI hooks | 53 |
-| 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | 42 |
 | 🌐 + 🎨 | The data part in the proxy, the on-screen part with UI hooks | 54 |
 | 🎨 UI | Needs hooks into the client's own code | 109 |
 | 🖌️ Theme | Done by the theme engine (palette, spacing) | 1 |
 | ♻️ Replaced | PhoeCord or Discord does it in another form | 8 |
 | ⛔ N/A | Web-only, DevTools-only, Vencord internals or out of scope | 17 |
 
-Total: 231 rows in the four tables below: 168 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 49 other desktop plugins. They do not count the 13 plugins under "Removed" or the one under "Archived".
+Total: 232 rows in the four tables below: 168 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 50 other desktop plugins. They do not count the 13 plugins under "Removed" or the one under "Archived".
 
 **Since** is the release a plugin came with (`1.0.0` for everything v1.0 had, "—" for what is not built, replaced or not applicable); a plugin that was removed and came back has the release it came back in.
 
