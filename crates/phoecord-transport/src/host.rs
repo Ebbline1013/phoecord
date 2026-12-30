@@ -697,6 +697,8 @@ pub struct ProxyHost<'a> {
     pub locals: Vec<Val>,
     /// Query string of the REST call being handled ([`Host::request_query`]).
     query: Option<String>,
+    /// What the package answered the command being handled ([`Host::command_reply`]).
+    pub(crate) command_reply: Option<String>,
     /// The account of the connection the event arrived on (a gateway session, a REST token),
     /// when the transport knows it; `Host::self_id` answers it before the newest READY's account.
     session: Option<u64>,
@@ -715,6 +717,7 @@ impl<'a> ProxyHost<'a> {
             sends: Vec::new(),
             locals: Vec::new(),
             query: None,
+            command_reply: None,
             session: None,
             acting: false,
         }
@@ -947,6 +950,11 @@ impl Host for ProxyHost<'_> {
 
     fn request_query(&self) -> Option<String> {
         self.query.clone()
+    }
+
+    fn command_reply(&mut self, text: &str) -> Result<(), String> {
+        self.command_reply = Some(text.to_string());
+        Ok(())
     }
 
     fn phoenix_message(&self, channel_id: u64, message_id: u64) -> Option<Val> {

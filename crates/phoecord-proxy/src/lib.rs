@@ -823,6 +823,7 @@ impl ipc::UiHost for Proxy {
                 menu: m.menu,
                 icon: m.icon,
                 when: m.when,
+                package: m.package,
             })
             .collect()
     }

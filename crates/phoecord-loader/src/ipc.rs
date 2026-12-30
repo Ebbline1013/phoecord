@@ -1513,6 +1513,9 @@ pub struct MenuItem {
     /// from older proxies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
+    /// The entry is a package's (its settings page is listed from it); false from older proxies.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub package: bool,
     /// FakeDeafen's button: your account in the call and what of its voice state is faked
     /// (absent: in no call, for every other entry, and from older proxies).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2920,6 +2923,7 @@ mod tests {
                     menu: "message".into(),
                     on: None,
                     icon: Some("Code".into()),
+                    package: false,
                     when: Some("own_message".into()),
                     voice: Some(OwnVoice {
                         user: 1_315_719_335_662_190_733,

@@ -2597,6 +2597,7 @@ mod tests {
                 menu: "message".into(),
                 on: None,
                 icon: None,
+                package: false,
                 when: None,
                 voice: None,
             }]
