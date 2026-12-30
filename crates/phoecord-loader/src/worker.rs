@@ -1791,14 +1791,7 @@ fn start_full_profile_backgrounds(
     }
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
-    let own = Box::new(|| {
-        crate::start::engine()
-            .and_then(|e| {
-                let account = e.shared.account.lock().ok()?;
-                Some(account.known_ids.iter().copied().collect())
-            })
-            .unwrap_or_default()
-    });
+    let own = Box::new(crate::ui::accounts::ids);
     if !crate::hooks::full_profile_card::start(builders, pictures, own, out) {
         return;
     }

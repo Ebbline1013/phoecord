@@ -10,7 +10,7 @@
 //!   is read up to [`SCAN`] bytes for user ids ([`choose`]): another person's id is taken before
 //!   the account's own, and the one met most often wins. Only an id with a picture is taken, and
 //!   another person without one leaves the card as it is (never the account's own picture on
-//!   someone else's card).
+//!   someone else's card). While no account id is known, only the id met most often is taken.
 //! * **Which element:** the card is the container of the card's avatar
 //!   (`profile-card-avatar-face`) that is not one of the tabs' (`profile-tab-body`): the child,
 //!   on the avatar's side, of the deepest container both are in. Where the column is named
@@ -411,7 +411,8 @@ pub fn inside() -> bool {
 /// are those that are snowflakes at `now_ms`; an id of the accounts' `own` is taken only when no
 /// one else's is there. Among the others only one with a picture (`pictured`) is taken, the one
 /// met most often (the first met on a tie); when there are others and none has a picture,
-/// `None`, so the account's own picture never goes on someone else's card.
+/// `None`, so the account's own picture never goes on someone else's card. With no account known
+/// (`own` empty), only the id met most often of all is taken, and only with a picture.
 pub fn choose(
     words: &[(usize, u64)],
     own: &[u64],
@@ -435,6 +436,9 @@ pub fn choose(
         })
         .map(|(id, _)| id)
     };
+    if own.is_empty() {
+        return best(&mut seen.into_iter()).filter(|&id| pictured(id));
+    }
     let others: Vec<(u64, usize)> = seen
         .iter()
         .copied()
@@ -560,15 +564,23 @@ mod tests {
     #[test]
     fn the_id_met_most_often_wins_and_the_first_on_a_tie() {
         let words = at(&[B, A, A]);
-        assert_eq!(choose(&words, &[], NOW, &|_| true), Some(A));
+        assert_eq!(choose(&words, &[ME], NOW, &|_| true), Some(A));
         let tie = at(&[B, A]);
-        assert_eq!(choose(&tie, &[], NOW, &|_| true), Some(B));
-        assert_eq!(choose(&words, &[], NOW, &|id| id == B), Some(B));
+        assert_eq!(choose(&tie, &[ME], NOW, &|_| true), Some(B));
+        assert_eq!(choose(&words, &[ME], NOW, &|id| id == B), Some(B));
+    }
+
+    #[test]
+    fn with_no_account_known_only_the_most_frequent_id_is_taken() {
+        let words = at(&[ME, A, A]);
+        assert_eq!(choose(&words, &[], NOW, &|id| id == ME), None);
+        assert_eq!(choose(&words, &[], NOW, &|_| true), Some(A));
     }
 
     #[test]
     fn pointers_and_small_numbers_are_no_ids() {
         let words = at(&[0, 1, 0x7ff6_1234_5678, u64::MAX]);
+        assert_eq!(choose(&words, &[ME], NOW, &|_| true), None);
         assert_eq!(choose(&words, &[], NOW, &|_| true), None);
     }
 
