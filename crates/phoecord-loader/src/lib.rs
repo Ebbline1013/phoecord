@@ -96,6 +96,7 @@ pub mod version;
 /// The light step for voice (`docs/BYPASS.md`): recipes, the discovery packet, the outcome.
 #[cfg(feature = "dll")]
 pub mod voice_flow;
+pub mod voice_ping;
 
 #[cfg(windows)]
 pub mod pipe;

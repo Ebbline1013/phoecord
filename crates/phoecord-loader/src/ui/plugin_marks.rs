@@ -369,7 +369,7 @@ mod tests {
         spotify_share_commands spotify_tweaks streamer_mode_on_stream text_replace translate \
         typing_indicator typing_tweaks unindent unlocked_avatar_zoom unsuppress_embeds \
         user_messages_pronouns user_voice_show usrbg valid_reply valid_user view_icons \
-        view_raw voice_chat_double_click voice_chat_utilities voice_download voice_messages \
+        view_raw voice_chat_double_click voice_chat_utilities voice_download voice_messages voice_ping \
         volume_booster who_reacted";
 
     #[test]

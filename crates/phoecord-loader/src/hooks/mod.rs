@@ -498,6 +498,7 @@ pub mod voice_dm;
 pub mod voice_feed;
 /// FakeDeafen's marks on your own voice row (P.98).
 pub mod voice_mark;
+pub mod voice_ping;
 /// VoiceTimeMachine's state, hotkey and saving; its red mark is on the account panel.
 pub mod voice_replay;
 /// UserVoiceShow's speaker icon on the member list (task 2.4.27).

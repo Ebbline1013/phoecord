@@ -225,6 +225,7 @@ pub mod voice_chat_double_click;
 pub mod voice_chat_utilities;
 pub mod voice_download;
 pub mod voice_messages;
+pub mod voice_ping;
 pub mod voice_rejoin;
 pub mod voice_time_machine;
 pub mod volume_booster;
@@ -5072,6 +5073,41 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ar/voice_time_machine.ftl"),
     ),
     (
+        "voice_ping",
+        "en",
+        include_str!("../i18n/en/voice_ping.ftl"),
+    ),
+    (
+        "voice_ping",
+        "ru",
+        include_str!("../i18n/ru/voice_ping.ftl"),
+    ),
+    (
+        "voice_ping",
+        "pl",
+        include_str!("../i18n/pl/voice_ping.ftl"),
+    ),
+    (
+        "voice_ping",
+        "es",
+        include_str!("../i18n/es/voice_ping.ftl"),
+    ),
+    (
+        "voice_ping",
+        "tr",
+        include_str!("../i18n/tr/voice_ping.ftl"),
+    ),
+    (
+        "voice_ping",
+        "id",
+        include_str!("../i18n/id/voice_ping.ftl"),
+    ),
+    (
+        "voice_ping",
+        "ar",
+        include_str!("../i18n/ar/voice_ping.ftl"),
+    ),
+    (
         "voice_chat_double_click",
         "en",
         include_str!("../i18n/en/voice_chat_double_click.ftl"),
@@ -6144,6 +6180,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(no_animations::NoAnimations::new()),
         Box::new(better_settings::BetterSettings::new()),
         Box::new(voice_chat_double_click::VoiceChatDoubleClick::new()),
+        Box::new(voice_ping::VoicePing::new()),
         Box::new(instant_screenshare::InstantScreenshare::new()),
         Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
         Box::new(better_youtube_embeds::BetterYouTubeEmbeds::new()),

@@ -740,6 +740,8 @@ pub fn prepare_linux_views(
         toolbox_surface(&mut hooks, scan, structural_settings_page(), base, log);
     }
     call_timer_surface(&mut hooks, scan, base, log);
+    #[cfg(windows)]
+    voice_ping_surface(&mut hooks, scan, base, log);
     #[cfg(target_arch = "x86_64")]
     account_profile_surface(&mut hooks, scan, base, log);
     #[cfg(target_arch = "x86_64")]
@@ -990,6 +992,8 @@ pub fn prepare_macos_views(
     // the page's host, which asks the proxy for the plugins and writes `config.toml` for it.
     account_surface(&mut hooks, scan, structural_settings_page(), base, log);
     call_timer_surface(&mut hooks, scan, base, log);
+    #[cfg(windows)]
+    voice_ping_surface(&mut hooks, scan, base, log);
     radial_status_surface(&mut hooks, Some(&mut *set), scan, base, log);
     quest_card_surface(&mut hooks, scan, base, log);
     media_buttons_surface(&mut hooks, scan, base, log);
@@ -6102,6 +6106,93 @@ pub fn shown_account_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log
     hooks.add(crate::found::View::AccountPanel, hook.clone());
     hooks.add(crate::found::View::App, hook);
     log.log("shown account: the account panel is watched");
+}
+
+/// VoicePing's chip above the voice panel: registered only when `[plugins.voice_ping]` is enabled
+/// at start and the functions it draws with are found.
+#[cfg(windows)]
+pub fn voice_ping_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{element, frames::Frames, voice_ping};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(options) = crate::voice_ping::wanted(&config) else {
+        return;
+    };
+    let found = scan
+        .element_builders()
+        .and_then(|b| Ok((b, scan.element_text()?, scan.element_styling()?)))
+        .and_then(|all| {
+            scan.element_layout()?;
+            Ok(all)
+        });
+    let (builders, text, styling) = match found {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("voice ping: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and
+    // the style's layout was located in it.
+    let builders = unsafe {
+        element::Builders::at(
+            base + builders.rva as usize,
+            base + builders.target.push_child_rva as usize,
+            base + builders.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let frames = match scan.frame_requests() {
+        // SAFETY: each address is the unique match of that function's locator in this image.
+        Ok(found) => Some(unsafe {
+            Frames::at(
+                base + found.rva as usize,
+                base + found.target.notify_rva as usize,
+                found.target.callbacks,
+            )
+        }),
+        Err(e) => {
+            log.log(&format!("voice ping: no motion ({e})"));
+            None
+        }
+    };
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let enabled = Box::new(|| {
+        crate::start::engine()
+            .map(|e| e.cfg().is_enabled(crate::voice_ping::ID))
+            .unwrap_or(true)
+    });
+    let language = crate::ui::settings::language(&config);
+    let warn = Box::new(move || {
+        let tr = phoecord_i18n::Localizer::new(&language);
+        crate::hooks::overlay::shared()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .toast(&tr.t("voice-ping-title"), &tr.t("voice-ping-bad"));
+    });
+    // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
+    let hook = unsafe {
+        voice_ping::VoicePingHook::new(
+            crate::hooks::ProcessMemory,
+            builders,
+            frames,
+            options,
+            enabled,
+            warn,
+            out,
+        )
+    };
+    hooks.add(crate::found::View::AccountPanel, hook);
 }
 
 /// The call timer on the account panel (2.3.16): registered only when `[plugins.call_timer]` is

@@ -37,6 +37,12 @@ export const VOICE: Record<string, Help> = {
     ru: "Пока вы в звонке, PhoeCord держит в памяти последние секунды того, что вы слышите, от 30 до 600. Кнопка в панели аккаунта, горячая клавиша или `/phoecord voicereplay` сохраняет их файлом .ogg в «Загрузки» или в заданную папку. Все голоса идут одной дорожкой вместе со звуками Discord, ваш микрофон не записывается. До сохранения на диск ничего не пишется. Пока звук хранится, кнопка красная или видна красная точка, и настройкой это не скрыть.",
     tr: "Aramadayken PhoeCord duyduğun sesin son 30 ile 600 saniyesini bellekte tutar. Hesap panelindeki düğme, bir kısayol veya `/phoecord voicereplay` bunları .ogg dosyası olarak İndirilenler'e ya da ayarladığın klasöre kaydeder. Herkes Discord'un sesleriyle birlikte tek kanaldadır; mikrofonun kaydedilmez. Kaydetmeden önce diske bir şey yazılmaz. Ses tutulurken düğme kırmızıdır veya kırmızı bir nokta görünür, bunu gizleyen bir ayar yoktur.",
   },
+  VoicePing: {
+    group: "voice", on: "YNN",
+    en: "In a call, a line above the voice panel shows your ping to the voice server with a small graph of the last measurements. It changes colour when the ping is high or the server stops answering, and a notice can tell you. Other people's pings are not shown: your Discord only measures its own connection. Windows only.",
+    ru: "Во время звонка строка над голосовой панелью показывает ваш пинг до голосового сервера и маленький график последних замеров. Цвет меняется, когда пинг высокий или сервер не отвечает, и об этом может сообщить заметка. Чужой пинг не показывается: ваш Discord измеряет только своё соединение. Только Windows.",
+    tr: "Aramada ses panelinin üstündeki satır, ses sunucusuna olan pingini ve son ölçümlerin küçük bir grafiğini gösterir. Ping yükselince veya sunucu yanıt vermeyince rengi değişir ve bir bildirim bunu söyleyebilir. Başkalarının pingi gösterilmez: Discord'un yalnızca kendi bağlantısını ölçer. Yalnızca Windows.",
+  },
   VoiceChatDoubleClick: {
     group: "voice",
     en: "A single click on a voice channel does nothing, a double click joins. In a call, Discord no longer asks whether to switch channels: the double click is the answer. The Join button of an activity card still works on one press. The time between the two clicks can be changed, and a note can tell you when a single click was ignored.",

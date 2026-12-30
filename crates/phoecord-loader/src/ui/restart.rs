@@ -97,6 +97,7 @@ pub const AT_START: &[&str] = &[
     crate::chat_bar::ID,
     // Surfaces drawn into the client's views, registered at start.
     super::call_timer::ID,
+    crate::voice_ping::ID,
     super::spotify_player::ID,
     super::voice::ID,
     super::avatar_zoom::ID,

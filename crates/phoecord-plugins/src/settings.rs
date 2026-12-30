@@ -125,6 +125,7 @@ pub const KNOWN: &[&str] = &[
     "no_animations",
     "better_settings",
     "voice_chat_double_click",
+    "voice_ping",
     "instant_screenshare",
     "fix_spotify_embeds",
     "better_youtube_embeds",
@@ -2589,6 +2590,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 ),
             ]
         }
+        "voice_ping" => vec![
+            SettingSpec::new(
+                "warnMs",
+                SettingKind::Number,
+                Val::Int(150),
+                "setting-voice-ping-warn-ms",
+            ),
+            SettingSpec::new(
+                "showGraph",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-voice-ping-show-graph",
+            ),
+            SettingSpec::new(
+                "notify",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-voice-ping-notify",
+            ),
+        ],
         "voice_chat_double_click" => vec![
             SettingSpec::new(
                 "windowMs",

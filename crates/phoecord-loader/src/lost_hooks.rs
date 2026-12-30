@@ -162,6 +162,7 @@ const SURFACES: &[(&str, &[&str])] = &[
     ("avatar clicks", &["view_icons"]),
     ("banner clicks", &["view_icons"]),
     ("call timer", &["call_timer"]),
+    ("voice ping", &["voice_ping"]),
     ("character counter", &["character_counter"]),
     (
         "chat and menu hooks",
