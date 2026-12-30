@@ -13,6 +13,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS: ShowAllMessageButtons can be tried with `PHOECORD_MAC_TRY=message_buttons`: a message's hover bar shows the buttons you get with Shift held (#1657). Without the variable they need Shift, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: CharacterCounter can be tried with `PHOECORD_MAC_TRY=character_counter`: the `152/2000` count in the message box's button row, with the limit Discord itself uses (#1657). Without the variable nothing is counted, as before. CtrlEnterSend's place of the message box is now right on Stable 2.0.102170 too. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 
+### Fixed
+
+- Canary 2.0.102280: PlatformIndicators' phone in every status is found again in the member list's avatars, and PhoeCord's entries in the server menu work with its longer menu records (Windows and Linux). Found in the files, not tried live.
+
 ## [1.6.23] - 2026-12-30
 
 ### Added
