@@ -2843,6 +2843,7 @@ fn located_img_picture(base: usize) -> Result<crate::hooks::image::ImgPicture, S
             )),
             size: found.size,
             style_box: found.style_box,
+            location: found.location.map(|location| base + location),
         }
     })
 }

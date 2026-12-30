@@ -67,6 +67,9 @@ pub struct ImgPicture {
     pub size: usize,
     /// Where `Img` keeps its boxed `StyleRefinement`.
     pub style_box: usize,
+    /// A `Location` in this process, passed in place of the app where `img` is
+    /// `#[track_caller]` and takes one there (Canary 2.0.102293).
+    pub location: Option<usize>,
 }
 
 /// Room for an `Img`.
@@ -178,7 +181,7 @@ impl ImgPicture {
         // SAFETY: the caller's contract; the `Img` is moved once, and its boxed style (made by
         // `img`) is written before it becomes an element.
         unsafe {
-            (self.new)(at, url.as_ptr() as usize, url.len(), cx);
+            (self.new)(at, url.as_ptr() as usize, url.len(), self.location.unwrap_or(cx));
             let boxed = *((at + self.style_box) as *const usize);
             if boxed < 0x10000 {
                 return None;
@@ -655,6 +658,7 @@ mod tests {
         into_any: img_any,
         size: 0x568,
         style_box: 0x448,
+        location: None,
     };
 
     #[test]
