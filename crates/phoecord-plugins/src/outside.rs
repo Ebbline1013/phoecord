@@ -46,6 +46,31 @@ pub type Picker = fn(&str, u64, Picked) -> bool;
 /// window was opened.
 pub type Player = fn(&Video) -> bool;
 
+/// A file the user picked without reading it (FileUpload): its name without the folder, its path
+/// and its size in bytes; `None` when the dialog was closed without one or the file is gone.
+pub type PickedPath = Option<(String, String, u64)>;
+/// Where a [`PathPicker`] hands the file, on a thread of its own.
+pub type PathPicked = Box<dyn FnOnce(PickedPath) + Send>;
+/// Shows a dialog titled with the first argument to pick one file, without waiting for it;
+/// `false` when no dialog can be shown here.
+pub type PathPicker = fn(&str, PathPicked) -> bool;
+
+/// One file sent to a file host (FileUpload): `multipart/form-data` to `url` with `fields` as
+/// text parts and the file at `path` as the part `field`, under `name`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Upload {
+    pub url: String,
+    pub fields: Vec<(String, String)>,
+    pub field: String,
+    pub path: String,
+    pub name: String,
+}
+
+/// What a file host answered: its status and its text, or why nothing was sent.
+pub type Uploaded = Box<dyn FnOnce(Result<(u16, String), String>) + Send>;
+/// Starts sending an [`Upload`] on a thread of its own; `false` when it was refused at once.
+pub type Uploader = fn(Upload, Uploaded) -> bool;
+
 /// A file ExportMessages writes, page by page, the newest page first. Dropped, what was not saved
 /// is gone.
 pub trait ExportFile: Send {
@@ -132,6 +157,8 @@ static EXPORTER: OnceLock<Exporter> = OnceLock::new();
 static FILE_SAVER: OnceLock<FileSaver> = OnceLock::new();
 static REVEALER: OnceLock<Revealer> = OnceLock::new();
 static PICKER: OnceLock<Picker> = OnceLock::new();
+static PATH_PICKER: OnceLock<PathPicker> = OnceLock::new();
+static UPLOADER: OnceLock<Uploader> = OnceLock::new();
 static TOASTER: OnceLock<Toaster> = OnceLock::new();
 
 /// How links are opened. The first one set stays.
@@ -157,6 +184,28 @@ pub fn set_downloader(download: Downloader) {
 /// How files are picked. The first one set stays.
 pub fn set_picker(pick: Picker) {
     let _ = PICKER.set(pick);
+}
+
+/// How one file is picked without being read. The first one set stays.
+pub fn set_path_picker(pick: PathPicker) {
+    let _ = PATH_PICKER.set(pick);
+}
+
+/// How files go to a file host. The first one set stays.
+pub fn set_uploader(send: Uploader) {
+    let _ = UPLOADER.set(send);
+}
+
+/// Asks the user for one file in a dialog titled `title`; `done` gets it later, on another thread.
+/// `false` when there is no picker or no dialog could be shown: then `done` is never called.
+pub fn pick_path(title: &str, done: PathPicked) -> bool {
+    PATH_PICKER.get().is_some_and(|pick| pick(title, done))
+}
+
+/// Starts sending `upload`; `done` gets the answer later, on another thread. `false` when there is
+/// no uploader or it refused: then `done` is never called.
+pub fn upload(upload: Upload, done: Uploaded) -> bool {
+    UPLOADER.get().is_some_and(|send| send(upload, done))
 }
 
 /// How toasts are shown. The first one set stays.

@@ -133,6 +133,10 @@ pub mod net;
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod download;
 
+/// FileUpload's dialog for one file and its upload to a file host, streamed from disk.
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod file_host;
+
 /// The files ExportMessages writes, page by page.
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod export_file;

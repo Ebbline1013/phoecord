@@ -33,6 +33,10 @@ pub fn register_outside() {
     // P.26: AddAttachments asks for files in the system's open dialog.
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     phoecord_plugins::outside::set_picker(pick_files);
+    // FileUpload asks for one file, then streams it to the file host the user chose.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    phoecord_plugins::outside::set_path_picker(crate::file_host::pick);
+    phoecord_plugins::outside::set_uploader(crate::file_host::start);
 }
 
 /// Shows the open dialog on a thread of its own (it waits for the user) and hands `done` the
