@@ -330,6 +330,10 @@ const WINDOWS_ONLY: &[&str] = &[
     "dm_list_row",
     "dm_list_scroll_to",
     "window_view_stack",
+    // Mouse button keybinds with the window in front (`hooks::ptt_mouse`): only Windows builds
+    // check the window in front.
+    "keybind key",
+    "global_key",
 ];
 const MACOS_ONLY: &[&str] = &[
     "access_gate",
