@@ -46,6 +46,10 @@ runs:
           macOS) py=python3; files="phoecord phoecord-installer libphoecord_loader.dylib" ;;
           *) py=python3; files="phoecord phoecord-installer libphoecord_loader.so" ;;
         esac
+        # On ARM64 Linux the loader is built without its hooks, and so without the engine.
+        if [ "$RUNNER_OS" = Linux ] && [ "$(uname -m)" = aarch64 ]; then
+          files="phoecord phoecord-installer"
+        fi
         "$py" -I scripts/package/check-js-engine.py target/js-engine/phoecord_js_engine.wasm \
           $(printf 'target/release/%s ' $files)
         export PHOECORD_DATA="$PWD/check/js" PHOECORD_CONFIG="$PWD/check/js/config.toml"

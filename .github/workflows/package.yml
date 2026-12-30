@@ -223,7 +223,17 @@ jobs:
           name: built-js-engine
           path: target/js-engine
       - name: Build
-        run: cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader
+        run: |
+          if [ "${{ matrix.name }}" = linux-aarch64 ]; then
+            # The loader's hooks read x86-64 code only, and Discord ships no Phoenix for Linux on
+            # ARM64 yet: the loader is built without them, an empty library `phoecord launch` can
+            # still preload.
+            cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli
+            cargo build --release --locked -p phoecord-loader --no-default-features
+          else
+            cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader
+          fi
+        shell: bash
         env:
           PHOECORD_JS_ENGINE: ${{ github.workspace }}/target/js-engine/phoecord_js_engine.wasm
       - uses: actions/download-artifact@v8
