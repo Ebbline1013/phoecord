@@ -232,6 +232,8 @@ fn run() {
     #[cfg(target_arch = "x86_64")]
     start_oneko(&log);
     #[cfg(target_arch = "x86_64")]
+    crate::hooks::browser::install_if_on(&log);
+    #[cfg(target_arch = "x86_64")]
     configure_full_ready(&log);
     #[cfg(target_arch = "x86_64")]
     configure_access_gate(&log);

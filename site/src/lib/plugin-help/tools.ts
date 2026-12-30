@@ -1,6 +1,12 @@
 import type { Help } from "./types.ts";
 
 export const TOOLS: Record<string, Help> = {
+  OpenLinksWith: {
+    group: "tools", on: "YNN",
+    en: "Web links open in the browser you choose, not the system's default: the links you click in Discord and the ones PhoeCord's menus open. Pick an installed browser or write your own command in the settings. If the chosen browser is not installed, the link opens as usual. Restart Discord after turning it on.",
+    ru: "Веб-ссылки открываются в выбранном вами браузере, а не в системном по умолчанию: и те, по которым вы нажимаете в Discord, и те, что открывают меню PhoeCord. Выберите установленный браузер или напишите свою команду в настройках. Если выбранного браузера нет, ссылка откроется как обычно. После включения перезапустите Discord.",
+    tr: "Web bağlantıları sistemin varsayılanı yerine seçtiğin tarayıcıda açılır: Discord'da tıkladıkların da PhoeCord menülerinin açtıkları da. Ayarlardan kurulu bir tarayıcı seç veya kendi komutunu yaz. Seçilen tarayıcı kurulu değilse bağlantı her zamanki gibi açılır. Açtıktan sonra Discord'u yeniden başlat.",
+  },
   SpotifyControls: {
     group: "activity",
     en: "While you play something on Spotify, a small player stands above the voice panel: cover, title, artists, five buttons and a bar you can click to jump. Your Spotify account has to be linked in Discord. The setting picks Vencord's look or PhoeCord's smaller card. A click on a button is sent to Spotify.",

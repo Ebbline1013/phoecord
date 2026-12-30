@@ -228,6 +228,16 @@ fn has_spotify() -> bool {
 fn shell_open(url: &str) -> bool {
     #[cfg(windows)]
     {
+        // OpenLinksWith: PhoeCord's own links go where the client's do.
+        #[cfg(any(feature = "dll", feature = "player"))]
+        if let Some((program, args)) = crate::browser::target(url)
+            && std::process::Command::new(program)
+                .args(args)
+                .spawn()
+                .is_ok()
+        {
+            return true;
+        }
         use windows_sys::Win32::UI::Shell::ShellExecuteW;
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();

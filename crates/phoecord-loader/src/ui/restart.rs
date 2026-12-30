@@ -82,6 +82,8 @@ pub const AT_START: &[&str] = &[
     // RichPresenceBridge takes the apps' endpoint before the client does (`rpc_endpoint`).
     phoecord_plugins::rich_presence_bridge::PLUGIN_ID,
     crate::oneko_window::ID,
+    // The hook on the calls that open links (`hooks::browser`).
+    "open_links_with",
     calls::ID,
     voice_join::ID,
     attachment_size::ID,

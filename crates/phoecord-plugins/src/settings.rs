@@ -28,6 +28,7 @@ pub const KNOWN: &[&str] = &[
     "sort_friend_requests",
     "permission_free_will",
     "replace_google_search",
+    "open_links_with",
     "permissions_viewer",
     "anonymise_file_names",
     "anti_rickroll",
@@ -1872,6 +1873,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(false),
             "setting-show-full-url",
         )],
+        "open_links_with" => vec![
+            SettingSpec::choice(
+                crate::open_links_with::SETTING_BROWSER,
+                crate::open_links_with::browser_options(),
+                Val::Str(crate::open_links_with::DEFAULT.into()),
+                "setting-open-links-browser",
+            ),
+            SettingSpec::new(
+                crate::open_links_with::SETTING_COMMAND,
+                SettingKind::Text,
+                Val::Str(String::new()),
+                "setting-open-links-command",
+            ),
+        ],
         "replace_google_search" => vec![
             SettingSpec::new(
                 "customEngineName",

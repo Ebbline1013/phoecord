@@ -163,6 +163,10 @@ pub mod video_window;
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod webview;
 
+/// OpenLinksWith: which browser opens a link.
+#[cfg(all(windows, any(feature = "dll", feature = "player")))]
+pub mod browser;
+
 /// Links, apps, the clipboard and the rest of what a menu entry does outside the client.
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod shell;

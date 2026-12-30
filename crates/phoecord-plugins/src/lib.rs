@@ -141,6 +141,7 @@ pub mod notification_volume;
 pub mod one_picker;
 pub mod one_ping_per_dm;
 pub mod oneko;
+pub mod open_links_with;
 pub mod outside;
 pub mod override_forum_defaults;
 pub mod pause_invites_forever;
@@ -1721,6 +1722,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "grammar_check",
         "ar",
         include_str!("../i18n/ar/grammar_check.ftl"),
+    ),
+    (
+        "open_links_with",
+        "en",
+        include_str!("../i18n/en/open_links_with.ftl"),
+    ),
+    (
+        "open_links_with",
+        "ru",
+        include_str!("../i18n/ru/open_links_with.ftl"),
+    ),
+    (
+        "open_links_with",
+        "pl",
+        include_str!("../i18n/pl/open_links_with.ftl"),
+    ),
+    (
+        "open_links_with",
+        "es",
+        include_str!("../i18n/es/open_links_with.ftl"),
+    ),
+    (
+        "open_links_with",
+        "tr",
+        include_str!("../i18n/tr/open_links_with.ftl"),
+    ),
+    (
+        "open_links_with",
+        "id",
+        include_str!("../i18n/id/open_links_with.ftl"),
     ),
     (
         "hide_messages",
@@ -6022,6 +6053,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(dont_round_my_timestamps::DontRoundMyTimestamps::new()),
         Box::new(better_activities::BetterActivities::new()),
         Box::new(oneko::Oneko::new()),
+        Box::new(open_links_with::OpenLinksWith::new()),
         Box::new(always_expand_roles::AlwaysExpandRoles::new()),
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(better_role_dot::BetterRoleDot::new()),

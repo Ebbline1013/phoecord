@@ -172,6 +172,7 @@ plugin-desc-picture_in_picture = Odtwarzaj wideo z wiadomości w małym oknie na
 plugin-desc-image_filename = Pokazuje nazwy plików obrazów w wiadomości
 plugin-desc-hide_media = Ukryj załączniki i osadzenia wiadomości z jej menu
 plugin-desc-mute_mass_mentions = Wycisza @everyone, @here i wzmianki ról na wszystkich serwerach naraz, poza wybranymi
+plugin-desc-open_links_with = Otwieraj linki w wybranej przeglądarce zamiast domyślnej (Windows)
 plugin-desc-hide_messages = Ukrywa pojedyncze wiadomości tylko dla ciebie z ich menu, przywrócisz je w ustawieniach
 plugin-desc-grammar_check = Sprawdza pisownię i gramatykę przez LanguageTool z pola wiadomości lub menu wiadomości; tekst jest wysyłany tylko po kliknięciu
 plugin-desc-hide_channels = Ukrywa pojedyncze kanały z twojej listy przez ich menu, przywrócisz je w ustawieniach
