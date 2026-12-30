@@ -504,7 +504,7 @@ mod run {
             "PhoeCord",
             &format!(
                 "The stream's sound could not be limited to {app}. Viewers may hear other sounds: \
-                 turn the stream's sound off if that matters."
+                 stream without sound if that matters."
             ),
         );
     }
