@@ -123,6 +123,11 @@ impl State {
         }
     }
 
+    /// Where the originals and the chosen font are.
+    pub fn data(&self) -> &Path {
+        &self.installer.data
+    }
+
     pub fn keystore(&self) -> &Path {
         &self.installer.keystore
     }
