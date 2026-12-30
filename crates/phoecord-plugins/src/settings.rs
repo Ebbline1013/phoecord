@@ -568,13 +568,21 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-show-button",
             ),
         ],
-        // The loader's: the account panel button.
-        "game_activity_toggle" => vec![SettingSpec::new(
-            "showButton",
-            SettingKind::Bool,
-            Val::Bool(true),
-            "setting-show-button",
-        )],
+        "game_activity_toggle" => vec![
+            SettingSpec::new(
+                "hideGame",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-hide-game",
+            ),
+            // The loader's: the account panel button.
+            SettingSpec::new(
+                "showButton",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-show-button",
+            ),
+        ],
         "fake_nitro" => vec![
             SettingSpec::new(
                 "transformEmojis",
