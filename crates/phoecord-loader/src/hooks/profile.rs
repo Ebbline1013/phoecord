@@ -294,7 +294,7 @@ fn body_place() -> Backdrop {
 ///
 /// # Safety
 /// Called only from the call [`install_card`] redirected, with that call's arguments.
-#[cfg(native_hooks)]
+#[cfg(all(native_hooks, windows, target_arch = "x86_64"))]
 unsafe extern "C-unwind" fn card_root(out: usize, div: usize) {
     let Some(card) = CARD.get() else {
         // Not reached: `CARD` is set before the call is redirected.
