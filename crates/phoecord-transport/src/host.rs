@@ -372,7 +372,7 @@ pub fn desktop_notify_clickable(title: &str, body: &str, on_click: OnClick) {
     }
 }
 
-type Notifier = Box<dyn Fn(&str, &str) + Send + Sync>;
+pub type Notifier = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 /// What a click on a notification does, run once at most, on a thread of the notification's.
 pub type OnClick = Box<dyn FnOnce() + Send>;
@@ -618,6 +618,11 @@ impl Shared {
         notifier: Notifier,
     ) -> Shared {
         Shared::with_parts(plugins_dir, notifier, net)
+    }
+
+    /// Replace what shows `Host::notify`'s notifications (a test keeps them instead).
+    pub fn set_notifier(&mut self, notifier: Notifier) {
+        self.notifier = notifier;
     }
 
     /// State for an observer that only lets plugins learn UI state from what the client decodes
