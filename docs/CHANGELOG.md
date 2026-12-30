@@ -45,6 +45,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- MessageLogger: where its lines are written into a message's text (Android, and on a computer where the rows cannot draw them), saving an edit of your own message after the language changed no longer sends those lines to Discord with it.
 - macOS: Screen Recording and Input Monitoring no longer go away after every Discord update. PhoeCord's copy of Discord Phoenix is now signed with a key made on your Mac and has a bundle id of its own, so macOS knows it as the same app after a rebuild; before, every rebuild was a new app and the switch in System Settings stayed on for the old one. The key sits in a keychain of PhoeCord's own beside the copy, only `codesign` may use it, and nothing goes into the login keychain. The first start after the update asks for the permissions once more, and Discord may ask you to sign in again. The FAQ says how to reset the permission until then. Type-checked for macOS on Windows only, not run on a Mac yet.
 - Android: holding a message that is only pictures or files, under an earlier one of the same author, gives the plugins' entries in its menu again (MessageLogger, Translate, ViewRaw). Such a row names no message, so it had none; now it is counted from the nearest message above that has text. A message that came a moment ago counts too: PhoeCord knows it from the gateway, not from Discord's own store. Tested on a desktop, not on a phone yet.
 - A plugin's settings dialog fits a short window (about 550 pixels high): its body scrolls and its buttons stay in sight on macOS and Linux too, and on Windows while Discord is behind another window.
@@ -52,7 +53,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - VoiceChatDoubleClick works on Linux too.
-- Android: PhoeCord's page in Discord's settings is no longer English only. It follows the phone's language (English, Russian, Polish, Spanish, Turkish, Indonesian), or `language` in `config.toml`: the list, what each plugin does, the settings and their options, and the restart note.
+- Android: PhoeCord's page in Discord's settings is no longer English only. It follows the phone's language (English, Russian, Polish, Spanish, Turkish, Indonesian), or `language` in `config.toml`: the list, what each plugin does, the settings and their options, and the restart note. The plugins' message menu entries, notifications and `/phoecord` answers take the same language, and so do the lines MessageLogger writes under a message ("Deleted", "edited").
 - PhoeCord's banners and profile backgrounds show and go within a few minutes: it reads their list every 5 minutes, not once an hour, and the bot publishes it 10 seconds after a change.
 - USRBG: a Nitro banner of the person's own now comes before PhoeCord's banner too, with `nitroFirst` (on by default), as it did before a USRBG one: a banner set in Discord shows.
 
