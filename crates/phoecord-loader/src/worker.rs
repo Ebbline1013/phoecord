@@ -5033,7 +5033,7 @@ pub fn character_counter_surface(
         }),
         enabled: Box::new(|| {
             crate::start::engine()
-                .map(|e| e.cfg().is_enabled(ID))
+                .map(|e| DRAFT_PLUGINS.iter().any(|(id, _)| e.cfg().is_enabled(id)))
                 .unwrap_or(true)
         }),
     };
@@ -5165,22 +5165,32 @@ fn mac_character_counter_surface(
     ));
 }
 
-/// PreviewMessage's draft (P.41): registered only when `[plugins.preview_message]` is on at start
-/// and `PHOECORD_DRAFT_READER` is not `off`. Memory reads only (`hooks::draft`). Without it the
-/// plugin's button opens its window, as before.
+/// The plugins whose chat bar button takes the message box's text: PreviewMessage (P.41) and
+/// GrammarCheck.
+const DRAFT_PLUGINS: [(&str, &str); 2] = [
+    (
+        phoecord_plugins::preview_message::PLUGIN_ID,
+        phoecord_plugins::preview_message::BUTTON,
+    ),
+    (
+        phoecord_plugins::grammar_check::PLUGIN_ID,
+        phoecord_plugins::grammar_check::BUTTON,
+    ),
+];
+
+/// The draft for [`DRAFT_PLUGINS`]: registered only when one of them is on at start and
+/// `PHOECORD_DRAFT_READER` is not `off`. Memory reads only (`hooks::draft`). Without it their
+/// buttons open their windows, as before.
 pub fn draft_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger) {
     use crate::hooks::{draft, input_handler::DraftReader};
     use phoecord_transport::config::{Config, Paths};
-    const ID: &str = phoecord_plugins::preview_message::PLUGIN_ID;
-    if !Config::load(&Paths::resolve().config)
-        .unwrap_or_default()
-        .is_enabled(ID)
-    {
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !DRAFT_PLUGINS.iter().any(|(id, _)| config.is_enabled(id)) {
         return;
     }
     let Some(reader) = DraftReader::from_env() else {
         return log.log(
-            "preview message: the draft is not read here (no image to read it with, or PHOECORD_DRAFT_READER=off); the button opens its window",
+            "message draft: not read here (no image to read it with, or PHOECORD_DRAFT_READER=off); the buttons that use it open their windows",
         );
     };
     let enabled = std::sync::Arc::new(|| {
@@ -5192,7 +5202,7 @@ pub fn draft_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logge
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     let hook = draft::watch(crate::hooks::ProcessMemory, reader, enabled, out);
     hooks.add(crate::found::View::Composer, hook);
-    log.log("preview message: on, the draft is read from memory only");
+    log.log("message draft: on, read from memory only");
 }
 
 /// PreviewMessage's Ctrl+Shift+Enter in a message box: as a click on its button with something in
@@ -5203,20 +5213,23 @@ pub fn preview_by_key() -> bool {
     preview_draft(preview::PLUGIN_ID, preview::BUTTON)
 }
 
-/// A click on PreviewMessage's button with something in the message box: the plugin is handed the
-/// draft, wherever it runs, instead of being asked to open its window. `false`: no draft, or it
-/// could not be handed over, so the click goes on as any other.
+/// A click on the button of one of [`DRAFT_PLUGINS`] with something in the message box: the plugin
+/// is handed the draft, wherever it runs, instead of being asked to open its window. `false`: no
+/// draft, or it could not be handed over, so the click goes on as any other.
 fn preview_draft(plugin: &str, entry: &str) -> bool {
-    use phoecord_plugins::preview_message as preview;
-    if (plugin, entry) != (preview::PLUGIN_ID, preview::BUTTON) {
+    use phoecord_plugins::{grammar_check, preview_message};
+    let Some(&(plugin, _)) = DRAFT_PLUGINS
+        .iter()
+        .find(|(p, e)| (*p, *e) == (plugin, entry))
+    else {
         return false;
-    }
+    };
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     let began = std::time::Instant::now();
     let Some(text) = crate::hooks::draft::now(&crate::hooks::ProcessMemory, &out) else {
         Logger::from_env().log(&format!(
-            "preview message: no draft ({}, looked for {} ms), its window opens",
+            "{plugin}: no draft ({}, looked for {} ms), its window opens",
             crate::hooks::draft::describe(),
             began.elapsed().as_millis()
         ));
@@ -5224,21 +5237,30 @@ fn preview_draft(plugin: &str, entry: &str) -> bool {
     };
     let channel = crate::hooks::typing::shown_channel();
     let field = channel.map_or_else(String::new, |c| c.to_string());
-    let event = phoecord_core::UiEvent::ModalField {
-        modal: preview::DRAFT,
-        field: &field,
-        value: &text,
+    let hand = move |modal| {
+        let event = phoecord_core::UiEvent::ModalField {
+            modal,
+            field: &field,
+            value: &text,
+        };
+        let handed = tell_plugin(plugin, event);
+        // Its size only: the text is the user's.
+        match &handed {
+            Ok(()) => Logger::from_env().log(&format!(
+                "{plugin}: draft handed over, {} bytes",
+                text.len()
+            )),
+            Err(e) => Logger::from_env().log(&format!("{plugin}: draft not handed over ({e})")),
+        }
+        handed.is_ok()
     };
-    let handed = tell_plugin(plugin, event);
-    // Its size only: the text is the user's.
-    match &handed {
-        Ok(()) => Logger::from_env().log(&format!(
-            "preview message: draft handed over, {} bytes",
-            text.len()
-        )),
-        Err(e) => Logger::from_env().log(&format!("preview message: draft not handed over ({e})")),
+    if plugin == grammar_check::PLUGIN_ID {
+        // It asks the network: not on the client's UI thread, where an in-process launch would
+        // run it.
+        std::thread::spawn(move || hand(grammar_check::DRAFT));
+        return true;
     }
-    handed.is_ok()
+    hand(preview_message::DRAFT)
 }
 
 /// A window's `event` for `plugin`, in this process or in the proxy.

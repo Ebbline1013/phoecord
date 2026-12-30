@@ -167,6 +167,7 @@ pub const AT_START: &[&str] = &[
     "character_counter",
     // Its draft is read the same way (`hooks::draft`); its window needs no restart.
     "preview_message",
+    "grammar_check",
     // Frame scripts, read when the loader starts (`hooks::frame_scripts`).
     "fix_spotify_embeds",
     // Scripts of embedded pages, added when the loader starts (`hooks::frame_scripts`).
