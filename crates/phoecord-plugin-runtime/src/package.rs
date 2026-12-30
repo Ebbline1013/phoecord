@@ -1223,6 +1223,34 @@ mod tests {
     }
 
     #[test]
+    fn commands_are_read_and_checked() {
+        let toml = |commands: &str| {
+            format!("id = \"p\"\nname = \"P\"\nversion = \"1.0.0\"\napi = 1\n{commands}")
+        };
+        let good = toml(
+            "[[command]]\nname = \"hello\"\ndescription = \"d\"\n\
+             options = [{ name = \"who\", description = \"w\", required = true }, \
+             { name = \"how\", description = \"h\" }]",
+        );
+        let commands = PackageManifest::parse(&good).unwrap().manifest.commands;
+        assert_eq!(commands[0].name, "hello");
+        assert!(commands[0].options[0].required);
+        assert!(!commands[0].options[1].required);
+        let command = |name: &str| format!("[[command]]\nname = \"{name}\"\ndescription = \"d\"\n");
+        for bad in [
+            command("Hello"),
+            command("two words"),
+            command(&"a".repeat(33)),
+            command("a") + &command("a"),
+            command("a")
+                + "options = [{ name = \"x\", description = \"d\" }, \
+                   { name = \"y\", description = \"d\", required = true }]",
+        ] {
+            assert!(PackageManifest::parse(&toml(&bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn fetch_entries_are_hosts_or_one_label_patterns() {
         assert_eq!(
             valid_fetch_host(" API.example.com ").unwrap(),
