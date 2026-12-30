@@ -460,6 +460,8 @@ pub enum Press {
     /// Read the lists again.
     CatalogRefresh,
     CatalogUpdateAll,
+    /// The switch of automatic plugin updates.
+    CatalogAuto,
     /// Install or update the entry `id` of the list `source` (`None`: the official one).
     CatalogInstall {
         id: String,
@@ -596,6 +598,7 @@ pub enum Effect {
     /// Read the lists again.
     CatalogLoad,
     CatalogUpdateAll,
+    CatalogAuto,
     CatalogInstall {
         id: String,
         source: Option<String>,
@@ -1025,6 +1028,7 @@ impl State {
             Press::OpenCatalog => Effect::OpenCatalog,
             Press::CatalogRefresh => Effect::CatalogLoad,
             Press::CatalogUpdateAll => Effect::CatalogUpdateAll,
+            Press::CatalogAuto => Effect::CatalogAuto,
             Press::CatalogInstall { id, source } => Effect::CatalogInstall {
                 id: id.clone(),
                 source: source.clone(),

@@ -39,6 +39,8 @@ pub const KEYS: &[&str] = &[
     "gui-source-failed",
     "gui-source-orphan",
     "gui-source-repo",
+    "phoenix-catalog-auto",
+    "phoenix-catalog-auto-note",
     "cli-cat-state-from",
 ];
 
@@ -100,6 +102,8 @@ pub struct Catalog {
 /// What is installed, and what the loaded lists offer for it.
 #[derive(Default)]
 pub struct Local {
+    /// Plugins update on their own (`[catalog] auto_update`).
+    pub auto_updates: bool,
     pub sources: Vec<CatalogSource>,
     /// Installed package id -> its mark; `None` for one from a file or a link.
     pub marks: HashMap<String, Option<Mark>>,
@@ -130,6 +134,7 @@ pub fn local(sources: Vec<CatalogSource>, installed: &[Installed], load: &Load) 
         })
         .collect();
     Local {
+        auto_updates: true,
         sources,
         marks,
         updates,
@@ -178,6 +183,12 @@ pub fn nodes(state: &Catalog, local: &Local, ui: Ui<'_>) -> Vec<Node> {
         Press::Sources,
     ));
     head.push(Node::Buttons(buttons));
+    head.push(Node::Switch {
+        label: word("phoenix-catalog-auto"),
+        on: local.auto_updates,
+        press: Press::CatalogAuto,
+    });
+    head.push(Node::Muted(word("phoenix-catalog-auto-note")));
     let mut out = vec![card(head)];
     out.push(Node::Heading(word("phoenix-plugins-search")));
     out.push(Node::Field {

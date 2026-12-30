@@ -629,6 +629,7 @@ impl Host {
             // The pages share one client page: the next draw shows the other one.
             Effect::OpenCatalog => SELECTION.select(Some(PhoeCordPage::Catalog)),
             Effect::CatalogLoad => self.load_catalog(),
+            Effect::CatalogAuto => self.toggle_auto_updates(),
             Effect::CatalogUpdateAll => {
                 self.background_job(Some(Job::UpdateAll), |host| host.update_all());
             }
@@ -943,7 +944,26 @@ impl Host {
     /// Reads the packages' folders.
     fn catalog_local(&self) -> catalog::Local {
         let load = lock(&self.state).catalog.load.clone();
-        catalog::local(self.sources(), &self.store().list(), &load)
+        let mut local = catalog::local(self.sources(), &self.store().list(), &load);
+        local.auto_updates = self.config().catalog.auto_updates();
+        local
+    }
+
+    /// The switch of automatic plugin updates.
+    fn toggle_auto_updates(&self) {
+        let on = !self.config().catalog.auto_updates();
+        let write = || sources::set_auto_updates(&self.paths.config, on);
+        let changed = match &self.plugins {
+            Plugins::Engine(engine) => packages::engine_change(engine, &self.store(), write)
+                .unwrap_or_else(|e| Err(SourceError::Config(format!("{e:?}")))),
+            Plugins::Proxy(_) => write(),
+        };
+        if let Err(e) = changed {
+            (self.log)(&format!("settings page: the switch was not kept ({e:?})"));
+        }
+        let mut cache = lock(&self.cache);
+        cache.section = None;
+        cache.config = None;
     }
 
     /// Reads the lists when the Catalog page is come to and they are missing or old.
