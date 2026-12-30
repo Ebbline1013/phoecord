@@ -153,7 +153,7 @@ fn movie(gpu: &Gpu, colours: &[[u8; 3]], cover: bool) -> Painter {
         file: file.path().to_owned(),
         cover,
     };
-    let movie = Movie::load(file.path()).unwrap();
+    let movie = Movie::load(file.path()).unwrap().map(Source::Picture);
     Painter::new(gpu, &scene, movie).unwrap()
 }
 

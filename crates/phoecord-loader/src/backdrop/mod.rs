@@ -22,9 +22,11 @@
 //! Linux and macOS have no such second tree: [`supported`] is `false` and the picture stays with
 //! [`crate::hooks::background`].
 
+pub mod limits;
 pub mod movie;
 pub mod pace;
 pub mod settings;
+pub mod wallpapers;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod clear;
@@ -32,6 +34,8 @@ pub mod clear;
 mod layer;
 #[cfg(windows)]
 mod tree;
+#[cfg(windows)]
+mod video;
 #[cfg(windows)]
 pub use tree::{early_install, uninstall};
 
@@ -54,6 +58,10 @@ pub enum Scene {
     Movie {
         file: PathBuf,
         cover: bool,
+    },
+    /// A video file the user picked; it covers the window.
+    Video {
+        file: PathBuf,
     },
 }
 
@@ -172,10 +180,15 @@ fn wanted(settings: &Settings, background: Option<&Background>) -> Option<Job> {
         Choice::Off => None,
         Choice::Theme => of_theme(),
         Choice::Effect(effect) => Some(Scene::Effect(effect)),
+        Choice::Video => settings.video.clone().map(|file| Scene::Video { file }),
     }?;
+    let fps = match scene {
+        Scene::Video { .. } => limits::fps(settings.fps),
+        _ => settings.fps,
+    };
     Some(Job {
         scene,
-        fps: settings.fps,
+        fps,
         pause_unfocused: settings.pause_unfocused,
     })
 }
@@ -218,15 +231,16 @@ pub fn follow(background: Option<&Background>) -> Look {
 
 fn look(shared: &Shared) -> Look {
     let showing = shared.status == Status::Showing;
-    let effect = matches!(
+    // Over what the theme has not made translucent itself.
+    let thins = matches!(
         shared.job,
         Some(Job {
-            scene: Scene::Effect(_),
+            scene: Scene::Effect(_) | Scene::Video { .. },
             ..
         })
     );
     Look {
-        veil: (showing && effect).then(|| veil(shared.settings.panels)),
+        veil: (showing && thins).then(|| veil(shared.settings.panels)),
         covers: showing,
     }
 }
