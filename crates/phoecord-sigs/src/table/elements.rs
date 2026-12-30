@@ -13,9 +13,10 @@ use std::collections::HashMap;
 use iced_x86::{Decoder, DecoderOptions, Instruction};
 
 use crate::{
-    Found, arm64,
+    Found,
+    arm64::{self, Insn},
     image::Format,
-    index::{Func, Index, Isa, Op, Reg, Step, Value, flow},
+    index::{Func, Index, Isa, Native, Op, Reg, Step, Value, flow},
     locate::{self, fields::TextFields, gpui::Gpui, gpui_layout::GpuiLayout},
     one,
 };
@@ -504,9 +505,6 @@ fn source_from_str(ix: &Index<'_>, func: &Func<'_>) -> bool {
 /// its own (`Rc::make_mut`), then one byte is written there; how the picture fits its box is set by
 /// a twin the header calls on other sources, so the first after `source` is taken.
 fn image_play(ix: &Index<'_>, source: usize) -> Found<usize> {
-    if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
-        return Err("read on x86-64 only".to_owned());
-    }
     let calls = ix
         .literal(locate::animate::HEADER_BANNER)
         .one("the profile header")?
@@ -531,10 +529,16 @@ fn sets_a_byte(ix: &Index<'_>, callee: usize) -> bool {
         let Some(call) = steps.iter().position(|s| matches!(s.op, Op::Call(_))) else {
             return false;
         };
-        // Linux keeps the cleanup after a panic behind the return, Windows elsewhere.
-        let last = steps.iter().rfind(|s| s.op == Op::Ret);
-        last.is_some_and(|last| last.at + usize::from(last.len) - callee <= LARGEST)
-            && func.calls().len() == 1
+        // Linux and macOS keep the cleanup after a panic behind the return, Windows elsewhere.
+        // On macOS it calls more.
+        let arm64 = ix.isa == Isa::Aarch64;
+        let Some(last) = steps.iter().rfind(|s| s.op == Op::Ret) else {
+            return false;
+        };
+        let calls = func.calls_at();
+        let calls = calls.iter().filter(|(at, _)| !arm64 || *at < last.at);
+        last.at + usize::from(last.len) - callee <= LARGEST
+            && calls.count() == 1
             && steps[call..].iter().any(|s| {
                 matches!(s.op, Op::Store { value: Value::Reg(_), base, size: 1, .. } if base == ret)
             })
@@ -553,6 +557,12 @@ fn byte_behind(mut wanted: Reg, steps: &[Step]) -> Option<(Reg, isize)> {
                 size: 1,
             } if reg == wanted => return Some((base, offset)),
             Op::Move { dst, src } if dst == wanted => wanted = src,
+            // arm64 adds the 1 on the way into the argument.
+            Op::Offset {
+                reg,
+                base,
+                offset: 1,
+            } if reg == wanted && matches!(step.native, Native::Arm64(_)) => wanted = base,
             _ => {}
         }
     }
@@ -571,7 +581,8 @@ pub struct MediaPicture {
 }
 
 /// Its render sets how the picture plays ([`image_play`]) only where a byte of the component is 1
-/// (`animated`). `url` is the last field it takes before it looks for `://` in it.
+/// (`animated`). `url` is the last field it takes before it looks for `://` in it. On macOS arm64
+/// the function has no slot in `x8`: it takes the output in `x0`, as on x86-64.
 pub fn media_picture(ix: &Index<'_>) -> Found<MediaPicture> {
     const BEFORE: usize = 10;
     let gpui = locate::gpui::gpui(ix)?;
@@ -600,7 +611,12 @@ pub fn media_picture(ix: &Index<'_>) -> Found<MediaPicture> {
                         size: 1,
                         value: 0 | 1,
                     } => Some((at, (base, offset))),
-                    _ => None,
+                    _ => match s.native {
+                        Native::Arm64(Insn::Cbz { rt, .. } | Insn::Tbz { rt, bit: 0, .. }) => {
+                            Some((at, load(rt, &before[..at])?))
+                        }
+                        _ => None,
+                    },
                 })?;
                 // How it plays is another byte of the same component.
                 load(how, &before[at..])
