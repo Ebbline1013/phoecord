@@ -187,6 +187,8 @@ pub struct App {
     pub plugin_busy: bool,
     /// The community catalog (`tabs/catalog.rs`).
     pub catalog: crate::tabs::catalog::State,
+    /// The "Profiles" group of Settings.
+    pub profiles: crate::tabs::profiles::State,
     /// "Open Discord" was clicked and its first seconds are being watched.
     pub launching: bool,
     /// "Collect logs" is running (`tabs/logs.rs`).
@@ -293,6 +295,7 @@ impl App {
             search: String::new(),
             plugin_busy: false,
             catalog: Default::default(),
+            profiles: Default::default(),
             launching: false,
             collecting_logs: false,
             leaving: HashSet::new(),
@@ -576,6 +579,7 @@ impl App {
             Msg::Android(e) => self.android_event(ctx, e),
             Msg::FlowDriver(e) => self.flow_driver(ctx, e),
             Msg::LogsCollected(r) => self.logs_collected(ctx, r),
+            Msg::Profile(done) => self.profile_done(ctx, done),
             Msg::UpdateChecked(st) => {
                 // No toast: the answer is on the button's line in Settings.
                 match &st {

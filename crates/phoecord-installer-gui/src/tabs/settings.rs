@@ -139,6 +139,8 @@ impl App {
             }
         });
 
+        self.profiles_setting(ui);
+
         // PDSTheme's UI sounds in the themes tab (3.1.2).
         let t = self.tr.t("gui-settings-sounds");
         let h = self.tr.t("gui-settings-sounds-hint");
