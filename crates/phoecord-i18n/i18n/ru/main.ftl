@@ -266,6 +266,7 @@ plugin-desc-better_folders = Открытая папка серверов пок
 plugin-desc-font_loader = Поиск в Google Fonts или точное название семейства для шрифта интерфейса и блоков кода (Phoenix)
 plugin-desc-sticker_server_icons = В выборе стикеров видны иконки серверов там, где Discord оставляет пустые места (Phoenix, нужен перезапуск)
 plugin-desc-emoji_set = Рисует стандартные эмодзи Discord из выбранного вами ZIP с картинками SVG или PNG (Phoenix, нужен перезапуск)
+plugin-desc-one_picker = Одна кнопка и один поиск для эмодзи, стикеров и GIF в поле сообщения: компактное окно самого Discord (Phoenix, нужен перезапуск)
 plugin-desc-mention_avatars = Аватар пользователя рядом с его @упоминанием в сообщениях (Phoenix, нужен перезапуск)
 plugin-desc-no_mosaic = Картинки сообщения друг под другом вместо сетки (Phoenix, нужен перезапуск)
 plugin-desc-character_counter = Счётчик символов в поле ввода сообщения (Phoenix)

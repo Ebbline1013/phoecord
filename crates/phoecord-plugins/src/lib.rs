@@ -132,6 +132,7 @@ pub mod no_track;
 pub mod no_typing_animation;
 pub mod normalize_message_links;
 pub mod notification_volume;
+pub mod one_picker;
 pub mod one_ping_per_dm;
 pub mod oneko;
 pub mod outside;
@@ -5055,6 +5056,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(always_animate::AlwaysAnimate::new()),
         // Before `experiments`, as the next one: a variant picked there wins.
         Box::new(channel_tabs::ChannelTabs::new()),
+        Box::new(one_picker::OnePicker::new()),
         // Before `experiments` as well: a variant picked there wins.
         Box::new(media_playback_speed::MediaPlaybackSpeed::new()),
         Box::new(permissions_viewer::PermissionsViewer::with_model(

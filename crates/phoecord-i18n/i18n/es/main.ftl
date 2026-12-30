@@ -262,6 +262,7 @@ plugin-desc-better_folders = Una carpeta abierta muestra sus servidores en su pr
 plugin-desc-font_loader = Busca en Google Fonts o escribe el nombre exacto de una familia para cambiar las fuentes de la interfaz y de los bloques de código (Phoenix)
 plugin-desc-sticker_server_icons = El selector de stickers muestra los iconos de servidor donde Discord deja huecos vacíos (Phoenix, hace falta reiniciar)
 plugin-desc-emoji_set = Dibuja los emoji estándar de Discord con un ZIP de imágenes SVG o PNG que eliges tú (Phoenix, hace falta reiniciar)
+plugin-desc-one_picker = Un solo botón y una sola búsqueda para emoji, stickers y GIF en el cuadro de mensaje: el selector condensado del propio Discord (Phoenix, hace falta reiniciar)
 plugin-desc-mention_avatars = El avatar de un usuario junto a su @mención en los mensajes (Phoenix, hace falta reiniciar)
 plugin-desc-no_mosaic = Las imágenes de un mensaje una debajo de otra en lugar de en cuadrícula (Phoenix, hace falta reiniciar)
 plugin-desc-character_counter = Un contador de caracteres en vivo en el cuadro de chat (Phoenix)

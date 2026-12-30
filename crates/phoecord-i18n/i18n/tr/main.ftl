@@ -261,6 +261,7 @@ plugin-desc-better_folders = Açık sunucu klasörü, sunucularını sunucu list
 plugin-desc-font_loader = Arayüz ve kod bloklarının yazı tiplerini değiştirmek için Google Fonts'ta ara veya tam bir aile adı yaz (Phoenix)
 plugin-desc-sticker_server_icons = Çıkartma seçici, Discord'un boş bıraktığı yerlerde sunucu simgelerini gösterir (Phoenix, yeniden başlatma gerekir)
 plugin-desc-emoji_set = Discord'un standart emojilerini seçtiğin SVG veya PNG resimlerinden oluşan bir ZIP'ten çizer (Phoenix, yeniden başlatma gerekir)
+plugin-desc-one_picker = Mesaj kutusunda emoji, çıkartma ve GIF için tek düğme ve tek arama: Discord'un kendi birleşik seçicisi (Phoenix, yeniden başlatma gerekir)
 plugin-desc-mention_avatars = Mesajlardaki @bahsetmelerin yanında kullanıcının avatarını gösterir (Phoenix, yeniden başlatma gerekir)
 plugin-desc-no_mosaic = Mesajdaki resimleri ızgara yerine alt alta gösterir (Phoenix, yeniden başlatma gerekir)
 plugin-desc-character_counter = Mesaj kutusunda canlı karakter sayacı (Phoenix)

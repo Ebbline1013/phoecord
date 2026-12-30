@@ -261,6 +261,7 @@ plugin-desc-better_folders = Folder server yang terbuka menampilkan servernya di
 plugin-desc-font_loader = Cari di Google Fonts atau masukkan nama keluarga font yang tepat untuk mengubah font antarmuka dan blok kode (Phoenix)
 plugin-desc-sticker_server_icons = Picker sticker menampilkan ikon server pada bagian yang dibiarkan kosong oleh Discord (Phoenix, perlu restart)
 plugin-desc-emoji_set = Menggambar emoji standar Discord dari ZIP gambar SVG atau PNG pilihanmu (Phoenix, perlu restart)
+plugin-desc-one_picker = Satu tombol dan satu pencarian untuk emoji, stiker, dan GIF di kotak pesan: picker ringkas milik Discord sendiri (Phoenix, perlu restart)
 plugin-desc-mention_avatars = Avatar pengguna tampil di samping @mention mereka pada pesan (Phoenix, perlu restart)
 plugin-desc-no_mosaic = Gambar pada pesan tersusun ke bawah satu per satu alih-alih grid (Phoenix, perlu restart)
 plugin-desc-channel_tabs = Tab channel di atas chat dan bilah penanda (Phoenix, perlu mulai ulang)
