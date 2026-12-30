@@ -119,13 +119,15 @@ A GIF, an animated WebP or an APNG **file** as `[background]` `image` plays by i
 `effect` names one of four built-in effects, drawn in the theme's own `background-base-lower`,
 `background-base-lowest` and `background-brand`. The Themes page has the last word: **Animated
 background** is "As the theme says" by default (no built-in theme says anything, so nothing runs),
-"None", or an effect over any theme. `config.toml` keeps it in `[background_effect]`:
+"None", or an effect over any theme, or a video file of the user's (below). `config.toml` keeps it
+in `[background_effect]`:
 
 ```toml
 [background_effect]
-effect = "theme"         # "theme", "none", "gradient", "waves", "stars" or "aurora"
-fps = 30                 # the most frames a second, 10 to 60
-panels = 65              # how solid Discord's panels are over an effect picked here or by a theme, in percent
+effect = "theme"         # "theme", "none", "gradient", "waves", "stars", "aurora" or "video"
+video = 'C:\Videos\a.mp4' # the file of "video"; written by the page
+fps = 30                 # the most frames a second, 10 to 60; a video shows 30 at most
+panels = 65              # how solid Discord's panels are over an effect or a video, in percent
 pause_unfocused = true   # stand still while another program is in use
 ```
 
@@ -146,7 +148,18 @@ pause_unfocused = true   # stand still while another program is in use
 - **Pictures** are read frame by frame, so only the file and the current frame are in memory; at
   most 4K. A frame that asks for 10 ms or less stays 100 ms, as in browsers. An animated **link**
   is not played: save the file next to the theme.
-- **Not there:** videos (Discord has no element that plays one cheaply behind its window), shader
+- **Video files.** **Video file…** takes an `.mp4`, `.webm`, `.mov` or `.m4v` file of at most
+  500 MB. Windows' Media Foundation decodes it on the background's own thread (`backdrop/video.rs`),
+  no sound, scaled to cover the window, decoded at 1920x1080 at most (1080x1920 upright) and shown
+  at 30 frames a second at most; while nothing moves, nothing is decoded. Which codecs open is
+  Windows' business: WebM and some others need Microsoft's codec packs, and a Windows "N" edition
+  needs its Media Feature Pack. A file that does not open leaves the theme's still picture and a
+  line `animated background: off: <file>: <why>`. A video is the user's choice only: a theme cannot
+  name one.
+- **Wallpaper Engine.** The page lists the video wallpapers subscribed in Steam
+  (`steamapps/workshop/content/431960/<id>/project.json` of every library, `type` `video`), with
+  their previews. Scene and web wallpapers are not supported. Only the file's path is saved.
+- **Not there:** online videos, a video named by a theme, shader
   code of a theme's own (a bad shader can hang the graphics driver for the whole computer), and
   Linux and macOS, where a still first frame or `image` shows as before.
 
