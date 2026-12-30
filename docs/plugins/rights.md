@@ -175,13 +175,13 @@ Defaults of `WasmLimits` in `wasm.rs`; they apply to every WASM plugin.
 | Trap, panic, bad answer | – | The plugin is disabled and the event counts as `Pass` |
 | WASI | the hash seed only | Any other WASI call traps: no files, sockets, clocks, randomness or stdio. The Rust standard library links, but what needs the OS disables the plugin: `println!`, `Instant` and `SystemTime` (use `now-ms`), `std::fs`. `HashMap` and `HashSet` work: their seed (`wasi:random/insecure-seed`) is **the same fixed number for every plugin and every run**. Never make a token, a key or anything else secret or random from it |
 
-A disabled plugin is shown as stopped, with the reason, on PhoeCord's Plugins page in Discord and in the `plugins` command of `phoecord dev console` (there with the error itself). It stays off until PhoeCord restarts or a new version of its package is loaded (any changed file of the package gives it a fresh start). Measured overhead of the WASM path: about 26 µs per event per plugin on a `MESSAGE_CREATE` payload (Windows, release, `cargo bench -p phoecord-plugin-runtime`); a Rust plugin that does little stays far below the 50 ms limit. A JavaScript plugin is slower per call and about 17 s slower to load ([Quick start](quick-start.md)).
+A disabled plugin is shown as stopped, with the reason, on PhoeCord's plugin cards in Discord and in the `plugins` command of `phoecord dev console` (there with the error itself). It stays off until PhoeCord restarts or a new version of its package is loaded (any changed file of the package gives it a fresh start). Measured overhead of the WASM path: about 26 µs per event per plugin on a `MESSAGE_CREATE` payload (Windows, release, `cargo bench -p phoecord-plugin-runtime`); a Rust plugin that does little stays far below the 50 ms limit. A JavaScript plugin is slower per call and about 17 s slower to load ([Quick start](quick-start.md)).
 
 Other limits worth knowing: `schedule` (50 ms minimum, 24 h maximum, 64 pending timers per plugin, [details](events.md#phoecord_timer)); payload trees are checked for bounds, depth (at most 256) and single use of every node when you return them, and a malformed tree counts as a bad answer.
 
 ## What the user sees
 
-At install time (`phoecord install`, and the installer window's Plugins tab) the user gets a dialog or prompt built from your `plugin.toml`:
+At install time (`phoecord install`, and the installer window's Installed tab) the user gets a dialog or prompt built from your `plugin.toml`:
 
 ```
 My plugin 0.1.0 by <author> asks for:

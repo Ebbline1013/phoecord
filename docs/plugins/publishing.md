@@ -130,7 +130,7 @@ What it means for you:
 | From a link | `phoecord install https://…/my_plugin.zip` | Not reviewed, hash not checked: PhoeCord warns |
 | From a file or folder | `phoecord install ./my_plugin.zip` or `./my_plugin/` | Same warning |
 | By hand | copy `plugin.toml` and `plugin.wasm` to `plugins/<id>/` (`phoecord paths`) and set `enabled = true` under `[plugins.<id>]` | Hot-loaded, no restart, when Discord runs through PhoeCord's proxy; otherwise restart Discord ([Quick start](quick-start.md#5-install-and-enable)) |
-| Inside Discord or from the installer window | The Catalog page (PhoeCord's settings in Discord, or the window's Catalog tab); a zip or folder picker on the Plugins page or tab | The same checks and the same rights dialog |
+| Inside Discord or from the installer window | The Catalog page (PhoeCord's settings in Discord, or the window's Catalog tab); a zip or folder picker on the Installed page or tab | The same checks and the same rights dialog |
 
 Every install shows what the plugin sees and can do and asks first ([Rights](rights.md), "What the user sees"); `--yes` skips the question. `phoecord update [id]` installs newer versions of what came from a list, from that list only; an update that asks for something new is asked for by itself; `phoecord remove <id>` deletes the package and its data. A first install switches the plugin on; an update keeps it as it was.
 

@@ -100,7 +100,7 @@ kind = "settings_page"
 
 While the plugin is on, PhoeCord's section of Discord's settings lists a page with that label. Opening it sends `settings_page_action` with `{"entry": "page"}`; the window you then open **with the entry's id** is the page. Open it again to redraw it (with `keep_typed`, what was typed stays). A button of the page that should leave it there needs `keep_open`. Windows with other ids open over it as usual.
 
-One page a plugin, and six plugins' pages at most. The switches of `[[setting]]` are on PhoeCord's Plugins page as before; the page is for what they can't do.
+One page a plugin, and six plugins' pages at most. The switches of `[[setting]]` are in the plugin's window as before; the page is for what they can't do.
 
 In `.js`: `@menu page = { label = "My plugin", kind = "settings_page" }`.
 

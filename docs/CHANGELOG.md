@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS: GifPaste can be tried with `PHOECORD_MAC_TRY=gif_paste`: a chosen GIF's link goes into the message box instead of being sent (#1657). Without the variable GIFs are sent at once, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: NoServerEmojis can be tried with `PHOECORD_MAC_TRY=no_server_emojis`: server emoji are left out of the list after `:` (#1657). `shownEmojis` works with all its values; for "Unicode emoji and the current server's emoji" the proxy tells which emoji the open server has. Without the variable it stays off on a Mac, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - SoftwareVideoDecode (`software_video_decode`, off by default, needs a client restart, Windows): streams and cameras are decoded on the processor instead of the graphics card. It is for the green or flashing streams some AMD and Intel cards show, and Discord has no switch for it. Discord's `libdiscord.log` names the decoder of each stream (`Video decoder selected`). Not tried live.
+- A plugin search that finds nothing on one of the two pages says how many there are on the other ("In the catalog: 2", "In Installed: 1") and takes you there with the same search. No list is downloaded just for this (#1558).
 - macOS: ActiveAccountNotifications can read the account on screen off the account panel, to try with `PHOECORD_MAC_TRY=shown_account` (#1657). Without the variable it goes by Discord's saved choice and requests, as before. Not tried live.
 - macOS: AccountPanelServerProfile can be tried with `PHOECORD_MAC_TRY=account_profile`: a right click on your avatar and name opens your profile for the open server (#1657). Without the variable the panel stays as Discord made it. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: PhoeCord's locator now finds the user panel's height (`panel_height`) in the files of Stable 2.0.102170 and Canary 2.0.102275: the shared height, the room above the card and the zoom, as on Windows and Linux. Nothing uses it on a Mac yet, so nothing changes there.
@@ -103,6 +104,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- PhoeCord's two plugin pages are now **Catalog** (everything you can get: the built-in plugins and the community's) and **Installed** (what you have: the built-in plugins that are on and the ones you added), in Discord and in the PhoeCord window. A built-in plugin is turned on with **Turn on** in the Catalog, never "installed" (#1559).
 - The descriptions of FakeNitro, PermissionFreeWill and Experiments now say that they go against Discord's rules and that the account risk is yours.
 - FAQ: the answer about green or striped streams now covers Windows too: AMD users report it, the cause is not known yet, and it says what to try and what to send.
 - Every built-in plugin now has a test of what it does, and the checks fail for a new one without.
