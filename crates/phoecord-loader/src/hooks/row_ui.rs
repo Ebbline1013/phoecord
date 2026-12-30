@@ -1711,6 +1711,9 @@ pub struct RowClicks {
     /// Takes a kept deleted message away (channel, message; P.101); called on the UI thread, so
     /// it must hand the work to another thread.
     remove_deleted: Box<dyn Fn(u64, u64) + Send + Sync>,
+    /// Opens MessageLogger's "Edit History" window (channel, message); called on the UI thread,
+    /// so it must hand the work to another thread.
+    edit_history: Box<dyn Fn(u64, u64) + Send + Sync>,
     /// What asks the window for a frame after the notify, so a click shows at once.
     frames: Option<Frames>,
 }
@@ -1728,6 +1731,7 @@ impl RowClicks {
             dismiss: Box::new(dismiss),
             rickroll: Box::new(|_, _| {}),
             remove_deleted: Box::new(|_, _| {}),
+            edit_history: Box::new(|_, _| {}),
             frames: None,
         }
     }
@@ -1754,6 +1758,15 @@ impl RowClicks {
     /// Where the "Details" link under a rickroll goes (channel, message).
     pub fn with_rickroll(mut self, open: impl Fn(u64, u64) + Send + Sync + 'static) -> RowClicks {
         self.rickroll = Box::new(open);
+        self
+    }
+
+    /// Where a click on the earlier versions of an edited message goes (channel, message).
+    pub fn with_edit_history(
+        mut self,
+        open: impl Fn(u64, u64) + Send + Sync + 'static,
+    ) -> RowClicks {
+        self.edit_history = Box::new(open);
         self
     }
 
@@ -1794,6 +1807,7 @@ impl RowClicks {
                 | RowAction::ShowTranslationInline { .. }
                 | RowAction::Rickroll { .. }
                 | RowAction::RemoveDeleted { .. }
+                | RowAction::EditHistory { .. }
                 | RowAction::CopyTranslation { .. } => {}
             }
             let id = match action {
@@ -1802,6 +1816,7 @@ impl RowClicks {
                 | RowAction::ShowTranslationInline { message, .. }
                 | RowAction::Rickroll { message, .. }
                 | RowAction::RemoveDeleted { message, .. }
+                | RowAction::EditHistory { message, .. }
                 | RowAction::CopyTranslation { message, .. } => message,
             };
             (action, inner.entities.get(&id).copied())
@@ -1830,6 +1845,7 @@ impl RowClicks {
             RowAction::RemoveDeleted { message, channel } => {
                 (self.remove_deleted)(channel, message)
             }
+            RowAction::EditHistory { message, channel } => (self.edit_history)(channel, message),
             RowAction::CopyTranslation { text, .. } => {
                 crate::ui::clipboard::copy_later(&text);
             }
