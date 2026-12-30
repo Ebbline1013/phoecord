@@ -462,7 +462,7 @@ fn covered_compare(ix: &Index<'_>, compare: &Step, branch: &Step) -> Found<CodeP
 
 /// The channel header toolbar's member list button, which plugin header
 /// buttons follow.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChannelToolbar {
     /// `button(out, id, id_len, icon: u16, tooltip: &mut SharedString,
     /// selected, _, cx) -> out`, the toolbar icon button builder.
@@ -501,7 +501,33 @@ pub fn channel_toolbar(ix: &Index<'_>) -> Found<ChannelToolbar> {
                 .any(|func| (func.start..func.end).contains(&site))
         })
         .collect::<Vec<_>>();
-    let (load, members_id) = one("tb-members load", &loads)?;
+    if let [(load, members_id)] = loads[..] {
+        return toolbar_at(ix, load, members_id);
+    }
+    // Canary 2.0.102293 loads it four times in that function: the build is read off each load,
+    // and the loads it can be read off must agree.
+    let mut found = Vec::new();
+    let mut why = Vec::new();
+    for &(load, members_id) in &loads {
+        match toolbar_at(ix, load, members_id) {
+            Ok(toolbar) if !found.contains(&toolbar) => found.push(toolbar),
+            Ok(_) => {}
+            Err(err) => why.push(err),
+        }
+    }
+    match found[..] {
+        [toolbar] => Ok(toolbar),
+        [] => Err(format!(
+            "tb-members load matched {} times: {}",
+            loads.len(),
+            why.join("; ")
+        )),
+        _ => Err(format!("{} member list buttons", found.len())),
+    }
+}
+
+/// [`ChannelToolbar`] read off the id's load at `load`.
+fn toolbar_at(ix: &Index<'_>, load: usize, members_id: usize) -> Found<ChannelToolbar> {
     let toolbar = ix
         .function(load)
         .ok_or_else(|| format!("the members button id load at {load:#x} is in no function"))?;
