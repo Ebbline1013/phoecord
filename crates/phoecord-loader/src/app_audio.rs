@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const SINK: &str = "phoecord_share_";
 
 /// Our sink's name in the client with process `pid`.
+#[cfg(target_os = "linux")]
 fn sink_name(pid: u32) -> String {
     format!("{SINK}{pid}")
 }
@@ -271,10 +272,10 @@ fn is_captured(server: &Server, sink: &str, own: &dyn Fn(u32) -> bool) -> bool {
         .any(|c| c.pid().is_some_and(own) && server.sources.get(&c.at) == Some(&monitor))
 }
 
-/// What to move back. Only what is still in our sink or reads our monitor, and also what the
-/// server put there by itself (it remembers an app's sink); a place that is gone gives way to the
-/// default.
-fn restore(moved: &Moved, server: &Server, sink: &str) -> Vec<Move> {
+/// What to move back: what plays into our sink and what of the client reads our monitor, also
+/// what the server put there by itself (it remembers an app's sink). A place that is gone, or was
+/// never seen, gives way to the default; what the user moved elsewhere is left.
+fn restore(moved: &Moved, server: &Server, sink: &str, own: &dyn Fn(u32) -> bool) -> Vec<Move> {
     let monitor = format!("{sink}.monitor");
     let fallback = server.default_sink.clone().filter(|name| name != sink);
     let mut moves = Vec::new();
@@ -294,18 +295,21 @@ fn restore(moved: &Moved, server: &Server, sink: &str) -> Vec<Move> {
             moves.push(Move::Input(input.id, back));
         }
     }
-    for (&id, at) in &moved.captures {
-        let ours = server
+    for capture in &server.captures {
+        // Left on our monitor it would be given to the default source, a microphone, when the
+        // sink goes.
+        if !capture.pid().is_some_and(own) || server.sources.get(&capture.at) != Some(&monitor) {
+            continue;
+        }
+        let back = moved
             .captures
-            .iter()
-            .any(|c| c.id == id && server.sources.get(&c.at) == Some(&monitor));
-        let back = server
-            .sources
-            .get(at)
+            .get(&capture.id)
+            .and_then(|at| server.sources.get(at))
+            .filter(|name| **name != monitor)
             .cloned()
             .or_else(|| fallback.as_ref().map(|name| format!("{name}.monitor")));
-        if ours && let Some(back) = back {
-            moves.push(Move::Capture(id, back));
+        if let Some(back) = back {
+            moves.push(Move::Capture(capture.id, back));
         }
     }
     moves
@@ -335,6 +339,8 @@ mod run {
 
     struct Session {
         app: String,
+        /// [`Moved::before`] of the stream.
+        before: BTreeSet<u32>,
         stop: Arc<AtomicBool>,
         /// Set by the thread when it is over.
         over: Arc<AtomicBool>,
@@ -445,12 +451,21 @@ mod run {
         {
             return;
         }
-        if let Some(old) = session.take() {
-            old.stop.store(true, Ordering::Relaxed);
-        }
-        let before = server()
-            .map(|s| monitor_captures(&s, &own))
-            .unwrap_or_default();
+        // In place of a running one the stream is the same: what was there before it still is, and
+        // its capture now reads a monitor that must not count as such.
+        let running = session
+            .take()
+            .filter(|old| !old.over.load(Ordering::Relaxed));
+        let before = match running {
+            Some(old) => {
+                old.stop.store(true, Ordering::Relaxed);
+                old.before
+            }
+            None => server()
+                .map(|s| monitor_captures(&s, &own))
+                .unwrap_or_default(),
+        };
+        let kept = before.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let over = Arc::new(AtomicBool::new(false));
         let (app_of, stop_of, over_of) = (app.to_owned(), stop.clone(), over.clone());
@@ -467,6 +482,7 @@ mod run {
             Ok(_) => {
                 *session = Some(Session {
                     app: app.to_owned(),
+                    before: kept,
                     stop,
                     over,
                 });
@@ -567,7 +583,7 @@ mod run {
             }
         };
         if let Ok(server) = server() {
-            apply(&restore(&moved, &server, &sink));
+            apply(&restore(&moved, &server, &sink, &own));
         }
         if let Some(mut child) = guard {
             let _ = child.kill();
@@ -714,7 +730,7 @@ mod tests {
         assert!(plan(&mut moved, &now, "firefox", SINK_100, &own).is_empty());
         assert!(is_captured(&now, SINK_100, &own));
         assert_eq!(
-            restore(&moved, &now, SINK_100),
+            restore(&moved, &now, SINK_100, &own),
             [
                 Move::Input(42, "alsa_output.pci".into()),
                 Move::Capture(8, "alsa_output.pci.monitor".into()),
@@ -735,7 +751,7 @@ mod tests {
         now.sources.remove(&4);
         now.default_sink = Some("usb".into());
         assert_eq!(
-            restore(&moved, &now, SINK_100),
+            restore(&moved, &now, SINK_100, &own),
             [
                 Move::Input(42, "usb".into()),
                 Move::Input(44, "usb".into()),
@@ -743,7 +759,7 @@ mod tests {
             ]
         );
         // Moved elsewhere by the user meanwhile: not touched.
-        assert!(restore(&moved, &server(), SINK_100).is_empty());
+        assert!(restore(&moved, &server(), SINK_100, &own).is_empty());
     }
 
     #[test]

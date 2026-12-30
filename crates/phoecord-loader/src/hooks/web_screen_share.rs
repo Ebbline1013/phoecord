@@ -169,7 +169,7 @@ fn app_in(config: &Config) -> Option<String> {
     (!value.is_empty() && value != AS_DISCORD).then(|| value.to_owned())
 }
 
-#[cfg(any(all(target_os = "linux", target_arch = "x86_64"), test))]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn app() -> Option<String> {
     APP.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
