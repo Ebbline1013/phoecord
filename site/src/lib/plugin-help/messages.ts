@@ -105,9 +105,9 @@ export const MESSAGES: Record<string, Help> = {
   },
   FullSearchContext: {
     group: "messages",
-    en: "Search as usual, then press the **{:fsc-button}** button under Home. A window lists what your last search found, and for a picked message you can copy its text, link or IDs, pin it or delete it (a second click confirms).",
-    ru: "Ищите как обычно, потом нажмите кнопку **{:fsc-button}** под «Домой». Окно показывает результаты последнего поиска, а для выбранного сообщения можно скопировать текст, ссылку или ID, закрепить его или удалить (второй щелчок подтверждает).",
-    tr: "Her zamanki gibi ara, sonra Ana Sayfa'nın altındaki **{:fsc-button}** düğmesine bas. Pencere son aramanın sonuçlarını listeler; seçtiğin mesajın metnini, bağlantısını veya kimliklerini kopyalayabilir, sabitleyebilir ya da silebilirsin (ikinci tıklama onaylar).",
+    en: "Search as usual, then press the **{:fsc-button}** button under Home. A window lists what your last search found, and for a picked message you can copy its text, link or IDs, pin it, mark it unread or delete it (a second click confirms). A field sends a reply, adds a reaction or edits your own message.",
+    ru: "Ищите как обычно, потом нажмите кнопку **{:fsc-button}** под «Домой». Окно показывает результаты последнего поиска, а для выбранного сообщения можно скопировать текст, ссылку или ID, закрепить его, пометить непрочитанным или удалить (второй щелчок подтверждает). Поле позволяет ответить, поставить реакцию или изменить своё сообщение.",
+    tr: "Her zamanki gibi ara, sonra Ana Sayfa'nın altındaki **{:fsc-button}** düğmesine bas. Pencere son aramanın sonuçlarını listeler; seçtiğin mesajın metnini, bağlantısını veya kimliklerini kopyalayabilir, sabitleyebilir, okunmadı işaretleyebilir ya da silebilirsin (ikinci tıklama onaylar). Bir alanla yanıt verebilir, tepki ekleyebilir veya kendi mesajını düzenleyebilirsin.",
   },
   BetterSearch: {
     group: "messages", on: "YPP",
