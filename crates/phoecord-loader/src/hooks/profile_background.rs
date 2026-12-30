@@ -346,8 +346,9 @@ pub const CARD_ID: &str = "phoecord-profile-card";
 /// What is cleared over the picture, only under [`CARD_ID`] (so only on a card whose user has
 /// one): the solid backgrounds of the card's own layers (`profile-reveal`, `profile-card-reveal`,
 /// `profile`, `profile-body`) and of the banner's strip (`profile-banner`, the header block
-/// above the name and its fill pinned under the banner, `div:nth-child(1)`), seen live on Stable
-/// 2.0.102170. A banner picture of the person's own is painted over that fill, so it stays.
+/// above the name and its fill pinned under the banner, `div:nth-child(1)`, which loses whatever
+/// background it has: its colour is no solid one a tint reaches), seen live on Stable 2.0.102170.
+/// A banner picture of the person's own is an element of its own, painted over, so it stays.
 pub const RULES: &str = "\
 #phoecord-profile-card #profile-reveal, #phoecord-profile-card #profile-card-reveal, \
 #phoecord-profile-card #profile, #phoecord-profile-card #profile-body, \
@@ -355,6 +356,8 @@ pub const RULES: &str = "\
 #phoecord-profile-card #profile-body > div:nth-child(2) > div:nth-child(1), \
 #phoecord-profile-card #profile-body > div:nth-child(2) > div:nth-child(1) div:nth-child(1) \
 { background-tint: #ffffff00; }
+#phoecord-profile-card #profile-body > div:nth-child(2) > div:nth-child(1) div:nth-child(1) \
+{ background: #00000000; }
 ";
 
 /// [`RULES`], read.
@@ -588,6 +591,6 @@ mod tests {
     fn the_scoped_rules_read_without_a_problem() {
         let read = rules();
         assert!(read.problems.is_empty(), "{:?}", read.problems);
-        assert_eq!(read.dark.rules.len(), 7, "one rule for each selector");
+        assert_eq!(read.dark.rules.len(), 8, "one rule for each selector");
     }
 }
