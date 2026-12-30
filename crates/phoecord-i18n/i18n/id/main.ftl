@@ -168,6 +168,7 @@ plugin-desc-image_filename = Tampilkan nama file gambar pada pesan
 plugin-desc-hide_media = Sembunyikan lampiran dan embed pesan dari menunya
 plugin-desc-mute_mass_mentions = Bisukan @everyone, @here dan sebutan peran di semua server sekaligus, kecuali server pilihanmu
 plugin-desc-hide_messages = Sembunyikan pesan tertentu hanya untukmu dari menunya, dan kembalikan dari pengaturan
+plugin-desc-grammar_check = Memeriksa ejaan dan tata bahasa dengan LanguageTool dari kotak pesan atau menu pesan; teks dikirim hanya saat kamu mengklik
 plugin-desc-hide_channels = Sembunyikan kanal tertentu dari daftar kanalmu lewat menunya, dan kembalikan dari pengaturan
 plugin-desc-reveal_all_spoilers = Buka semua spoiler di sebuah pesan atau pesan terbaru di channel dari menunya
 plugin-desc-copy_emoji_markdown = Salin emoji kustom dari pesan sebagai markdown lewat menunya

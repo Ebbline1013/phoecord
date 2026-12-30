@@ -80,6 +80,7 @@ pub mod gif_names;
 pub mod gif_paste;
 pub mod gif_provider_switcher;
 pub mod global_badges;
+pub mod grammar_check;
 pub mod greet_sticker_picker;
 pub mod hdr_streams;
 pub mod header_marks;
@@ -1481,6 +1482,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "mute_mass_mentions",
         "id",
         include_str!("../i18n/id/mute_mass_mentions.ftl"),
+    ),
+    (
+        "grammar_check",
+        "en",
+        include_str!("../i18n/en/grammar_check.ftl"),
+    ),
+    (
+        "grammar_check",
+        "ru",
+        include_str!("../i18n/ru/grammar_check.ftl"),
+    ),
+    (
+        "grammar_check",
+        "pl",
+        include_str!("../i18n/pl/grammar_check.ftl"),
+    ),
+    (
+        "grammar_check",
+        "es",
+        include_str!("../i18n/es/grammar_check.ftl"),
+    ),
+    (
+        "grammar_check",
+        "tr",
+        include_str!("../i18n/tr/grammar_check.ftl"),
+    ),
+    (
+        "grammar_check",
+        "id",
+        include_str!("../i18n/id/grammar_check.ftl"),
     ),
     (
         "hide_messages",
@@ -5135,6 +5166,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
         Box::new(mute_mass_mentions::MuteMassMentions::new()),
+        Box::new(grammar_check::GrammarCheck::new()),
         Box::new(hide_messages::HideMessages::new()),
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
@@ -5549,6 +5581,7 @@ mod tests {
         const ICONS: &[(&str, MenuKind, &str)] = &[
             ("spoiler_mode", MenuKind::ChatBar, "EyeSlash"),
             ("preview_message", MenuKind::ChatBar, "Eye"),
+            ("grammar_check", MenuKind::ChatBar, "Pencil"),
             ("jump_to_top", MenuKind::ChatBar, "ArrowLargeUp"),
             ("sort_friend_requests", MenuKind::ServerList, "UserCircle"),
         ];

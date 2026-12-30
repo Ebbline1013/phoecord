@@ -173,6 +173,7 @@ plugin-desc-image_filename = Pokazuje nazwy plików obrazów w wiadomości
 plugin-desc-hide_media = Ukryj załączniki i osadzenia wiadomości z jej menu
 plugin-desc-mute_mass_mentions = Wycisza @everyone, @here i wzmianki ról na wszystkich serwerach naraz, poza wybranymi
 plugin-desc-hide_messages = Ukrywa pojedyncze wiadomości tylko dla ciebie z ich menu, przywrócisz je w ustawieniach
+plugin-desc-grammar_check = Sprawdza pisownię i gramatykę przez LanguageTool z pola wiadomości lub menu wiadomości; tekst jest wysyłany tylko po kliknięciu
 plugin-desc-hide_channels = Ukrywa pojedyncze kanały z twojej listy przez ich menu, przywrócisz je w ustawieniach
 plugin-desc-reveal_all_spoilers = Odkryj wszystkie spoilery wiadomości lub ostatnich wiadomości kanału z ich menu
 plugin-desc-copy_emoji_markdown = Kopiuj niestandardowe emoji z wiadomości jako markdown z jej menu

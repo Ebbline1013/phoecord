@@ -168,6 +168,7 @@ plugin-desc-image_filename = Mesajdaki görsellerin dosya adlarını gösterir
 plugin-desc-hide_media = Mesajın eklerini ve gömülü içeriklerini menüsünden gizler
 plugin-desc-mute_mass_mentions = @everyone, @here ve rol bahsetmelerini seçtiklerin dışında tüm sunucularda tek seferde susturur
 plugin-desc-hide_messages = Tek tek mesajları menülerinden yalnızca senin için gizler, ayarlardan geri getirilir
+plugin-desc-grammar_check = Yazım ve dil bilgisini mesaj kutusundan ya da mesaj menüsünden LanguageTool ile denetler; metin yalnızca tıkladığında gönderilir
 plugin-desc-hide_channels = Tek tek kanalları menülerinden kanal listenden gizler, ayarlardan geri getirilir
 plugin-desc-reveal_all_spoilers = Bir mesajdaki veya kanalın son mesajlarındaki tüm spoiler'ları menülerinden açar
 plugin-desc-copy_emoji_markdown = Mesajdaki özel emojileri menüsünden markdown olarak kopyalar

@@ -2756,6 +2756,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             .iter()
             .map(|b| SettingSpec::new(b.key, SettingKind::Bool, Val::Bool(true), b.label))
             .collect(),
+        "grammar_check" => vec![SettingSpec::new(
+            crate::grammar_check::SETTING_LANGUAGE,
+            SettingKind::Text,
+            Val::Str("auto".into()),
+            "setting-grammar-check-language",
+        )],
         "preview_message" => vec![SettingSpec::new(
             crate::preview_message::SETTING_KEY,
             SettingKind::Bool,
