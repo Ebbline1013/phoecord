@@ -2459,3 +2459,5 @@ phoenix-lost-rest = and { $count ->
     }
 phoenix-lost-later = A PhoeCord update will bring them back. Your settings are kept.
 phoenix-lost-more = Read more
+phoenix-lost-quick-toggles = Quick toggles
+phoenix-lost-toolbox = PhoeCord toolbox

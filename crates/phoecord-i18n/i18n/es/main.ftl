@@ -2453,3 +2453,5 @@ phoenix-lost-body = PhoeCord aún no conoce esta versión de Discord, así que e
 phoenix-lost-rest = y { $count } más
 phoenix-lost-later = Una actualización de PhoeCord los recuperará. Tus ajustes se conservan.
 phoenix-lost-more = Más información
+phoenix-lost-quick-toggles = Interruptores rápidos
+phoenix-lost-toolbox = Caja de herramientas de PhoeCord

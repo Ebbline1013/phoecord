@@ -2460,3 +2460,5 @@ phoenix-lost-body = PhoeCord belum mengenal versi Discord ini, jadi plugin berik
 phoenix-lost-rest = dan { $count } lainnya
 phoenix-lost-later = Pembaruan PhoeCord akan mengembalikannya. Pengaturanmu tetap aman.
 phoenix-lost-more = Selengkapnya
+phoenix-lost-quick-toggles = Sakelar cepat
+phoenix-lost-toolbox = Kotak alat PhoeCord

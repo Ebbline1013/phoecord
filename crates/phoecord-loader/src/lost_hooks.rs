@@ -3,7 +3,8 @@
 //!
 //! Every hook that stays out already says so in `loader.log`. [`heard`] sees each of those lines
 //! and keeps what stands before the colon: a plugin's id, or a surface of [`SURFACES`] that
-//! several plugins draw on. A line about a choice (a skip, a setting, a part another OS does not
+//! several plugins draw on (or one of [`FEATURES`]). A test reads the loader's sources, so a new
+//! "off" line needs an entry here. A line about a choice (a skip, a setting, a part another OS does not
 //! have) is left out.
 //!
 //! [`start`]'s thread shows one card per start, only when the running build is one this PhoeCord
@@ -68,6 +69,50 @@ const MENU: &[&str] = &[
     "voice_download",
     "voice_messages",
 ];
+/// Plugins that open a window of their own.
+const MODAL: &[&str] = &[
+    "anti_rickroll",
+    "better_role_context",
+    "better_sessions",
+    "bigger_stream_preview",
+    "copy_file_contents",
+    "decor",
+    "edit_users",
+    "experiments",
+    "export_messages",
+    "expression_manager",
+    "file_upload",
+    "font_loader",
+    "full_search_context",
+    "global_badges",
+    "hide_channels",
+    "hide_messages",
+    "image_filename",
+    "image_zoom",
+    "implicit_relationships",
+    "message_logger",
+    "pause_invites_forever",
+    "pdf_preview",
+    "permission_free_will",
+    "permissions_viewer",
+    "pin_dms",
+    "preview_message",
+    "quest_master",
+    "replace_google_search",
+    "reverse_image_search",
+    "review_db",
+    "rmcord",
+    "sort_friend_requests",
+    "status_presets",
+    "translate",
+    "view_icons",
+    "voice_channel_log",
+    "voice_chat_utilities",
+    "voice_messages",
+    "voice_time_machine",
+    "volume_booster",
+    "wait_for_slot",
+];
 const CHAT_BAR: &[&str] = &[
     "fake_deafen",
     "quick_reply",
@@ -101,21 +146,45 @@ const NAMES: &[&str] = &[
 ];
 const TYPING: &[&str] = &["no_typing_animation", "typing_tweaks"];
 
+/// What the card names besides plugins: PhoeCord's own parts the user switches on.
+const ICON_PACK: &str = "icon_pack";
+const QUICK_TOGGLES: &str = crate::ui::account::ID;
+const TOOLBOX: &str = crate::ui::toolbox::ID;
+const FEATURES: &[&str] = &[ICON_PACK, QUICK_TOGGLES, TOOLBOX];
+
 /// What a line's start stands for when it is not a plugin's id.
 const SURFACES: &[(&str, &[&str])] = &[
     ("account panel profile", &["account_panel_server_profile"]),
+    ("account panel surface", &[QUICK_TOGGLES]),
     ("attachment size", &["fix_images_quality"]),
     ("avatar clicks", &["view_icons"]),
+    ("banner clicks", &["view_icons"]),
     ("call timer", &["call_timer"]),
     ("character counter", &["character_counter"]),
+    (
+        "chat and menu hooks",
+        &[
+            "better_gif_picker",
+            "better_role_context",
+            "better_search",
+            "sticker_server_icons",
+        ],
+    ),
     ("chat bar", CHAT_BAR),
     ("context menu", MENU),
     ("dm name", &["user_voice_show"]),
     ("edit box", &["add_attachments"]),
+    ("emoji set", &["emoji_set"]),
+    (
+        "frame_scripts",
+        &["better_youtube_embeds", "fix_spotify_embeds"],
+    ),
+    ("gateway observer", phoecord_plugins::OBSERVER_PLUGINS),
     ("gif provider selector", &["gif_provider_switcher"]),
+    ("icon pack", &[ICON_PACK]),
     ("image zoom", &["image_zoom"]),
     ("lists", &["pin_dms"]),
-    ("media buttons", &["picture_in_picture"]),
+    ("media buttons", &["picture_in_picture", "voice_download"]),
     ("member count", &["member_count"]),
     (
         "member nodes",
@@ -131,8 +200,10 @@ const SURFACES: &[(&str, &[&str])] = &[
             "user_messages_pronouns",
         ],
     ),
+    ("message bodies", &["message_logger"]),
     ("message row clicks", &["message_click_actions"]),
     ("message rows", MESSAGE_ROWS),
+    ("modal", MODAL),
     ("names", NAMES),
     (
         "open server",
@@ -143,9 +214,18 @@ const SURFACES: &[(&str, &[&str])] = &[
             "staff_tags",
         ],
     ),
+    ("owner crown", &["force_owner_crown"]),
     (
         "panel buttons",
         &["game_activity_toggle", "voice_time_machine"],
+    ),
+    (
+        "panel stack",
+        &[
+            "game_activity_toggle",
+            "spotify_controls",
+            "voice_time_machine",
+        ],
     ),
     ("phones in every status", &["platform_indicators"]),
     (
@@ -158,8 +238,10 @@ const SURFACES: &[(&str, &[&str])] = &[
             "usrbg",
         ],
     ),
+    ("preview message", &["preview_message"]),
     ("profile backgrounds", &["usrbg"]),
     ("profile surface", crate::ui::profile::PLUGINS),
+    ("quest card", &["hide_nitro_clutter"]),
     ("radial status", &["radial_status"]),
     ("role dots", &["better_role_dot"]),
     ("role pills button", &["permissions_viewer"]),
@@ -170,15 +252,19 @@ const SURFACES: &[(&str, &[&str])] = &[
         "server list",
         &["read_all_notifications_button", "server_list_indicators"],
     ),
+    ("server grid", &["better_folders"]),
     ("server row", &["horizontal_server_list"]),
+    ("shortcuts", &["quick_reply", "voice_time_machine"]),
     ("sounds", &["custom_sounds"]),
     ("spotify player", &["spotify_controls"]),
     ("stream codecs", &["stream_codec_selector"]),
     ("streamer mode", &["streamer_mode_on_stream"]),
+    ("theme", &["client_theme"]),
     (
         "title bar buttons",
         &["channel_tabs", "collapsible_ui", "quest_master", "rmcord"],
     ),
+    ("toolbox surface", &[TOOLBOX]),
     ("typing line", TYPING),
     ("typing rows", &["typing_indicator"]),
     ("voice icon", &["user_voice_show"]),
@@ -190,24 +276,54 @@ const SURFACES: &[(&str, &[&str])] = &[
 const VIEWS: &[(&str, &[&str])] = &[
     (
         "account_panel",
-        &["call timer", "panel buttons", "spotify player"],
+        &[
+            "account panel profile",
+            "account panel surface",
+            "call timer",
+            "panel buttons",
+            "spotify player",
+        ],
+    ),
+    (
+        "app",
+        &[
+            "account panel profile",
+            "modal",
+            "streamer mode",
+            "title bar buttons",
+        ],
     ),
     ("avatar", &["avatar clicks", "radial status"]),
     ("banner", &["avatar clicks"]),
     ("channel_row", &["typing rows"]),
-    ("composer", &["chat bar"]),
-    ("dm_row", &["lists", "dm name"]),
+    (
+        "composer",
+        &[
+            "character counter",
+            "chat bar",
+            "message row clicks",
+            "preview message",
+            "shortcuts",
+        ],
+    ),
+    ("dm_row", &["lists", "dm name", "voice icon"]),
     ("edit_field", &["edit box"]),
     ("gif_picker", &["gif provider selector"]),
+    ("layer_host", &["modal"]),
     ("media_viewer", &["image zoom"]),
-    ("member_row", &["member rows"]),
+    ("member_row", &["member rows", "names", "voice icon"]),
+    ("message_body", &["message bodies"]),
     ("message_row", &["message rows", "message row clicks"]),
     ("profile_roles", &["role pills button", "role dots"]),
     ("profile", &["profile surface"]),
+    ("quest_bar", &["quest card"]),
+    ("quest_bar_bounty", &["quest card"]),
     ("server_tooltip", &["member count"]),
+    ("status_bubble", &["radial status"]),
     ("typing", &["typing line"]),
     ("video_player", &["media buttons"]),
-    ("window_chrome", &["title bar buttons"]),
+    ("voice_message", &["media buttons"]),
+    ("window_chrome", &["title bar buttons", "toolbox surface"]),
 ];
 
 /// A line with one of these is about a choice or a platform, not about Discord's build.
@@ -222,6 +338,10 @@ const NOT_DISCORD: &[&str] = &[
     "Linux only",
     "until they are seen",
     "keeps every emoji",
+    // Each surface that did not register has said so itself.
+    "no surface on this build",
+    // The panel's buttons keep their fixed place.
+    "anchors off",
     "neither TypingTweaks",
     // Pictures that stay glyphs: the plugin works.
     "icons off",
@@ -266,7 +386,8 @@ fn keys(line: &str, skips: bool) -> Vec<String> {
         || status.starts_with("off ")
         || status.starts_with("off,")
         || status.ends_with(" off")
-        || status.contains(" off, ");
+        || status.contains(" off, ")
+        || status.contains(" off for this run");
     let skip = skips && (rest.contains("PHOECORD_SKIP") || rest.contains("skipped"));
     if !off || (!skip && NOT_DISCORD.iter().any(|w| line.contains(w))) {
         return Vec::new();
@@ -275,6 +396,13 @@ fn keys(line: &str, skips: bool) -> Vec<String> {
         return vec![plugin.to_string()];
     }
     if head == "view wrap" {
+        // The wrap itself: no view's surface is drawn, and none says it.
+        if rest.starts_with("off (") || rest.starts_with("PhoeCord's toasts") {
+            return VIEWS
+                .iter()
+                .flat_map(|(_, surfaces)| surfaces.iter().map(|s| s.to_string()))
+                .collect();
+        }
         let view = rest.split_whitespace().next().unwrap_or_default();
         if view == "profile" {
             return vec!["profile surface".into()];
@@ -332,6 +460,26 @@ fn affected(keys: &BTreeSet<String>, enabled: impl Fn(&str) -> bool) -> Vec<Stri
         .filter(|id| enabled(id))
         .map(str::to_string)
         .collect()
+}
+
+/// Whether the user has a plugin, or one of [`FEATURES`], on.
+fn is_on(config: &Config, id: &str) -> bool {
+    match id {
+        ICON_PACK => crate::theme::looks::Looks::read(config).icon_pack.is_some(),
+        QUICK_TOGGLES => !crate::ui::account::wanted(config).is_empty(),
+        TOOLBOX => crate::ui::toolbox::wanted(config).is_some(),
+        _ => config.is_enabled(id),
+    }
+}
+
+/// What the card calls a plugin or one of [`FEATURES`].
+fn name_of(tr: &Localizer, id: &str) -> String {
+    match id {
+        ICON_PACK => tr.t("phoenix-icon-packs-title"),
+        QUICK_TOGGLES => tr.t("phoenix-lost-quick-toggles"),
+        TOOLBOX => tr.t("phoenix-lost-toolbox"),
+        _ => crate::ui::safe_mode::plugin_name(id),
+    }
 }
 
 /// The card's words.
@@ -437,15 +585,12 @@ fn wait_and_tell() {
         }
         let paths = Paths::resolve();
         let config = Config::load(&paths.config).unwrap_or_default();
-        let ids = affected(&heard, |id| config.is_enabled(id));
+        let ids = affected(&heard, |id| is_on(&config, id));
         if ids.is_empty() {
             continue;
         }
-        let names: Vec<String> = ids
-            .iter()
-            .map(|id| crate::ui::safe_mode::plugin_name(id))
-            .collect();
         let tr = Localizer::new(&crate::ui::settings::language(&config));
+        let names: Vec<String> = ids.iter().map(|id| name_of(&tr, id)).collect();
         let words = words(&tr, &names);
         let since = *due.get_or_insert_with(Instant::now);
         match SharedSink.open(OWNER, card(&words)) {
@@ -497,8 +642,26 @@ mod tests {
                 "split_large_messages, formatting_bar: off (hook set poisoned)",
                 &["split_large_messages", "formatting_bar"],
             ),
-            ("view wrap: member_row_render off (x)", &["member rows"]),
-            ("view wrap: composer_buttons_render off (x)", &["chat bar"]),
+            (
+                "view wrap: member_row_render off (x)",
+                &["member rows", "names", "voice icon"],
+            ),
+            (
+                "view wrap: composer_buttons_render off (x)",
+                &[
+                    "character counter",
+                    "chat bar",
+                    "message row clicks",
+                    "preview message",
+                    "shortcuts",
+                ],
+            ),
+            ("emoji set: off on this build (x)", &["emoji set"]),
+            ("icon pack: off on this build (x)", &["icon pack"]),
+            (
+                "better_friend_list: the order is off for this run (x)",
+                &["better_friend_list"],
+            ),
             ("view wrap: avatar_render_2 off (x)", &[]),
             ("view wrap: on (app_render)", &[]),
             ("message rows: body colour: off (x)", &["message_logger"]),
@@ -519,6 +682,8 @@ mod tests {
     fn a_choice_or_another_platform_is_not_a_loss() {
         for line in [
             "dm name: off (PHOECORD_SKIP)",
+            "panel buttons: anchors off (the container layout did not hook: x)",
+            "view wrap: off (no surface on this build)",
             "server row: off (skipped)",
             "message rows: body colour: off (Windows only for now)",
             "no_server_emojis: off (shownEmojis = all keeps every emoji)",
@@ -548,7 +713,10 @@ mod tests {
             .collect();
         for (key, plugins) in SURFACES {
             for id in *plugins {
-                assert!(builtin.iter().any(|i| i == id), "{key}: {id}");
+                assert!(
+                    FEATURES.contains(id) || builtin.iter().any(|i| i == id),
+                    "{key}: {id}"
+                );
             }
         }
         for (view, surfaces) in VIEWS {
@@ -558,22 +726,398 @@ mod tests {
         }
     }
 
+    /// The string literals of one source file, its tests left out: comments and characters are
+    /// stepped over, and a line continuation inside a literal is joined.
+    fn literals(source: &str) -> Vec<String> {
+        let code = match source.find("mod tests {") {
+            Some(at) => &source[..at],
+            None => source,
+        };
+        let c: Vec<char> = code.chars().collect();
+        let word = |i: usize| c.get(i).is_some_and(|c| c.is_alphanumeric() || *c == '_');
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < c.len() {
+            match c[i] {
+                '/' if c.get(i + 1) == Some(&'/') => {
+                    while i < c.len() && c[i] != '\n' {
+                        i += 1;
+                    }
+                }
+                '/' if c.get(i + 1) == Some(&'*') => {
+                    i += 2;
+                    while i < c.len() && !(c[i] == '*' && c.get(i + 1) == Some(&'/')) {
+                        i += 1;
+                    }
+                    i += 2;
+                }
+                // A character; a lifetime has no closing quote and is stepped over.
+                '\'' if c.get(i + 1) == Some(&'\\') => {
+                    i += 3;
+                    while i < c.len() && c[i] != '\'' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                '\'' if c.get(i + 2) == Some(&'\'') => i += 3,
+                'r' if (i == 0 || !word(i - 1) || c[i - 1] == 'b')
+                    && matches!(c.get(i + 1), Some('"' | '#')) =>
+                {
+                    let hashes = c[i + 1..].iter().take_while(|c| **c == '#').count();
+                    if c.get(i + 1 + hashes) != Some(&'"') {
+                        i += 1;
+                        continue;
+                    }
+                    let start = i + 2 + hashes;
+                    let mut end = start;
+                    while end < c.len()
+                        && !(c[end] == '"'
+                            && c[end + 1..]
+                                .iter()
+                                .take(hashes)
+                                .filter(|c| **c == '#')
+                                .count()
+                                == hashes)
+                    {
+                        end += 1;
+                    }
+                    out.push(c[start..end.min(c.len())].iter().collect());
+                    i = end + 1 + hashes;
+                }
+                '"' => {
+                    let mut text = String::new();
+                    i += 1;
+                    while i < c.len() && c[i] != '"' {
+                        if c[i] != '\\' {
+                            text.push(c[i]);
+                        } else if matches!(c.get(i + 1), Some('\n' | '\r')) {
+                            while c.get(i + 1).is_some_and(|c| c.is_whitespace()) {
+                                i += 1;
+                            }
+                        } else {
+                            i += 1;
+                            text.extend(c.get(i));
+                        }
+                        i += 1;
+                    }
+                    out.push(text);
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+        }
+        out
+    }
+
+    /// Every literal of the loader's sources but this file's and the tests'.
+    fn loader_literals() -> Vec<(String, String)> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs")
+                    && !path.ends_with("lost_hooks.rs")
+                    && !path.ends_with("tests.rs")
+                {
+                    out.push(path);
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&src, &mut files);
+        files.sort();
+        let mut out = Vec::new();
+        for file in files {
+            let name = file.strip_prefix(&src).unwrap().display().to_string();
+            let text = std::fs::read_to_string(&file).unwrap();
+            out.extend(
+                literals(&text)
+                    .into_iter()
+                    .map(|l| (name.replace('\\', "/"), l)),
+            );
+        }
+        out
+    }
+
+    /// Whether a literal says that something is off: the word by itself, in a sentence.
+    fn says_off(text: &str) -> bool {
+        let inside = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || "_-{.".contains(c));
+        text.contains(' ')
+            && text.match_indices("off").any(|(at, _)| {
+                let after = text[at + 3..].chars().next();
+                !inside(text[..at].chars().next_back())
+                    && !after
+                        .is_some_and(|c| c.is_alphanumeric() || "_-}:=".contains(c) && c != ':')
+            })
+    }
+
     /// A surface whose line is worded anew would drop out of the card without a word.
     #[test]
     fn every_surface_is_a_line_the_loader_writes() {
-        let sources = [
-            include_str!("worker.rs"),
-            include_str!("entry.rs"),
-            include_str!("hooks/collapsible_ui.rs"),
-        ]
-        .concat();
+        // Named by a view's wrap ([`VIEWS`]) or a constant only.
+        const NOT_WRITTEN: &[&str] = &["message bodies", "quest card"];
+        let lines = loader_literals();
         for (key, _) in SURFACES {
-            // These are the values of an `{id}` in the line.
-            if key.starts_with("role_color_") || *key == "picture_hook" {
+            // `role_color_*` and `picture_hook` are the values of an `{id}` in the line.
+            if key.starts_with("role_color_") || *key == "picture_hook" || NOT_WRITTEN.contains(key)
+            {
                 continue;
             }
-            assert!(sources.contains(&format!("\"{key}: ")), "{key}");
+            let start = format!("{key}: ");
+            assert!(lines.iter().any(|(_, l)| l.starts_with(&start)), "{key}");
         }
+    }
+
+    /// Starts of lines that say "off" and name no plugin of the card.
+    const NOT_A_LOSS: &[&str] = &[
+        // Summaries: each hook writes its own line.
+        "unknown client build: ",
+        "signature ",
+        "hot-fix table ",
+        "warning: Discord build ",
+        "view wrap: off (no surface on this build)",
+        "UI hooks: off (hook set poisoned)",
+        // The REST and Gateway hooks of a launch without the proxy: the next launch takes it.
+        "http_poll: ",
+        "in-process transport off for this launch",
+        "in-process: timer clock",
+        // PhoeCord's own parts and fixes, no plugin.
+        "restart: off",
+        "taskbar: off",
+        "access_gate",
+        "client_state hook off",
+        "message_alerts: off",
+        "no_expiry: ",
+        "full_ready: ",
+        "settings page: off",
+        "settings title: off",
+        "update notice: off",
+        "early hooks off",
+        "early writes off",
+        "voice flow: off",
+        "start_minimized: off",
+        "plugin parts: off",
+        "safe mode: ",
+        "turned off by PHOECORD_LOADER=0",
+        "UI layer off",
+        "WASM plugins are off",
+        // The theme and the wallpaper are not plugins.
+        "background: ",
+        "element rules: ",
+        "font_loader is off",
+        "off (the thread panicked)",
+        "off: the graphics device was lost",
+        "off: {why}",
+        // Cosmetic, or what the plugin has stays.
+        "element ids: ",
+        "panel room: off",
+        "context menu: entry icons off",
+        "context menu: the grow trace is off",
+        "context menu: plugin submenus off",
+        "overlay: off",
+        "tweaks: off (",
+        "shown account: ",
+        "modals are off in this client",
+        "radial status: the status bubble's box",
+        "panel buttons: anchors off",
+        "view wrap: {} off",
+        // A choice or a platform.
+        "gateway observer: off (skipped)",
+        "gateway observer: off (the code was not readable)",
+        "gateway observer: config.toml cannot be read",
+        "server row: off (skipped)",
+        "soundboard_to_voice: off (Windows x64 only)",
+        "character counter: not registered",
+        "character counter: off (PHOECORD_DRAFT_READER=off)",
+        "preview message: the draft is not read here",
+        "typing line: off, neither",
+        "open server: off (skipped)",
+        "panel buttons: off (PHOECORD_SKIP)",
+        "dm name: off (PHOECORD_SKIP)",
+        "message rows: body colour: off (Windows only",
+        "better_search: its rows in the search menu are off on Linux",
+        "message header: node hooks off (Windows x64 only",
+        "translate: toolbar off on Linux",
+        "emoji set: not drawn",
+        // A part of a line that does not start with it.
+        "crown off",
+        "timeouts off",
+        "platforms off",
+        "off ({e})",
+        "streamAudio is off: ",
+        "authors read off the row's message",
+        "not drawn, {} typing",
+        // Said through a function that puts the plugin's id first.
+        "the order is off for this run",
+        "the counts are off for this run",
+        "off for this run (",
+    ];
+
+    /// A new line that says something is off either names a plugin of the card or stands in
+    /// [`NOT_A_LOSS`].
+    #[test]
+    fn every_off_line_of_the_loader_is_mapped_or_excluded() {
+        let builtin: BTreeSet<String> = phoecord_plugins::builtin()
+            .iter()
+            .map(|p| p.manifest().id.clone())
+            .collect();
+        let lines = loader_literals();
+        let mut unmapped = Vec::new();
+        for (file, line) in lines.iter().filter(|(_, l)| says_off(l)) {
+            // A line that starts with a placeholder: `every_name_a_hook_puts_in_a_line_is_known`.
+            if line.starts_with('{') || NOT_A_LOSS.iter().any(|start| line.starts_with(start)) {
+                continue;
+            }
+            let found = keys(line, false);
+            if found.is_empty() || found.iter().any(|k| plugins_of(k, &builtin).is_empty()) {
+                unmapped.push(format!("{file}: {line} -> {found:?}"));
+            }
+        }
+        assert!(unmapped.is_empty(), "{:#?}", unmapped);
+    }
+
+    /// A line that starts with a placeholder names whoever the code calls it: every name the
+    /// hooks keep in a constant is a plugin, a surface, or listed here as not one.
+    #[test]
+    fn every_name_a_hook_puts_in_a_line_is_known() {
+        // PhoeCord's own fixes, and names that stand in no line's start (a `PHOECORD_SKIP`
+        // part, an element's).
+        const NOT_A_PLUGIN: &[&str] = &[
+            "code-block",
+            "colour remap",
+            "gif_picker_start",
+            "member_header",
+            "ptt_mouse",
+            "voice_colours",
+        ];
+        let builtin: BTreeSet<String> = phoecord_plugins::builtin()
+            .iter()
+            .map(|p| p.manifest().id.clone())
+            .collect();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut checked = 0;
+        for dir in [src.join("hooks"), src.join("macos")] {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+                for line in text.lines() {
+                    let Some((head, value)) = line.split_once(": &str = \"") else {
+                        continue;
+                    };
+                    let name = head.rsplit(' ').next().unwrap_or_default();
+                    if ![
+                        "ID",
+                        "PART",
+                        "PLUGIN",
+                        "PLUGIN_ID",
+                        "RING_ID",
+                        "IRC",
+                        "CROWN",
+                    ]
+                    .contains(&name)
+                    {
+                        continue;
+                    }
+                    let value = value.split('"').next().unwrap_or_default();
+                    // A breaker's name.
+                    if value.starts_with("phoecord-") || NOT_A_PLUGIN.contains(&value) {
+                        continue;
+                    }
+                    checked += 1;
+                    assert!(
+                        !plugins_of(value, &builtin).is_empty(),
+                        "{}: {value}",
+                        entry.path().display()
+                    );
+                }
+            }
+        }
+        assert!(checked > 20, "only {checked} names were found");
+        for switch in crate::hooks::tweaks::Switch::SWITCHES {
+            let id = switch.plugin();
+            // A switch of `config.toml` alone: no plugin's card names it.
+            if id != crate::hooks::tweaks::MESSAGE_BUTTONS_ID {
+                assert!(builtin.contains(id), "{id}");
+            }
+        }
+    }
+
+    /// Every view a hook can stand on has its surfaces, or is one nothing registers on.
+    #[test]
+    fn every_view_is_mapped_or_not_hooked() {
+        const NOT_HOOKED: &[&str] = &[
+            "channel_list_render",
+            "guild_header_render",
+            "rail_action_render",
+            "rail_dm_render",
+            "rail_folder_render",
+            "rail_tile_render",
+            "rail_view_render",
+            "video_view_render",
+        ];
+        for view in crate::found::View::ALL {
+            let name = view.signature();
+            // A further copy of a render.
+            if name.ends_with(|c: char| c.is_ascii_digit()) || NOT_HOOKED.contains(&name) {
+                continue;
+            }
+            let line = format!("view wrap: {name} off (x)");
+            assert!(!keys(&line, false).is_empty(), "{name}");
+        }
+    }
+
+    /// The windows' list follows the plugins' sources.
+    #[test]
+    fn the_plugins_with_a_window_are_listed() {
+        fn opens(path: &std::path::Path) -> bool {
+            if path.is_dir() {
+                return std::fs::read_dir(path)
+                    .unwrap()
+                    .flatten()
+                    .any(|e| opens(&e.path()));
+            }
+            !path.ends_with("tests.rs")
+                && std::fs::read_to_string(path).is_ok_and(|text| {
+                    let code = text.split("mod tests {").next().unwrap_or_default();
+                    code.contains("Modal::new(")
+                })
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../phoecord-plugins/src");
+        for plugin in phoecord_plugins::builtin() {
+            let id = plugin.manifest().id.as_str();
+            let has = opens(&src.join(format!("{id}.rs"))) || opens(&src.join(id));
+            assert_eq!(has, MODAL.contains(&id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_wrap_that_stays_out_takes_every_views_surface() {
+        for line in [
+            "view wrap: off (hook set poisoned)",
+            "view wrap: PhoeCord's toasts, windows, message marks and list headers are off (no view layout for this build)",
+        ] {
+            let found = keys(line, false);
+            assert!(found.iter().any(|k| k == "message rows"), "{line}");
+            assert!(found.iter().any(|k| k == "chat bar"), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_feature_is_named_when_the_user_has_it_on() {
+        let mut config = Config::default();
+        assert!(!is_on(&config, ICON_PACK));
+        crate::theme::looks::apply(
+            &mut config,
+            &crate::theme::looks::Edit::IconPack(Some("outline".into())),
+        );
+        assert!(is_on(&config, ICON_PACK));
+        let tr = Localizer::new("en");
+        for id in FEATURES {
+            let name = name_of(&tr, id);
+            assert!(name != *id && !name.starts_with("phoenix-"), "{name}");
+        }
+        assert_eq!(name_of(&tr, "emoji_set"), "EmojiSet");
     }
 
     #[test]

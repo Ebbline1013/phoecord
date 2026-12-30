@@ -2468,3 +2468,5 @@ phoenix-lost-body = PhoeCord nie zna jeszcze tej wersji Discorda, więc te wtycz
 phoenix-lost-rest = i jeszcze { $count }
 phoenix-lost-later = Aktualizacja PhoeCord je przywróci. Ustawienia zostają.
 phoenix-lost-more = Więcej
+phoenix-lost-quick-toggles = Szybkie przełączniki
+phoenix-lost-toolbox = Przybornik PhoeCord

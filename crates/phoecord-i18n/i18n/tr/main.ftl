@@ -2455,3 +2455,5 @@ phoenix-lost-body = PhoeCord bu Discord sürümünü henüz tanımıyor, bu yüz
 phoenix-lost-rest = ve { $count } tane daha
 phoenix-lost-later = Bir PhoeCord güncellemesi onları geri getirecek. Ayarların korunur.
 phoenix-lost-more = Ayrıntılar
+phoenix-lost-quick-toggles = Hızlı anahtarlar
+phoenix-lost-toolbox = PhoeCord araç kutusu
