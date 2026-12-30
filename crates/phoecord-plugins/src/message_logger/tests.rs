@@ -205,7 +205,12 @@ fn matching_rules() {
     let menu: Vec<&str> = p.manifest().menu.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(
         menu,
-        [MENU_REMOVE_DELETED, MENU_CLEAR_LOGS, MENU_CLEAR_DELETED]
+        [
+            MENU_HISTORY,
+            MENU_REMOVE_DELETED,
+            MENU_CLEAR_LOGS,
+            MENU_CLEAR_DELETED
+        ]
     );
     assert!(p.wants(&EventKind::Ui {
         name: "user_menu_action"
@@ -1795,4 +1800,141 @@ fn edit_history_decides_whether_edits_are_kept() {
     // Unset: the earlier switch, so an old config with it off stays off.
     assert!(keeps_edits(None, true));
     assert!(!keeps_edits(None, false));
+}
+
+/// Message `id` of channel 9 as written twice more after it was posted.
+fn edited_twice(p: &MessageLogger, h: &mut TestHost, id: u64) {
+    create(p, h, id, 9, 2, "first");
+    edit(p, h, id, 9, "second");
+    edit(p, h, id, 9, "third");
+}
+
+fn click(p: &MessageLogger, h: &mut TestHost, action: &str) {
+    p.on_event(
+        h,
+        Event::Ui(UiEvent::ModalAction {
+            modal: history::MODAL,
+            action,
+        }),
+    );
+}
+
+/// The texts of a window, top down.
+fn window_texts(modal: &Modal) -> Vec<&str> {
+    modal
+        .body
+        .iter()
+        .filter_map(|i| match i {
+            ModalItem::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn edit_history_lists_every_version_newest_first_with_its_time() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    h.draws_modals = true;
+    edited_twice(&p, &mut h, 700);
+    assert!(marks.edited_ids().contains(&700));
+    let code = crate::menu_gate::code(PLUGIN_ID, MENU_HISTORY).unwrap();
+    assert!(!crate::menu_gate::answer_from(code, 1, |_, id| id == 700));
+    assert!(crate::menu_gate::answer_from(code, 700, |_, id| id == 700));
+
+    menu(&p, &mut h, MENU_HISTORY, 700);
+    let modal = h.modals.last().expect("the window").clone();
+    assert_eq!(modal.id, history::MODAL);
+    assert_eq!(window_texts(&modal), ["third", "second", "first"]);
+    let labels: Vec<&str> = modal
+        .body
+        .iter()
+        .filter_map(|i| match i {
+            ModalItem::Entry { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    // The first text was written when the message was posted.
+    let posted = crate::export_messages::local_time(1_797_156_000_000);
+    assert!(labels[2].contains(&posted), "{labels:?}");
+    assert!(labels[0].starts_with("Current"), "{labels:?}");
+    let ids: Vec<&str> = modal.buttons.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, ["copy_all", "close"]);
+    // A click on a line copies that version and the window stays; no clipboard here, so the
+    // text is shown.
+    click(&p, &mut h, "copy:2");
+    assert_eq!(h.notes.last().map(String::as_str), Some("first"));
+    click(&p, &mut h, "copy_all");
+    let all = h.notes.last().unwrap();
+    assert!(all.contains("third") && all.contains("first"), "{all}");
+}
+
+#[test]
+fn edit_history_is_paged_and_keeps_the_time_of_the_oldest_kept_text() {
+    let (p, _) = in_rows();
+    let mut h = host();
+    h.draws_modals = true;
+    create(&p, &mut h, 701, 9, 2, "v0");
+    for i in 1..=CHANGES_LIMIT + 2 {
+        edit(&p, &mut h, 701, 9, &format!("v{i}"));
+    }
+    menu(&p, &mut h, MENU_HISTORY, 701);
+    let first = h.modals.last().unwrap().clone();
+    first.check().expect("a window the loader takes");
+    assert_eq!(window_texts(&first)[0], format!("v{}", CHANGES_LIMIT + 2));
+    assert!(first.title.ends_with("(1/4)"), "{}", first.title);
+    for _ in 0..5 {
+        click(&p, &mut h, "older");
+    }
+    let last = h.modals.last().unwrap().clone();
+    last.check().expect("the last page");
+    assert!(last.title.ends_with("(4/4)"), "{}", last.title);
+    assert_eq!(window_texts(&last).last(), Some(&"v2"));
+    click(&p, &mut h, "newer");
+    assert!(h.modals.last().unwrap().title.ends_with("(3/4)"));
+}
+
+#[test]
+fn edit_history_of_a_message_without_one_opens_nothing_and_clearing_closes_it() {
+    let (p, _) = in_rows();
+    let mut h = host();
+    h.draws_modals = true;
+    create(&p, &mut h, 702, 9, 2, "x");
+    menu(&p, &mut h, MENU_HISTORY, 702);
+    assert!(h.modals.is_empty());
+    edit(&p, &mut h, 702, 9, "y");
+    menu(&p, &mut h, MENU_HISTORY, 702);
+    assert_eq!(h.modals.len(), 1);
+    menu(&p, &mut h, MENU_CLEAR_LOGS, 702);
+    p.on_event(
+        &mut h,
+        Event::Ui(UiEvent::ModalAction {
+            modal: CONFIRM,
+            action: CONFIRM_CLEAR,
+        }),
+    );
+    // What was copied from the window is gone with it.
+    click(&p, &mut h, "copy:0");
+    assert!(h.notes.is_empty(), "{:?}", h.notes);
+}
+
+#[test]
+fn edit_history_survives_a_restart() {
+    let (p, _) = in_rows();
+    let mut h = host();
+    h.draws_modals = true;
+    h.settings
+        .insert("keepAcrossRestarts".into(), Val::Bool(true));
+    edited_twice(&p, &mut h, 703);
+    menu(&p, &mut h, MENU_HISTORY, 703);
+    let before = h.modals.last().unwrap().clone();
+    timer(&p, &mut h);
+
+    let (next, _) = in_rows();
+    let mut again = host();
+    again.draws_modals = true;
+    again.settings = h.settings.clone();
+    again.kv = h.kv.clone();
+    menu(&next, &mut again, MENU_HISTORY, 703);
+    assert_eq!(again.modals.last(), Some(&before));
 }
