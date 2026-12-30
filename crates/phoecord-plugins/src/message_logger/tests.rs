@@ -4,6 +4,8 @@ use phoecord_plugin_runtime::{Chain, Outcome};
 /// A host with settings, an own user id, a kv store, timers and a captured log file.
 #[derive(Default)]
 struct TestHost {
+    /// The language of `t`; English when empty.
+    lang: &'static str,
     settings: HashMap<String, Val>,
     kv: HashMap<String, Val>,
     me: Option<u64>,
@@ -70,7 +72,7 @@ impl Host for TestHost {
         Ok(())
     }
     fn t(&self, key: &str, args: &[(&str, &str)]) -> String {
-        crate::testutil::tr("", key, args)
+        crate::testutil::tr(self.lang, key, args)
     }
     fn guild_emojis(&self, _: u64) -> Vec<u64> {
         Vec::new()
@@ -1719,6 +1721,33 @@ fn the_history_lines_never_go_out_with_your_edit() {
     create(&p, &mut h, 62, 9, 2, "one");
     edit(&p, &mut h, 62, 9, "two");
     assert_eq!(save_edit(&p, &mut h, 62, "two").0, Verdict::Pass);
+}
+
+/// The client may hold lines written before the language changed (`language` in the config, the
+/// phone's): they are still not sent.
+#[test]
+fn lines_written_in_another_language_never_go_out_either() {
+    let (p, _) = text_mode();
+    let mut h = host();
+    create(&p, &mut h, 63, 9, 2, "a\\nb");
+    edit(&p, &mut h, 63, 9, "two");
+    let (_, d) = edit(&p, &mut h, 63, 9, "three");
+    let held = d.str_at(&["d", "content"]).unwrap().to_string();
+    assert!(held.contains("edited <t:"), "{held}");
+    h.lang = "ru";
+    for typed in [held.clone(), held.replacen("three", "mine", 1)] {
+        let (verdict, body) = save_edit(&p, &mut h, 63, &typed);
+        assert_eq!(verdict, Verdict::Changed);
+        let left = typed.split('\n').next().unwrap();
+        assert_eq!(body.str_at(&["content"]), Some(left));
+    }
+    // The user's own subtext with another time stays.
+    let typed = format!(
+        "three\n-# mine <t:1:t>\n{}",
+        held.split_once('\n').unwrap().1
+    );
+    let (_, body) = save_edit(&p, &mut h, 63, &typed);
+    assert_eq!(body.str_at(&["content"]), Some("three\n-# mine <t:1:t>"));
 }
 
 #[test]

@@ -34,7 +34,9 @@
 //! message's text as Discord markup (`-# Deleted · <t:…:t>`), since nothing else reaches the
 //! screen; red cannot be written into text. The client's editor starts from that text, so when
 //! the user saves an edit of such a message the plugin takes its own lines off the `PATCH`
-//! (`strip_edit`): the history is never sent to Discord.
+//! (`strip_edit`): the history is never sent to Discord. The lines are in the language of the
+//! moment they are written, from what is kept (the texts and their times, no words of ours), and
+//! are taken off again in whatever language they were written.
 //!
 //! Note: the reference mod reads a message deleted before it saw it from Phoenix's own message
 //! store (SQLite) and names mentions in the history from it; PhoeCord has no access to that store,
@@ -1089,16 +1091,42 @@ fn without_added(typed: &str, added: &str) -> Option<String> {
         let text = text.strip_suffix('\n').unwrap_or(text);
         return Some(text.trim_end().to_string());
     }
-    let ours: HashSet<&str> = added.lines().filter(|l| l.contains("<t:")).collect();
     let mut lines: Vec<&str> = trimmed.lines().collect();
+    let ours: Vec<&str> = added.lines().collect();
+    // The whole block, also when it was written in another language than `added` is.
+    if let Some(start) = lines.len().checked_sub(ours.len())
+        && lines[start..]
+            .iter()
+            .zip(&ours)
+            .all(|(a, b)| same_line(a, b))
+    {
+        return Some(lines[..start].join("\n").trim_end().to_string());
+    }
+    let stamped: Vec<&str> = ours.into_iter().filter(|l| l.contains("<t:")).collect();
     let before = lines.len();
     while lines
         .last()
-        .is_some_and(|l| l.trim().is_empty() || ours.contains(l.trim_end()))
+        .is_some_and(|l| l.trim().is_empty() || stamped.iter().any(|o| same_line(l, o)))
     {
         lines.pop();
     }
     (lines.len() != before).then(|| lines.join("\n").trim_end().to_string())
+}
+
+/// Whether line `typed` of an edit is line `ours` of the lines written under the message: the
+/// same, or the same one in another language. The text the client holds may be older than a
+/// change of the language (`language` in the config, the phone's), and every line with words of
+/// ours ends with its time in every language.
+fn same_line(typed: &str, ours: &str) -> bool {
+    let typed = typed.trim_end();
+    let time = ours
+        .ends_with(":t>")
+        .then(|| ours.rfind("<t:").map(|at| &ours[at..]))
+        .flatten();
+    typed == ours
+        || time.is_some_and(|time| {
+            typed.ends_with(time) && typed.starts_with("-# ") == ours.starts_with("-# ")
+        })
 }
 
 /// `POST /channels/{id}/messages`, the client sending a message.
