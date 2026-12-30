@@ -163,7 +163,7 @@ fn to_save(config: &Config, link: &str) -> Option<String> {
 }
 
 /// Says in the client where the file goes; without its overlay only the log has it.
-fn say_saving(config: &std::path::Path, path: &str) {
+fn say_saving(config: &Config, path: &str) {
     use phoecord_plugins::outside::{Toast, ToastKind};
     let strings = phoecord_i18n::PluginStrings::new();
     phoecord_plugins::register_strings(&strings);
@@ -203,7 +203,7 @@ unsafe fn saved(verb: *const u16, file: *const u16) -> bool {
         else {
             return false;
         };
-        say_saving(&paths.config, &path);
+        say_saving(&config, &path);
         true
     })
     .unwrap_or(false)
