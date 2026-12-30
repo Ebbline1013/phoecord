@@ -45,6 +45,7 @@ use crate::ui::{backup, file_dialog, packages, phoecord_page, plugins_page, them
 use phoecord_catalog::catalog::stage_entry;
 use phoecord_catalog::sources::{self, Applied, SourceError};
 use phoecord_core::Manifest;
+use phoecord_core::MenuKind;
 use phoecord_i18n::Localizer;
 use phoecord_transport::Engine;
 use phoecord_transport::config::{Config, Paths};
@@ -87,6 +88,8 @@ struct Cache {
     /// The proxy's last answer.
     infos: Option<Arc<Vec<PluginInfo>>>,
     asked: Option<Instant>,
+    /// When the packages' settings pages were last asked for.
+    pages_asked: Option<Instant>,
 }
 
 /// The settings page's host. One for the process.
@@ -391,6 +394,7 @@ impl Host {
                 | SectionPage::Quests
                 | SectionPage::FontLoader
                 | SectionPage::Banner
+                | SectionPage::Package(_)
         );
         if !window
             && let Some((at, page, nodes)) = &lock(&self.cache).section
@@ -503,16 +507,69 @@ impl Host {
             SectionPage::Quests => window_page(&state, PhoeCordPage::Quests, &ui),
             SectionPage::FontLoader => window_page(&state, PhoeCordPage::FontLoader, &ui),
             SectionPage::Banner => window_page(&state, PhoeCordPage::Banner, &ui),
+            SectionPage::Package(n) => {
+                match PhoeCordPage::ALL.get(PhoeCordPage::Package1 as usize + usize::from(n)) {
+                    Some(&page) => window_page(&state, page, &ui),
+                    None => Vec::new(),
+                }
+            }
         }
     }
 
     /// The pages the sidebar lists: PhoeCord's own, and a plugin's while it is on.
-    pub fn sidebar_pages(&self) -> Vec<PhoeCordPage> {
+    pub fn sidebar_pages(self: &Arc<Host>) -> Vec<PhoeCordPage> {
+        self.ask_for_package_pages();
         let config = self.drawn_config();
         PhoeCordPage::ALL
             .into_iter()
-            .filter(|page| page.plugin().is_none_or(|id| config.is_enabled(id)))
+            .filter(|page| match page.slot() {
+                Some(n) => {
+                    plugin_pages::slot(n).is_some_and(|p| p.listed && config.is_enabled(p.plugin))
+                }
+                None => page.plugin().is_none_or(|id| config.is_enabled(id)),
+            })
             .collect()
+    }
+
+    /// Learns which packages have a settings page, off the client's thread and as seldom as the
+    /// plugin list is asked for. The next draw of the sidebar has the answer.
+    fn ask_for_package_pages(self: &Arc<Host>) {
+        {
+            let mut cache = lock(&self.cache);
+            if cache.pages_asked.is_some_and(|at| at.elapsed() < ASK) {
+                return;
+            }
+            cache.pages_asked = Some(Instant::now());
+        }
+        let host = self.clone();
+        let _ = std::thread::Builder::new()
+            .name("phoecord-package-pages".into())
+            .spawn(move || {
+                let page = MenuKind::SettingsPage.name();
+                let pages: Vec<(String, String, String)> = match &host.plugins {
+                    Plugins::Engine(engine) => engine
+                        .menu_items()
+                        .into_iter()
+                        .filter(|i| i.package && i.menu == page)
+                        .map(|i| (i.plugin, i.entry, i.label))
+                        .collect(),
+                    Plugins::Proxy(pipe) => {
+                        match crate::pipe::request(pipe, &Msg::MenuGet { id: 1 }) {
+                            Ok(Msg::MenuItems { items, .. }) => items
+                                .into_iter()
+                                .filter(|i| i.package && i.menu == page)
+                                .map(|i| (i.plugin, i.entry, i.label))
+                                .collect(),
+                            // No answer: what is listed stays.
+                            _ => return,
+                        }
+                    }
+                };
+                if plugin_pages::set_packages(&pages) {
+                    lock(&host.cache).labels = None;
+                    crate::hooks::element_rules::refresh::want_frame();
+                }
+            });
     }
 
     /// The element of a page with the key `key` was clicked; a switch now shows `on`. Called on
@@ -1787,7 +1844,7 @@ fn window_page(state: &State, page: PhoeCordPage, ui: crate::ui::packages::Ui<'_
     section::plugin_window(
         state,
         plugin,
-        page.title_key(),
+        page.name(&|key| ui(key, &[])),
         plugin_pages::window(plugin).as_ref(),
         plugin_pages::gave_up(plugin),
         ui,

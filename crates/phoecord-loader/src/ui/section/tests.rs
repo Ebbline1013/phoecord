@@ -1118,7 +1118,7 @@ fn a_windows_rows_and_dropdown_press_their_actions() {
     let nodes = plugin_window(
         &State::default(),
         "experiments",
-        "n",
+        "n".to_string(),
         Some(&window),
         false,
         &ui,
@@ -1213,7 +1213,7 @@ fn a_windows_list_lines_and_side_pane_are_on_its_page() {
     let nodes = plugin_window(
         &State::default(),
         "quest_master",
-        "n",
+        "n".to_string(),
         Some(&window),
         false,
         &ui,

@@ -155,6 +155,8 @@ pub enum SectionPage {
     FontLoader,
     /// USRBG's page to send your own banner.
     Banner,
+    /// A package's page, by its slot ([`crate::ui::plugin_pages::slot`]).
+    Package(u8),
 }
 
 /// How a button looks.
@@ -1185,7 +1187,7 @@ impl State {
 pub fn plugin_window(
     state: &State,
     plugin: &str,
-    name: &str,
+    title: String,
     window: Option<&Modal_>,
     gave_up: bool,
     ui: Ui<'_>,
@@ -1196,7 +1198,7 @@ pub fn plugin_window(
         } else {
             Node::Muted(ui("phoenix-section-loading-page", &[]))
         };
-        return vec![Node::Title(ui(name, &[])), said];
+        return vec![Node::Title(title), said];
     };
     let mut out = vec![Node::Title(window.title.clone())];
     for item in &window.body {

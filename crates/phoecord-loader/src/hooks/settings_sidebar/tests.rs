@@ -17,6 +17,12 @@ fn labels() -> Labels {
             "QuestMaster",
             "FontLoader",
             "PhoeCord banner",
+            "Package 1",
+            "Package 2",
+            "Package 3",
+            "Package 4",
+            "Package 5",
+            "Package 6",
         ],
     }
 }
@@ -362,6 +368,8 @@ fn the_sidebars_strings_exist_in_both_languages() {
     for lang in ["en", "ru"] {
         let tr = phoecord_i18n::Localizer::new(lang);
         let keys = PhoeCordPage::ALL.map(PhoeCordPage::title_key);
+        // The package slots have no key of their own.
+        let keys: Vec<_> = keys.into_iter().filter(|k| !k.is_empty()).collect();
         for key in keys.into_iter().chain(["phoenix-sidebar-heading"]) {
             assert!(tr.try_t(key).is_some(), "{lang} lacks {key}");
         }
@@ -372,7 +380,7 @@ fn the_sidebars_strings_exist_in_both_languages() {
 fn labels_follow_the_pages_order() {
     let made = Labels::new(&|key| format!("<{key}>")).unwrap();
     assert_eq!(made.heading, "<phoenix-sidebar-heading>");
-    for page in PhoeCordPage::ALL {
+    for page in PhoeCordPage::ALL.into_iter().filter(|p| p.slot().is_none()) {
         assert_eq!(made.page(page), format!("<{}>", page.title_key()));
     }
 }

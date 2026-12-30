@@ -220,11 +220,18 @@ pub enum PhoeCordPage {
     Quests,
     FontLoader,
     Banner,
+    /// The pages of packages ([`crate::ui::plugin_pages::slot`]).
+    Package1,
+    Package2,
+    Package3,
+    Package4,
+    Package5,
+    Package6,
 }
 
 impl PhoeCordPage {
     /// In the sidebar's order.
-    pub const ALL: [PhoeCordPage; 11] = [
+    pub const ALL: [PhoeCordPage; 17] = [
         PhoeCordPage::Main,
         PhoeCordPage::Plugins,
         PhoeCordPage::Catalog,
@@ -236,7 +243,18 @@ impl PhoeCordPage {
         PhoeCordPage::Quests,
         PhoeCordPage::FontLoader,
         PhoeCordPage::Banner,
+        PhoeCordPage::Package1,
+        PhoeCordPage::Package2,
+        PhoeCordPage::Package3,
+        PhoeCordPage::Package4,
+        PhoeCordPage::Package5,
+        PhoeCordPage::Package6,
     ];
+
+    /// The package slot of the page, for the pages that are packages'.
+    pub fn slot(self) -> Option<usize> {
+        (self as usize).checked_sub(PhoeCordPage::Package1 as usize)
+    }
 
     /// The plugin whose page this is: listed only while it is on.
     pub fn plugin(self) -> Option<&'static str> {
@@ -247,7 +265,10 @@ impl PhoeCordPage {
             PhoeCordPage::Quests => Some(crate::ui::plugin_pages::QUESTS),
             PhoeCordPage::FontLoader => Some(crate::ui::plugin_pages::FONTS),
             PhoeCordPage::Banner => Some(crate::ui::plugin_pages::BANNER),
-            _ => None,
+            _ => self
+                .slot()
+                .and_then(crate::ui::plugin_pages::slot)
+                .map(|page| page.plugin),
         }
     }
 
@@ -265,6 +286,17 @@ impl PhoeCordPage {
             PhoeCordPage::Quests => "phoenix-sidebar-quests",
             PhoeCordPage::FontLoader => "phoenix-sidebar-font-loader",
             PhoeCordPage::Banner => "phoenix-sidebar-banner",
+            // A package's page is named by the package ([`PhoeCordPage::name`]).
+            _ => "",
+        }
+    }
+
+    /// The page's name: the key's string, or a package's own name for it.
+    pub fn name(self, ui: &dyn Fn(&str) -> String) -> String {
+        match self.slot() {
+            Some(n) => crate::ui::plugin_pages::slot(n)
+                .map_or_else(String::new, |page| page.label.to_string()),
+            None => ui(self.title_key()),
         }
     }
 
@@ -282,6 +314,12 @@ impl PhoeCordPage {
             PhoeCordPage::Quests => "phoecord-sidebar-quests",
             PhoeCordPage::FontLoader => "phoecord-sidebar-font-loader",
             PhoeCordPage::Banner => "phoecord-sidebar-banner",
+            PhoeCordPage::Package1 => "phoecord-sidebar-package-1",
+            PhoeCordPage::Package2 => "phoecord-sidebar-package-2",
+            PhoeCordPage::Package3 => "phoecord-sidebar-package-3",
+            PhoeCordPage::Package4 => "phoecord-sidebar-package-4",
+            PhoeCordPage::Package5 => "phoecord-sidebar-package-5",
+            PhoeCordPage::Package6 => "phoecord-sidebar-package-6",
         }
     }
 
@@ -303,10 +341,11 @@ impl PhoeCordPage {
             PhoeCordPage::Quests => &[11],
             PhoeCordPage::FontLoader => &[11],
             PhoeCordPage::Banner => &[1],
+            _ => &[11],
         }
     }
 
-    /// 1 to 11; 0 stands for no page of PhoeCord's.
+    /// 1 to 17; 0 stands for no page of PhoeCord's.
     const fn number(self) -> u8 {
         self as u8 + 1
     }
@@ -385,7 +424,7 @@ impl Labels {
     pub fn new(ui: &dyn Fn(&str) -> String) -> Option<Labels> {
         let mut pages = [""; PhoeCordPage::ALL.len()];
         for (slot, page) in pages.iter_mut().zip(PhoeCordPage::ALL) {
-            *slot = intern(&ui(page.title_key()))?;
+            *slot = intern(&page.name(ui))?;
         }
         Some(Labels {
             heading: intern(&ui("phoenix-sidebar-heading"))?,
@@ -438,7 +477,7 @@ pub struct Sidebar {
     functions: Functions,
     /// The address a client page row carries.
     row_vtable: usize,
-    wrappers: &'static [VTable; 12],
+    wrappers: &'static [VTable; 18],
     captures: CaptureLayout,
 }
 
@@ -832,13 +871,13 @@ fn calls<const PAGE: u8>() -> [usize; 3] {
 }
 
 /// PhoeCord's vtables, made once for the client's one: the client rows' first, then each page's
-/// at its number (1 to 11), so one more than there are pages.
+/// at its number (1 to 17), so one more than there are pages.
 fn wrappers(
     drop_in_place: usize,
     client: [usize; 3],
     size: usize,
-) -> Result<&'static [VTable; 12], SidebarError> {
-    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 12])> = OnceLock::new();
+) -> Result<&'static [VTable; 18], SidebarError> {
+    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 18])> = OnceLock::new();
     let (made_drop, made_for, made_size, tables) = WRAPPERS.get_or_init(|| {
         for (slot, call) in CLIENT_CALLS.iter().zip(client) {
             slot.store(call, Ordering::Release);
@@ -862,6 +901,12 @@ fn wrappers(
             table(calls::<9>()),
             table(calls::<10>()),
             table(calls::<11>()),
+            table(calls::<12>()),
+            table(calls::<13>()),
+            table(calls::<14>()),
+            table(calls::<15>()),
+            table(calls::<16>()),
+            table(calls::<17>()),
         ];
         (drop_in_place, client, size, tables)
     });

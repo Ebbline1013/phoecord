@@ -508,6 +508,12 @@ pub unsafe fn draw_phoecord_page(
         PhoeCordPage::Quests => SectionPage::Quests,
         PhoeCordPage::FontLoader => SectionPage::FontLoader,
         PhoeCordPage::Banner => SectionPage::Banner,
+        PhoeCordPage::Package1 => SectionPage::Package(0),
+        PhoeCordPage::Package2 => SectionPage::Package(1),
+        PhoeCordPage::Package3 => SectionPage::Package(2),
+        PhoeCordPage::Package4 => SectionPage::Package(3),
+        PhoeCordPage::Package5 => SectionPage::Package(4),
+        PhoeCordPage::Package6 => SectionPage::Package(5),
     });
     let section = match which {
         PhoeCordPage::Main => SectionPage::PhoeCord,
@@ -521,6 +527,12 @@ pub unsafe fn draw_phoecord_page(
         PhoeCordPage::Quests => SectionPage::Quests,
         PhoeCordPage::FontLoader => SectionPage::FontLoader,
         PhoeCordPage::Banner => SectionPage::Banner,
+        PhoeCordPage::Package1 => SectionPage::Package(0),
+        PhoeCordPage::Package2 => SectionPage::Package(1),
+        PhoeCordPage::Package3 => SectionPage::Package(2),
+        PhoeCordPage::Package4 => SectionPage::Package(3),
+        PhoeCordPage::Package5 => SectionPage::Package(4),
+        PhoeCordPage::Package6 => SectionPage::Package(5),
     };
     let list_open = nodes.iter().any(|n| has_dropdown(n, true));
     let frame = page
