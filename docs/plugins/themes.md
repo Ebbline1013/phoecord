@@ -162,7 +162,24 @@ pause_unfocused = true   # stand still while another program is in use
   their previews. Scene and web wallpapers are not supported. Only the file's path is saved.
 - **Not there:** online videos, a video named by a theme, shader
   code of a theme's own (a bad shader can hang the graphics driver for the whole computer), and
-  Linux and macOS, where a still first frame or `image` shows as before.
+  Linux, where a still first frame or `image` shows as before.
+
+### macOS (a trial, not run on a Mac yet)
+
+With `PHOECORD_MAC_TRY=backdrop` in the client's environment, a video or a theme's GIF plays behind
+Discord (`backdrop/mac.rs`). Without it nothing changes.
+
+- The video is set in `config.toml` (`effect = "video"`, `video = "/path/to/a.mp4"`); the Themes
+  page shows nothing of it. `.mp4`, `.mov` and `.m4v` files macOS can play, at most 500 MB; not
+  `.webm`. It loops without sound, covers the window and plays at its own rate and size: the system
+  decodes and composes it, so `fps` and the 1080p limit of Windows do not apply.
+- A GIF of the theme moves; whether an animated PNG or WebP does is for the system to say, and it has
+  not been seen.
+- The built-in effects and Wallpaper Engine are Windows only.
+- It stands still while another program is in use (the same switch), the window cannot be seen, or
+  macOS reduces motion.
+- Linux has none of it: its window has no layer under it that PhoeCord can use without changing how
+  Discord's renderer creates its surface, which has not been looked into.
 
 **From the theme editor.** "Save to PhoeCord" in the PhoeCord window copies an animated picture
 next to the theme as it is (`<name>.bg.gif`, `.bg.webp` or `.bg.png`), so it keeps moving. Blur and

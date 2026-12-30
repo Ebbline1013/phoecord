@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- macOS: a video (MP4, MOV, M4V) or a moving GIF behind Discord can be tried with `PHOECORD_MAC_TRY=backdrop`: a theme's GIF moves, and a video is set in `config.toml` (`[background_effect] effect="video" video="..."`). The effects and the Themes page's picker stay Windows only. Without the variable the picture stays still, as before. Not tried on a Mac. On Linux nothing changes.
 - macOS: MessageLogger's part of the Up arrow can be tried with `PHOECORD_MAC_TRY=edit_last`: it edits your last message that is still there, not one MessageLogger keeps after its deletion. Read in the client's files on Stable 2.0.102170 and Canary 2.0.102275. Not tried live.
 - macOS: AlwaysTrust's `file` and `protocol` can be tried with `PHOECORD_MAC_TRY=always_trust`: no question before a suspicious download or an app link (#1657). Without the variable Discord asks as before. `domain` has no search on 2.0.x builds yet, on any system. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: NoUnblockToJump can be tried with `PHOECORD_MAC_TRY=no_unblock_to_jump`: a jump to a message works without unblocking its author (#1657). Without the variable Discord asks as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.

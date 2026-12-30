@@ -187,6 +187,11 @@ export const PAGE: TPage = {
             "**Он замирает**, пока вы в другой программе (это можно изменить), пока Discord свёрнут или закрыт другим окном, пока идёт полноэкранная игра и когда в Windows отключены анимации. Сам Discord из-за него ничего лишнего не рисует.",
             "Başka bir program kullanırken (değiştirebilirsin), Discord simge durumundayken veya üstü kapalıyken, tam ekran oyun çalışırken ve Windows animasyon göstermezken **durur**. Discord bunun için fazladan bir şey çizmez.",
           ],
+          [
+            "**macOS, a trial**: a video (MP4, MOV or M4V) or a moving GIF can play behind Discord. Start Discord with `PHOECORD_MAC_TRY=backdrop`. A theme's GIF moves then; a video is set in `config.toml`: `[background_effect]` with `effect = \"video\"` and `video = \"/path/to/file.mp4\"`. The effects and the page's picker are not there. It has not been tried on a Mac yet. On Linux the background stays still.",
+            "**macOS, пробный режим**: за Discord может идти видео (MP4, MOV или M4V) или движущийся GIF. Запустите Discord с `PHOECORD_MAC_TRY=backdrop`. GIF из темы тогда движется; видео задаётся в `config.toml`: `[background_effect]` с `effect = \"video\"` и `video = \"/path/to/file.mp4\"`. Эффектов и выбора на странице нет. На Mac это ещё не проверяли. На Linux фон остаётся неподвижным.",
+            "**macOS, deneme**: Discord'un arkasında bir video (MP4, MOV veya M4V) ya da hareketli bir GIF oynayabilir. Discord'u `PHOECORD_MAC_TRY=backdrop` ile başlat. Temadaki GIF o zaman hareket eder; video `config.toml` içinde ayarlanır: `effect = \"video\"` ve `video = \"/path/to/file.mp4\"` içeren `[background_effect]`. Efektler ve sayfadaki seçici yoktur. Henüz bir Mac'te denenmedi. Linux'ta arka plan hareketsiz kalır.",
+          ],
         ] },
       ],
     },
