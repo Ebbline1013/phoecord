@@ -26,6 +26,8 @@
 //! | ColorSighted | (enabled) | the function that cuts a status mark at rest and the one that shapes its animation see every status as online (three patches on Windows, written together): idle, do not disturb, offline and streaming marks are drawn with the online shape and keep their colour |
 //! | PlatformIndicators | `colorMobileIndicator` | the avatar's phone mark is no longer for an online user only (one patch, Windows): the plugin passes an idle or busy phone on as online, and the mark keeps the status' colour |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
+//! | PermissionFreeWill | `lockout` | Discord's own channel permission editor never sees a change as one that takes a permission from you: the `not` of its lockout test becomes an `xor` of the register with itself, so "Pretty sure you don't want to do this" is not shown and the change is saved |
+//! | PermissionFreeWill | `onboarding` | the same editor's branch into the server onboarding check always skips it, so "Making this change will make your server incompatible with Community Onboarding" is not shown |
 //! | AlwaysAnimate | (enabled) | the profile banner's hover gate asks the media policy for the DM's user profile panel too (its `or` of the panel's "hover only" flag becomes a `test`, two bytes), so the panel's animated banner plays without the pointer on it, as in popouts and the full profile (#1010); logged as `enabled (DM profile panel banner)` |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
@@ -84,6 +86,8 @@ pub const MESSAGE_BUTTONS_ID: &str = "show_all_message_buttons";
 pub const PLAYBACK_SPEED_ID: &str = "media_playback_speed";
 /// PlatformIndicators' table in `config.toml`.
 pub const PLATFORMS_ID: &str = "platform_indicators";
+/// PermissionFreeWill's table in `config.toml` (P.66).
+pub const PFW_ID: &str = "permission_free_will";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
 /// default).
 pub const REACTIONS_DEFAULT: u8 = 5;
@@ -149,6 +153,12 @@ pub enum Switch {
     VoiceSpeed,
     /// PlatformIndicators `colorMobileIndicator`: the phone on an avatar in every status.
     PhoneMark,
+    /// PermissionFreeWill `lockout`: Discord's channel permission editor saves a change that
+    /// takes a permission from you without its lockout warning.
+    PfwLockout,
+    /// PermissionFreeWill `onboarding`: the same editor saves a change to @everyone without its
+    /// server onboarding check.
+    PfwOnboarding,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
     /// MoreAccounts `maxAccounts`: how many accounts the switcher keeps, 5 to
@@ -158,7 +168,7 @@ pub enum Switch {
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 24] = [
+    pub const SWITCHES: [Switch; 26] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -183,6 +193,8 @@ impl Switch {
         Switch::VideoSpeed,
         Switch::VoiceSpeed,
         Switch::PhoneMark,
+        Switch::PfwLockout,
+        Switch::PfwOnboarding,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -202,6 +214,7 @@ impl Switch {
             Switch::MutedBadge => MUTED_BADGE_ID,
             Switch::MessageButtons => MESSAGE_BUTTONS_ID,
             Switch::PhoneMark => PLATFORMS_ID,
+            Switch::PfwLockout | Switch::PfwOnboarding => PFW_ID,
             Switch::RoundDown => ROUND_DOWN_ID,
             Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
             Switch::AnimateEmoji
@@ -222,6 +235,8 @@ impl Switch {
             Switch::MoreAccounts(_) => "maxAccounts",
             Switch::ComposerGift => "gift",
             Switch::PhoneMark => "colorMobileIndicator",
+            Switch::PfwLockout => "lockout",
+            Switch::PfwOnboarding => "onboarding",
             Switch::StayAfterForward
             | Switch::ExpandRoles
             | Switch::NoOnboardingDelay
@@ -353,6 +368,8 @@ impl Switch {
                 return Err("a switch of many patches".into());
             }
             Switch::StreamHd => &tweaks.stream_hd,
+            Switch::PfwLockout => &tweaks.pfw_lockout,
+            Switch::PfwOnboarding => &tweaks.pfw_onboarding,
             Switch::MutedBadge => &tweaks.muted_badge,
             Switch::MessageButtons => &tweaks.message_buttons,
             Switch::AnimateEmoji => &tweaks.animate_emoji,
