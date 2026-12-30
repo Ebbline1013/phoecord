@@ -1,7 +1,9 @@
 use super::*;
 use crate::ui::section::{Effect, State, catalog_page, presses};
+use crate::ui::settings::Source;
 use phoecord_catalog::index::Index;
 use phoecord_catalog::store::Store;
+use phoecord_transport::config::Config;
 use std::path::Path;
 
 fn ui(key: &str, vars: &[(&str, &str)]) -> String {
@@ -96,6 +98,25 @@ fn package(store: &Store, id: &str, mark: Option<Option<&str>>) {
     }
 }
 
+/// The community's part of the page.
+fn community(state: &Catalog, local: &Local) -> Vec<Node> {
+    nodes(state, local, Node::Columns(Vec::new()), true, &ui).0
+}
+
+/// The whole page, with no built-in plugins.
+fn whole(state: &State, local: &Local) -> Vec<Node> {
+    let source = Source {
+        manifests: &[],
+        packages: &[],
+        crashed: &Default::default(),
+        config: &Config::default(),
+        rights: &|_| Vec::new(),
+        ui: &|key| key.to_string(),
+        plugin_t: &|_, key| key.to_string(),
+    };
+    catalog_page(state, &source, true, local, &ui)
+}
+
 fn store(t: &Path) -> Store {
     Store::new(t, &t.join("config.toml"))
 }
@@ -106,7 +127,7 @@ fn loading_says_so_and_offers_nothing() {
         load: Load::Loading,
         ..Catalog::default()
     };
-    let page = nodes(&state, &Local::default(), &ui);
+    let page = community(&state, &Local::default());
     assert!(has(&page, "gui-catalog-loading"));
     assert!(!has(&page, "gui-catalog-refresh"));
     assert!(installs(&page).is_empty());
@@ -122,7 +143,7 @@ fn a_list_that_failed_has_a_retry_and_does_not_hide_the_others() {
         failed,
         list(Origin::Custom(source()), &[entry("p1", "1.0.0", "")]),
     ]);
-    let page = nodes(&state, &Local::default(), &ui);
+    let page = community(&state, &Local::default());
     assert!(has(
         &page,
         "gui-catalog-failed[why=gui-pkg-err-download[why=no network]]"
@@ -136,7 +157,7 @@ fn a_list_that_failed_has_a_retry_and_does_not_hide_the_others() {
 #[test]
 fn an_empty_catalog_and_a_search_with_nothing_say_different_things() {
     let empty = read(vec![list(Origin::Official, &[])]);
-    let page = nodes(&empty, &Local::default(), &ui);
+    let page = community(&empty, &Local::default());
     assert!(has(&page, "gui-catalog-empty"));
     assert!(!has(&page, "phoenix-settings-no-match"));
 
@@ -146,11 +167,15 @@ fn an_empty_catalog_and_a_search_with_nothing_say_different_things() {
     )]);
     state.query = "ABOUT P2".into();
     assert_eq!(
-        installs(&nodes(&state, &Local::default(), &ui)),
+        installs(&community(&state, &Local::default())),
         [("p2".into(), None)]
     );
     state.query = "zzz".into();
-    let page = nodes(&state, &Local::default(), &ui);
+    let state = State {
+        catalog: state,
+        ..State::default()
+    };
+    let page = whole(&state, &Local::default());
     assert!(has(&page, "phoenix-settings-no-match") && installs(&page).is_empty());
 }
 
@@ -166,7 +191,7 @@ fn checked_is_said_per_entry_of_the_official_list_only() {
         ),
         list(Origin::Custom(source()), &[entry("p3", "1.0.0", "")]),
     ]);
-    let said = words(&nodes(&state, &Local::default(), &ui));
+    let said = words(&community(&state, &Local::default()));
     let count = |w: &str| said.iter().filter(|s| *s == w).count();
     assert_eq!(count("gui-catalog-checked"), 1);
     assert_eq!(count("gui-catalog-unchecked"), 1);
@@ -191,7 +216,7 @@ fn installed_updates_and_another_place_are_told_apart() {
     )]);
     let local = local(Vec::new(), &s.list(), &state.load);
     assert_eq!(local.updates.len(), 1);
-    let page = nodes(&state, &local, &ui);
+    let page = community(&state, &local);
     assert!(has(&page, "gui-catalog-updates[count=1]"));
     assert!(has(&page, "gui-catalog-update-all"));
     assert!(has(&page, "gui-catalog-installed"));
@@ -217,11 +242,11 @@ fn while_one_is_installing_nothing_else_can_be_clicked() {
         id: "p1".into(),
         source: None,
     });
-    let page = nodes(&state, &Local::default(), &ui);
+    let page = community(&state, &Local::default());
     assert!(has(&page, "phoenix-catalog-installing"));
     assert!(installs(&page).is_empty());
     state.job = Some(Job::UpdateAll);
-    let page = nodes(&state, &Local::default(), &ui);
+    let page = community(&state, &Local::default());
     assert!(has(&page, "phoenix-catalog-updating") && installs(&page).is_empty());
 }
 
@@ -231,9 +256,9 @@ fn two_hundred_entries_are_all_there_and_the_search_cuts_them() {
         .map(|i| entry(&format!("p{i:03}"), "1.0.0", ""))
         .collect();
     let mut state = read(vec![list(Origin::Official, &entries)]);
-    assert_eq!(installs(&nodes(&state, &Local::default(), &ui)).len(), 200);
+    assert_eq!(installs(&community(&state, &Local::default())).len(), 200);
     state.query = "p150".into();
-    assert_eq!(installs(&nodes(&state, &Local::default(), &ui)).len(), 1);
+    assert_eq!(installs(&community(&state, &Local::default())).len(), 1);
 }
 
 #[test]
@@ -290,7 +315,7 @@ fn the_page_has_its_title_and_the_entries() {
         catalog: read(vec![list(Origin::Official, &[entry("p1", "1.0.0", "")])]),
         ..State::default()
     };
-    let page = catalog_page(&state, &Local::default(), &ui);
+    let page = whole(&state, &Local::default());
     assert!(matches!(&page[0], Node::Title(t) if t == "gui-catalog-title"));
     assert_eq!(installs(&page), [("p1".into(), None)]);
 }

@@ -448,7 +448,8 @@ impl Host {
     }
 
     fn lay_out(&self, which: SectionPage) -> Vec<Node> {
-        let marks = (which == SectionPage::Plugins).then(|| self.marks());
+        let marks =
+            matches!(which, SectionPage::Plugins | SectionPage::Catalog).then(|| self.marks());
         let config = self.config();
         let lang = settings::language(&config);
         let tr = Localizer::new(&lang);
@@ -463,8 +464,10 @@ impl Host {
         state.enter(which);
         state.safe = crate::ui::safe_mode::notice(&tr);
         if let Some((marks, new)) = marks {
-            state.view.favorites = marks.favorites;
-            state.view.new = new;
+            state.view.favorites.clone_from(&marks.favorites);
+            state.view.new.clone_from(&new);
+            state.catalog_view.favorites = marks.favorites;
+            state.catalog_view.new = new;
             state.buttons = chat_buttons::offered()
                 .into_iter()
                 .map(|b| {
@@ -475,23 +478,26 @@ impl Host {
         }
         match which {
             SectionPage::PhoeCord => section::phoecord(&state, &config, &ui),
-            SectionPage::Plugins => {
+            SectionPage::Plugins | SectionPage::Catalog => {
                 let local = local.unwrap_or_default();
+                let page = |src: &settings::Source<'_>, loaded| match which {
+                    SectionPage::Catalog => section::catalog_page(&state, src, loaded, &local, &ui),
+                    _ => section::plugins(&state, src, loaded, &local, &ui),
+                };
                 match &self.plugins {
                     Plugins::Engine(engine) => settings::with_engine_source(
                         engine,
                         &self.paths.data.join("plugins"),
-                        |src| section::plugins(&state, src, true, &local, &ui),
+                        |src| page(src, true),
                     ),
                     Plugins::Proxy(_) => settings::with_ipc_source(
                         infos.as_deref().map_or(&[], |i| i),
                         &config,
                         &lang,
-                        |src| section::plugins(&state, src, infos.is_some(), &local, &ui),
+                        |src| page(src, infos.is_some()),
                     ),
                 }
             }
-            SectionPage::Catalog => section::catalog_page(&state, &local.unwrap_or_default(), &ui),
             SectionPage::Themes => {
                 let model = themes_page::page(
                     &self.paths,
@@ -685,6 +691,7 @@ impl Host {
             }
             // The pages share one client page: the next draw shows the other one.
             Effect::OpenCatalog => SELECTION.select(Some(PhoeCordPage::Catalog)),
+            Effect::OpenInstalled => SELECTION.select(Some(PhoeCordPage::Plugins)),
             Effect::CatalogLoad => self.load_catalog(),
             Effect::CatalogAuto => self.toggle_auto_updates(),
             Effect::CatalogUpdateAll => {

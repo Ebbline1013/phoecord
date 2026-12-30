@@ -151,8 +151,28 @@ fn matches(entry: &Entry, query: &str) -> bool {
             .any(|s| phoecord_i18n::fold(s).contains(&q))
 }
 
-/// The page under its title.
-pub fn nodes(state: &Catalog, local: &Local, ui: Ui<'_>) -> Vec<Node> {
+/// How many entries of the lists already read `query` finds that are not installed.
+pub fn matching(state: &Catalog, local: &Local, query: &str) -> usize {
+    let Load::Ready(lists) = &state.load else {
+        return 0;
+    };
+    lists
+        .iter()
+        .filter_map(|l| l.index.as_ref().ok())
+        .flat_map(|i| &i.plugins)
+        .filter(|e| !local.marks.contains_key(&e.id) && matches(e, query))
+        .count()
+}
+
+/// The community's part of the page under its title, `filters` below its search, and whether an
+/// entry is shown. Without `community` the lists are left out.
+pub fn nodes(
+    state: &Catalog,
+    local: &Local,
+    filters: Node,
+    community: bool,
+    ui: Ui<'_>,
+) -> (Vec<Node>, bool) {
     let word = |key: &str| ui(key, &[]);
     let mut head = vec![Node::Muted(word("phoenix-sources-about"))];
     let mut buttons = Vec::new();
@@ -196,12 +216,13 @@ pub fn nodes(state: &Catalog, local: &Local, ui: Ui<'_>) -> Vec<Node> {
         value: state.query.clone(),
         shown: String::new(),
     });
+    out.push(filters);
 
+    let mut shown = false;
     match &state.load {
+        _ if !community => {}
         Load::Idle | Load::Loading => out.push(Node::Muted(word("gui-catalog-loading"))),
         Load::Ready(lists) => {
-            let mut left_out = false;
-            let mut shown = false;
             for list in lists.iter() {
                 let entries: Vec<&Entry> = list.index.as_ref().map_or_else(
                     |_| Vec::new(),
@@ -212,10 +233,6 @@ pub fn nodes(state: &Catalog, local: &Local, ui: Ui<'_>) -> Vec<Node> {
                             .collect()
                     },
                 );
-                left_out |= list
-                    .index
-                    .as_ref()
-                    .is_ok_and(|i| i.plugins.len() > entries.len());
                 shown |= !entries.is_empty();
                 if let Some(label) = list.origin.label() {
                     out.push(Node::Heading(plain(label)));
@@ -233,9 +250,6 @@ pub fn nodes(state: &Catalog, local: &Local, ui: Ui<'_>) -> Vec<Node> {
                     ),
                 }
             }
-            if left_out && !shown {
-                out.push(Node::Muted(word("phoenix-settings-no-match")));
-            }
         }
     }
     for (name, link) in &local.orphans {
@@ -244,7 +258,7 @@ pub fn nodes(state: &Catalog, local: &Local, ui: Ui<'_>) -> Vec<Node> {
             &[("name", &plain(name)), ("source", &plain(link))],
         )));
     }
-    out
+    (out, shown)
 }
 
 /// Why a list could not be read, and "Try again".

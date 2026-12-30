@@ -668,7 +668,11 @@ impl Draw<'_> {
     unsafe fn plugin(&mut self, tile: &PluginTile) -> Option<Child> {
         // SAFETY (every call below): forwarded from the caller's contract.
         unsafe {
-            let switch = self.switch(&wrappable(&tile.name), tile.on, &tile.enable);
+            // A Catalog card has the name alone here, and its button under the text.
+            let switch = match tile.turn {
+                Some(_) => self.text(&wrappable(&tile.name), text_style(Some(14.0), None)),
+                None => self.switch(&wrappable(&tile.name), tile.on, &tile.enable),
+            };
             // As narrow as the card needs: a flex item is otherwise never narrower than its text on
             // one line, and a long name pushed the star and the cog out of the card.
             let grow = Style {
@@ -720,6 +724,19 @@ impl Draw<'_> {
                 None => None,
             };
             let from = self.text(&tile.from, text_style(Some(12.0), Some(MUTED_TEXT)));
+            let turn = tile.turn.as_ref().and_then(|label| {
+                let tone = match tile.on {
+                    true => ButtonTone::Plain,
+                    false => ButtonTone::Primary,
+                };
+                let button = self.button(label, button_style(tone), &tile.enable);
+                // In a row of its own, so that the button is not as wide as the card.
+                let row = Style {
+                    flex: Some(Direction::Row),
+                    ..Style::default()
+                };
+                button.and_then(|b| self.block(row, None, &[b]))
+            });
             // At least one height for all; a longer description makes its whole row higher (the
             // row stretches both cells), so nothing is cut off.
             let style = Style {
@@ -733,6 +750,7 @@ impl Draw<'_> {
                 .chain(description)
                 .chain(from)
                 .chain(alert)
+                .chain(turn)
                 .collect();
             let key = self.presses.key(&tile.open);
             let block = Block {
@@ -1776,6 +1794,7 @@ mod tests {
                 verified: false,
                 on: false,
                 enable: Press::Enable(id.into()),
+                turn: None,
                 favorite: false,
                 star: Press::Favorite(id.into()),
                 icon: CardIcon::Settings,

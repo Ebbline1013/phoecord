@@ -66,7 +66,37 @@ pub(super) fn list_with(
     extra: usize,
     local: &catalog::Local,
 ) -> Vec<Node> {
-    with_source(config, extra, |src| plugins(state, src, true, local, &ui))
+    let config = installed(config, extra);
+    with_source(&config, extra, |src| plugins(state, src, true, local, &ui))
+}
+
+/// The Installed page with `config` as it is, nothing turned on for the test.
+fn as_saved(state: &State, config: &Config, extra: usize) -> Vec<Node> {
+    with_source(config, extra, |src| {
+        plugins(state, src, true, &Default::default(), &ui)
+    })
+}
+
+/// `config` with every plugin it says nothing of turned on: the Installed page lists those.
+pub(super) fn installed(config: &Config, extra: usize) -> Config {
+    let mut config = config.clone();
+    for m in manifests(extra) {
+        let table = config.plugins.entry(m.id).or_default();
+        table.entry(String::from("enabled")).or_insert(true.into());
+    }
+    config
+}
+
+/// The Catalog page over the same plugins.
+pub(super) fn catalog_of(
+    state: &State,
+    config: &Config,
+    extra: usize,
+    local: &catalog::Local,
+) -> Vec<Node> {
+    with_source(config, extra, |src| {
+        catalog_page(state, src, true, local, &ui)
+    })
 }
 
 /// Every text on the page, however deep.
@@ -291,7 +321,8 @@ fn the_plugin_list_is_one_list_of_equal_cards_two_to_a_row_and_filtered() {
     assert_eq!(tiles[1].open, Press::Cog("every_kind".into()));
     assert_eq!(tiles[1].enable, Press::Enable("every_kind".into()));
 
-    state.press(&Press::Filter(Filter::On), true);
+    // Nothing is a favorite, so this filter leaves none.
+    state.press(&Press::Filter(Filter::Favorites), true);
     let on = list(&state, &config, 30);
     assert!(words(&on).contains(&"phoenix-settings-no-match".to_string()));
 }
@@ -451,13 +482,13 @@ fn all_plugins_go_off_after_a_confirm_and_come_back_with_one_click() {
     let mut state = State::default();
     let mut config = Config::default();
     assert!(
-        !has(&list(&state, &config, 2), &Press::AskAllOff),
+        !has(&as_saved(&state, &config, 2), &Press::AskAllOff),
         "none of these is on"
     );
     config.set_enabled("p00", true).unwrap();
     // The filter hides it; it goes off all the same.
     state.press(&Press::Filter(Filter::Off), true);
-    let page = list(&state, &config, 2);
+    let page = as_saved(&state, &config, 2);
     assert!(has(&page, &Press::AskAllOff) && !has(&page, &Press::BackOn));
     assert!(!has(
         &with_source(&config, 2, |src| plugins(
@@ -471,7 +502,7 @@ fn all_plugins_go_off_after_a_confirm_and_come_back_with_one_click() {
     ));
 
     assert!(state.press(&Press::AskAllOff, true).is_none(), "asks first");
-    let page = list(&state, &config, 2);
+    let page = as_saved(&state, &config, 2);
     assert_unique(&page);
     let modal = modal_of(&page).expect("confirm");
     assert_eq!(modal.title, "phoenix-plugins-all-off-title");
@@ -484,12 +515,12 @@ fn all_plugins_go_off_after_a_confirm_and_come_back_with_one_click() {
     ));
 
     config.turn_all_off(["p00", "p01"]).unwrap();
-    let page = list(&state, &config, 2);
+    let page = as_saved(&state, &config, 2);
     assert!(has(&page, &Press::BackOn) && !has(&page, &Press::AskAllOff));
     assert!(words(&page).contains(&"phoenix-plugins-back-on-about[count=1]".to_string()));
     // One turned on by hand meanwhile: both are there.
     config.set_enabled("p01", true).unwrap();
-    let page = list(&state, &config, 2);
+    let page = as_saved(&state, &config, 2);
     assert!(has(&page, &Press::BackOn) && has(&page, &Press::AskAllOff));
     assert_unique(&page);
     assert!(matches!(
@@ -1397,6 +1428,8 @@ fn text_replace_card_has_settings_cog_and_modal_renders_tester_and_sections() {
         "1.0.0",
         "Replace text",
     )];
+    cfg.set_enabled(phoecord_plugins::text_replace::PLUGIN_ID, true)
+        .unwrap();
     let src = Source {
         manifests: &manifests,
         packages: &[],
@@ -1481,4 +1514,72 @@ fn a_safe_start_has_its_card_on_the_pages_until_a_choice_is_made() {
         off,
         Some(Effect::Own(phoecord_page::Edit::SafeMode(false)))
     ));
+}
+
+#[test]
+fn installed_has_what_is_on_and_the_catalog_every_built_in_one() {
+    let mut config = Config::default();
+    config.set_enabled("p00", true).unwrap();
+    let state = State::default();
+    let installed = as_saved(&state, &config, 2);
+    assert!(has(&installed, &Press::Enable("p00".into())));
+    assert!(!has(&installed, &Press::Enable("p01".into())));
+    // A package is installed whether it is on or off.
+    assert!(has(&installed, &Press::Enable("hello_wasm".into())));
+    let catalog = catalog_of(&state, &config, 2, &Default::default());
+    assert_unique(&catalog);
+    let turn = |plugin: &str, on| Press::Turn {
+        plugin: plugin.into(),
+        on,
+    };
+    assert!(has(&catalog, &turn("p00", false)));
+    assert!(has(&catalog, &turn("p01", true)));
+    assert!(has(&catalog, &Press::Cog("p01".into())));
+    assert!(!has(&catalog, &Press::Enable("hello_wasm".into())));
+    assert!(words(&catalog).contains(&"gui-plugins-builtin".to_string()));
+
+    let mut state = State::default();
+    state.enter(SectionPage::Catalog);
+    assert!(matches!(
+        state.press(&turn("p01", true), true),
+        Some(Effect::Plugin(settings::Edit::Enable { on: true, .. }))
+    ));
+    // The Catalog's filter is its own.
+    state.press(&Press::Filter(Filter::Off), true);
+    assert_eq!(state.catalog_view.filter, Filter::Off);
+    assert_eq!(state.view.filter, Filter::All);
+}
+
+#[test]
+fn a_search_with_nothing_here_says_what_the_other_page_has() {
+    let config = Config::default();
+    let mut state = State::default();
+    state.enter(SectionPage::Plugins);
+    let there = |key: &str| format!("{key}[count=1]");
+    // "Plugin 01" is off: not installed, and in the catalog.
+    state.typed(&FieldId::Search, "plugin 01");
+    let page = as_saved(&state, &config, 2);
+    assert!(words(&page).contains(&there("gui-search-in-catalog")));
+    assert!(has(&page, &Press::SearchOn { catalog: true }));
+    assert!(matches!(
+        state.press(&Press::SearchOn { catalog: true }, true),
+        Some(Effect::OpenCatalog)
+    ));
+    assert_eq!(state.catalog.query, "plugin 01");
+    let page = catalog_of(&state, &config, 2, &Default::default());
+    assert!(!has(&page, &Press::SearchOn { catalog: false }));
+    // Nothing anywhere: no hint.
+    state.typed(&FieldId::Search, "zzz");
+    let page = as_saved(&state, &config, 2);
+    assert!(!has(&page, &Press::SearchOn { catalog: true }));
+    // A package from a file is in no list: the Catalog points to Installed.
+    state.enter(SectionPage::Catalog);
+    state.typed(&FieldId::CatalogSearch, "A package");
+    let page = catalog_of(&state, &config, 0, &Default::default());
+    assert!(words(&page).contains(&there("gui-search-in-installed")));
+    assert!(matches!(
+        state.press(&Press::SearchOn { catalog: false }, true),
+        Some(Effect::OpenInstalled)
+    ));
+    assert_eq!(state.view.query, "A package");
 }

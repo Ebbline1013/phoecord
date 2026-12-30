@@ -1,6 +1,6 @@
 use super::super::catalog::{self, Job};
-use super::super::tests::{has, list_with, modal_of, ui, words};
-use super::super::{Effect, State, catalog_page};
+use super::super::tests::{catalog_of, has, list_with, modal_of, ui, words};
+use super::super::{Effect, State};
 use super::*;
 use phoecord_catalog::index::{Index, Mark};
 use phoecord_catalog::store::Store;
@@ -67,7 +67,7 @@ fn get(id: &str) -> Press {
 
 /// The Catalog page.
 fn page(state: &State, local: &Local) -> Vec<Node> {
-    catalog_page(state, local, &ui)
+    catalog_of(state, &Config::default(), 0, local)
 }
 
 /// The Plugins page.

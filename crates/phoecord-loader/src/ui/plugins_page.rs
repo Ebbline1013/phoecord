@@ -20,6 +20,7 @@ use std::collections::BTreeSet;
 /// and the dialog also use [`settings::KEYS`].
 pub const KEYS: &[&str] = &[
     "phoenix-plugins-title",
+    "phoenix-sidebar-plugins",
     "phoenix-plugins-sub",
     "phoenix-plugins-search",
     "phoenix-plugins-filter-all",
@@ -189,7 +190,7 @@ pub fn page(src: &Source<'_>, view: &View) -> Page {
         })
         .collect();
     Page {
-        title: ui("phoenix-plugins-title"),
+        title: ui("phoenix-sidebar-plugins"),
         subtitle: ui("phoenix-plugins-sub"),
         search_hint: ui("phoenix-plugins-search"),
         filters: Filter::ALL.map(|f| (f, ui(f.key()))).to_vec(),
