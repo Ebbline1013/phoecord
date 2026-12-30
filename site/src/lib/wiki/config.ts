@@ -110,6 +110,11 @@ export const PAGE: TPage = {
           "PhoeCord kataloğunun yanında kendi eklenti listelerin (1.6.8'den beri). Her biri için bir `[[catalog.sources]]` bloğu: `link`, yani bir `https://` adresi, ve istersen `name`. Bunu pencere, Discord ve `phoecord source add` yazar. PhoeCord bu listeleri denetlemez.",
         ] },
         { code: "[[catalog.sources]]\nlink = \"https://example.com/plugins.json\"\nname = \"friends\"" },
+        { p: [
+          "`auto_update = false` in `[catalog]` stops automatic plugin updates and leaves downloaded plugin data unused. It is the **{phoenix-catalog-auto}** switch on the Catalog page; on when the key is absent.",
+          "`auto_update = false` в `[catalog]` отключает автообновление плагинов и использование скачанных данных. Это переключатель **{phoenix-catalog-auto}** на странице каталога; без ключа включено.",
+          "`[catalog]` içindeki `auto_update = false` otomatik eklenti güncellemesini kapatır ve indirilmiş eklenti verileri kullanılmaz. Katalog sayfasındaki **{phoenix-catalog-auto}** anahtarıdır; anahtar yoksa açıktır.",
+        ] },
       ],
     },
     {
