@@ -1382,6 +1382,10 @@ impl Draw<'_> {
             Node::Text(t) => unsafe { self.text(t, Style::default()) },
             Node::Muted(t) => unsafe { self.text(t, text_style(Some(13.0), Some(MUTED_TEXT))) },
             Node::Alert(t) => unsafe { self.text(t, text_style(None, Some(ALERT_TEXT))) },
+            Node::Picture { url, width, height } => unsafe {
+                self.builders
+                    .own_picture(url, f32::from(*width), f32::from(*height))
+            },
             Node::Field { id, value, shown } => {
                 if let Some(field) = unsafe { self.input_field(id, value, shown) } {
                     if self.builders.fields_hold_values() {

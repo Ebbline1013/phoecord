@@ -1972,11 +1972,17 @@ impl Builders {
     /// # Safety
     /// As [`Builders::image`].
     pub unsafe fn own_icon(&self, url: &str, size: f32) -> Option<Child> {
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.own_picture(url, size, size) }
+    }
+
+    /// [`Builders::own_icon`] in a box of `width` by `height` pixels.
+    ///
+    /// # Safety
+    /// As [`Builders::image`].
+    pub unsafe fn own_picture(&self, url: &str, width: f32, height: f32) -> Option<Child> {
         let images = self.images?;
-        let size = crate::hooks::image::Size::Pixels {
-            width: size,
-            height: size,
-        };
+        let size = crate::hooks::image::Size::Pixels { width, height };
         // SAFETY: forwarded from the caller's contract.
         unsafe { images.served_image(url, size) }.map(|image| image.element)
     }

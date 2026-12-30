@@ -129,7 +129,7 @@ pub(super) fn words(nodes: &[Node]) -> Vec<String> {
                     out.extend(row.buttons.iter().map(|b| b.label.clone()));
                 }
             }
-            Node::Swatches(_) => {}
+            Node::Swatches(_) | Node::Picture { .. } => {}
         }
     }
     out
@@ -826,7 +826,7 @@ fn the_animated_background_shows_its_settings_only_while_it_may_move() {
             choice,
             ..Settings::default()
         };
-        vec![backdrop_card(&View { settings, status }, &ui)]
+        vec![backdrop_card(&View { settings, status }, None, &ui)]
     };
     let off = card(Choice::Off, Status::Idle);
     for choice in Choice::all() {
@@ -836,7 +836,7 @@ fn the_animated_background_shows_its_settings_only_while_it_may_move() {
     let stars = card(Choice::Effect(Moving::Stars), Status::Failed);
     assert_unique(&stars);
     for edit in [Edit::Fps(-5), Edit::Panels(5), Edit::PauseUnfocused(false)] {
-        assert!(has(&stars, &Press::Backdrop(edit)), "{edit:?}");
+        assert!(has(&stars, &Press::Backdrop(edit.clone())), "{edit:?}");
     }
     assert!(words(&stars).iter().any(|w| w.contains("backdrop-failed")));
     // A theme with a picture has set its own panels.
@@ -844,9 +844,51 @@ fn the_animated_background_shows_its_settings_only_while_it_may_move() {
     assert!(!has(&theme, &Press::Backdrop(Edit::Panels(5))));
     let edit = Edit::Choice(Choice::Off);
     assert!(matches!(
-        State::default().press(&Press::Backdrop(edit), true),
+        State::default().press(&Press::Backdrop(edit.clone()), true),
         Some(Effect::Own(crate::ui::phoecord_page::Edit::Backdrop(e))) if e == edit
     ));
+}
+
+#[test]
+fn the_wallpaper_list_opens_looks_and_takes_a_video() {
+    use crate::backdrop::Status;
+    use crate::backdrop::settings::{Edit, Settings, View};
+    use crate::backdrop::wallpapers::{Found, Wallpaper};
+    let mut state = State::default();
+    state.enter(SectionPage::Themes);
+    assert!(matches!(
+        state.press(&Press::Wallpapers, true),
+        Some(Effect::Wallpapers)
+    ));
+    let view = View {
+        settings: Settings::default(),
+        status: Status::Idle,
+    };
+    let card = |state: &State| vec![backdrop_card(&view, state.wallpapers.as_ref(), &ui)];
+    let said = |state: &State, key: &str| words(&card(state)).iter().any(|w| w.contains(key));
+    assert!(has(&card(&state), &Press::BackdropPick));
+    assert!(said(&state, "wallpapers-looking"));
+    let item = |n: usize| Wallpaper {
+        id: n.to_string(),
+        title: format!("title {n}"),
+        video: format!("{n}.mp4").into(),
+        preview: None,
+        preview_url: Some(format!("http://127.0.0.1:1/phoecord/icons/we{n}.png")),
+    };
+    state.wallpapers.as_mut().unwrap().found = Some(Found {
+        items: (0..WALLPAPERS_PER_PAGE + 1).map(item).collect(),
+        steam: true,
+    });
+    let first = card(&state);
+    assert_unique(&first);
+    assert!(said(&state, "wallpapers-only"));
+    let take = |n: usize| Press::Backdrop(Edit::Video(format!("{n}.mp4").into()));
+    assert!(has(&first, &take(0)) && !has(&first, &take(WALLPAPERS_PER_PAGE)));
+    assert!(state.press(&Press::WallpapersPage(1), true).is_none());
+    let second = card(&state);
+    assert!(has(&second, &take(WALLPAPERS_PER_PAGE)) && !has(&second, &take(0)));
+    assert!(state.press(&Press::Wallpapers, true).is_none(), "closed");
+    assert!(state.wallpapers.is_none());
 }
 
 #[test]

@@ -700,6 +700,8 @@ impl Host {
                 self.background(move |host| host.install_icons(Some(&link)));
             }
             Effect::IconPackFile => self.background(|host| host.install_icons(None)),
+            Effect::BackdropPick => self.background(|host| host.pick_video()),
+            Effect::Wallpapers => self.background(|host| host.find_wallpapers()),
             Effect::IconPackRemove(id) => self.background(move |host| host.remove_icons(&id)),
             Effect::QuickCss(css) => {
                 // The live reload applies it within two seconds: not at every key.
@@ -1177,6 +1179,27 @@ impl Host {
         }
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         let _ = (key, path);
+    }
+
+    /// A video file for the animated background, from Windows' dialog.
+    fn pick_video(&self) {
+        use crate::backdrop::{limits, settings::Edit};
+        let title = self.strings().t("phoenix-themes-backdrop-video-title");
+        let patterns = limits::EXTENSIONS.map(|e| format!("*.{e}")).join(";");
+        let Some(path) = file_dialog::open(&title, ("Video", &patterns)) else {
+            return;
+        };
+        if let Err(why) = self.commit_own(&phoecord_page::Edit::Backdrop(Edit::Video(path))) {
+            self.tell(true, vec![why]);
+        }
+    }
+
+    /// Fills the list of wallpapers, when the page still shows it.
+    fn find_wallpapers(&self) {
+        let found = crate::backdrop::wallpapers::find();
+        if let Some(list) = &mut lock(&self.state).wallpapers {
+            list.found = Some(found);
+        }
     }
 
     fn import_theme(&self) {

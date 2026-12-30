@@ -318,6 +318,12 @@ pub enum Node {
     Muted(String),
     /// Text that warns.
     Alert(String),
+    /// A picture of PhoeCord's own loopback server, in a box of this many pixels.
+    Picture {
+        url: String,
+        width: u16,
+        height: u16,
+    },
     /// A theme's colours, as squares.
     Swatches(Vec<Hsla>),
     /// The client's own switch row.
@@ -513,6 +519,12 @@ pub enum Press {
     ScheduleMenu(Slot),
     /// The animated background.
     Backdrop(crate::backdrop::settings::Edit),
+    /// A video file for the background, picked in Windows' dialog.
+    BackdropPick,
+    /// The list of Wallpaper Engine's video wallpapers: opens or closes it.
+    Wallpapers,
+    /// Another page of that list.
+    WallpapersPage(usize),
     Export,
     Import,
     /// Of a confirm step.
@@ -622,6 +634,10 @@ pub enum Effect {
     IconPackInstall(String),
     IconPackFile,
     IconPackRemove(String),
+    /// Ask for a video file and make it the background.
+    BackdropPick,
+    /// Look for Wallpaper Engine's video wallpapers, for [`State::wallpapers`].
+    Wallpapers,
     Export,
     PickBackup,
     Restore(Box<Plan>),
@@ -669,6 +685,8 @@ pub struct State {
     pub filter_open: bool,
     /// The tags filter's list is open.
     pub tags_open: bool,
+    /// The list of Wallpaper Engine's wallpapers, while it is open.
+    pub wallpapers: Option<Wallpapers>,
     /// The half of the theme schedule whose list of themes is open.
     schedule_menu: Option<Slot>,
     /// The plugins switched since Discord started whose switch takes effect at the next start.
@@ -709,6 +727,7 @@ impl State {
             self.filter_open = false;
             self.tags_open = false;
             self.schedule_menu = None;
+            self.wallpapers = None;
         }
     }
 
@@ -1043,7 +1062,21 @@ impl State {
             ))),
             Press::IconPackRemove(id) => Effect::IconPackRemove(id.clone()),
             Press::Schedule(edit) => Effect::Own(phoecord_page::Edit::ThemeSchedule(edit.clone())),
-            Press::Backdrop(edit) => Effect::Own(phoecord_page::Edit::Backdrop(*edit)),
+            Press::Backdrop(edit) => Effect::Own(phoecord_page::Edit::Backdrop(edit.clone())),
+            Press::BackdropPick => Effect::BackdropPick,
+            Press::Wallpapers => {
+                if self.wallpapers.take().is_some() {
+                    return None;
+                }
+                self.wallpapers = Some(Wallpapers::default());
+                Effect::Wallpapers
+            }
+            Press::WallpapersPage(page) => {
+                if let Some(list) = &mut self.wallpapers {
+                    list.page = *page;
+                }
+                return None;
+            }
             Press::ScheduleMenu(slot) => {
                 self.schedule_menu = (menu != Some(*slot)).then_some(*slot);
                 return None;
@@ -2240,14 +2273,96 @@ fn schedule_card(state: &State, page: &themes_page::Page, ui: Ui<'_>) -> Node {
     card(out)
 }
 
+/// The wallpapers on one page of the list.
+pub const WALLPAPERS_PER_PAGE: usize = 8;
+
+/// The list of Wallpaper Engine's video wallpapers as the Themes page shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wallpapers {
+    /// `None` while they are looked for.
+    pub found: Option<crate::backdrop::wallpapers::Found>,
+    /// From 0.
+    pub page: usize,
+}
+
+/// The wallpapers: each with its preview and title, a click on a card takes it.
+fn wallpapers_list(list: &Wallpapers, chosen: Option<&std::path::Path>, ui: Ui<'_>) -> Vec<Node> {
+    use crate::backdrop::settings::Edit;
+    let text = |key: &str, args: &[(&str, &str)]| {
+        ui(&format!("phoenix-themes-backdrop-wallpapers-{key}"), args)
+    };
+    let Some(found) = &list.found else {
+        return vec![Node::Muted(text("looking", &[]))];
+    };
+    if !found.steam {
+        return vec![Node::Muted(text("nosteam", &[]))];
+    }
+    let mut out = vec![Node::Muted(text("only", &[]))];
+    if found.items.is_empty() {
+        out.push(Node::Muted(text("none", &[])));
+        return out;
+    }
+    let pages = found.items.len().div_ceil(WALLPAPERS_PER_PAGE);
+    let page = list.page.min(pages - 1);
+    let cards = found
+        .items
+        .iter()
+        .skip(page * WALLPAPERS_PER_PAGE)
+        .take(WALLPAPERS_PER_PAGE)
+        .map(|item| {
+            let taken = chosen == Some(item.video.as_path());
+            let mut children = Vec::new();
+            if let Some(url) = &item.preview_url {
+                children.push(Node::Picture {
+                    url: url.clone(),
+                    width: 160,
+                    height: 90,
+                });
+            }
+            children.push(Node::Text(item.title.clone()));
+            Node::Card {
+                tone: if taken {
+                    CardTone::Active
+                } else {
+                    CardTone::Plain
+                },
+                press: (!taken).then(|| Press::Backdrop(Edit::Video(item.video.clone()))),
+                children,
+            }
+        });
+    out.extend(pairs(cards.collect()));
+    if pages > 1 {
+        let (number, all) = ((page + 1).to_string(), pages.to_string());
+        out.push(Node::Muted(text(
+            "page",
+            &[("page", &number), ("pages", &all)],
+        )));
+        let step = |label: &str, to: usize| {
+            button(
+                label.to_string(),
+                ButtonTone::Plain,
+                Press::WallpapersPage(to),
+            )
+        };
+        let back = (page > 0).then(|| step("\u{2039}", page - 1));
+        let on = (page + 1 < pages).then(|| step("\u{203a}", page + 1));
+        out.push(Node::Buttons(back.into_iter().chain(on).collect()));
+    }
+    out
+}
+
 /// What moves behind the client: the choice, and while something may, how fast, how much of it
 /// shows and when it stops.
-fn backdrop_card(view: &crate::backdrop::settings::View, ui: Ui<'_>) -> Node {
+fn backdrop_card(
+    view: &crate::backdrop::settings::View,
+    wallpapers: Option<&Wallpapers>,
+    ui: Ui<'_>,
+) -> Node {
     use crate::backdrop::Status;
     use crate::backdrop::settings::{Choice, Edit, FPS_STEP, PANELS_STEP};
     let text =
         |key: &str, args: &[(&str, &str)]| ui(&format!("phoenix-themes-backdrop-{key}"), args);
-    let settings = view.settings;
+    let settings = &view.settings;
     let choices = Choice::all().map(|choice| {
         let tone = if choice == settings.choice {
             ButtonTone::Selected
@@ -2264,7 +2379,31 @@ fn backdrop_card(view: &crate::backdrop::settings::View, ui: Ui<'_>) -> Node {
         Node::Heading(text("title", &[])),
         Node::Muted(text("hint", &[])),
         Node::Buttons(choices.collect()),
+        Node::Muted(text("video-hint", &[])),
     ];
+    let video = settings.choice == Choice::Video;
+    let tone = |on: bool| match on {
+        true => ButtonTone::Selected,
+        false => ButtonTone::Plain,
+    };
+    out.push(Node::Buttons(vec![
+        button(text("video", &[]), tone(video), Press::BackdropPick),
+        button(
+            text("wallpapers", &[]),
+            tone(wallpapers.is_some()),
+            Press::Wallpapers,
+        ),
+    ]));
+    if let Some(file) = settings.video.as_deref().filter(|_| video) {
+        let name = file.file_name().unwrap_or(file.as_os_str());
+        out.push(Node::Text(text(
+            "video-now",
+            &[("name", &name.to_string_lossy())],
+        )));
+    }
+    if let Some(list) = wallpapers {
+        out.extend(wallpapers_list(list, settings.video.as_deref(), ui));
+    }
     if settings.choice == Choice::Off {
         return card(out);
     }
@@ -2286,7 +2425,7 @@ fn backdrop_card(view: &crate::backdrop::settings::View, ui: Ui<'_>) -> Node {
         &[("fps", &settings.fps.to_string())],
     )));
     out.push(steps(Edit::Fps, FPS_STEP));
-    if matches!(settings.choice, Choice::Effect(_)) {
+    if matches!(settings.choice, Choice::Effect(_) | Choice::Video) {
         let percent = settings.panels.to_string();
         out.push(Node::Text(text("panels", &[("percent", &percent)])));
         out.push(steps(Edit::Panels, PANELS_STEP));
@@ -2476,7 +2615,11 @@ pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
     out.push(card(vec![Node::Tiles(actions.collect())]));
     out.push(theme_link_card(state, ui));
     out.push(schedule);
-    out.extend(page.backdrop.as_ref().map(|view| backdrop_card(view, ui)));
+    out.extend(
+        page.backdrop
+            .as_ref()
+            .map(|view| backdrop_card(view, state.wallpapers.as_ref(), ui)),
+    );
     out.extend(page.empty.map(Node::Muted));
     out.extend(page.conflict.map(Node::Alert));
     let cards = page.entries.into_iter().map(|entry| {
