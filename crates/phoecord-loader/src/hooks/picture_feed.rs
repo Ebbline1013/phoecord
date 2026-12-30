@@ -34,6 +34,8 @@ pub struct Pushed {
     assets: HashSet<String>,
     /// The profile backgrounds' keys.
     profiles: HashSet<String>,
+    /// The first profile backgrounds pushed were logged.
+    profiles_said: bool,
     /// The first banner was logged (one line for a live check).
     told: bool,
     /// [`WANTED`] when this connection subscribed.
@@ -157,7 +159,15 @@ pub fn read_pushes(
                             && profiles.is_empty()
                             && remove_profiles.is_empty());
                     pushed.apply_decorations(model, reset, decorations, &remove_decorations);
+                    let pushed_profiles = profiles.len();
                     pushed.apply_profiles(model, reset, profiles, &remove_profiles);
+                    if pushed_profiles > 0 && !pushed.profiles_said {
+                        pushed.profiles_said = true;
+                        log(&format!(
+                            "profile backgrounds: first list from the proxy ({pushed_profiles} pushed, {} known)",
+                            model.profile_count()
+                        ));
+                    }
                     if let Some(user) = pushed.apply(model, reset, banners, &remove) {
                         log(&format!(
                             "{}: first USRBG banner from the proxy (user {user})",
@@ -334,8 +344,9 @@ mod tests {
         assert_eq!(profiles.len(), 1, "k6 was taken out");
         assert_eq!(profiles[0].0, "k5");
         let said = said.lock().unwrap().clone();
-        assert_eq!(said.len(), 1, "{said:?}");
-        assert!(said[0].contains("first USRBG banner from the proxy (user 5)"));
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].contains("profile backgrounds: first list from the proxy (2 pushed"));
+        assert!(said[1].contains("first USRBG banner from the proxy (user 5)"));
         // A new connection resets what came from the proxy, never the config's.
         let wire = lines(&[ipc::banners_push(true, Vec::new(), vec![5])]);
         read_pushes(&mut wire.as_slice(), &model, &mut pushed, &|_| {});

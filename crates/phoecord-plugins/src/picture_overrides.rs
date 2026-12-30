@@ -249,6 +249,14 @@ impl PictureOverrides {
         profiles.get(&crate::usrbg::banner_key(user)).cloned()
     }
 
+    /// How many profile backgrounds are known.
+    pub fn profile_count(&self) -> usize {
+        self.profiles
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
     /// Every banner override, by user id.
     pub fn banners(&self) -> Vec<(u64, String)> {
         self.banners

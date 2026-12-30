@@ -223,10 +223,48 @@ pub fn set_backdrop(draw: BodyDraw) -> bool {
     BACKDROP.set(draw).is_ok()
 }
 
-/// Runs the background's draw into `div` for the render on this thread, if both are there.
+/// Whether the popout's or the panel's outer frame call is redirected (the sections' frames).
+static FRAMES_ON: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// A picture went into this render's card already (its collectible frame's or its outer
+    /// frame's `div`).
+    static DRAWN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Which `Div` gets the picture: `PHOECORD_PROFILE_BG=body` keeps it in the card's body (the
+/// first version), else the card's frame where one is reached.
+fn body_only() -> bool {
+    static BODY_ONLY: OnceLock<bool> = OnceLock::new();
+    *BODY_ONLY.get_or_init(|| {
+        std::env::var("PHOECORD_PROFILE_BG").is_ok_and(|v| v.eq_ignore_ascii_case("body"))
+    })
+}
+
+/// Says once, per kind of call, that it was reached and what it had: for a live check.
+fn reached(kind: usize, what: &str) {
+    static SAID: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+    if !SAID[kind].swap(true, Ordering::AcqRel) {
+        Logger::from_env().log(&format!(
+            "profile backgrounds: {what} reached (draw set: {}, profile render: {}, drawn already: {})",
+            BACKDROP.get().is_some(),
+            PROFILE.get().is_some(),
+            DRAWN.get(),
+        ));
+    }
+}
+
+/// Runs the background's draw into `div` for the render on this thread, if both are there; a
+/// card gets one picture.
 #[cfg_attr(not(native_hooks), allow(dead_code))]
 fn draw_backdrop(div: usize, place: Backdrop) {
+    if place == Backdrop::Card && DRAWN.get() {
+        return;
+    }
     if let (Some(draw), Some(call)) = (BACKDROP.get(), PROFILE.get()) {
+        if place == Backdrop::Card {
+            DRAWN.set(true);
+        }
         // A panic must not unwind into the client's render.
         if std::panic::catch_unwind(AssertUnwindSafe(|| draw(&call, div, place))).is_err() {
             Logger::from_env().log("profile backgrounds: a draw into a profile card failed");
@@ -237,15 +275,18 @@ fn draw_backdrop(div: usize, place: Backdrop) {
 /// The body's part of the background: the picture, or only a clear background under the frame's.
 #[cfg_attr(not(native_hooks), allow(dead_code))]
 fn body_place() -> Backdrop {
-    if root_redirected() {
+    if !body_only() && (root_redirected() || FRAMES_ON.load(Ordering::Acquire)) {
         Backdrop::UnderCard
     } else {
         Backdrop::Body
     }
 }
 
-/// What the redirected call that makes a card's frame an element runs: the profile background
-/// goes first into the frame, then it becomes an element.
+/// What the redirected call that makes a card's collectible frame an element runs: the profile
+/// background goes first into that `div`, then it becomes an element. The builder makes that
+/// `div` only for someone with a collectible profile frame (its sixth argument, an `Option`;
+/// without one it hands the content back as it is), so most cards get theirs in the outer frame
+/// ([`card_into_any`]).
 ///
 /// # Safety
 /// Called only from the call [`install_card`] redirected, with that call's arguments.
@@ -255,7 +296,10 @@ unsafe extern "C-unwind" fn card_root(out: usize, div: usize) {
         // Not reached: `CARD` is set before the call is redirected.
         return;
     };
-    draw_backdrop(div, Backdrop::Card);
+    reached(0, "the collectible frame's call");
+    if !body_only() {
+        draw_backdrop(div, Backdrop::Card);
+    }
     // SAFETY: the client's own call, with its arguments.
     unsafe { (card.into_any)(out, div) }
 }
@@ -740,6 +784,7 @@ impl ViewHook for CardMark {
     fn before(&self, call: &RenderCall) {
         RENDERING.set(Some(*call));
         PROFILE.set(Some(*call));
+        DRAWN.set(false);
     }
 
     fn after(&self, _call: &RenderCall) {
@@ -838,6 +883,10 @@ unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
         // Not reached: `CARD` is set before the first call is redirected.
         return;
     };
+    reached(1, "the popout's or panel's frame call");
+    if !body_only() {
+        draw_backdrop(div, Backdrop::Card);
+    }
     if let Some(call) = RENDERING.take() {
         let frame = RenderCall { out: div, ..call };
         // A panic must not unwind into the client's render.
@@ -877,6 +926,7 @@ unsafe extern "C-unwind" fn card_body(out: usize, body: usize, footer: usize) ->
     #[cfg(windows)]
     {
         // The background first: it reads the render's mark, which the sections take.
+        reached(2, "the card's body call");
         draw_backdrop(body, body_place());
         draw_into(body);
         // SAFETY: the client's own call, with its arguments.
@@ -957,6 +1007,7 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
             Err(e) => log(&format!("profile surface: a frame is left ({e})")),
         }
     }
+    FRAMES_ON.store(redirected > 0, Ordering::Release);
     log(&format!(
         "profile surface: sections go into the profile's frames ({redirected} calls)"
     ));

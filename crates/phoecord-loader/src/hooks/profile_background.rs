@@ -72,6 +72,9 @@ pub struct Backdrop<C, M> {
     drawn_said: AtomicBool,
     /// The first body cleared under a picture was logged.
     cleared_said: AtomicBool,
+    /// The first lookup, and the first one that found a picture, were logged.
+    lookup_said: AtomicBool,
+    found_said: AtomicBool,
 }
 
 impl<C: BackdropClient, M: Memory + Send + Sync + 'static> Backdrop<C, M> {
@@ -84,6 +87,8 @@ impl<C: BackdropClient, M: Memory + Send + Sync + 'static> Backdrop<C, M> {
             off: AtomicBool::new(false),
             drawn_said: AtomicBool::new(false),
             cleared_said: AtomicBool::new(false),
+            lookup_said: AtomicBool::new(false),
+            found_said: AtomicBool::new(false),
         }
     }
 
@@ -110,9 +115,22 @@ impl<C: BackdropClient, M: Memory + Send + Sync + 'static> Backdrop<C, M> {
         if !super::profile::is_snowflake(user, now) {
             return;
         }
-        let Some(url) = self.pictures.profile(user) else {
+        let url = self.pictures.profile(user);
+        if !self.lookup_said.swap(true, Ordering::AcqRel) {
+            (self.log)(&format!(
+                "profile backgrounds: first look-up (user {user}, {place:?}): {}; {} pictures known",
+                if url.is_some() { "a picture" } else { "none" },
+                self.pictures.profile_count(),
+            ));
+        }
+        let Some(url) = url else {
             return;
         };
+        if !self.found_said.swap(true, Ordering::AcqRel) {
+            (self.log)(&format!(
+                "profile backgrounds: first user with a picture (user {user}, {place:?})"
+            ));
+        }
         if place == Place::UnderCard {
             if self.client.clear(div) && !self.cleared_said.swap(true, Ordering::AcqRel) {
                 (self.log)("profile backgrounds: the card's body lets the picture show through");
@@ -353,10 +371,15 @@ mod tests {
         let (b, said) = backdrop(Some(USER), seen.clone());
         b.draw(&call(), 0x700, Place::Body);
         b.draw(&call(), 0x700, Place::Body);
-        assert_eq!(
-            *said.lock().unwrap(),
-            ["profile backgrounds: off (no image builders)"]
-        );
+        let offs: Vec<String> = said
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.contains(": off"))
+            .cloned()
+            .collect();
+        assert_eq!(offs, ["profile backgrounds: off (no image builders)"]);
+        assert!(said.lock().unwrap()[0].contains("first look-up"));
         let (b, said) = backdrop(None, Arc::new(Seen::default()));
         b.draw(&call(), 0x700, Place::Body);
         assert_eq!(
