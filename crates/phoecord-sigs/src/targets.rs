@@ -379,6 +379,15 @@ pub struct Targets {
     /// pack answers there. Kept apart from [`Targets::report`] like `element_ids`.
     #[serde(default = "bundled_icons_not_run")]
     pub bundled_icons: Found<crate::locate::svg::BundledIcons>,
+    /// Where a standard emoji's picture is read, its names and the picker's sheets
+    /// (`locate::emoji_art`), as RVAs: EmojiSet answers there. Kept apart from
+    /// [`Targets::report`] like `element_ids`.
+    #[serde(default = "emoji_art_not_run")]
+    pub emoji_art: Found<crate::locate::emoji_art::EmojiArt>,
+}
+
+fn emoji_art_not_run() -> Found<crate::locate::emoji_art::EmojiArt> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn text_area_not_run() -> Found<crate::locate::fields::TextArea> {
@@ -1373,6 +1382,7 @@ impl Targets {
             middle_press: Err(not_x86()),
             text_area: Err(not_x86()),
             bundled_icons: Err(not_x86()),
+            emoji_art: Err(not_x86()),
         }
     }
 
@@ -1746,6 +1756,9 @@ impl Targets {
                     path: rva(i.path),
                 }
             }),
+            emoji_art: crate::locate::emoji_art::locate(ix)
+                .and_then(|art| crate::locate::hookable(ix, art.func).map(|_| art))
+                .map(|art| art.moved(rva)),
             layouts,
         }
     }
@@ -2157,6 +2170,20 @@ impl Targets {
                 self.bundled_icons
                     .as_ref()
                     .map(|i| format!("load {:#010x}, path {:#010x}", i.load, i.path))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "emoji_art",
+                self.emoji_art
+                    .as_ref()
+                    .map(|a| {
+                        format!(
+                            "reader {:#010x}, {} names, {} sheets",
+                            a.func,
+                            a.count,
+                            a.sheets.len()
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (

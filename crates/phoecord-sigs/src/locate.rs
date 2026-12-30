@@ -41,6 +41,8 @@ pub mod dismiss_stack;
 #[cfg(desktop_locators)]
 pub mod elements;
 #[cfg(desktop_locators)]
+pub mod emoji_art;
+#[cfg(desktop_locators)]
 pub mod favorite_media;
 #[cfg(desktop_locators)]
 pub mod fields;
@@ -854,6 +856,21 @@ pub const LOCATORS: &[Locator] = &[
         name: "asset loader",
         families: DESKTOP,
         run: |ix| svg::asset_load(ix).map(|func| format!("{func:#x}")),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "emoji art",
+        families: DESKTOP,
+        run: |ix| {
+            let art = emoji_art::locate(ix)?;
+            hookable(ix, art.func)?;
+            Ok(format!(
+                "{:#x} ({} names, {} sheets)",
+                art.func,
+                art.count,
+                art.sheets.len()
+            ))
+        },
     },
     #[cfg(desktop_locators)]
     Locator {
