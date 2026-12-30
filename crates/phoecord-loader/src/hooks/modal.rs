@@ -374,6 +374,9 @@ fn body_style() -> Style {
 fn title_style() -> Style {
     Style {
         shrink: Some(1.0),
+        // Without this a flex item is never narrower than its text on one line, and a long
+        // title runs out of a card and past the window's edge.
+        min_width: Some(Length::Px(0.0)),
         ..text_style(20.0, PANEL_TEXT)
     }
 }
@@ -1501,6 +1504,11 @@ mod tests {
         Modal::new("m", "Raw")
             .field("note", "Note")
             .button(ModalButton::new("ok", "OK"))
+    }
+
+    #[test]
+    fn a_long_title_wraps_inside_the_panel() {
+        assert_eq!(title_style().min_width, Some(Length::Px(0.0)));
     }
 
     #[test]
