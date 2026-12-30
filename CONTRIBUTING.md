@@ -40,6 +40,32 @@ Branch prefixes: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/` (example: `feat
 
 5. **Review and merge are done by the owners.** They read **Files changed**, leave comments and **Approve**, then **Rebase and merge**: every commit of the branch lands in `main` under your name, so keep them clean (one logical change each, Conventional Commits, each one builds where it can). **Every PR keeps all its commits** (owner's ruling, 2026-11-29): a PR with 10 commits puts 10 commits in `main`, never 1; no PR is squash-merged, `wip`, `fix typo` and review-fixup commits included, so tidy them before review if you do not want them in `main`. Squash and merge is turned off in the repository settings (2026-11-29). The branch is deleted.
 
+## Testing
+
+Network plugins are checked without a person by the scenario tests in
+`crates/phoecord-proxy/tests/scenarios`:
+
+```
+cargo test -p phoecord-proxy --test scenarios
+```
+
+Each test starts the real proxy with the built-in plugin chain, a stand-in Discord on loopback
+(REST and the gateway) behind it and a stand-in client in front. Only the plugins the test names are
+on. It asserts what reaches the client and what goes to Discord; the plugins' own requests
+(LanguageTool, Google Fonts and so on) stay on loopback too, so the tests need no account and no
+network. To add one:
+
+- start with `plugin("id")`, add `.set("key = value")`, `.ready(json!({...}))` or `.kv(..)`,
+  then `.start().await`;
+- drive it with `gets` / `told` (a dispatch from Discord), `says` / `request` (the client's REST),
+  `send` / `upstream` (the gateway), `command` (`/phoecord`), `click` and `modal` (menus, windows);
+- take ids from `id()` or `snowflake(ms_ago)`: tests share one process, and some plugins keep state
+  in it by id.
+
+What a plugin draws is the loader's job and needs the real client: these tests say nothing about it.
+In [`docs/PLUGINS.md`](docs/PLUGINS.md), "checked by test" means a scenario covers the plugin's
+traffic; it is not the same as seen live.
+
 ## Before a Pull Request
 
 CI runs the same checks on Linux, Windows and macOS. Locally, in one command:

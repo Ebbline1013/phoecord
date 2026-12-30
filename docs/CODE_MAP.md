@@ -164,6 +164,16 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `tests/every_plugin/main.rs`, `scenario.rs` | Every built-in plugin through a day of Discord: frames damaged, twice, out of order, ids as integers, settings and stores of the wrong kind, two accounts, the network down; nobody panics, waits on the gateway or logs what people said (about 20 s) |
 | `tests/upgrade_and_reload.rs` | Every setting of the last release is still there with the same kind and choices (`tests/settings-1.4.4.json`); all plugins switched on and off while three accounts' events come in | A setting changed on purpose goes into `CHANGED` with its reason; `PHOECORD_WRITE_SETTINGS=1` writes the list anew |
 | `../phoecord-proxy/tests/two_clients.rs` | Two clients on two accounts through the real listener, against a stand-in Discord on loopback: own events, own local answers, own token, own connection | No network |
+| `../phoecord-proxy/tests/scenarios/main.rs` | Scenario tests of the plugins: the real proxy and plugin chain between a stand-in client and a stand-in Discord, one module per group of plugins | No network. What the loader draws is not covered; see `CONTRIBUTING.md`, Testing |
+| `../phoecord-proxy/tests/scenarios/harness.rs` | The stand-in Discord (REST, gateway, the plugins' outside requests), the stand-in client and the setup of one scenario | Tests share a process: ids come from `id()` |
+| `../phoecord-proxy/tests/scenarios/mentions.rs` | Scenarios: MuteMassMentions, KeywordNotify, RelationshipNotifier, NoReplyMention | |
+| `../phoecord-proxy/tests/scenarios/history.rs` | Scenarios: HideMessages, HideChannels | |
+| `../phoecord-proxy/tests/scenarios/logger.rs` | Scenarios: MessageLogger | |
+| `../phoecord-proxy/tests/scenarios/sends.rs` | Scenarios: the plugins that change or keep back what the client sends, FakeNitro | |
+| `../phoecord-proxy/tests/scenarios/filters.rs` | Scenarios: what the client is told: experiments, alt texts, latencies, receipts, reactions | |
+| `../phoecord-proxy/tests/scenarios/services.rs` | Scenarios: GrammarCheck, FontLoader, StatusPresets, RichPresenceBridge | |
+| `../phoecord-proxy/tests/scenarios/voice.rs` | Scenarios: VoiceRejoin, VoiceChannelLog | |
+| `../phoecord-proxy/tests/scenarios/files.rs` | Scenarios: FileUpload, ExportMessages | |
 | `src/client_link.rs` | A plugin's channel or message link: `ClientLinkSink`, the way from `Host::open_link_in_client` (and a click on `Host::notify_with_link`'s notification, `host.rs` `desktop_notify_clickable`) to the client; `Asked` (link, account, whether there are others), `on_screen` (with several accounts only the shown one may go anywhere) | A host with no sink refuses; 5 links in 10 s per plugin (`host.rs`) |
 | `src/message_command.rs` | The client's own message commands for plugins (task 2.4.18): the way from `Host::message_command` to the client. | |
 | `src/modal.rs` | `ModalSink`: the way from `Host::open_modal` to the client's window; `NoModals` refuses where nothing can draw | Answers go to the opening plugin only (`Engine::modal_event`) |
