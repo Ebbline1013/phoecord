@@ -250,6 +250,16 @@ pub fn start(log: &Logger, base: usize, image_len: usize) {
     {
         apply_elements(theme.0.as_ref(), theme.1.as_deref(), log);
     }
+    // PhoeCord's own rules set before the engine started: a theme without rules (or one equal to
+    // the last) puts nothing in effect above, so they are put in here.
+    let own = OWN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .any(Option::is_some);
+    if own {
+        put_in_effect(log);
+    }
 }
 
 /// A theme given before [`start`] located anything.
@@ -316,6 +326,14 @@ impl Owner {
     const COUNT: usize = 4;
 }
 
+/// The owners' names for the log, in [`Owner`]'s order.
+const OWNERS: [&str; Owner::COUNT] = [
+    "CollapsibleUI",
+    "bookmarks",
+    "plugin parts",
+    "profile backgrounds",
+];
+
 /// Puts `owner`'s rules over the theme's, whatever theme is or comes in effect, and takes
 /// them away with `None`: they are read after the theme's, so they win. While there are any, the
 /// layout request is hooked too, for [`zoom`]. Not for Discord's UI thread: it may hold the other
@@ -362,6 +380,17 @@ pub fn zoom() -> f32 {
 fn put_in_effect(log: &Logger) {
     let _putting = PUTTING.lock().unwrap_or_else(PoisonError::into_inner);
     let own = OWN.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let counts: Vec<String> = own
+        .iter()
+        .zip(OWNERS)
+        .filter_map(|(o, who)| o.as_ref().map(|o| format!("{who} {}", o.dark.rules.len())))
+        .collect();
+    if !counts.is_empty() {
+        log.log(&format!(
+            "element rules: PhoeCord's own in the set: {}",
+            counts.join(", ")
+        ));
+    }
     let elements = own
         .into_iter()
         .fold(theme_rules(), |under, own| match (under, own) {
