@@ -271,7 +271,10 @@ mod tests {
                 vec![Entry::ViewIcon, Entry::ViewMembers]
             )
         );
-        assert_eq!(own(role(0, false, false), true), (vec![], vec![Entry::ViewMembers]));
+        assert_eq!(
+            own(role(0, false, false), true),
+            (vec![], vec![Entry::ViewMembers])
+        );
         // The mention's menu has "Open in Server Settings" already.
         assert_eq!(
             own(role(255, false, true), false),
