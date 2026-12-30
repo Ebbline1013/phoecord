@@ -5,7 +5,7 @@ use super::super::app::App;
 use crate::backend::Msg;
 use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
-use egui::Id;
+use eframe::egui::{self, Id};
 use phoecord_installer::profiles::ProfileError;
 
 /// What the group remembers between frames.

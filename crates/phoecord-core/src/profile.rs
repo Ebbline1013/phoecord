@@ -154,7 +154,10 @@ mod tests {
         let own = Path::new("m").join("profiles").join("alt");
         assert_eq!(get("PHOECORD_DATA"), own);
         assert_eq!(get("PHOECORD_CONFIG"), own.join("config.toml"));
-        assert_eq!(get("LIBDISCORD_DATA_DIR"), own.join("phoenix").join("local"));
+        assert_eq!(
+            get("LIBDISCORD_DATA_DIR"),
+            own.join("phoenix").join("local")
+        );
         assert_eq!(
             get("LIBDISCORD_ROAMING_DIR"),
             own.join("phoenix").join("roaming")

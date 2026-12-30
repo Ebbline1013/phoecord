@@ -114,12 +114,12 @@ pub fn current_pipe_name() -> io::Result<String> {
                 .filter(|v| !v.is_empty())
                 .map(std::path::PathBuf::from)
         });
-    Ok(crate::safe_mode::own_pipe(phoecord_core::profile::own_name(
-        match root {
+    Ok(crate::safe_mode::own_pipe(
+        phoecord_core::profile::own_name(match root {
             Some(r) => crate::ipc::portable_pipe_name(&sid, &r),
             None => crate::ipc::pipe_name(&sid),
-        },
-    )))
+        }),
+    ))
 }
 
 fn wide(s: &str) -> Vec<u16> {

@@ -415,10 +415,7 @@ mod win {
         }
         let store = Store(ptr.cast());
         store.set_string(PID_RELAUNCH_COMMAND, command)?;
-        store.set_string(
-            PID_RELAUNCH_DISPLAY_NAME_RESOURCE,
-            &display_name(profile),
-        )?;
+        store.set_string(PID_RELAUNCH_DISPLAY_NAME_RESOURCE, &display_name(profile))?;
         if let Some(icon) = icon {
             store.set_string(PID_RELAUNCH_ICON_RESOURCE, icon)?;
         }
@@ -467,7 +464,10 @@ mod tests {
 
     #[test]
     fn command_refuses_a_quote_in_the_path() {
-        assert_eq!(relaunch_command(&PathBuf::from("C:\\a\"b\\p.exe"), None), None);
+        assert_eq!(
+            relaunch_command(&PathBuf::from("C:\\a\"b\\p.exe"), None),
+            None
+        );
     }
 
     #[test]
