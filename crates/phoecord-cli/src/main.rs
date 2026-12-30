@@ -16,6 +16,7 @@ mod log;
 mod phoenix_release;
 mod plugin_list;
 mod portable_proxy;
+mod profiles;
 mod safe_start;
 mod selftest;
 mod signatures;
@@ -208,6 +209,24 @@ enum PluginsCmd {
         yes: bool,
     },
 }
+/// `phoecord profiles add|remove`: a second Discord Phoenix with its own account.
+#[derive(Subcommand)]
+enum ProfilesCmd {
+    /// Make a profile and its shortcut; it starts signed out.
+    Add {
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
+    /// Delete a profile, its sign-in and settings included.
+    Remove {
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// Delete without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
 #[derive(Subcommand)]
 enum SourceCmd {
     Add {
@@ -265,6 +284,10 @@ enum Cmd {
             hide_possible_values = true
         )]
         release: Option<ReleaseArg>,
+        /// Start the Discord of a profile (`phoecord profiles add <name>`): its own account,
+        /// plugins and data, beside the main one.
+        #[arg(long, value_name = "NAME", conflicts_with_all = ["command", "client"])]
+        profile: Option<String>,
         /// First wait for this process to end: how the loader restarts the client it is in.
         #[arg(long, value_name = "PID", hide = true)]
         after_exit: Option<u32>,
@@ -327,6 +350,11 @@ enum Cmd {
     #[command(hide = true)]
     WarmClient {
         exe: Vec<std::path::PathBuf>,
+    },
+    /// Profiles: a second Discord Phoenix with its own account.
+    Profiles {
+        #[command(subcommand)]
+        cmd: Option<ProfilesCmd>,
     },
     Uninstall,
     Stop,
@@ -503,10 +531,12 @@ fn chain() -> Chain {
 
 fn main() {
     timing::begin();
+    let raw: Vec<String> = std::env::args().collect();
+    // Before anything reads a path or starts a thread: `--profile` moves them all.
+    profiles::enter(&raw);
     let paths = Paths::resolve();
     init_logs(&paths.data);
     // The language is needed before clap runs, so that `--help` is already translated.
-    let raw: Vec<String> = std::env::args().collect();
     let resolved = language(&paths, help::lang_from_args(&raw).as_deref());
     let l10n = Localizer::new(&resolved.lang);
     for w in &resolved.warnings {
@@ -727,11 +757,20 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             safe,
             build,
             release,
+            profile,
             after_exit,
             client,
             dry_run,
             minimized,
         } => {
+            if let Some(name) = &profile {
+                profiles::check_entered(name, l10n)?;
+                if channel.is_some_and(|c| {
+                    phoecord_installer::Channel::from(c) != phoecord_installer::Channel::Phoenix
+                }) {
+                    anyhow::bail!(l10n.t("cli-profile-phoenix-only"));
+                }
+            }
             if let Some(pid) = after_exit {
                 let listen = Config::load(&paths.config)
                     .map(|c| c.listen)
@@ -740,7 +779,10 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             }
             let launch = Launch {
                 command,
-                channel: channel.map(Into::into),
+                // A profile is a Discord Phoenix.
+                channel: channel.map(Into::into).or_else(|| {
+                    phoecord_core::profile::current().map(|_| phoecord_installer::Channel::Phoenix)
+                }),
                 transport: transport.map(Into::into),
                 also_inject,
                 gate_only: match (gate_only, full) {
@@ -820,6 +862,13 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         Cmd::WarmClient { exe } => {
             std::process::exit(warm_client(&paths, exe).exit_code());
         }
+        Cmd::Profiles { cmd: None } => profiles::list(l10n),
+        Cmd::Profiles {
+            cmd: Some(ProfilesCmd::Add { name }),
+        } => profiles::add(&name, l10n),
+        Cmd::Profiles {
+            cmd: Some(ProfilesCmd::Remove { name, yes }),
+        } => profiles::remove(&name, yes, l10n),
         Cmd::Uninstall => uninstall(l10n),
         Cmd::Stop => upgrade::stop(l10n),
         Cmd::Upgrade => upgrade::run(&paths, l10n),
@@ -966,6 +1015,9 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
 /// The folder of the proxy CA (`ca.pem` + `ca.key`): the data folder, or in portable mode the
 /// PC's one PhoeCord CA (the installed PhoeCord's, else the shared portable one, made once).
 pub(crate) fn ca_dir(paths: &Paths) -> Result<std::path::PathBuf> {
+    if phoecord_core::profile::current().is_some() {
+        return Ok(profiles::main_paths().data);
+    }
     if phoecord_core::portable::current().is_none() {
         return Ok(paths.data.clone());
     }
@@ -1129,19 +1181,27 @@ async fn run(
         }
         timing::step("PhoeCord update: apply a ready download");
     }
-    // `run` is what autostart starts and `launch` starts the client: both keep the loader in place,
-    // before Discord can load the DLL.
-    reconcile_loader(l10n);
-    timing::step("loader file check");
-    reconcile_discord_autostart();
-    timing::step("Discord autostart entries");
-    let cfg = Config::load_or_init(&paths.config)?;
-    // Early-access Phoenix (ordinary Discord's own): PhoeCord's own Phoenix install into `clients`
-    // once, and the "Discord Phoenix (PhoeCord)" shortcut for it.
-    let mut cfg = early_access::startup(&paths, &cfg, l10n).unwrap_or(cfg);
-    timing::step("config and early-access shortcuts");
-    reconcile_discord_shortcuts(&cfg);
-    timing::step("Discord's own shortcuts");
+    // A profile leaves what the main PhoeCord keeps in order (the loader file, start-up entries,
+    // shortcuts, updates) to it.
+    let profile = phoecord_core::profile::current();
+    let mut cfg = if profile.is_some() {
+        profiles::config(&paths)?
+    } else {
+        // `run` is what autostart starts and `launch` starts the client: both keep the loader in
+        // place, before Discord can load the DLL.
+        reconcile_loader(l10n);
+        timing::step("loader file check");
+        reconcile_discord_autostart();
+        timing::step("Discord autostart entries");
+        let cfg = Config::load_or_init(&paths.config)?;
+        // Early-access Phoenix (ordinary Discord's own): PhoeCord's own Phoenix install into
+        // `clients` once, and the "Discord Phoenix (PhoeCord)" shortcut for it.
+        let cfg = early_access::startup(&paths, &cfg, l10n).unwrap_or(cfg);
+        timing::step("config and early-access shortcuts");
+        reconcile_discord_shortcuts(&cfg);
+        timing::step("Discord's own shortcuts");
+        cfg
+    };
     // Portable mode (M7): a launch never goes through a proxy this folder did not start (the
     // installed PhoeCord's, with the PC's config and plugins). It reuses its own recorded proxy
     // or listens on a free port of its own; the client is told that address.
@@ -1224,10 +1284,16 @@ async fn run(
             // Phoenix on the proxy trusts only the OS store: with PhoeCord's CA not in it, every
             // connection fails and the client never gets past its start. Say so instead.
             if let ClientStart::Injected(s) = &start {
-                let ca_pem = paths.data.join("ca.pem");
+                // A profile uses the main certificate, which Windows trusts already.
+                let ca_at = if profile.is_some() {
+                    ca_dir(&paths)?
+                } else {
+                    paths.data.clone()
+                };
+                let ca_pem = ca_at.join("ca.pem");
                 // A CA that is missing or half written is made now, so the check sees the new one.
                 if !portable {
-                    ca::Authority::load_or_create(&paths.data)?;
+                    ca::Authority::load_or_create(&ca_at)?;
                 }
                 // Portable: trusted below, once this launch owns the proxy, and only for it. A Linux
                 // Phoenix that got the CA in a file of its own needs no store.
@@ -1895,7 +1961,11 @@ fn client_start_for(
         let clients = phoecord_installer::discover::discover_with(&cfg.clients);
         client = choose_in(&clients, want, Some(&client.root))?;
     }
-    let migrated = phoenix_release::migrate(cfg, &client, paths, l10n);
+    // The main config is what a profile follows; only the main launch moves it.
+    let migrated = phoecord_core::profile::current()
+        .is_none()
+        .then(|| phoenix_release::migrate(cfg, &client, paths, l10n))
+        .flatten();
     let cfg = migrated.as_ref().unwrap_or(cfg);
     let installed = client.clone();
     let picked = phoenix_release::pick_build(l, build.as_deref(), cfg, &mut client, paths, l10n);
@@ -1933,7 +2003,10 @@ fn early_access_start(
     // Phoenix's own boot guard would hand a start over to Electron after a few killed runs
     // (`early_access::reset_boot_attempts`): a start through PhoeCord resets it first.
     if let Some(discord_dir) = client.root.parent() {
-        let data = phoecord_installer::discover::early_access_data(discord_dir);
+        let data = profiles::phoenix_data().map_or_else(
+            || phoecord_installer::discover::early_access_data(discord_dir),
+            |own| own.join("local"),
+        );
         if let Some(was) = phoecord_installer::early_access::reset_boot_attempts(&data) {
             tracing::info!(
                 "Discord Phoenix: its boot count was {was} (runs that did not end cleanly); reset so it does not fall back to the ordinary Discord"
@@ -1959,7 +2032,8 @@ fn with_build_env(
     // Portable mode: a build that shares the installed one's data (every build, in the usual
     // case) keeps it in `<root>\data\phoenix`, never in the PC's `%APPDATA%` / `%LOCALAPPDATA%`.
     let portable_data = phoecord_core::portable::current().map(|p| p.phoenix_data());
-    let data = kept.or(portable_data);
+    // A profile's data is its own whatever the build.
+    let data = profiles::phoenix_data().or(kept).or(portable_data);
     let vars = build_env(build.as_deref(), data.as_deref());
     // Said in the launch log, so a run shows what the client was given and why.
     if data.is_some() {
@@ -2140,7 +2214,7 @@ fn phoenix_start(
     // starts (no CA yet: the proxy would make one now, and macOS would not trust it either).
     #[cfg(target_os = "macos")]
     {
-        let ca_pem = paths.data.join("ca.pem");
+        let ca_pem = ca_dir(paths)?.join("ca.pem");
         if !ca_pem.is_file()
             || phoecord_installer::ca::is_untrusted(
                 &phoecord_installer::system::RealSystem,
@@ -2279,15 +2353,18 @@ fn phoenix_start(
 #[cfg(target_os = "linux")]
 fn linux_trust(paths: &Paths) -> Option<(String, String)> {
     use phoecord_proxy::trust;
-    let made = ca::Authority::load_or_create(&paths.data).and_then(|ca| {
-        let current = std::env::var_os(linux_launch::CERT_FILE_VAR).map(std::path::PathBuf::from);
-        trust::client_bundle(
-            &ca.ca_pem_path,
-            &paths.data,
-            current.as_deref(),
-            &trust::SYSTEM_BUNDLES.map(Path::new),
-        )
-    });
+    let made = ca_dir(paths)
+        .and_then(|d| ca::Authority::load_or_create(&d))
+        .and_then(|ca| {
+            let current =
+                std::env::var_os(linux_launch::CERT_FILE_VAR).map(std::path::PathBuf::from);
+            trust::client_bundle(
+                &ca.ca_pem_path,
+                &paths.data,
+                current.as_deref(),
+                &trust::SYSTEM_BUNDLES.map(Path::new),
+            )
+        });
     match made {
         Ok(file) => Some((
             linux_launch::CERT_FILE_VAR.to_string(),
@@ -2454,6 +2531,7 @@ fn restore_moved_data(client: &phoecord_installer::discover::Client, l10n: &Loca
     // `LIBDISCORD_*` says, so there is nothing of the PC's to put back.
     if !cfg!(windows)
         || phoecord_core::portable::current().is_some()
+        || phoecord_core::profile::current().is_some()
         || !client.version.as_deref().is_some_and(keeps_local_data)
     {
         return;
