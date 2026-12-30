@@ -227,6 +227,7 @@ view app_render
 view channel_list_render
 view composer_render
 view dm_row_render
+view full_profile_render
 view layer_host_render
 view media_viewer_render
 view message_row_render
