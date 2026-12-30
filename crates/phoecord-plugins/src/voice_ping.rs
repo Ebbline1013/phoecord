@@ -5,7 +5,7 @@
 //! (`phoecord-loader`'s `voice_ping`), which reads `config.toml` itself. Other people's pings are
 //! not shown, as the voice server does not tell a client about them. Windows only.
 
-use phoecord_core::{Event, Host, Manifest, Plugin, Verdict};
+use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 
 const PLUGIN_ID: &str = "voice_ping";
 
@@ -37,7 +37,24 @@ impl Plugin for VoicePing {
         &self.manifest
     }
 
-    fn on_event(&self, _host: &mut dyn Host, _event: &mut Event) -> Verdict {
+    /// The loader measures and draws; nothing in the traffic changes.
+    fn wants(&self, _: &EventKind) -> bool {
+        false
+    }
+
+    fn on_event(&self, _: &mut dyn Host, _: Event<'_>) -> Verdict {
         Verdict::Pass
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_is_a_switch_only() {
+        let p = VoicePing::new();
+        assert_eq!(p.manifest().id, PLUGIN_ID);
+        assert!(!p.wants(&EventKind::Dispatch { name: "READY" }));
     }
 }
