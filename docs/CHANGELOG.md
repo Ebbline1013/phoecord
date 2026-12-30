@@ -20,7 +20,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- USRBG: a profile background covers the whole card now, from its top edge to the bottom with the message box, with the card's rounded corners, under a lighter veil that gets a bit darker towards the bottom; the full profile gets it in its left column too. Before it was a dark patch over the middle of the card. Windows Stable only; Canary keeps the old place. Found in the files of Stable 2.0.102170, not tried live.
+- USRBG: a profile background covers the whole card now, from its top edge to the bottom with the message box, with the card's rounded corners, under a lighter veil that gets a bit darker towards the bottom, in the popout and the panel beside a DM. Before it was a dark patch over the middle of the card. Windows Stable only; Canary keeps the old place. Found in the files of Stable 2.0.102170, not tried live.
 
 ## [1.6.24] - 2026-12-30
 
