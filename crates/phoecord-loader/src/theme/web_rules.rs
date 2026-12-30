@@ -287,12 +287,10 @@ fn compound(text: &str) -> Option<(Option<&'static str>, bool, bool)> {
             rest = after;
             global = true;
             continue;
-        } else if let Some(after) = rest.strip_prefix("#app-mount") {
-            rest = after;
+        } else {
+            rest = rest.strip_prefix("#app-mount")?;
             global = true;
             continue;
-        } else {
-            return None;
         };
         if id.is_some() && id != found {
             return None;
