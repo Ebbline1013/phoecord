@@ -13,6 +13,7 @@ use phoecord_core::{SettingKind, SettingSpec, Val};
 
 /// The plugins [`specs`] describes.
 pub const KNOWN: &[&str] = &[
+    "emoji_set",
     "view_raw",
     "user_voice_show",
     "platform_indicators",
@@ -2059,6 +2060,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-global-badges-vault",
             ),
         ],
+        "emoji_set" => vec![SettingSpec::new(
+            crate::emoji_set::ZIP,
+            SettingKind::Text,
+            Val::Str(String::new()),
+            "setting-emoji-set-zip",
+        )],
         "usrbg" => vec![
             SettingSpec::new(
                 "usrbgBanners",

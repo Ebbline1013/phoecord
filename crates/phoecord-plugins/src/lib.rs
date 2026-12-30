@@ -53,6 +53,7 @@ pub mod direct_file_download;
 pub mod disable_call_idle;
 pub mod dont_round_my_timestamps;
 pub mod edit_users;
+pub mod emoji_set;
 pub mod experiment_data;
 pub mod experiments;
 pub mod export_messages;
@@ -3671,6 +3672,12 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("app_icon", "es", include_str!("../i18n/es/app_icon.ftl")),
     ("app_icon", "tr", include_str!("../i18n/tr/app_icon.ftl")),
     ("app_icon", "id", include_str!("../i18n/id/app_icon.ftl")),
+    ("emoji_set", "en", include_str!("../i18n/en/emoji_set.ftl")),
+    ("emoji_set", "ru", include_str!("../i18n/ru/emoji_set.ftl")),
+    ("emoji_set", "pl", include_str!("../i18n/pl/emoji_set.ftl")),
+    ("emoji_set", "es", include_str!("../i18n/es/emoji_set.ftl")),
+    ("emoji_set", "tr", include_str!("../i18n/tr/emoji_set.ftl")),
+    ("emoji_set", "id", include_str!("../i18n/id/emoji_set.ftl")),
     (
         "channel_tabs",
         "en",
@@ -5101,6 +5108,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(horizontal_server_list::HorizontalServerList::new()),
         Box::new(better_folders::BetterFolders::new()),
         Box::new(sticker_server_icons::StickerServerIcons::new()),
+        Box::new(emoji_set::EmojiSet::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),

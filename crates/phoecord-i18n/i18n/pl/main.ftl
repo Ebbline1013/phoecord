@@ -265,6 +265,7 @@ plugin-desc-horizontal_server_list = Lista serwerów w rzędzie wzdłuż górnej
 plugin-desc-better_folders = Otwarty folder pokazuje swoje serwery w osobnej kolumnie obok listy serwerów (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-font_loader = Szukaj w Google Fonts lub wpisz dokładną nazwę rodziny, aby zmienić czcionki interfejsu i bloków kodu (Phoenix)
 plugin-desc-sticker_server_icons = Wybór naklejek pokazuje ikony serwerów tam, gdzie Discord zostawia puste miejsca (Phoenix, wymaga ponownego uruchomienia)
+plugin-desc-emoji_set = Rysuje standardowe emoji Discorda z wybranego przez ciebie ZIP z obrazkami SVG lub PNG (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-mention_avatars = Awatar użytkownika obok jego @wzmianki w wiadomościach (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-no_mosaic = Obrazy z wiadomości jeden pod drugim zamiast siatki (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-character_counter = Licznik znaków na żywo w polu czatu (Phoenix)
