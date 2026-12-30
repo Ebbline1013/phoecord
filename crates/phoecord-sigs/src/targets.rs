@@ -173,6 +173,11 @@ pub struct Targets {
     /// answers no to it so the first click of a double click is not taken by the confirmation.
     #[serde(default = "voice_switch_not_run")]
     pub voice_switch: Found<crate::locate::voice_switch::SwitchConfirm>,
+    /// The handler every keybind key reaches (`locate::global_key`, Windows), as an RVA; the
+    /// loader lets a mouse button press heard by the OS-wide listener through while the client's
+    /// window is in front, which the fullscreen stream viewer needs for push-to-talk.
+    #[serde(default = "global_key_not_run")]
+    pub global_key: Found<usize>,
     /// The dispatcher, focus observer, message box render and `Div::id` CtrlEnterSend (P.87) hooks
     /// (`locate::ctrl_enter`), as RVAs; the layouts are offsets. Kept apart from
     /// [`Targets::report`] like `tweaks`.
@@ -403,6 +408,10 @@ fn bundled_icons_not_run() -> Found<crate::locate::svg::BundledIcons> {
 }
 
 fn voice_switch_not_run() -> Found<crate::locate::voice_switch::SwitchConfirm> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn global_key_not_run() -> Found<usize> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1345,6 +1354,7 @@ impl Targets {
             friends_page: Err(not_x86()),
             voice_join: Err(not_x86()),
             voice_switch: Err(not_x86()),
+            global_key: Err(not_x86()),
             ctrl_enter: Err(not_x86()),
             text_selection: Err(not_x86()),
             composer_draft: Err(not_x86()),
@@ -1557,6 +1567,11 @@ impl Targets {
                 }
                 before => before,
             }),
+            global_key: if ix.image.format == crate::image::Format::Pe {
+                crate::locate::global_key::global_key(ix).map(rva)
+            } else {
+                Err("not a Windows build".to_owned())
+            },
             ctrl_enter: crate::locate::ctrl_enter::ctrl_enter(ix).map(|c| CtrlEnter {
                 dispatch: rva(c.dispatch),
                 drop_event: rva(c.drop_event),
@@ -1913,6 +1928,13 @@ impl Targets {
                         }
                         before => format!("{before:?}"),
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "global_key",
+                self.global_key
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
             ),
             (

@@ -369,6 +369,8 @@ pub mod profile;
 pub mod profile_background;
 /// A log-only probe of `ProfileView`'s state where the viewed user's offset is not known.
 pub mod profile_probe;
+/// Push-to-talk on a mouse button while the fullscreen stream viewer has the focus (Windows).
+pub mod ptt_mouse;
 /// QuickSwitcherFilter (P.108): people who are no friends go last in the quick switcher's list.
 pub mod quick_switcher;
 /// Phoenix's own restart (Ctrl+R) goes through `phoecord launch`, so it keeps PhoeCord.

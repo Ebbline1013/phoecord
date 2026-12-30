@@ -73,6 +73,7 @@ pub mod gif_picker;
 #[cfg(desktop_locators)]
 pub mod gif_picker_start;
 pub mod gif_send;
+pub mod global_key;
 #[cfg(desktop_locators)]
 pub mod go_live;
 #[cfg(desktop_locators)]
@@ -1062,6 +1063,19 @@ pub const LOCATORS: &[Locator] = &[
         name: "user menu builder",
         families: DESKTOP,
         run: |ix| menu::user_menu_builder(ix).map(|at| format!("{at:#010x}")),
+    },
+    Locator {
+        name: "keybind key",
+        families: DESKTOP,
+        run: |ix| {
+            if ix.image.format == crate::image::Format::Pe {
+                let at = global_key::global_key(ix)?;
+                entry_hookable(ix, at)?;
+                Ok(format!("{at:#x}"))
+            } else {
+                Ok("not a Windows build".to_owned())
+            }
+        },
     },
     Locator {
         name: "voice join",

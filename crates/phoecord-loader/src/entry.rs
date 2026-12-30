@@ -543,6 +543,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_tweaks(log);
             patched |= install_no_accidental_calls(log);
             patched |= install_voice_join(log);
+            patched |= install_ptt_mouse(log);
             patched |= install_gif_paste(log);
             patched |= install_super_reaction(log);
             patched |= install_no_server_emojis(log);
@@ -3249,6 +3250,62 @@ fn install_voice_join(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// The keybind key handler's detour (`hooks::ptt_mouse`): push-to-talk on a mouse button in the
+/// fullscreen stream viewer. A fix, so always on unless `PHOECORD_SKIP` names `ptt_mouse`. Returns
+/// whether it is in place.
+fn install_ptt_mouse(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::ptt_mouse;
+        let part = ptt_mouse::PART;
+        if crate::hooks::skip::skipped(part) {
+            log.log(&format!("{part}: off (PHOECORD_SKIP)"));
+            return false;
+        }
+        let rva = match structural().map(|s| &s.targets.global_key) {
+            Some(Ok(rva)) => *rva,
+            Some(Err(e)) => {
+                log.log(&format!("{part}: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log(&format!(
+                    "{part}: off (no structural locators on this build)"
+                ));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the keybind key handler the locator found in this image.
+            Ok(mut set) => set.install_new(|set| unsafe { ptt_mouse::prepare(set, base + rva) }),
+            Err(_) => {
+                log.log(&format!("{part}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{part}: mouse button keybinds work with the window in front (rva {rva:#x})"
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{part}: not installed ({e})"));
                 false
             }
         }

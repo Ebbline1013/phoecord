@@ -45,6 +45,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Push-to-talk (and any other keybind) on a mouse button works while a stream is open in fullscreen. Discord drops such a press while its window is in front and only the account panel listens for mouse buttons, which fullscreen does not show. Keyboard keys worked already. Windows only; found in the files of Stable 2.0.102170 and Canary 2.0.102280, not tried live. `PHOECORD_SKIP=ptt_mouse` turns it off.
 - USRBG: a profile background covers the whole card now, from its top edge to the bottom with the message box, with the card's rounded corners, under a lighter veil that gets a bit darker towards the bottom, in the popout and the panel beside a DM. Before it was a dark patch over the middle of the card. Windows Stable only; Canary keeps the old place. Found in the files of Stable 2.0.102170, not tried live.
 - Windows: a minimized start of Discord Phoenix no longer leaves an empty, see-through window frame on the desktop until Discord is opened once. That is Discord's own bug, and PhoeCord now leaves out the call that causes it. "Open Discord with PhoeCord at sign-in" also keeps Discord's own "Start minimized" now: it used to open the window anyway. Found in the files of Stable 2.0.102170 and Canary 2.0.102280, not tried live.
 

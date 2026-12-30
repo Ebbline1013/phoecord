@@ -11,8 +11,9 @@
 //! `dm_name` (UserVoiceShow's badge in the DM list), `send_limit` (SplitLargeMessages' way past the
 //! length check), `format_bar` (FormattingBar's buttons), `search_menu` (BetterSearch's filters in
 //! the search box's menu), `phones` (PlatformIndicators' phone in
-//! every status), `voice_marks` (the hint and the click of UserVoiceShow's badge) and `picture_urls`
-//! (on macOS, the picture URL hook).
+//! every status), `voice_marks` (the hint and the click of UserVoiceShow's badge), `ptt_mouse`
+//! (mouse button keybinds with the window in front, Windows) and `picture_urls` (on macOS, the
+//! picture URL hook).
 
 /// The environment variable.
 pub const VAR: &str = "PHOECORD_SKIP";

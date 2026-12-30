@@ -712,6 +712,7 @@ pub(crate) mod tests {
             friends_page: miss(),
             voice_join: miss(),
             voice_switch: miss(),
+            global_key: miss(),
             ctrl_enter: miss(),
             text_selection: miss(),
             composer_draft: miss(),
