@@ -3208,11 +3208,25 @@ fn install_voice_join(log: &Logger) -> bool {
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let targets: Vec<usize> = found.joins.iter().map(|rva| base + rva).collect();
+        let switch = voice_join::switch_target(log, structural().map(|s| &s.targets.voice_switch));
+        let switch_at = switch.map(|rva| base + rva);
         let installed = match crate::hook::global().lock() {
             // SAFETY: the targets are the joins the locator found in this image, with the
-            // channel id at `channel_arg`.
+            // channel id at `channel_arg` and the opens bool at `opens_arg`; `switch_at` is the
+            // "switch voice channel?" check its own locator found there.
             Ok(mut set) => set.install_new(|set| unsafe {
-                voice_join::prepare(set, &targets, found.channel_arg, window, hint)
+                voice_join::prepare(
+                    set,
+                    &targets,
+                    found.channel_arg,
+                    found.opens_arg,
+                    window,
+                    hint,
+                )?;
+                if let Some(at) = switch_at {
+                    voice_join::prepare_switch(set, at)?;
+                }
+                Ok(())
             }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
@@ -3222,9 +3236,14 @@ fn install_voice_join(log: &Logger) -> bool {
         match installed {
             Ok(()) => {
                 log.log(&format!(
-                    "{id}: hooked {} join(s), window {} ms",
+                    "{id}: hooked {} join(s), window {} ms, switch confirmation {}",
                     targets.len(),
-                    window.as_millis()
+                    window.as_millis(),
+                    if switch_at.is_some() {
+                        "skipped"
+                    } else {
+                        "left as it is"
+                    }
                 ));
                 true
             }

@@ -446,6 +446,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
         views.push("voice_user_row");
     }
     views.extend(voice_colours(log, &mut set, base));
+    let voice = voice_join(log, &mut set, scan, base);
     let theme = if crate::hooks::skip::skipped("theme") {
         None
     } else {
@@ -469,6 +470,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
         && settings.is_none()
         && menus.is_none()
         && mentions.is_none()
+        && voice.is_none()
     {
         // The panel stack's hooks may be prepared: none is live, so this cannot fail.
         let _ = set.roll_back(before);
@@ -496,6 +498,13 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             crate::worker::linux_panel_stack_installed(log, true);
             if let Some(m) = mentions {
                 crate::hooks::mention_avatars::installed(log, m);
+            }
+            if let Some((joins, switch)) = voice {
+                log.log(&format!(
+                    "{}: hooked {joins} join(s), switch confirmation {}",
+                    crate::hooks::voice_join::ID,
+                    if switch { "skipped" } else { "left as it is" }
+                ));
             }
             if !views.is_empty() {
                 log.log(&format!("view wrap: on ({})", views.join(", ")));
@@ -589,6 +598,95 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             false
         }
     }
+}
+
+/// VoiceChatDoubleClick, if the user switched it on, from the structural `voice_join` and
+/// `voice_switch` targets, prepared in `set` as on Windows. How many joins its detours are
+/// prepared over and whether the switch confirmation is skipped.
+#[cfg(target_arch = "x86_64")]
+fn voice_join(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::found::Scan<'_>,
+    base: usize,
+) -> Option<(usize, bool)> {
+    use crate::hooks::voice_join;
+    use phoecord_transport::config::{Config, Paths};
+    let id = voice_join::ID;
+    if crate::hooks::skip::skipped("patches") {
+        return None;
+    }
+    let cfg = Config::load(&Paths::resolve().config).ok()?;
+    if !voice_join::wanted(&cfg) {
+        return None;
+    }
+    let found = match scan.structural.map(|s| &s.targets.voice_join) {
+        Some(Ok(found)) => found,
+        Some(Err(e)) => {
+            log.log(&format!("{id}: off ({e})"));
+            return None;
+        }
+        None => {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return None;
+        }
+    };
+    if found.joins.is_empty() || found.joins.len() > 4 || found.channel_arg >= 6 {
+        log.log(&format!(
+            "{id}: off ({} joins with the channel at argument {} do not fit the detours)",
+            found.joins.len(),
+            found.channel_arg
+        ));
+        return None;
+    }
+    let hint = voice_join::show_hint(&cfg).then(|| {
+        let tr = phoecord_i18n::Localizer::new(&crate::ui::settings::language(&cfg));
+        (
+            tr.t("voice-double-click-hint-title"),
+            tr.t("voice-double-click-hint"),
+        )
+    });
+    let targets: Vec<usize> = found.joins.iter().map(|rva| base + rva).collect();
+    let switch_at =
+        voice_join::switch_target(log, scan.structural.map(|s| &s.targets.voice_switch))
+            .map(|rva| base + rva);
+    let before = set.len();
+    // SAFETY: the targets are the joins the locator found in this running image, with the channel
+    // id at `channel_arg` and the opens bool at `opens_arg`; `switch_at` is the "switch voice
+    // channel?" check its own locator found there.
+    let prepared = unsafe {
+        voice_join::prepare(
+            set,
+            &targets,
+            found.channel_arg,
+            found.opens_arg,
+            voice_join::window(&cfg),
+            hint,
+        )
+        .and_then(|()| match switch_at {
+            Some(at) => voice_join::prepare_switch(set, at),
+            None => Ok(()),
+        })
+    };
+    match prepared {
+        Ok(()) => Some((targets.len(), switch_at.is_some())),
+        Err(e) => {
+            let _ = set.roll_back(before);
+            log.log(&format!("{id}: not installed ({e})"));
+            None
+        }
+    }
+}
+
+/// VoiceChatDoubleClick's detours are x86-64 only on Linux.
+#[cfg(not(target_arch = "x86_64"))]
+fn voice_join(
+    _: &Logger,
+    _: &mut crate::hook::HookSet,
+    _: &crate::found::Scan<'_>,
+    _: usize,
+) -> Option<(usize, bool)> {
+    None
 }
 
 /// FakeDeafen's marks on your own voice row (P.98), prepared in `set`: wherever the row builder and

@@ -1790,17 +1790,38 @@ fn prepare_voice_join(
         )
     });
     let targets: Vec<usize> = found.joins.iter().map(|rva| base + rva).collect();
+    // The one-press button joins and the skipped switch confirmation are new on a Mac: out until a
+    // live test, the double click stays as it was.
+    let (opens_arg, switch_at) = match crate::hooks::skip::not_run_on_mac("voice_switch") {
+        Some(why) => {
+            log.log(&format!(
+                "{id}: switch confirmation and button joins left as they are ({why})"
+            ));
+            (None, None)
+        }
+        None => (
+            found.opens_arg,
+            voice_join::switch_target(log, scan.structural.map(|s| &s.targets.voice_switch))
+                .map(|rva| base + rva),
+        ),
+    };
     let before = set.len();
     // SAFETY: the targets are the joins the locator found in this image, with the channel id at
-    // `channel_arg`; they return nothing, so no return slot moves on arm64.
+    // `channel_arg` and the opens bool at `opens_arg`; they return nothing, so no return slot
+    // moves on arm64. `switch_at` is the check its own locator found, which returns a bool in w0.
     let prepared = unsafe {
         voice_join::prepare(
             set,
             &targets,
             found.channel_arg,
+            opens_arg,
             voice_join::window(&cfg),
             hint,
         )
+        .and_then(|()| match switch_at {
+            Some(at) => voice_join::prepare_switch(set, at),
+            None => Ok(()),
+        })
     };
     match prepared {
         Ok(()) => Some(targets.len()),

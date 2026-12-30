@@ -65,6 +65,7 @@ const NOT_RUN_ON_MAC: [&str; 34] = [
     "user_voice_show",
     "voice_colours",
     "voice_download",
+    "voice_switch",
     "volume_booster",
 ];
 
