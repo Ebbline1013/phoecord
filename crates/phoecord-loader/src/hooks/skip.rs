@@ -12,8 +12,8 @@
 //! length check), `format_bar` (FormattingBar's buttons), `search_menu` (BetterSearch's filters in
 //! the search box's menu), `phones` (PlatformIndicators' phone in
 //! every status), `voice_marks` (the hint and the click of UserVoiceShow's badge), `ptt_mouse`
-//! (mouse button keybinds with the window in front, Windows) and `picture_urls` (on macOS, the
-//! picture URL hook).
+//! (mouse button keybinds with the window in front, Windows), `picture_urls` (on macOS, the
+//! picture URL hook) and `backdrop` (on macOS, the video or GIF behind the client).
 
 /// The environment variable.
 pub const VAR: &str = "PHOECORD_SKIP";
@@ -32,11 +32,12 @@ pub fn skipped(part: &str) -> bool {
 /// stay out there until a live test, which names them in [`TRY`]; one that passed it leaves this
 /// list.
 #[cfg(any(target_os = "macos", test))]
-const NOT_RUN_ON_MAC: [&str; 40] = [
+const NOT_RUN_ON_MAC: [&str; 41] = [
     "account_toggles",
     "always_trust",
     "animate_hover",
     "avatar_viewer",
+    "backdrop",
     "call_timer_stack",
     "character_counter",
     "ctrl_enter_send",

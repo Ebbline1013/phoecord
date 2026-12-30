@@ -175,9 +175,10 @@ pub struct View {
 }
 
 impl View {
-    /// `None` where nothing can be drawn behind the client.
+    /// `None` where the page offers nothing of it: it is Windows' only, macOS's trial
+    /// (`PHOECORD_MAC_TRY=backdrop`) is set in `config.toml`.
     pub fn read(config: &std::path::Path) -> Option<View> {
-        super::supported().then(|| View {
+        cfg!(windows).then(|| View {
             settings: Config::load(config)
                 .map_or_else(|_| Settings::default(), |c| Settings::read(&c)),
             status: super::status(),

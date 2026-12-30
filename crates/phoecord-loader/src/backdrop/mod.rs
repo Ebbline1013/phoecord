@@ -19,11 +19,17 @@
 //! are thinned out ([`Look::veil`]), and only while the layer really covers the window, as there
 //! would be the desktop behind them otherwise.
 //!
-//! Linux and macOS have no such second tree: [`supported`] is `false` and the picture stays with
+//! macOS has no such second tree: `mac` plays a video or a GIF in a view under the client's,
+//! without the effects, and only when asked to (`PHOECORD_MAC_TRY=backdrop`). On Linux, and on
+//! macOS without that, [`supported`] is `false` and the picture stays with
 //! [`crate::hooks::background`].
 
 pub mod limits;
+#[cfg(target_os = "macos")]
+mod mac;
 pub mod movie;
+#[cfg(any(target_os = "macos", test))]
+mod native;
 pub mod pace;
 pub mod settings;
 pub mod wallpapers;
@@ -46,8 +52,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 /// Whether this system can draw behind the client.
-pub const fn supported() -> bool {
-    cfg!(windows)
+pub fn supported() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::hooks::skip::not_run_on_mac("backdrop").is_none()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        cfg!(windows)
+    }
 }
 
 /// What is drawn.
@@ -215,9 +228,13 @@ pub fn follow(background: Option<&Background>) -> Look {
         shared.job = job;
         shared.turn += 1;
         state().wake.notify_all();
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if shared.job.is_some() && !shared.running {
-            shared.running = layer::spawn();
+            #[cfg(windows)]
+            let spawned = layer::spawn();
+            #[cfg(target_os = "macos")]
+            let spawned = mac::spawn();
+            shared.running = spawned;
             if !shared.running {
                 shared.status = Status::Failed;
             }
@@ -278,8 +295,9 @@ pub fn colours() -> Option<Colours> {
 }
 
 /// The layer's thread says how it is doing with `scene`. A change the theme has to follow is
-/// applied at once, not at the live reload's next poll. Never called with [`lock`] held.
-#[cfg(windows)]
+/// applied at once on Windows, not at the live reload's next poll; on macOS, where this is the
+/// main thread, the next poll takes it. Never called with [`lock`] held.
+#[cfg(any(windows, target_os = "macos"))]
 fn report(scene: &Scene, status: Status) {
     let changed = {
         let mut shared = lock();
@@ -289,11 +307,11 @@ fn report(scene: &Scene, status: Status) {
             shared.status = status;
         }
         let after = look(&shared);
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(windows, target_arch = "x86_64"))]
         clear::shown(after.covers);
         after != before
     };
-    if changed {
+    if changed && cfg!(windows) {
         crate::theme::RELOAD.now();
     }
 }
@@ -327,7 +345,7 @@ pub fn dress(theme: &crate::theme::Theme, look: Look) -> crate::theme::Theme {
 }
 
 /// A line in the loader's log; in a test on the screen, not in the log of this computer's PhoeCord.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn say(line: &str) {
     let line = format!("animated background: {line}");
     if cfg!(test) {

@@ -803,6 +803,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             }
             if let Some((line, path, config, theme)) = theme {
                 log.log(&line);
+                // Nothing is on the screen of it yet: the live reload follows once something is.
+                crate::backdrop::start(&config, theme.background.as_ref(), log);
                 crate::worker::apply_background(&theme, false, log);
                 crate::worker::watch_theme(path, config, theme);
             }
