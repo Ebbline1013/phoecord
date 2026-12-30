@@ -119,6 +119,17 @@ runs:
       run: |
         command -v rpmsign >/dev/null || sudo apt-get install -y rpm
         bash scripts/sign-rpm.sh target/packages/*.rpm
+    - name: Build the AppImage
+      if: runner.os == 'Linux'
+      shell: bash
+      run: bash scripts/package/build-appimage.sh
+    - name: Build the .flatpak
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y flatpak flatpak-builder dbus-x11
+        bash scripts/package/build-flatpak.sh
     - name: Check the loader is in the setup
       if: runner.os == 'Windows'
       shell: bash
@@ -194,6 +205,25 @@ runs:
           dnf remove -y phoecord >/dev/null
           test ! -e /usr/lib/phoecord-installer/libpcl.so
         "
+    # Both only carry the programs out to the data folder: run each once and look there.
+    - name: Run the AppImage and the .flatpak
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        appimage=$(ls target/packages/PhoeCord_*.AppImage)
+        export XDG_DATA_HOME="$PWD/check/appimage-home"
+        APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version
+        data="$XDG_DATA_HOME/phoecord/appimage"
+        for f in phoecord phoecord-installer libphoecord_loader.so libpcl.so; do
+          cmp "$data/$f" "target/appimage/PhoeCord.AppDir/usr/lib/phoecord/$f"
+        done
+        test "$(cat "$data/appimage.path")" = "$(readlink -f "$appimage")"
+        unset XDG_DATA_HOME
+        flatpak install --user -y "$(ls target/packages/PhoeCord_*.flatpak)"
+        # flatpak-spawn --host needs a session bus, which a runner's shell has none of.
+        dbus-run-session -- flatpak run dev.phoecord.PhoeCord --version
+        cmp ~/.local/share/phoecord/flatpak/phoecord target/release/phoecord
+        flatpak uninstall --user -y dev.phoecord.PhoeCord
     - name: SHA256SUMS
       shell: bash
       working-directory: target/packages
@@ -201,7 +231,7 @@ runs:
         rm -rf PhoeCord.app
         # Git Bash on Windows ships sha256sum but not shasum; macOS has shasum.
         if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
-        find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) \
+        find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.flatpak' \) \
           -exec $sum {} + | sed 's#\./##' | tee SHA256SUMS-${{ inputs.os }}.txt
     # The files without an installer: the zip for PhoeCord Portable, the command-line archives.
     - name: Archive
@@ -246,6 +276,8 @@ runs:
           target/packages/*.dmg
           target/packages/*.deb
           target/packages/*.rpm
+          target/packages/*.AppImage
+          target/packages/*.flatpak
           target/packages/SHA256SUMS-*.txt
         if-no-files-found: error
         retention-days: 14
