@@ -39,9 +39,9 @@ export const VOICE: Record<string, Help> = {
   },
   VoiceChatDoubleClick: {
     group: "voice",
-    en: "A single click on a voice channel does nothing, a double click joins. The time between the two clicks can be changed, and a note can tell you when a single click was ignored.",
-    ru: "Один щелчок по голосовому каналу ничего не делает, двойной подключает. Время между щелчками можно изменить, а заметка может сообщать, что одиночный щелчок пропущен.",
-    tr: "Ses kanalına tek tıklamak bir şey yapmaz, çift tıklamak katılır. İki tıklama arasındaki süre değiştirilebilir ve tek tıklama yok sayıldığında bir not gösterilebilir.",
+    en: "A single click on a voice channel does nothing, a double click joins. In a call, Discord no longer asks whether to switch channels: the double click is the answer. The Join button of an activity card still works on one press. The time between the two clicks can be changed, and a note can tell you when a single click was ignored.",
+    ru: "Один щелчок по голосовому каналу ничего не делает, двойной подключает. Во время звонка Discord больше не спрашивает, сменить ли канал: двойной щелчок и есть ответ. Кнопка входа в карточке активности работает с одного нажатия. Время между щелчками можно изменить, а заметка может сообщать, что одиночный щелчок пропущен.",
+    tr: "Ses kanalına tek tıklamak bir şey yapmaz, çift tıklamak katılır. Aramadayken Discord artık kanal değiştirilsin mi diye sormaz: çift tıklama cevaptır. Etkinlik kartındaki Katıl düğmesi tek basışla çalışır. İki tıklama arasındaki süre değiştirilebilir ve tek tıklama yok sayıldığında bir not gösterilebilir.",
   },
   VoiceRejoin: {
     group: "voice",
