@@ -880,6 +880,8 @@ mod tests {
         "hot-fix table ",
         "warning: Discord build ",
         "view wrap: off (no surface on this build)",
+        // 2.0.x has no member row view by design; the member nodes report their own loss.
+        "view wrap: member rows off (no member row view on this build",
         "UI hooks: off (hook set poisoned)",
         // The animated background on macOS (`backdrop/mac.rs`): a theme part, not a plugin.
         "off: a panic",
