@@ -284,7 +284,7 @@ mod detours {
             None => RAIL,
         };
         let Some(callers) = CALLERS.get() else {
-            return told(own, false, false);
+            return told(own, 0, false);
         };
         let extra = EXTRA.load(Ordering::Acquire);
         let boxes = returns == callers.boxes;
