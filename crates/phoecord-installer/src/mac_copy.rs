@@ -511,7 +511,7 @@ mod tests {
         let info = String::from_utf8_lossy(&out.stderr);
         // Signed with the local identity, or ad hoc when that could not be made here.
         assert!(
-            info.contains("Signature=adhoc") || info.contains("Authority=PhoeCord Local"),
+            info.contains("Signature=adhoc") || info.contains("Identifier=dev.phoecord.phoenix."),
             "{info}"
         );
         assert!(!info.contains("runtime"), "{info}");
