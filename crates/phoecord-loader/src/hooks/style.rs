@@ -830,6 +830,18 @@ pub(crate) mod stand_in {
             .then(|| float_at(style, BACKGROUND_COLOR + 12))
     }
 
+    /// The opacities of a style's gradient at its start and its end, if it has one.
+    pub fn gradient_alphas(style: &[u8]) -> Option<(f32, f32)> {
+        (word_at(style, BACKGROUND_SPACE) != NO_BACKGROUND
+            && word_at(style, BACKGROUND) == LINEAR_GRADIENT)
+            .then(|| {
+                (
+                    float_at(style, BACKGROUND_ANGLE + 16),
+                    float_at(style, BACKGROUND_ANGLE + 36),
+                )
+            })
+    }
+
     /// A style's right padding in pixels at 100 % zoom, if it is set.
     pub fn padding_right(style: &[u8]) -> Option<f32> {
         (word_at(style, PADDING[1]) != NO_DEFINITE)
@@ -1262,7 +1274,10 @@ mod tests {
                 }
             ));
         }
-        assert_eq!(&picture.0[RADII[0]..RADII[3] + 8], &card.0[RADII[0]..RADII[3] + 8]);
+        assert_eq!(
+            &picture.0[RADII[0]..RADII[3] + 8],
+            &card.0[RADII[0]..RADII[3] + 8]
+        );
         // One corner in an unknown unit: nothing is read.
         card.0[RADII[1]..RADII[1] + 4].copy_from_slice(&9u32.to_le_bytes());
         assert_eq!(corners_in(&card.0), None);
@@ -1290,9 +1305,17 @@ mod tests {
         assert_eq!(word(&style, BACKGROUND), LINEAR_GRADIENT);
         assert_eq!(word(&style, BACKGROUND_SPACE), 0, "sRGB");
         assert_eq!(float(&style, BACKGROUND_ANGLE), 180.0);
-        assert_eq!(float(&style, BACKGROUND_ANGLE + 16), 0.2, "first stop's alpha");
+        assert_eq!(
+            float(&style, BACKGROUND_ANGLE + 16),
+            0.2,
+            "first stop's alpha"
+        );
         assert_eq!(float(&style, BACKGROUND_ANGLE + 20), 0.0, "at the start");
-        assert_eq!(float(&style, BACKGROUND_ANGLE + 36), 0.45, "second stop's alpha");
+        assert_eq!(
+            float(&style, BACKGROUND_ANGLE + 36),
+            0.45,
+            "second stop's alpha"
+        );
         assert_eq!(float(&style, BACKGROUND_ANGLE + 40), 1.0, "at the end");
         assert!(BACKGROUND_ANGLE + 44 <= BACKGROUND + BACKGROUND_LEN);
         assert_eq!(background_alpha_in(&style.0), Some(1.0));

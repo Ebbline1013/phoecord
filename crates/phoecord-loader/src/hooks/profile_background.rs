@@ -7,47 +7,61 @@
 //!   process's [`PictureOverrides`] by their key ([`PictureOverrides::profile`]). On a proxy
 //!   launch the proxy's USRBG fills it over the pipe (`super::picture_feed`, `pictures.sub` with
 //!   `profile`); in an in-process launch the plugin fills it here.
-//! * **Where:** in the card's body (`profile-body`), the call the profile surface redirects to put
-//!   its sections in ([`super::profile::install_card`]): the body is everything under the banner,
-//!   and the theme of a Nitro profile is what its own content is drawn on. A `div` pinned to the
-//!   body's four edges goes first among its children ([`Builders::backdrop`]): it is painted over
-//!   every background of the card and under its content, and takes no room. It holds the picture,
-//!   covering the body (GPUI's `img` with `object-fit: cover` where it is located, else the
-//!   client's image element, fitted whole), and a veil of black at [`VEIL_ALPHA`] over it, as
-//!   Discord darkens a Nitro profile theme, so the text stays readable.
-//! * **When something misses:** no body call, no image builders or children that do not look as
-//!   expected turn it off for the run, said once in the loader log; nothing is drawn then, and
-//!   the card is as the client made it.
+//! * **Where:** in the card's own frame, the rounded `div` the client lays the banner, the body
+//!   and the footer in ([`Place::Card`], [`super::profile::install_card`]'s frame builder, used by
+//!   the popout, the panel beside a DM, the profile preview and the full profile's left column).
+//!   A `div` pinned to the frame's four edges goes first among its children
+//!   ([`Builders::backdrop`]): it is painted over the frame's own background and under the card's
+//!   content, and takes no room. It holds the picture, covering the frame (GPUI's `img` with
+//!   `object-fit: cover` where it is located, else the client's image element, fitted whole), with
+//!   the frame's own corners, and a veil over it: a gradient of black from [`VEIL_TOP`] to
+//!   [`VEIL_BOTTOM`], lighter where the banner is and darker where the text is. The card's body
+//!   gets its own background cleared ([`Place::UnderCard`]), so the picture shows under it too.
+//!   Where the frame builder is not found the picture goes into the body as before
+//!   ([`Place::Body`]).
+//! * **When something misses:** no image builders or children that do not look as expected turn
+//!   it off for the run, said once in the loader log; nothing is drawn then, and the card is as
+//!   the client made it.
 //!
-//! Static only: built against Stable 2.0.102170 and Canary 2.0.102275 (Windows x64 and Linux x64)
-//! through the same finders as the profile surface; not run on Phoenix yet.
+//! Not run on Phoenix with the frame: the frame builder is found on Windows Stable 2.0.102170
+//! (static); Canary 2.0.102280 builds its frame through another builder, so it keeps the body.
 
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, ChildrenLayout, ElementError};
 use crate::hooks::guard::LogFn;
 use crate::hooks::image::Size;
-use crate::hooks::style::Hsla;
+use crate::hooks::profile::Backdrop as Place;
+use crate::hooks::style::{self, Gradient, Hsla};
 use crate::hooks::view_wrap::RenderCall;
 use phoecord_plugins::picture_overrides::PictureOverrides;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// How dark the veil over the picture is: black at this alpha.
-pub const VEIL_ALPHA: f32 = 0.5;
+/// How dark the veil over the picture is at the card's top and at its bottom: black at these
+/// alphas, as a gradient.
+pub const VEIL_TOP: f32 = 0.2;
+pub const VEIL_BOTTOM: f32 = 0.45;
 
-/// The veil's colour.
-pub fn veil() -> Hsla {
-    Hsla::rgb(0x00_0000, VEIL_ALPHA)
+/// The veil: a gradient of black from the top down.
+pub fn veil() -> Gradient {
+    Gradient {
+        angle: 180.0,
+        from: Hsla::rgb(0x00_0000, VEIL_TOP),
+        to: Hsla::rgb(0x00_0000, VEIL_BOTTOM),
+    }
 }
 
 /// What the drawing needs of the running client.
 pub trait BackdropClient: Send + Sync + 'static {
-    /// Puts the picture at `url` behind what the `Div` at `body` holds; `Err` says why not.
-    fn draw(&self, call: &RenderCall, body: usize, url: &str) -> Result<(), String>;
+    /// Puts the picture at `url` behind what the `Div` at `div` holds, `place` saying which
+    /// `Div` of the card it is; `Err` says why not.
+    fn draw(&self, call: &RenderCall, div: usize, place: Place, url: &str) -> Result<(), String>;
+    /// Clears the own background of the card's body at `body`; `false` when it has none.
+    fn clear(&self, body: usize) -> bool;
 }
 
-/// Draws a user's profile background into their card's body.
+/// Draws a user's profile background into their card.
 pub struct Backdrop<C, M> {
     client: C,
     memory: M,
@@ -56,6 +70,8 @@ pub struct Backdrop<C, M> {
     off: AtomicBool,
     /// The first picture drawn was logged.
     drawn_said: AtomicBool,
+    /// The first body cleared under a picture was logged.
+    cleared_said: AtomicBool,
 }
 
 impl<C: BackdropClient, M: Memory + Send + Sync + 'static> Backdrop<C, M> {
@@ -67,6 +83,7 @@ impl<C: BackdropClient, M: Memory + Send + Sync + 'static> Backdrop<C, M> {
             log,
             off: AtomicBool::new(false),
             drawn_said: AtomicBool::new(false),
+            cleared_said: AtomicBool::new(false),
         }
     }
 
@@ -77,9 +94,9 @@ impl<C: BackdropClient, M: Memory + Send + Sync + 'static> Backdrop<C, M> {
         }
     }
 
-    /// The viewed user's picture behind the card's body at `body`, during `call`, the render of
-    /// their `ProfileView`. Nothing when they have none.
-    pub fn draw(&self, call: &RenderCall, body: usize) {
+    /// The viewed user's picture behind what the `Div` at `div` of their card holds, during
+    /// `call`, the render of their `ProfileView`. Nothing when they have none.
+    pub fn draw(&self, call: &RenderCall, div: usize, place: Place) {
         if self.off.load(Ordering::Acquire) {
             return;
         }
@@ -96,11 +113,21 @@ impl<C: BackdropClient, M: Memory + Send + Sync + 'static> Backdrop<C, M> {
         let Some(url) = self.pictures.profile(user) else {
             return;
         };
-        match self.client.draw(call, body, &url) {
+        if place == Place::UnderCard {
+            if self.client.clear(div) && !self.cleared_said.swap(true, Ordering::AcqRel) {
+                (self.log)("profile backgrounds: the card's body lets the picture show through");
+            }
+            return;
+        }
+        match self.client.draw(call, div, place, &url) {
             Ok(()) => {
                 if !self.drawn_said.swap(true, Ordering::AcqRel) {
+                    let into = match place {
+                        Place::Card => "the card's frame",
+                        _ => "the card's body",
+                    };
                     (self.log)(&format!(
-                        "profile backgrounds: first picture drawn (user {user}, {url})"
+                        "profile backgrounds: first picture drawn into {into} (user {user}, {url})"
                     ));
                 }
             }
@@ -116,12 +143,14 @@ pub struct PhoenixBackdrop<M> {
     log: LogFn,
     /// How the client keeps a `Div`'s children, found once from its own push.
     layout: OnceLock<Option<ChildrenLayout>>,
+    /// The first frame's look was logged.
+    frame_said: AtomicBool,
 }
 
 impl<M: Memory + Send + Sync + 'static> PhoenixBackdrop<M> {
     /// # Safety
     /// `builders` are the running client's, with styling, layout and images, and every call this
-    /// client is given comes from `ProfileView`'s render on the client's UI thread, with `body` a
+    /// client is given comes from `ProfileView`'s render on the client's UI thread, with `div` a
     /// live `Div` of that render.
     pub unsafe fn new(builders: Builders, memory: M, log: LogFn) -> PhoenixBackdrop<M> {
         PhoenixBackdrop {
@@ -129,12 +158,13 @@ impl<M: Memory + Send + Sync + 'static> PhoenixBackdrop<M> {
             memory,
             log,
             layout: OnceLock::new(),
+            frame_said: AtomicBool::new(false),
         }
     }
 }
 
 impl<M: Memory + Send + Sync + 'static> BackdropClient for PhoenixBackdrop<M> {
-    fn draw(&self, call: &RenderCall, body: usize, url: &str) -> Result<(), String> {
+    fn draw(&self, call: &RenderCall, div: usize, place: Place, url: &str) -> Result<(), String> {
         let b = &self.builders;
         let Some(images) = b.images else {
             return Err("no image builders".into());
@@ -153,21 +183,55 @@ impl<M: Memory + Send + Sync + 'static> BackdropClient for PhoenixBackdrop<M> {
         let Some(layout) = layout else {
             return Err("the layout of a div's children was not found".into());
         };
+        let what = match place {
+            Place::Card => "card's frame",
+            _ => "card's body",
+        };
+        // The frame's own corners, so the picture is as round as the card.
+        // SAFETY: as below, `div` is a live `Div` of this render.
+        let style = unsafe { b.style_of(&self.memory, div) };
+        let corners = match (place, &style) {
+            (Place::Card, Some((_, bytes))) => style::corners_in(bytes),
+            _ => None,
+        };
+        if place == Place::Card && !self.frame_said.swap(true, Ordering::AcqRel) {
+            let ground = style
+                .as_ref()
+                .and_then(|(_, bytes)| style::background_alpha_in(bytes))
+                .map_or("none".to_string(), |a| format!("alpha {a}"));
+            (self.log)(&format!(
+                "profile backgrounds: the card's frame has corners {corners:?}, its own background {ground}"
+            ));
+        }
         let app = super::background::app_of(&self.memory, call);
         // SAFETY: as above; the picture is used once, right here.
-        let Some(image) = (unsafe { images.served_image_at(url, Size::Fill, app, true) }) else {
+        let Some(image) =
+            (unsafe { images.served_image_rounded(url, Size::Fill, app, true, corners) })
+        else {
             // Not an https link: this one picture is left out, the others still show.
             return Ok(());
         };
-        // SAFETY: as above, `body` is a live `Div` of this render.
-        match unsafe { b.backdrop(&self.memory, layout, body, image.element, veil()) } {
+        // SAFETY: as above, `div` is a live `Div` of this render.
+        match unsafe { b.backdrop(&self.memory, layout, div, image.element, veil(), corners) } {
             Ok(true) => Ok(()),
             Ok(false) => Err(format!(
-                "the card's body is not as expected: {}",
-                b.explain_children(&self.memory, body, Some(layout), 0)
+                "the {what} is not as expected: {}",
+                b.explain_children(&self.memory, div, Some(layout), 0)
             )),
-            Err(ElementError::Unreadable) => Err("the card's body cannot be read".into()),
-            Err(e) => Err(format!("the picture was not put in the card's body: {e:?}")),
+            Err(ElementError::Unreadable) => Err(format!("the {what} cannot be read")),
+            Err(e) => Err(format!("the picture was not put in the {what}: {e:?}")),
+        }
+    }
+
+    fn clear(&self, body: usize) -> bool {
+        // SAFETY: `new`'s contract: `body` is a live `Div` of this render, on the UI thread; its
+        // style is the `Div`'s own and nothing else holds it now.
+        match unsafe { self.builders.style_of(&self.memory, body) } {
+            Some((at, bytes)) if style::background_alpha_in(&bytes).is_some_and(|a| a > 0.0) => {
+                // SAFETY: as above.
+                unsafe { style::clear_background(at as *mut u8) }
+            }
+            _ => false,
         }
     }
 }
@@ -200,16 +264,30 @@ mod tests {
     #[derive(Default)]
     struct Seen {
         drawn: Mutex<Vec<(usize, String)>>,
+        places: Mutex<Vec<Place>>,
+        cleared: Mutex<Vec<usize>>,
         fail: Option<&'static str>,
     }
 
     impl BackdropClient for Arc<Seen> {
-        fn draw(&self, _call: &RenderCall, body: usize, url: &str) -> Result<(), String> {
+        fn draw(
+            &self,
+            _call: &RenderCall,
+            div: usize,
+            place: Place,
+            url: &str,
+        ) -> Result<(), String> {
             if let Some(why) = self.fail {
                 return Err(why.into());
             }
-            self.drawn.lock().unwrap().push((body, url.to_string()));
+            self.drawn.lock().unwrap().push((div, url.to_string()));
+            self.places.lock().unwrap().push(place);
             Ok(())
+        }
+
+        fn clear(&self, body: usize) -> bool {
+            self.cleared.lock().unwrap().push(body);
+            true
         }
     }
 
@@ -242,8 +320,8 @@ mod tests {
     fn a_listed_user_gets_their_picture_in_the_body_and_others_nothing() {
         let seen = Arc::new(Seen::default());
         let (b, said) = backdrop(Some(USER), seen.clone());
-        b.draw(&call(), 0x700);
-        b.draw(&call(), 0x700);
+        b.draw(&call(), 0x700, Place::Body);
+        b.draw(&call(), 0x700, Place::Body);
         let drawn = seen.drawn.lock().unwrap().clone();
         assert_eq!(drawn.len(), 2);
         assert_eq!(drawn[0].0, 0x700);
@@ -257,11 +335,11 @@ mod tests {
         assert_eq!(firsts, 1, "said once");
         let other = Arc::new(Seen::default());
         let (b, _) = backdrop(Some(USER + 1), other.clone());
-        b.draw(&call(), 0x700);
+        b.draw(&call(), 0x700, Place::Body);
         assert!(other.drawn.lock().unwrap().is_empty());
         // No snowflake there: that view is left alone.
         let (b, said) = backdrop(Some(0x1234), other.clone());
-        b.draw(&call(), 0x700);
+        b.draw(&call(), 0x700, Place::Body);
         assert!(other.drawn.lock().unwrap().is_empty());
         assert!(said.lock().unwrap().is_empty());
     }
@@ -273,14 +351,14 @@ mod tests {
             ..Seen::default()
         });
         let (b, said) = backdrop(Some(USER), seen.clone());
-        b.draw(&call(), 0x700);
-        b.draw(&call(), 0x700);
+        b.draw(&call(), 0x700, Place::Body);
+        b.draw(&call(), 0x700, Place::Body);
         assert_eq!(
             *said.lock().unwrap(),
             ["profile backgrounds: off (no image builders)"]
         );
         let (b, said) = backdrop(None, Arc::new(Seen::default()));
-        b.draw(&call(), 0x700);
+        b.draw(&call(), 0x700, Place::Body);
         assert_eq!(
             *said.lock().unwrap(),
             ["profile backgrounds: off (the view's user id cannot be read)"]
@@ -288,8 +366,32 @@ mod tests {
     }
 
     #[test]
-    fn the_veil_is_translucent_black() {
-        assert_eq!(veil(), Hsla::rgb(0, VEIL_ALPHA));
-        const { assert!(VEIL_ALPHA > 0.0 && VEIL_ALPHA < 1.0) };
+    fn the_frame_gets_the_picture_and_the_body_only_a_clear_background() {
+        let seen = Arc::new(Seen::default());
+        let (b, said) = backdrop(Some(USER), seen.clone());
+        b.draw(&call(), 0x700, Place::UnderCard);
+        b.draw(&call(), 0x800, Place::Card);
+        assert_eq!(*seen.cleared.lock().unwrap(), [0x700]);
+        assert_eq!(*seen.places.lock().unwrap(), [Place::Card]);
+        assert_eq!(seen.drawn.lock().unwrap()[0].0, 0x800);
+        let said = said.lock().unwrap();
+        assert!(
+            said.iter().any(|l| l.contains("into the card's frame")),
+            "{said:?}"
+        );
+        // Someone without a picture: their body keeps its background.
+        let other = Arc::new(Seen::default());
+        let (b, _) = backdrop(Some(USER + 1), other.clone());
+        b.draw(&call(), 0x700, Place::UnderCard);
+        assert!(other.cleared.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_veil_is_a_light_gradient_darker_at_the_bottom() {
+        let v = veil();
+        assert_eq!(v.angle, 180.0, "from the top down");
+        assert_eq!(v.from, Hsla::rgb(0, VEIL_TOP));
+        assert_eq!(v.to, Hsla::rgb(0, VEIL_BOTTOM));
+        const { assert!(0.0 < VEIL_TOP && VEIL_TOP < VEIL_BOTTOM && VEIL_BOTTOM < 0.5) };
     }
 }

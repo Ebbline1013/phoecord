@@ -1627,8 +1627,9 @@ fn profile_backgrounds_on(config: &phoecord_transport::config::Config) -> bool {
             .unwrap_or(true)
 }
 
-/// Draws profile backgrounds into the profile cards' bodies with `builders` (the profile kit's),
-/// once the profile surface redirected the body's call, and asks for their list.
+/// Draws profile backgrounds into the profile cards (their frames, else their bodies) with
+/// `builders` (the profile kit's), once the profile surface redirected a call of the card, and
+/// asks for their list.
 fn start_profile_backgrounds(log: &Logger, builders: Option<crate::hooks::element::Builders>) {
     use crate::hooks::profile_background::{Backdrop, PhoenixBackdrop};
     use phoecord_plugins::picture_overrides::{Picture, shared_pictures};
@@ -1641,23 +1642,30 @@ fn start_profile_backgrounds(log: &Logger, builders: Option<crate::hooks::elemen
         return;
     }
     if !crate::hooks::profile::body_redirected() {
-        log.log("profile backgrounds: off (the card's body call is not found)");
+        log.log("profile backgrounds: off (neither the card's frame nor its body call is found)");
         return;
     }
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     let pictures = shared_pictures();
-    // SAFETY: the builders are the client's own, and the draw runs only from the redirected call
-    // of `ProfileView`'s render that appends the card's footer, with the body's live `Div`.
+    // SAFETY: the builders are the client's own, and the draw runs only from the redirected calls
+    // of `ProfileView`'s render that make the card's frame or append its footer, with that live
+    // `Div`.
     let client =
         unsafe { PhoenixBackdrop::new(builders, crate::hooks::ProcessMemory, out.clone()) };
     let backdrop = Backdrop::new(client, crate::hooks::ProcessMemory, pictures.clone(), out);
-    if !crate::hooks::profile::set_backdrop(Box::new(move |call, body| backdrop.draw(call, body))) {
+    if !crate::hooks::profile::set_backdrop(Box::new(move |call, div, place| {
+        backdrop.draw(call, div, place)
+    })) {
         return;
     }
     if in_process().is_some() {
         pictures.mark_hooked(Picture::Profile);
-        log.log("profile backgrounds: on, drawn into the card's body");
+        log.log(if crate::hooks::profile::root_redirected() {
+            "profile backgrounds: on, drawn into the card's frame"
+        } else {
+            "profile backgrounds: on, drawn into the card's body"
+        });
     } else {
         crate::hooks::picture_feed::start_profiles(&|l: &str| log.log(l));
     }

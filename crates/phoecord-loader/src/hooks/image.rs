@@ -156,7 +156,14 @@ impl ImgPicture {
     ///
     /// # Safety
     /// As [`Images::image`]; the functions are the client's `Img` builders.
-    unsafe fn build(&self, url: &str, size: Size, cx: usize, fill: bool) -> Option<Image> {
+    unsafe fn build(
+        &self,
+        url: &str,
+        size: Size,
+        cx: usize,
+        fill: bool,
+        corners: Option<crate::hooks::style::Corners>,
+    ) -> Option<Image> {
         use crate::hooks::style::{Length, Style, write};
         if self.size > IMG_ROOM || self.style_box + 8 > self.size || !is_pointer(cx) {
             return None;
@@ -179,6 +186,7 @@ impl ImgPicture {
             let style = Style {
                 width: Some(width),
                 height: Some(height),
+                same_corners: corners,
                 ..Style::default()
             };
             write(boxed as *mut u8, &style);
@@ -307,12 +315,30 @@ impl Images {
         cx: usize,
         cover: bool,
     ) -> Option<Image> {
+        // SAFETY: forwarded.
+        unsafe { self.served_image_rounded(url, size, cx, cover, None) }
+    }
+
+    /// [`Images::served_image_at`] with `corners` on the picture, as GPUI's `img` rounds what it
+    /// paints (a profile background in a card with rounded corners: a `Div` only cuts off what
+    /// lies outside its rectangle). The client's image element, the fallback, is not rounded.
+    ///
+    /// # Safety
+    /// As [`Images::served_image_at`].
+    pub unsafe fn served_image_rounded(
+        &self,
+        url: &str,
+        size: Size,
+        cx: usize,
+        cover: bool,
+        corners: Option<crate::hooks::style::Corners>,
+    ) -> Option<Image> {
         if !takes(url) && !crate::theme::serve::is_served_url(url) {
             return None;
         }
         if let Some(img) = self.img {
             // SAFETY: forwarded.
-            let built = unsafe { img.build(url, size, cx, cover && size == Size::Fill) };
+            let built = unsafe { img.build(url, size, cx, cover && size == Size::Fill, corners) };
             if built.is_some() {
                 return built;
             }

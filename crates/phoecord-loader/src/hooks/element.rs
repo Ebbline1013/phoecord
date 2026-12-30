@@ -1941,6 +1941,18 @@ impl Builders {
             .then(|| style::describe(&bytes))
     }
 
+    /// The base style of the `Div` at `div`: where it is and its bytes, when it reads as a style.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`].
+    pub unsafe fn style_of(&self, mem: &dyn Memory, div: usize) -> Option<(usize, Vec<u8>)> {
+        let styling = self.styling?;
+        // SAFETY: the caller's contract: `div` is a live `Div`.
+        let at = unsafe { (styling.style)(div) };
+        let mut bytes = vec![0u8; STYLE_SIZE];
+        (mem.read(at, &mut bytes) && style::looks_like_refinement(&bytes)).then_some((at, bytes))
+    }
+
     /// The width in pixels the style of the `Div` at `div` sets, when it sets one.
     ///
     /// # Safety
@@ -2380,12 +2392,13 @@ impl Builders {
     }
 
     /// Puts `picture` behind everything the `Div` at `div` (not yet an element) holds, as large
-    /// as it, under a `veil` of a translucent colour that keeps what is over it readable: a `div`
+    /// as it, under a `veil`, a translucent gradient that keeps what is over it readable: a `div`
     /// pinned to its four edges, holding the picture and then the veil, goes first among its
     /// children ([`Builders::push_first`]), so it is painted over the `div`'s own background and
-    /// under its content. It takes no room. What lies outside the `div` is not drawn. `Ok(false)`
-    /// when there is no styling with its layout, a fresh `Div` does not look as expected, or the
-    /// children are not as `layout` says; the `div` is then left as it was.
+    /// under its content. It takes no room. What lies outside the `div` is not drawn; `corners`,
+    /// the `div`'s own, round the veil as they round it (the picture is rounded by its builder).
+    /// `Ok(false)` when there is no styling with its layout, a fresh `Div` does not look as
+    /// expected, or the children are not as `layout` says; the `div` is then left as it was.
     ///
     /// # Safety
     /// As [`Builders::push_first`]; `picture` is used here and nowhere else.
@@ -2395,7 +2408,8 @@ impl Builders {
         layout: &ChildrenLayout,
         div: usize,
         picture: Child,
-        veil: Hsla,
+        veil: style::Gradient,
+        corners: Option<style::Corners>,
     ) -> Result<bool, ElementError> {
         let Some(styling) = self.styling.filter(|_| self.layout) else {
             return Ok(false);
@@ -2408,7 +2422,8 @@ impl Builders {
             ..Style::default()
         };
         let shaded = Style {
-            background: Some(veil),
+            gradient: Some(veil),
+            same_corners: corners,
             ..pinned
         };
         let location = (&raw const LOCATION) as usize;
@@ -4555,6 +4570,7 @@ mod push_first_tests {
 
     #[test]
     fn a_backdrop_goes_first_pinned_and_veiled() {
+        let corners = crate::hooks::style::Corners([(1, 0.5); 4]);
         let mut div = div();
         let at = div.as_mut_ptr() as usize;
         stand_in::take_raw();
@@ -4567,9 +4583,20 @@ mod push_first_tests {
             }
             stand_in::take_raw();
             stand_in::take_looks();
-            let veil = Hsla::rgb(0, 0.5);
+            let veil = crate::hooks::style::Gradient {
+                angle: 180.0,
+                from: Hsla::rgb(0, 0.2),
+                to: Hsla::rgb(0, 0.45),
+            };
             assert_eq!(
-                stand_in::STORING.backdrop(&Local, &layout, at, Child::EmptyDiv, veil),
+                stand_in::STORING.backdrop(
+                    &Local,
+                    &layout,
+                    at,
+                    Child::EmptyDiv,
+                    veil,
+                    Some(corners)
+                ),
                 Ok(true)
             );
         }
@@ -4591,11 +4618,21 @@ mod push_first_tests {
             2,
             "the holder and the veil are pinned"
         );
-        let veils: Vec<f32> = stand_in::take_raw()
+        let raw = stand_in::take_raw();
+        let veils: Vec<(f32, f32)> = raw
             .iter()
-            .filter_map(|(style, _)| crate::hooks::style::stand_in::background_alpha(style))
+            .filter_map(|(style, _)| crate::hooks::style::stand_in::gradient_alphas(style))
             .collect();
-        assert_eq!(veils, [0.5], "only the veil is painted, translucent");
+        assert_eq!(
+            veils,
+            [(0.2, 0.45)],
+            "only the veil is painted, a translucent gradient"
+        );
+        let rounded = raw
+            .iter()
+            .filter(|(style, _)| crate::hooks::style::corners_in(style) == Some(corners))
+            .count();
+        assert_eq!(rounded, 1, "the veil is rounded as the card is");
     }
 
     #[test]
