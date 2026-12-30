@@ -459,6 +459,12 @@ fn other_bubble(name: &str, table: &[(String, Found<usize>)]) -> bool {
     }
 }
 
+/// What the macOS client has in another shape, found under a name of its own there.
+const NOT_MACOS: &[&str] = &[
+    // MessageLogger's Up arrow: the walk has the predicate inlined, `edit_last` takes its place.
+    "last_editable_pick",
+];
+
 /// Takes the lines of another platform's targets out of `lines`, which count as needed: they are
 /// only listed on `image`.
 pub fn take_elsewhere(image: &Image<'_>, lines: &mut Vec<Line>) -> Vec<Line> {
@@ -473,6 +479,7 @@ pub fn take_elsewhere(image: &Image<'_>, lines: &mut Vec<Line>) -> Vec<Line> {
 /// only listed.
 fn elsewhere(name: &str, abi: x86::Abi, elf: bool) -> bool {
     (LINUX_ONLY.contains(&name) && !(elf && abi == x86::Abi::SysV))
+        || (NOT_MACOS.contains(&name) && !elf && abi == x86::Abi::SysV)
         || match abi {
             x86::Abi::Win64 => MACOS_ONLY.contains(&name),
             x86::Abi::SysV => MACOS_ONLY.contains(&name) || WINDOWS_ONLY.contains(&name),
@@ -653,6 +660,15 @@ mod runtime_tests {
             assert!(!elsewhere(name, x86::Abi::SysV, true));
         }
         assert!(!elsewhere("tray_icon", x86::Abi::Win64, false));
+    }
+
+    #[test]
+    fn what_macos_has_under_another_name_is_required_elsewhere() {
+        for name in NOT_MACOS {
+            assert!(elsewhere(name, x86::Abi::SysV, false));
+            assert!(!elsewhere(name, x86::Abi::SysV, true));
+            assert!(!elsewhere(name, x86::Abi::Win64, false));
+        }
     }
 
     #[test]
