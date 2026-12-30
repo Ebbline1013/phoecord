@@ -143,7 +143,7 @@ pub fn plan(
     };
     let mut order = Vec::with_capacity(ids.len());
     let mut section: Vec<usize> = Vec::new();
-    let mut close = |section: &mut Vec<usize>, order: &mut Vec<usize>| {
+    let close = |section: &mut Vec<usize>, order: &mut Vec<usize>| {
         // A stable sort: the named rows first, by their place in the list; the rest as they were.
         section.sort_by_key(|&i| named(ids[i], &rules.first).unwrap_or(usize::MAX));
         order.append(section);

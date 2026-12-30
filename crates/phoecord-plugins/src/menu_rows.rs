@@ -71,10 +71,8 @@ mod tests {
         let p = MenuRows::new();
         assert_eq!(p.manifest().id, PLUGIN_ID);
         assert!(!p.wants(&EventKind::Dispatch { name: "READY" }));
-        let keys: Vec<&str> = crate::settings::specs(PLUGIN_ID)
-            .iter()
-            .map(|s| s.key.as_str())
-            .collect();
+        let specs = crate::settings::specs(PLUGIN_ID);
+        let keys: Vec<&str> = specs.iter().map(|s| s.key.as_str()).collect();
         for (hidden, first) in SETTINGS {
             assert!(keys.contains(&hidden) && keys.contains(&first), "{keys:?}");
         }
