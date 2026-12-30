@@ -247,7 +247,10 @@ pub fn asset_name(kind: &Kind, version: &Version, arch: &str) -> Option<String> 
             let a = if arch == "aarch64" { "aarch64" } else { "x64" };
             format!("PhoeCord_{version}_{a}.dmg")
         }
+        // Each format's own name of the processor, as `scripts/package/name-files.sh` leaves it.
+        Kind::Deb if arch == "aarch64" => format!("PhoeCord_{version}_arm64.deb"),
         Kind::Deb => format!("PhoeCord_{version}_amd64.deb"),
+        Kind::Rpm if arch == "aarch64" => format!("PhoeCord_{version}_aarch64.rpm"),
         Kind::Rpm => format!("PhoeCord_{version}_x86_64.rpm"),
         Kind::Portable => return None,
     })
@@ -2028,6 +2031,14 @@ mod tests {
         assert_eq!(
             asset_name(&Kind::Rpm, &v, "x86_64").unwrap(),
             "PhoeCord_1.0.0_x86_64.rpm"
+        );
+        assert_eq!(
+            asset_name(&Kind::Deb, &v, "aarch64").unwrap(),
+            "PhoeCord_1.0.0_arm64.deb"
+        );
+        assert_eq!(
+            asset_name(&Kind::Rpm, &v, "aarch64").unwrap(),
+            "PhoeCord_1.0.0_aarch64.rpm"
         );
         assert_eq!(asset_name(&Kind::Portable, &v, "x86_64"), None);
     }

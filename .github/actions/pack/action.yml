@@ -160,8 +160,13 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        deb=$(ls target/packages/PhoeCord_*_amd64.deb)
-        rpm=$(ls target/packages/PhoeCord_*_x86_64.rpm)
+        # The names of this runner's processor in each format: amd64 / x86_64, arm64 / aarch64.
+        case "$(uname -m)" in
+          aarch64) deb_arch=arm64; rpm_arch=aarch64 ;;
+          *) deb_arch=amd64; rpm_arch=x86_64 ;;
+        esac
+        deb=$(ls target/packages/PhoeCord_*_"$deb_arch".deb)
+        rpm=$(ls target/packages/PhoeCord_*_"$rpm_arch".rpm)
         sudo apt-get install -y "./$deb"
         phoecord --version
         test -x /usr/bin/phoecord-installer
