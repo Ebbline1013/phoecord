@@ -168,11 +168,7 @@ const SURFACES: &[(&str, &[&str])] = &[
     ("role_color_voice_list", &["role_color_everywhere"]),
     (
         "server list",
-        &[
-            "custom_rpc",
-            "read_all_notifications_button",
-            "server_list_indicators",
-        ],
+        &["read_all_notifications_button", "server_list_indicators"],
     ),
     ("server row", &["horizontal_server_list"]),
     ("sounds", &["custom_sounds"]),
@@ -506,7 +502,10 @@ mod tests {
                 "names: activity pictures off, glyphs only (x)",
                 &["better_activities"],
             ),
-            ("context menu: entry icons off, PhoeCord's entries keep theirs (x)", &[]),
+            (
+                "context menu: entry icons off, PhoeCord's entries keep theirs (x)",
+                &[],
+            ),
         ] {
             assert_eq!(keys(line, false), want, "{line}");
         }
