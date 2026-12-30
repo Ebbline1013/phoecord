@@ -480,7 +480,8 @@ pub fn view_render(ix: &Index<'_>, type_name: &[u8], into_any: usize) -> Found<u
 }
 
 /// [`view_render`], or on arm64 the code generic over the view that its closure calls in place of
-/// it ([`takes_more_than_a_render`]): enough to read the view's fields through, never to hook.
+/// it ([`takes_more_than_a_render`]): enough to read the view's fields through, not to hook (the
+/// views of [`ARM64_GENERIC`] aside).
 pub fn view_render_or_generic(ix: &Index<'_>, type_name: &[u8], into_any: usize) -> Found<usize> {
     view_render_of(ix, type_name, into_any, true)
 }
@@ -497,7 +498,10 @@ fn view_render_of(
     }
     let mut found = view_render_candidates(ix, type_name, into_any);
     if ix.isa == crate::index::Isa::Aarch64 && !generic && !found.is_empty() {
-        found.retain(|&render| !takes_more_than_a_render(ix, render));
+        let own = ARM64_GENERIC.contains(&what.as_str());
+        found.retain(|&render| {
+            !takes_more_than_a_render(ix, render) || own && made_for(ix, render, type_name)
+        });
         if found.is_empty() {
             return Err(format!(
                 "{what} render: the view's closure calls code generic over the view, which takes \
@@ -630,6 +634,27 @@ fn takes_more_than_a_render(ix: &Index<'_>, render: usize) -> bool {
     false
 }
 
+/// The views whose render the search gives on arm64 is the code generic over the view, read to be
+/// good to hook too: it takes the output in `x8` and the view, the window and the context first, as
+/// a render does, and its two functions after them, which the loader's view wrap hands on
+/// (`FullProfileView` on macOS Stable 2.0.102170 and Canary 2.0.102246 and 2.0.102275).
+const ARM64_GENERIC: &[&str] = &["discord_desktop_profile_view::full_profile::FullProfileView"];
+
+/// Whether the generic code at `render` is the copy made for the view `type_name` alone: it loads
+/// the view's name (for its tracing spans), and one closure calls it. A copy shared by several
+/// views would run a hook of one of them for all.
+fn made_for(ix: &Index<'_>, render: usize, type_name: &[u8]) -> bool {
+    let named = |name: &[u8]| {
+        ix.text(name).into_iter().any(|hit| {
+            ix.loaders(hit..hit + 1)
+                .iter()
+                .any(|func| func.start == render)
+        })
+    };
+    ix.call_sites(render).len() == 1
+        && (named(type_name) || moved_names(ix, type_name).iter().any(|name| named(name)))
+}
+
 /// The views whose find on arm64 was read in the client's code (macOS Stable 2.0.102170 and
 /// Canary 2.0.102275): each render the search gives is called by the view's own `call_mut`
 /// wrapper, and it or the body it calls panics at locations in the view's own source file
@@ -659,6 +684,7 @@ const ARM64_READ: &[&str] = &[
     "discord_desktop_media_viewer::view::Viewer",
     "discord_desktop_private_channels::ui::sidebar::dm_row_view::DmRowView",
     "discord_desktop_profile::nav::profile::ProfileView",
+    "discord_desktop_profile_view::full_profile::FullProfileView",
     "discord_desktop_quests::nav::quest_bar::QuestBar",
     "discord_desktop_quests::nav::quest_bar_bounty::QuestBarBountyView",
     "discord_desktop_workspace::nav::layer_host::LayerHost",
