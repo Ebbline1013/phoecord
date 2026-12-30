@@ -181,7 +181,12 @@ impl ImgPicture {
         // SAFETY: the caller's contract; the `Img` is moved once, and its boxed style (made by
         // `img`) is written before it becomes an element.
         unsafe {
-            (self.new)(at, url.as_ptr() as usize, url.len(), self.location.unwrap_or(cx));
+            (self.new)(
+                at,
+                url.as_ptr() as usize,
+                url.len(),
+                self.location.unwrap_or(cx),
+            );
             let boxed = *((at + self.style_box) as *const usize);
             if boxed < 0x10000 {
                 return None;
