@@ -1826,6 +1826,28 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "message update parse",
+        families: DESKTOP,
+        run: |ix| {
+            if ix.isa == crate::index::Isa::Aarch64 {
+                return Ok("arm64 not supported yet".to_owned());
+            }
+            let registry = ix.registry()?;
+            let id = registry
+                .id("MESSAGE_UPDATE")
+                .ok_or("the registry has no MESSAGE_UPDATE")?;
+            let found = message::update_parse(ix, registry.entry(id).handler)?;
+            Ok(format!(
+                "{} (id +{:#x}, channel +{:#x}, edited +{:#x})",
+                hookable(ix, found.func)?,
+                found.fields.id,
+                found.fields.channel_id,
+                found.fields.edited
+            ))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "ready text",
         families: DESKTOP,
         run: |ix| {

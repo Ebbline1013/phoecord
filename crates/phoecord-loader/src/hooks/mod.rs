@@ -307,6 +307,10 @@ pub mod message_body;
 pub mod message_click;
 pub mod message_command;
 pub mod message_row;
+/// HideMedia's stickers: a local `MESSAGE_UPDATE` the client takes whole (a Discord bug's
+/// workaround, docs/DISCORD-BUGS.md).
+#[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
+pub mod message_whole;
 /// SoundboardToVoice's detour in the media engine (P.72): the microphone's block.
 #[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
 pub mod mic_block;

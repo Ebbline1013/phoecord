@@ -715,6 +715,7 @@ pub(crate) mod tests {
             global_key: miss(),
             ctrl_enter: miss(),
             text_selection: miss(),
+            message_update_parse: miss(),
             composer_draft: miss(),
             resolve_font: miss(),
             pane_commands: miss(),

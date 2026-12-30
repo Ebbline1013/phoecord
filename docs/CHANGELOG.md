@@ -50,6 +50,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Windows: a minimized start of Discord Phoenix no longer leaves an empty, see-through window frame on the desktop until Discord is opened once. That is Discord's own bug, and PhoeCord now leaves out the call that causes it. "Open Discord with PhoeCord at sign-in" also keeps Discord's own "Start minimized" now: it used to open the window anyway. Found in the files of Stable 2.0.102170 and Canary 2.0.102280, not tried live.
 
 - VoiceChatDoubleClick: while you are in a call, a double click on another voice channel switches to it. Discord asks "switch voice channel?" first, and that question took the first click, so the switch never went through. With the plugin on, Discord no longer asks: the double click is the confirmation. An activity card's Join joins on one press. On macOS both only with `PHOECORD_MAC_TRY=voice_switch`. Found in the files of Stable 2.0.102170 and Canary 2.0.102280, not tried live.
+- HideMedia: "Hide or Show Media" now hides and shows the sticker of a message already on screen too, on Windows. Discord took every other part of the change but not the sticker, so it stayed until the channel was loaded again.
 
 ## [1.6.24] - 2026-12-30
 

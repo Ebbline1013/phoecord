@@ -30,6 +30,7 @@ use crate::{
         media_viewer::AvatarViewer,
         member_header::MemberHeader,
         mention_avatars::MentionAvatars,
+        message::UpdateParse,
         mosaic::Mosaic,
         panel_height::PanelHeight,
         quick_switcher::QuickSwitcher,
@@ -97,6 +98,7 @@ pub const NAMES: &[&str] = &[
     "client_state",
     "mana_theme",
     "overlay_render",
+    "message update parse",
 ];
 
 /// Every target, each located on its own.
@@ -187,6 +189,11 @@ pub struct Targets {
     /// like `tweaks`.
     #[serde(default = "text_selection_not_run")]
     pub text_selection: Found<TextSelection>,
+    /// Discord's parse of a `MESSAGE_UPDATE` (`locate::message::update_parse`, an RVA) and where
+    /// its `Message` keeps its id, channel and edit time; HideMedia's stickers (`message_whole`).
+    /// x86-64 only. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "update_parse_not_run")]
+    pub message_update_parse: Found<UpdateParse>,
     /// Where the message box's draft is on macOS arm64 (`locate::composer_draft`), offsets only;
     /// CharacterCounter reads it there. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "composer_draft_not_run")]
@@ -436,6 +443,10 @@ fn element_ids_not_run() -> Found<ElementIds> {
 }
 
 fn text_selection_not_run() -> Found<TextSelection> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn update_parse_not_run() -> Found<UpdateParse> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1357,6 +1368,7 @@ impl Targets {
             global_key: Err(not_x86()),
             ctrl_enter: Err(not_x86()),
             text_selection: Err(not_x86()),
+            message_update_parse: Err(not_x86()),
             composer_draft: Err(not_x86()),
             resolve_font: Err(not_x86()),
             pane_commands: Err(not_x86()),
@@ -1581,6 +1593,17 @@ impl Targets {
                 ..c
             }),
             text_selection: crate::locate::text_selection::text_selection(ix.image),
+            message_update_parse: ix.registry().and_then(|registry| {
+                let id = registry
+                    .id("MESSAGE_UPDATE")
+                    .ok_or("the registry has no MESSAGE_UPDATE")?;
+                crate::locate::message::update_parse(ix, registry.entry(id).handler).map(|p| {
+                    UpdateParse {
+                        func: rva(p.func),
+                        ..p
+                    }
+                })
+            }),
             composer_draft: crate::locate::composer_draft::composer_draft(ix),
             resolve_font: crate::locate::resolve_font(ix).map(|f| rva(f.start)),
             pane_commands: crate::locate::chat::pane_commands(ix).map(|p| PaneCommands {

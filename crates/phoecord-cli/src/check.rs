@@ -285,6 +285,7 @@ mod tests {
             global_key: Err("x".into()),
             ctrl_enter: Err("x".into()),
             text_selection: Err("x".into()),
+            message_update_parse: Err("x".into()),
             composer_draft: Err("x".into()),
             resolve_font: Err("x".into()),
             pane_commands: Err("x".into()),

@@ -544,6 +544,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_accidental_calls(log);
             patched |= install_voice_join(log);
             patched |= install_ptt_mouse(log);
+            patched |= install_message_whole(log);
             patched |= install_gif_paste(log);
             patched |= install_super_reaction(log);
             patched |= install_no_server_emojis(log);
@@ -3159,6 +3160,76 @@ fn install_ctrl_enter_send(
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = (log, sigs, text, v);
+        false
+    }
+}
+
+/// HideMedia's stickers (a Discord bug's workaround, `hooks::message_whole`), while HideMedia
+/// is on, from the structural `message_update_parse` target. Returns whether it is in place.
+fn install_message_whole(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::message_whole;
+        use phoecord_transport::config::{Config, Paths};
+        const ID: &str = "hide_media";
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(ID) {
+            return false;
+        }
+        let found = match structural().map(|s| &s.targets.message_update_parse) {
+            Some(Ok(found)) => *found,
+            Some(Err(e)) => {
+                log.log(&format!(
+                    "{ID}: stickers of drawn messages stay as they are ({e})"
+                ));
+                return false;
+            }
+            None => {
+                log.log(&format!(
+                    "{ID}: stickers of drawn messages stay as they are (no structural locators on this build)"
+                ));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique MESSAGE_UPDATE parse the locator found in this
+            // image, with the serializer's offsets of its `Message`.
+            Ok(mut set) => set.install_new(|set| unsafe {
+                message_whole::prepare(
+                    set,
+                    base + found.func,
+                    found.fields,
+                    std::sync::Arc::new(|l: &str| Logger::from_env().log(l)),
+                )
+            }),
+            Err(_) => {
+                log.log(&format!("{ID}: message whole: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                message_whole::activate();
+                log.log(&format!(
+                    "{ID}: message whole: hooked the MESSAGE_UPDATE parse at +{:#x} (id +{:#x}, channel +{:#x}, edited +{:#x})",
+                    found.func, found.fields.id, found.fields.channel_id, found.fields.edited
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{ID}: message whole: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
         false
     }
 }
