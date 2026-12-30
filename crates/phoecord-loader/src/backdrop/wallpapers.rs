@@ -338,6 +338,24 @@ mod tests {
         assert_eq!(found, ["A", "b"]);
     }
 
+    /// What this PC's own Steam has. Run by hand: `--ignored --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "reads this PC's Steam"]
+    fn the_wallpapers_of_this_pc() {
+        let found = find();
+        let previews = found
+            .items
+            .iter()
+            .filter(|w| w.preview_url.is_some())
+            .count();
+        println!(
+            "steam {}, {} video wallpapers, {previews} with a preview",
+            found.steam,
+            found.items.len()
+        );
+    }
+
     #[test]
     fn a_preview_is_served_small() {
         let file = tempfile::NamedTempFile::with_suffix(".jpg").unwrap();

@@ -150,6 +150,7 @@ pause_unfocused = true   # stand still while another program is in use
   is not played: save the file next to the theme.
 - **Video files.** **Video file…** takes an `.mp4`, `.webm`, `.mov` or `.m4v` file of at most
   500 MB. Windows' Media Foundation decodes it on the background's own thread (`backdrop/video.rs`),
+  on the graphics card where it can and on the processor otherwise, with
   no sound, scaled to cover the window, decoded at 1920x1080 at most (1080x1920 upright) and shown
   at 30 frames a second at most; while nothing moves, nothing is decoded. Which codecs open is
   Windows' business: WebM and some others need Microsoft's codec packs, and a Windows "N" edition

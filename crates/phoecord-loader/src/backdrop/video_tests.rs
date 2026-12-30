@@ -1,4 +1,16 @@
 use super::*;
+use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+
+/// The processor time of this process so far, on all cores.
+fn processor_time() -> Duration {
+    let mut times = [FILETIME::default(); 4];
+    let [made, gone, kernel, user] = &mut times;
+    // SAFETY: the process is this one and the four out pointers are writable.
+    assert!(unsafe { GetProcessTimes(GetCurrentProcess(), made, gone, kernel, user) } != 0);
+    let of = |t: &FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+    Duration::from_nanos((of(kernel) + of(user)) * 100)
+}
 
 /// Decodes the files named by `PHOECORD_VIDEOS` (separated by `;`) with this PC's Media
 /// Foundation: size, frames shown in a second of the file, the time a frame takes, and that it
@@ -7,8 +19,9 @@ use super::*;
 #[ignore = "needs video files and this PC's codecs"]
 fn the_files_named_decode_and_start_over() {
     let files = std::env::var("PHOECORD_VIDEOS").expect("PHOECORD_VIDEOS");
-    for file in files.split(';').filter(|f| !f.is_empty()) {
-        let mut video = match Video::open(Path::new(file)) {
+    let files = files.split(';').filter(|f| !f.is_empty());
+    for (file, card) in files.flat_map(|f| [(f, true), (f, false)]) {
+        let mut video = match Video::open_with(Path::new(file), card) {
             Ok(video) => video,
             Err(why) => {
                 println!("{file}: {why}");
@@ -16,7 +29,7 @@ fn the_files_named_decode_and_start_over() {
             }
         };
         let (mut frames, mut length, mut starts, mut last_read) = (0u32, Duration::ZERO, 0, 0);
-        let began = std::time::Instant::now();
+        let began = processor_time();
         while starts < 1 && frames < 900 {
             let (pixels, delay) = video.next_frame(30).unwrap();
             assert!(!pixels.is_empty());
@@ -31,10 +44,12 @@ fn the_files_named_decode_and_start_over() {
         let middle = &pixels[pixels.len() / 2..][..4];
         let middle = middle.to_vec();
         let (width, height) = (video.width, video.height);
-        let each = began.elapsed() / frames.max(1);
+        // What one core would spend playing it at its own speed.
+        let share = (processor_time() - began).as_secs_f64() / length.as_secs_f64() * 100.0;
         println!(
-            "{file}: {width}x{height}, {frames} frames for {length:?}, {starts} start over, \
-             {each:?} a frame, a middle pixel {middle:?}"
+            "{file}: card {}, {width}x{height}, {frames} frames for {length:?}, {starts} start over, \
+             {share:.0}% of a core while it plays, a middle pixel {middle:?}",
+            video.graphics.is_some()
         );
     }
 }

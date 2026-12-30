@@ -112,7 +112,7 @@ pub(super) fn function(library: &str, name: &std::ffi::CStr) -> Result<usize, St
 }
 
 type Raw = *mut std::ffi::c_void;
-type CreateDevice = unsafe extern "system" fn(
+pub(super) type CreateDevice = unsafe extern "system" fn(
     Raw,
     D3D_DRIVER_TYPE,
     HMODULE,
@@ -1111,10 +1111,14 @@ fn play(scene: &Scene, stage: &mut Option<Stage>) -> Result<End, Stop> {
             Err(why) => return Err(Stop::Failed(format!("{}: {why}", file.display()))),
         },
         Scene::Video { file } => match Video::open(file) {
-            Ok(video) => Some(Source::Video {
-                video,
-                fps: super::limits::VIDEO_FPS,
-            }),
+            Ok(video) => {
+                let (width, height, by) = (video.width, video.height, video.decoder());
+                say(&format!("a video at {width}x{height}, decoded by {by}"));
+                Some(Source::Video {
+                    video,
+                    fps: super::limits::VIDEO_FPS,
+                })
+            }
             Err(why) => return Err(Stop::Failed(format!("{}: {why}", file.display()))),
         },
     };
