@@ -434,7 +434,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "second-account-online",
           q: "My other account shows as online while I use this one.",
-          a: "That is how Discord Phoenix works: it keeps every signed-in account connected in the background, online and away. That is also why a call goes on when you switch accounts. PhoeCord does not change it. To hide that account, set its status to Invisible while you are on it.",
+          a: "That is how Discord Phoenix works: it keeps every account added to one Discord connected in the background, online and away. That is also why a call goes on when you switch accounts. To keep accounts apart, log the second one out here and give it a profile: a second Discord with its own account, plugins and data, open beside the first. Add it in the PhoeCord window under **Settings** > **Profiles** (or `phoecord profiles add <name>`), open its shortcut **Discord (PhoeCord, <name>)** and sign in there yourself. To only hide the account, set its status to Invisible while you are on it. More: [profiles](/wiki/launch#profiles).",
         },
         {
           id: "logs",
@@ -963,7 +963,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "second-account-online",
           q: "Второй аккаунт виден в сети, пока я сижу в этом.",
-          a: "Так устроен сам Discord Phoenix: он держит все вошедшие аккаунты подключёнными в фоне, в сети и «отошёл». Поэтому и звонок не прерывается, когда вы переключаете аккаунт. PhoeCord этого не меняет. Чтобы скрыть тот аккаунт, поставьте ему статус «Невидимка», пока вы в нём.",
+          a: "Так устроен сам Discord Phoenix: он держит все аккаунты, добавленные в один Discord, подключёнными в фоне, в сети и «отошёл». Поэтому и звонок не прерывается, когда вы переключаете аккаунт. Чтобы развести аккаунты, выйдите из второго здесь и заведите ему профиль: второй Discord со своим аккаунтом, плагинами и данными, открытый рядом с первым. Добавьте его в окне PhoeCord: **Настройки** > **Профили** (или `phoecord profiles add <имя>`), откройте ярлык **Discord (PhoeCord, <имя>)** и войдите там сами. Чтобы только скрыть аккаунт, поставьте ему статус «Невидимка», пока вы в нём. Подробнее: [профили](/ru/wiki/launch#profiles).",
         },
         {
           id: "logs",
@@ -1492,7 +1492,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "second-account-online",
           q: "Bu hesaptayken diğer hesabım çevrimiçi görünüyor.",
-          a: "Discord Phoenix böyle çalışır: giriş yapılmış her hesabı arka planda bağlı, çevrimiçi ve uzakta tutar. Hesap değiştirince aramanın sürmesi de bundandır. PhoeCord bunu değiştirmez. O hesabı gizlemek için, o hesaptayken durumunu Görünmez yap.",
+          a: "Discord Phoenix böyle çalışır: tek bir Discord'a eklenmiş her hesabı arka planda bağlı, çevrimiçi ve uzakta tutar. Hesap değiştirince aramanın sürmesi de bundandır. Hesapları ayırmak için ikinci hesaptan burada çıkış yap ve ona bir profil ver: kendi hesabı, eklentileri ve verisi olan, ilkinin yanında açık duran ikinci bir Discord. PhoeCord penceresinde **Ayarlar** > **Profiller** altından (veya `phoecord profiles add <ad>` ile) ekle, **Discord (PhoeCord, <ad>)** kısayolunu aç ve orada oturumu kendin aç. Hesabı yalnızca gizlemek istiyorsan, o hesaptayken durumunu Görünmez yap. Ayrıntı: [profiller](/tr/wiki/launch#profiles).",
         },
         {
           id: "logs",

@@ -13,6 +13,7 @@ export const CLI: { id: string; title: T; rows: [use: string, key: string][] }[]
   { id: "cli-setup", title: ["Set up and start", "Установка и запуск", "Kurma ve başlatma"], rows: [
     ["setup", "cmd-setup"], ["launch", "cmd-launch"], ["run", "cmd-run"], ["stop", "cmd-stop"], ["uninstall", "cmd-uninstall"],
     ["upgrade", "cmd-upgrade"], ["autostart discord on|off", "cmd-autostart-discord"], ["shortcuts discord on|off", "cmd-shortcuts-discord"], ["safe-mode on|off", "cmd-safe-mode"],
+    ["profiles", "cmd-profiles"], ["profiles add <name>", "cmd-profiles-add"], ["profiles remove <name>", "cmd-profiles-remove"],
     ["trust", "cmd-trust"], ["untrust", "cmd-untrust"], ["paths", "cmd-paths"], ["selftest", "cmd-selftest"], ["phoenix install", "cmd-phoenix-install"],
   ] },
   { id: "cli-plugins", title: ["Plugins", "Плагины", "Eklentiler"], rows: [
@@ -37,6 +38,7 @@ export const OPTIONS: [use: string, key: string][] = [
   ["--lang <language>", "cli-arg-lang"],
   ["launch --channel <discord>", "cli-arg-channel"], ["launch --release <stable|canary>", "cli-arg-release"], ["launch --build <build>", "cli-arg-build"],
   ["launch --safe", "cli-arg-safe"], ["launch --gate-only", "cli-arg-gate-only"], ["launch --full", "cli-arg-full"], ["launch --transport <way>", "cli-arg-transport"],
+  ["launch --profile <name>", "cli-arg-profile"], ["profiles add <name>", "cli-arg-profiles-add-name"], ["profiles remove <name>", "cli-arg-profiles-remove-name"], ["profiles remove <name> --yes", "cli-arg-profiles-remove-yes"],
   ["setup --channel <discord>", "cli-arg-setup-channel"], ["setup --accept-terms", "cli-arg-accept-terms"], ["setup --no-discord-autostart", "cli-arg-setup-no-discord-autostart"], ["setup --loader", "cli-arg-setup-loader"],
   ["autostart discord on --channel <discord>", "cli-arg-autostart-discord-channel"], ["phoenix install --release <release>", "cli-arg-phoenix-install-release"], ["phoenix install --accept-terms", "cli-arg-phoenix-install-accept_terms"],
   ["import-vencord --path <file>", "cli-arg-import-path"], ["log -n <number>", "cli-arg-log-n"], ["install --yes", "cli-arg-install-yes"], ["plugins import --yes", "cli-arg-yes"], ["update --yes", "cli-arg-update-yes"],

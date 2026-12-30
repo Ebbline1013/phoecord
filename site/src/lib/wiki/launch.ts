@@ -168,6 +168,44 @@ export const PAGE: TPage = {
       ],
     },
     {
+      id: "profiles",
+      title: ["Profiles: two accounts at once", "Профили: два аккаунта сразу", "Profiller: aynı anda iki hesap"],
+      blocks: [
+        { p: [
+          "A profile is a second Discord Phoenix with its own account, plugins and data, open at the same time as the first: a main and an alt account side by side. It is the same Discord, started by PhoeCord with folders of its own.",
+          "Профиль это второй Discord Phoenix со своим аккаунтом, плагинами и данными, открытый одновременно с первым: основной и запасной аккаунт рядом. Это тот же Discord, который PhoeCord запускает со своими папками.",
+          "Profil, kendi hesabı, eklentileri ve verisi olan ve ilkiyle aynı anda açık duran ikinci bir Discord Phoenix'tir: ana ve yedek hesap yan yana. Aynı Discord'dur, PhoeCord onu kendi klasörleriyle başlatır.",
+        ] },
+        { ul: [
+          [
+            "**Add one** in the window under **{gui-tab-settings}** > **{gui-profiles}**, or with `phoecord profiles add <name>`. It gets a shortcut **Discord (PhoeCord, <name>)** and a taskbar button of its own; `phoecord launch --profile <name>` starts it too.",
+            "**Добавить** можно в окне: **{gui-tab-settings}** > **{gui-profiles}**, или командой `phoecord profiles add <имя>`. Появится ярлык **Discord (PhoeCord, <имя>)** и своя кнопка на панели задач; запустить можно и командой `phoecord launch --profile <имя>`.",
+            "**Eklemek** için pencerede **{gui-tab-settings}** > **{gui-profiles}**, ya da `phoecord profiles add <ad>`. **Discord (PhoeCord, <ad>)** kısayolu ve görev çubuğunda kendi düğmesi olur; `phoecord launch --profile <ad>` ile de başlar.",
+          ],
+          [
+            "**It starts signed out.** Sign in there yourself. PhoeCord copies no token and no login, only its own settings and themes as they are at that moment. Plugins and their settings are separate from then on; added plugins have to be added again.",
+            "**Запускается без входа.** Войдите там сами. PhoeCord не копирует ни токен, ни вход, только свои настройки и темы на этот момент. Дальше плагины и их настройки у профиля отдельные; добавленные вами плагины нужно добавить заново.",
+            "**Oturum açılmamış olarak başlar.** Orada oturumu kendin aç. PhoeCord token veya giriş kopyalamaz, yalnızca kendi ayarlarını ve temalarını o anki haliyle alır. Sonrasında eklentiler ve ayarları ayrıdır; eklediğin eklentileri yeniden eklemen gerekir.",
+          ],
+          [
+            "**What both share:** the Discord install and its build, so the Phoenix settings of the main one count for profiles too. Keyboard shortcuts set in both work in both, and links from the browser open in the main one.",
+            "**Что общее:** установка Discord и её сборка, поэтому настройки Phoenix из основного действуют и в профилях. Горячие клавиши, заданные в обоих, срабатывают в обоих, а ссылки из браузера открываются в основном.",
+            "**İkisinin ortak yanı:** Discord kurulumu ve sürümü; bu yüzden ana olanın Phoenix ayarları profillerde de geçerlidir. İkisinde de tanımlı klavye kısayolları ikisinde de çalışır, tarayıcıdan gelen bağlantılar ana olanda açılır.",
+          ],
+          [
+            "**Removing one** deletes its sign-in data and settings. Quit its Discord first, and log out in it first if you want the session ended.",
+            "**Удаление** стирает данные входа и настройки профиля. Сначала закройте его Discord, а если хотите завершить сеанс, сначала выйдите в нём из аккаунта.",
+            "**Silmek** oturum verisini ve ayarlarını siler. Önce onun Discord'unu kapat; oturumun sonlanmasını istiyorsan önce orada çıkış yap.",
+          ],
+          [
+            "**Limits:** not in PhoeCord Portable. Windows is where it was made; on Linux and macOS it has not been tried.",
+            "**Ограничения:** в PhoeCord Portable профилей нет. Сделано для Windows; на Linux и macOS не проверялось.",
+            "**Sınırlar:** PhoeCord Portable'da yoktur. Windows için yapıldı; Linux ve macOS'ta denenmedi.",
+          ],
+        ] },
+      ],
+    },
+    {
       id: "gate-only",
       title: "{gui-settings-gate-only}",
       blocks: [
