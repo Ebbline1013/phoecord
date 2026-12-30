@@ -219,6 +219,7 @@ table status_bubble_render
 table composer_buttons_render
 table gif_picker_render
 table server_tooltip_render
+table banner_render
 table reaction_add
 table reaction_command_step
 view account_panel_render
@@ -250,6 +251,7 @@ search menu
 plugin pane_commands
 plugin settings_menu
 table server_menu_submenu
+table voice_user_row
 check menus
 check server menu
 gif picker start
