@@ -25,6 +25,12 @@ export const EMOJI: Record<string, Help> = {
     ru: "**{:em-menu}** в меню сообщения с эмодзи сервера открывает окно: можно скопировать эмодзи на сервер, которым вы управляете, или переименовать и удалить эмодзи своих серверов. Права и свободные места проверяет Discord.",
     tr: "Özel emojisi olan bir mesajın menüsündeki **{:em-menu}** bir pencere açar: emojiyi yönettiğin bir sunucuya kopyalayabilir, sunucularının emojilerini yeniden adlandırıp silebilirsin. İzinlerini ve sunucudaki boş yerleri Discord denetler.",
   },
+  EmojiSet: {
+    group: "emoji", on: "SSN",
+    en: "Put the path of a ZIP with your own emoji pictures in the setting and restart Discord. Name each SVG or PNG by the emoji's code points, as free emoji sets do: `1f600.svg`, `emoji_u1f600.png`. The set shows in messages, reactions, the picker, the list after `:` and the message box; an emoji the ZIP lacks keeps Discord's picture. If nothing changes, `phoecord.log` says why the ZIP was refused. Emoji other people see stay Discord's.",
+    ru: "Укажите в настройке путь к ZIP со своими картинками эмодзи и перезапустите Discord. Назовите каждый SVG или PNG кодами символов эмодзи, как это делают свободные наборы: `1f600.svg`, `emoji_u1f600.png`. Набор виден в сообщениях, реакциях, окне эмодзи, списке после `:` и поле сообщения; эмодзи, которого нет в ZIP, остаётся как у Discord. Если ничего не поменялось, в `phoecord.log` написано, почему ZIP не подошёл. Другие люди видят эмодзи Discord.",
+    tr: "Ayara kendi emoji resimlerinin olduğu bir ZIP dosyasının yolunu yaz ve Discord'u yeniden başlat. Her SVG veya PNG'yi, özgür emoji setlerinin yaptığı gibi emojinin kod noktalarıyla adlandır: `1f600.svg`, `emoji_u1f600.png`. Set mesajlarda, tepkilerde, seçicide, `:` sonrası listede ve mesaj kutusunda görünür; ZIP'te olmayan emoji Discord'daki gibi kalır. Hiçbir şey değişmezse ZIP'in neden reddedildiği `phoecord.log` içinde yazar. Başkaları Discord'un emojilerini görür.",
+  },
   NoServerEmojis: {
     group: "emoji", on: "YNN",
     en: "The list you get after `:` in the message box shows only the standard emoji. The picker, reactions and a typed `:name:` still know your servers' emoji. You can also keep the emoji of the server you are in; in direct messages there are none then.",
