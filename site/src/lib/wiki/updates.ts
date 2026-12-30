@@ -99,9 +99,9 @@ export const PAGE: TPage = {
             "**Eklentiler:** penceredeki **{gui-plugins-vencord}** veya `phoecord import-vencord`; Vencord, Vesktop ya da Equicord'un `settings.json` dosyasını okur ve eşleşen PhoeCord eklentilerini aynı ad ve türdeki ayarlarla açar. Kaç tanesini açtığını ve hangilerinin karşılığı olmadığını söyler.",
           ],
           [
-            "**Themes:** a CSS theme keeps its colours, nothing else: [A theme from a link](/wiki/themes#from-link).",
-            "**Темы:** от темы CSS остаются цвета и больше ничего: [Тема по ссылке](/wiki/themes#from-link).",
-            "**Temalar:** bir CSS temasından yalnızca renkleri kalır: [Bağlantıdan tema](/wiki/themes#from-link).",
+            "**Themes:** a CSS theme keeps its colours and its rules on Discord's main parts: [A theme from a link](/wiki/themes#from-link).",
+            "**Темы:** от темы CSS остаются цвета и правила для основных частей Discord: [Тема по ссылке](/wiki/themes#from-link).",
+            "**Temalar:** bir CSS temasından renkleri ve Discord'un ana bölümlerine ait kuralları kalır: [Bağlantıdan tema](/wiki/themes#from-link).",
           ],
           [
             "**What has no match:** plugins that work on the web page itself, such as DevTools helpers and CSS fixes. The [Plugins](/plugins) page lists them as not applicable.",

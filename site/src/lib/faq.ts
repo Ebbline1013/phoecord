@@ -198,7 +198,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "from-vencord",
           q: "Can I move my Vencord settings over?",
-          a: "Yes. PhoeCord reads Vencord's settings, switches on the plugins of the same name and copies their settings. From a CSS theme the colours come over. Step by step: [Vencord for Discord Phoenix](/guides/vencord-for-discord-phoenix).",
+          a: "Yes. PhoeCord reads Vencord's settings, switches on the plugins of the same name and copies their settings. From a CSS theme the colours come over, with its rules on Discord's main parts. Step by step: [Vencord for Discord Phoenix](/guides/vencord-for-discord-phoenix).",
         },
         {
           id: "sign-in",
@@ -1256,7 +1256,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "from-vencord",
           q: "Vencord ayarlarımı taşıyabilir miyim?",
-          a: "Evet. PhoeCord, Vencord'un ayarlarını okur, aynı adlı eklentileri açar ve ayarlarını kopyalar. Bir CSS temasından renkler gelir. Adım adım: [Discord Phoenix için Vencord](/tr/guides/vencord-for-discord-phoenix).",
+          a: "Evet. PhoeCord, Vencord'un ayarlarını okur, aynı adlı eklentileri açar ve ayarlarını kopyalar. Bir CSS temasından renkler ve Discord'un ana bölümlerine ait kurallar gelir. Adım adım: [Discord Phoenix için Vencord](/tr/guides/vencord-for-discord-phoenix).",
         },
         {
           id: "sign-in",

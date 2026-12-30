@@ -298,14 +298,13 @@ is never touched. The setup's Themes tab lists them with **Apply** and **Open in
 phoecord theme import Midnight.theme.css --out midnight.toml
 ```
 
-A Vencord theme is CSS for the web client. What carries over to a native palette are its colour
-variables (`--background-primary: #313338;` on `:root`, `.theme-dark` and so on); `var(--x)`
-references inside the file are followed. Everything else (selectors, layout, fonts, images,
-`@import`ed files) has no counterpart and is not read, with one exception: a theme that
-`@import`s Midnight's module gets that module's colour rules (read from an excerpt PhoeCord
-carries) under the theme file's own variables, and `--colors: off` turns them off. A variable
-named like a palette token (`--control-primary-background-hover`) feeds that token. A theme's `@param` settings (`@param <name> <type> <default>` in its header, read as `var(--param-<name>)`) take their defaults. The element
-rules a Vencord theme would need are written by hand in `[elements]`.
+A Vencord theme is CSS for the web client. What carries over:
+
+- **Colour variables** (`--background-primary: #313338;` on `:root`, `.theme-dark` and so on), with `var(--x)` references inside the file followed. A variable named like a palette token (`--control-primary-background-hover`) feeds that token; a few older names of the web client (`--interactive-normal`, `--header-primary`, `--background-modifier-hover`, …) fill the tokens nothing else set. A theme's `@param` settings (`@param <name> <type> <default>` in its header, read as `var(--param-<name>)`) take their defaults.
+- **Rules on Discord's main parts**, as `[elements]` of the new theme: a selector whose classes are all known (`[class*="panels_"]`, `.sidebar_abc123`, `[aria-label="Servers sidebar"]`, optionally under `.theme-dark` / `.theme-light`, with `:hover`) styles the element with that ID. The names are `app`, `guilds`, `sidebar`, `sidebarList`, `privateChannels`, `panels`, `chat`, `chatContent`, `messagesWrapper`, `channelTextArea`, `titleWrapper`, `subtitleContainer`, `titleBar`, `typeWindows`, `members`, `membersWrap`, `userPopout`, `userPopoutOuter`, `emojiPicker`, `peopleColumn`, `nowPlayingColumn` and `profilePanel`. Of the declarations: backgrounds and text colours, borders, rounded corners, `display: none`, `opacity` from 0.3 and `backdrop-filter`. Sizes, margins, fonts and pictures are left out.
+- A theme that `@import`s Midnight's module gets that module's colour rules (read from an excerpt PhoeCord carries) under the theme file's own variables, and `--colors: off` turns them off. Other `@import`ed files are not read.
+
+Everything else (other selectors and at-rules, layout, fonts, images) has no counterpart. The theme file starts with a comment list of what did not carry over, and more rules can be written by hand in `[elements]`.
 
 The command prints, on the error stream:
 

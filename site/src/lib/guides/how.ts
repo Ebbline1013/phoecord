@@ -147,9 +147,9 @@ const HOW: InThree<Guide>[] = [
             ["Read what does not carry over, press **{phoenix-themes-link-yes}** and click the theme in the list.", "Прочитайте, что не перенесётся, нажмите **{phoenix-themes-link-yes}** и выберите тему в списке.", "Nelerin aktarılamadığını oku, **{phoenix-themes-link-yes}** düğmesine bas ve listede temaya tıkla."],
           ] },
           { p: [
-            "From a CSS theme only the colours come over. A `.css` file on your computer goes in with **{phoenix-themes-import}**.",
-            "Из темы CSS переходят только цвета. Файл `.css` с вашего компьютера добавляется кнопкой **{phoenix-themes-import}**.",
-            "Bir CSS temasından yalnızca renkler gelir. Bilgisayarındaki `.css` dosyası **{phoenix-themes-import}** ile eklenir.",
+            "From a CSS theme the colours come over, and its rules on Discord's main parts. A `.css` file on your computer goes in with **{phoenix-themes-import}**.",
+            "Из темы CSS переходят цвета и правила для основных частей Discord. Файл `.css` с вашего компьютера добавляется кнопкой **{phoenix-themes-import}**.",
+            "Bir CSS temasından renkler ve Discord'un ana bölümlerine ait kurallar gelir. Bilgisayarındaki `.css` dosyası **{phoenix-themes-import}** ile eklenir.",
           ] },
         ],
       },

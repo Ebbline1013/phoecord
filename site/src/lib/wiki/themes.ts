@@ -67,9 +67,9 @@ export const PAGE: TPage = {
         ] },
         { ul: [
           [
-            "**From a CSS theme only the colours come over** (its colour variables). Layout, fonts and pictures belong to the web Discord and have nothing to act on here.",
-            "**Из темы CSS переходят только цвета** (её цветовые переменные). Расположение, шрифты и картинки сделаны для веб-версии Discord, здесь им не на что действовать.",
-            "**Bir CSS temasından yalnızca renkler gelir** (renk değişkenleri). Yerleşim, yazı tipleri ve resimler web Discord'u içindir, burada etki edecekleri bir şey yoktur.",
+            "**From a CSS theme the colours come over**, and its rules on Discord's main parts (server list, channel list, chat, message box, user panel, member list and a few more): backgrounds, text colours, borders, rounded corners, hiding. Other selectors, layout, fonts and pictures belong to the web Discord and have nothing to act on here; the new theme file lists them at its top.",
+            "**Из темы CSS переходят цвета** и правила для основных частей Discord (список серверов, список каналов, чат, поле ввода, панель пользователя, список участников и ещё несколько): фоны, цвет текста, рамки, скругления, скрытие. Остальные селекторы, расположение, шрифты и картинки сделаны для веб-версии Discord, здесь им не на что действовать; новый файл темы перечисляет их в начале.",
+            "**Bir CSS temasından renkler gelir**, ayrıca Discord'un ana bölümlerine ait kurallar (sunucu listesi, kanal listesi, sohbet, mesaj kutusu, kullanıcı paneli, üye listesi ve birkaçı daha): arka planlar, metin rengi, kenarlıklar, yuvarlak köşeler, gizleme. Diğer seçiciler, yerleşim, yazı tipleri ve resimler web Discord'u içindir; yeni tema dosyası bunları başında listeler.",
           ],
           [
             "**Updates:** **{phoenix-themes-linked-check}** fetches the theme again. It updates by itself, once a day, only if you switch that on. A theme you edited is never overwritten by itself.",
