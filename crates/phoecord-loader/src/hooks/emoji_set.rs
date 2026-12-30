@@ -172,7 +172,10 @@ impl Pack {
             if entry.is_dir() || entry.size() == 0 {
                 continue;
             }
-            let path = entry.name().to_owned();
+            let path = entry
+                .name()
+                .map_err(|e| Refused::Unreadable(e.to_string()))?
+                .into_owned();
             let Some((stem, ext)) = path
                 .rsplit(['/', '\\'])
                 .next()
@@ -355,7 +358,9 @@ mod install {
         let sheets = match blank_sheets(&art.sheets) {
             Ok(()) => "the picker draws single pictures",
             Err(why) => {
-                log.log(&format!("emoji set: the picker keeps Discord's sheets ({why})"));
+                log.log(&format!(
+                    "emoji set: the picker keeps Discord's sheets ({why})"
+                ));
                 "the picker keeps its sheets"
             }
         };
@@ -438,7 +443,11 @@ mod install {
 
     /// # Safety
     /// The client's own call of its emoji reader.
-    unsafe extern "C-unwind" fn detour(out: *mut Loaded, name: *const u8, len: usize) -> *mut Loaded {
+    unsafe extern "C-unwind" fn detour(
+        out: *mut Loaded,
+        name: *const u8,
+        len: usize,
+    ) -> *mut Loaded {
         if !name.is_null() && (1..=MAX_NAME).contains(&len) {
             let ours = catch_unwind(AssertUnwindSafe(|| {
                 // SAFETY: the reader takes a `&str`, valid for this call.
@@ -498,7 +507,11 @@ mod tests {
         let pack = Pack::open(zip, &names).unwrap();
         assert_eq!(pack.count(), 4);
         for name in &names[..4] {
-            assert_eq!(pack.picture(name).as_deref(), Some(&b"<svg/>"[..]), "{name}");
+            assert_eq!(
+                pack.picture(name).as_deref(),
+                Some(&b"<svg/>"[..]),
+                "{name}"
+            );
         }
         assert!(pack.picture(&names[4]).is_none());
         for bad in ["1f600-", "110000", "d800", "fe0f", "+23", "1f600--fe0f", ""] {
@@ -525,7 +538,11 @@ mod tests {
             ("1f602.png", cut, false),
             ("1f603.png", &big, false),
             ("1f604.svg", b"<svg/>", true),
-            ("1f605.svg", b"<svg><path/></svg >\n<!-- by hand -->\n", true),
+            (
+                "1f605.svg",
+                b"<svg><path/></svg >\n<!-- by hand -->\n",
+                true,
+            ),
             ("1f606.svg", b"<svg><path d=", false),
             ("1f607.svg", b"<svg><!-- </svg> -->", false),
             ("1f608.svg", b"<g></g>", false),

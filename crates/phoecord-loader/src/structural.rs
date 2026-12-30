@@ -755,6 +755,7 @@ pub(crate) mod tests {
             middle_press: Err("not in this test".into()),
             text_area: Err("not in this test".into()),
             bundled_icons: Err("not in this test".into()),
+            emoji_art: Err("not in this test".into()),
             table: Vec::new(),
             layouts: phoecord_sigs::table::Layouts::missed("not in this test"),
         }
