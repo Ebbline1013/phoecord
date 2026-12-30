@@ -4386,6 +4386,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoecord-root-module"
+version = "1.6.24"
+dependencies = [
+ "jni-sys 0.4.1",
+ "libc",
+]
+
+[[package]]
 name = "phoecord-sigs"
 version = "1.6.24"
 dependencies = [
