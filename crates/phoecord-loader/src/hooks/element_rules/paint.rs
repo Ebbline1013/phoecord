@@ -21,7 +21,7 @@ use std::cell::{Cell, LazyCell, RefCell};
 
 /// The four hooks, in the order of `Paints::subject`.
 const GLYPH: usize = 0;
-const IMAGE: usize = 1;
+pub(super) const IMAGE: usize = 1;
 const SVG: usize = 2;
 pub(super) const QUAD: usize = 3;
 pub(super) const ENDINGS: [Target; 4] = [Target::Text, Target::Image, Target::Icon, Target::Box];
@@ -62,6 +62,12 @@ struct Memo {
 unsafe fn painted<const KIND: usize>(mut call: Call) -> usize {
     #[cfg(target_arch = "x86_64")]
     let mut clip = None;
+    if KIND == IMAGE && super::lens_wanted() && crate::lens_source::watching() {
+        // SAFETY: `paint_image`'s own arguments, before Discord paints them.
+        guard("looking at the viewer's picture", || unsafe {
+            lens_picture(&call.x)
+        });
+    }
     guard("painting", || {
         #[cfg(target_arch = "x86_64")]
         if KIND == QUAD && crate::hooks::server_row::active() {
@@ -95,6 +101,38 @@ unsafe fn painted<const KIND: usize>(mut call: Call) -> usize {
         unsafe { at.write_unaligned(clip) };
     }
     out
+}
+
+/// Hands [`crate::lens_source`] the rectangle a picture is drawn over, when it is painted under
+/// the media viewer's element. `paint_image` takes the rectangle the picture is stretched over
+/// right before its corners where it takes two (`(window, &clip, &bounds, &corners, ..)`,
+/// Windows Stable 2.0.102170: the visible part is the two's intersection, the texture's corner
+/// the second's origin), else right after the window.
+///
+/// # Safety
+/// `x` are the arguments of `paint_image`.
+unsafe fn lens_picture(x: &[usize; 8]) {
+    const VIEWER: &[u8] = b"media-viewer";
+    let Some(found) = FOUND.get() else { return };
+    let Ok(paints) = &found.rules.paints else {
+        return;
+    };
+    let corners = paints.subject[IMAGE];
+    let at = if corners >= 3 { corners - 1 } else { 1 };
+    let Some(&rect) = x.get(at) else { return };
+    if x[0] == 0 || rect == 0 {
+        return;
+    }
+    // SAFETY: the window being painted.
+    let Some(stack) = (unsafe { found.stack(x[0]) }) else {
+        return;
+    };
+    if !stack.names(0).any(|name| name == VIEWER) {
+        return;
+    }
+    // SAFETY: `paint_image`'s `&Bounds<Pixels>`, four `f32`.
+    let bounds = unsafe { (rect as *const Floats).read_unaligned() };
+    crate::lens_source::painted(x[0], bounds);
 }
 
 /// Moves the marker of an entry of the server list in a row from the entry's left to the row's

@@ -243,7 +243,7 @@ pub fn start(log: &Logger, base: usize, image_len: usize) {
         names: path::Names::new(rules.ids.layout.names, image),
         rules,
     });
-    if ROW.load(Ordering::Acquire) {
+    if ROW.load(Ordering::Acquire) || LENS.load(Ordering::Acquire) {
         sync(None, log);
     }
     if let Some(theme) = PENDING
@@ -453,6 +453,29 @@ pub(crate) fn want_row(log: &Logger) {
     sync(now, log);
 }
 
+/// Whether ImageZoom's lens needs the painted pictures ([`crate::lens_source`]), whatever the
+/// theme's rules need.
+static LENS: AtomicBool = AtomicBool::new(false);
+
+/// Keeps `paint_image` hooked from now on, for the lens: where the viewer draws its picture.
+/// Before [`start`] located it, it goes in as `start` does.
+#[cfg(windows)]
+pub(crate) fn want_lens(log: &Logger) {
+    if LENS.swap(true, Ordering::AcqRel) || FOUND.get().is_none() {
+        return;
+    }
+    let now = PUBLISHED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    sync(now, log);
+}
+
+/// Whether the lens looks at pictures as they are painted.
+pub(crate) fn lens_wanted() -> bool {
+    LENS.load(Ordering::Relaxed) && !IS_OFF.load(Ordering::Relaxed)
+}
+
 /// Whether the container layout's hook runs for the server list in a row.
 #[cfg(target_arch = "x86_64")]
 pub(crate) fn lays_row() -> bool {
@@ -540,6 +563,9 @@ fn wanted(sheet: Option<&Sheet>, found: &Found) -> Wanted {
         wanted.div = true;
         let turns = |paints: &phoecord_sigs::locate::paint::Paints| paints.clips.is_some();
         wanted.paints[paint::QUAD] |= found.rules.paints.as_ref().is_ok_and(turns);
+    }
+    if LENS.load(Ordering::Acquire) {
+        wanted.paints[paint::IMAGE] |= found.rules.paints.is_ok();
     }
     wanted
 }

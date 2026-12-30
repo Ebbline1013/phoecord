@@ -152,6 +152,9 @@ pub mod file_host;
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod export_file;
 
+/// What the lens enlarges: the original picture of the viewer's entry, mapped from where it is drawn.
+#[cfg(feature = "dll")]
+pub mod lens_source;
 /// ImageZoom's lens over the client's viewer (2.3.18).
 #[cfg(feature = "dll")]
 pub mod lens_window;

@@ -8346,6 +8346,14 @@ pub fn image_zoom_surface(
     // The plugin list says that the wheel and the lens are missing, as on Linux.
     #[cfg(target_os = "macos")]
     phoecord_transport::parts::mark_off(phoecord_transport::parts::IMAGE_VIEWER);
+    // The lens maps the cursor onto the original picture from where the viewer paints it.
+    #[cfg(windows)]
+    {
+        crate::hooks::element_rules::want_lens(log);
+        if layout.entries.is_none() {
+            log.log("image zoom: the lens shows the screen (no viewer entries on this build)");
+        }
+    }
     log.log("image zoom: on the media viewer");
 }
 
