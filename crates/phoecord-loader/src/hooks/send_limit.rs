@@ -20,9 +20,10 @@
 
 use phoecord_plugins::character_counter::limit_for;
 use phoecord_plugins::fake_nitro_view::shared_view;
-use phoecord_plugins::split_large_messages::{self as split, SETTING_MAX};
+use phoecord_plugins::split_large_messages::{self as split, SETTING_MARKER, SETTING_MAX};
 use phoecord_transport::config::Config;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{PoisonError, RwLock};
 
 /// SplitLargeMessages' table in `config.toml`.
 pub const ID: &str = split::PLUGIN_ID;
@@ -44,6 +45,9 @@ const MAX_TEXT: usize = 1 << 20;
 /// The most messages of one text; 0 with the plugin off.
 static MAX_PARTS: AtomicUsize = AtomicUsize::new(0);
 
+/// The line that cuts a text by hand, empty for none.
+static MARKER: RwLock<String> = RwLock::new(String::new());
+
 /// The longest message the client last said it allows; 0 before it was asked.
 #[cfg(target_os = "macos")]
 static SEEN: AtomicUsize = AtomicUsize::new(0);
@@ -58,6 +62,9 @@ pub fn seen() -> usize {
 /// Takes the settings of `config`: at start and after an edit on the settings page.
 pub fn apply(config: &Config) {
     MAX_PARTS.store(allowed(config), Ordering::Relaxed);
+    let set = config.plugins.get(ID).and_then(|t| t.get(SETTING_MARKER));
+    let marker = split::marker_of(set.and_then(|v| v.as_str()));
+    *MARKER.write().unwrap_or_else(PoisonError::into_inner) = marker;
 }
 
 /// The most messages `config` allows one text; 0 with the plugin off.
@@ -86,8 +93,9 @@ pub fn parts(text: &str, limit: usize) -> Option<usize> {
 }
 
 fn fits(text: &str, limit: usize, max: usize) -> Option<usize> {
+    let marker = MARKER.read().unwrap_or_else(PoisonError::into_inner);
     (max > 0)
-        .then(|| split::parts_of(text, limit, max))
+        .then(|| split::parts_of(text, &marker, limit, max))
         .flatten()
 }
 

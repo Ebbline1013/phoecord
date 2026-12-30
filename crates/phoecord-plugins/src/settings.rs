@@ -2651,6 +2651,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Int(crate::split_large_messages::DELAY),
                 "setting-split-large-messages-delay",
             ),
+            SettingSpec::new(
+                crate::split_large_messages::SETTING_MARKER,
+                SettingKind::Text,
+                Val::Str(crate::split_large_messages::MARKER.into()),
+                "setting-split-large-messages-marker",
+            ),
         ],
         "composer_select" => vec![SettingSpec::new(
             "wholeText",
