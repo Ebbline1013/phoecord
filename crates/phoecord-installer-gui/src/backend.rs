@@ -316,6 +316,8 @@ pub struct Status {
     pub proxy_exe_found: bool,
     /// PhoeCord's Run value that opens Discord at sign-in is in place (Windows).
     pub discord_autostart: bool,
+    /// Discord's own shortcuts start it through PhoeCord (Windows, `discord_shortcuts`).
+    pub discord_shortcuts: bool,
     /// Portable mode: nothing is installed on the PC, so every listed client is ready to open
     /// and there is nothing to repair or remove.
     pub portable: bool,
@@ -427,6 +429,9 @@ pub fn read_status(mode: &Mode) -> Status {
                     mode.system().as_ref(),
                 )
             }),
+        discord_shortcuts: env
+            .as_ref()
+            .is_some_and(phoecord_installer::discord_shortcuts::is_on),
         portable,
         phoenix_blocked,
         safe: phoecord_loader::safe_mode::waiting(&paths.data),
@@ -457,6 +462,8 @@ pub enum Msg {
     UninstallDone(Result<Box<UninstallReport>, String>),
     /// [`Backend::set_discord_autostart`] finished.
     DiscordAutostart(Result<(), String>),
+    /// [`Backend::set_discord_shortcuts`] finished.
+    DiscordShortcuts(Result<(), String>),
     Launched(Result<(), Box<LaunchFailure>>),
     Plugin(crate::packages::Msg),
     /// A theme's link was fetched (`tabs/theme_link.rs`).
@@ -614,6 +621,27 @@ impl Backend {
                 }
             })();
             b.send(Msg::DiscordAutostart(r.map_err(|e| format!("{e:#}"))));
+        });
+    }
+
+    /// Turn "Discord's own shortcuts open PhoeCord" on or off, and say how it went.
+    pub fn set_discord_shortcuts(&self, on: bool) {
+        self.spawn("discord-shortcuts", move |b| {
+            let r = (|| -> Result<()> {
+                use phoecord_installer::discord_shortcuts as ds;
+                let env = b.mode.env()?;
+                let sys = b.mode.system();
+                std::fs::create_dir_all(&env.data_dir)?;
+                let log = InstallLog::in_dir(&env.data_dir);
+                if on {
+                    let clients = b.mode.clients();
+                    let desktop = dirs::desktop_dir();
+                    ds::enable(&env, sys.as_ref(), &log, &clients, desktop.as_deref()).map(|_| ())
+                } else {
+                    ds::disable(&env, sys.as_ref(), &log)
+                }
+            })();
+            b.send(Msg::DiscordShortcuts(r.map_err(|e| format!("{e:#}"))));
         });
     }
 

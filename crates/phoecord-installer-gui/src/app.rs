@@ -646,7 +646,7 @@ impl App {
                     },
                 };
             }
-            Msg::DiscordAutostart(r) => {
+            Msg::DiscordAutostart(r) | Msg::DiscordShortcuts(r) => {
                 if let Err(e) = r {
                     let t = self.tr.f("gui-pkg-err-io", &[("why", &e)]);
                     self.toast(ctx, t, Tone::Danger);

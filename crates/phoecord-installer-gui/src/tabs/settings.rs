@@ -285,6 +285,27 @@ impl App {
             });
         }
 
+        // Discord's own shortcuts start PhoeCord too (Windows).
+        if phoecord_installer::system::Os::current() == phoecord_installer::system::Os::Windows {
+            let t = self.tr.t("gui-settings-discord-shortcuts");
+            let h = self.tr.t("gui-settings-discord-shortcuts-hint");
+            self.setting(ui, &t, &h, |app, ui| {
+                if !app.actions.discord_autostart {
+                    widgets::caption(ui, app.tr.t("gui-portable-note"));
+                    return;
+                }
+                ui.horizontal(|ui| {
+                    let label = app.tr.t("gui-settings-discord-shortcuts-switch");
+                    let on = app.status.as_ref().is_some_and(|s| s.discord_shortcuts);
+                    if widgets::switch(ui, on, &label).clicked() {
+                        app.backend.set_discord_shortcuts(!on);
+                    }
+                    ui.add_space(theme::S2);
+                    widgets::body(ui, label);
+                });
+            });
+        }
+
         // Desktop shortcut for "Discord Phoenix (PhoeCord)" (Windows; #845).
         if phoecord_installer::system::Os::current() == phoecord_installer::system::Os::Windows {
             let t = self.tr.t("gui-settings-desktop-shortcut");

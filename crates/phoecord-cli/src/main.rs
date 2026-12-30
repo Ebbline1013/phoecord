@@ -130,6 +130,16 @@ enum AutostartCmd {
 }
 
 #[derive(Subcommand)]
+enum ShortcutsCmd {
+    /// Make Discord's own Start menu, desktop and taskbar shortcuts start it through PhoeCord
+    /// (Windows).
+    Discord {
+        #[arg(value_enum)]
+        state: OnOff,
+    },
+}
+
+#[derive(Subcommand)]
 enum PhoenixCmd {
     /// Installs Discord Phoenix on a PC that does not have it, with shortcuts through PhoeCord.
     Install {
@@ -287,6 +297,11 @@ enum Cmd {
     Autostart {
         #[command(subcommand)]
         cmd: AutostartCmd,
+    },
+    /// Shortcuts of Discord's own that PhoeCord manages.
+    Shortcuts {
+        #[command(subcommand)]
+        cmd: ShortcutsCmd,
     },
     /// Safe mode on or off (`[phoenix] safe_mode`).
     SafeMode {
@@ -748,6 +763,9 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         Cmd::Autostart {
             cmd: AutostartCmd::Discord { state, channel },
         } => autostart_discord(&paths, l10n, state == OnOff::On, channel.map(Into::into)),
+        Cmd::Shortcuts {
+            cmd: ShortcutsCmd::Discord { state },
+        } => shortcuts_discord(&paths, l10n, state == OnOff::On),
         Cmd::SafeMode { state } => safe_mode(&paths, l10n, state == OnOff::On),
         Cmd::Phoenix {
             cmd:
@@ -1098,6 +1116,8 @@ async fn run(
     // once, and the "Discord Phoenix (PhoeCord)" shortcut for it.
     let mut cfg = early_access::startup(&paths, &cfg, l10n).unwrap_or(cfg);
     timing::step("config and early-access shortcuts");
+    reconcile_discord_shortcuts(&cfg);
+    timing::step("Discord's own shortcuts");
     // Portable mode (M7): a launch never goes through a proxy this folder did not start (the
     // installed PhoeCord's, with the PC's config and plugins). It reuses its own recorded proxy
     // or listens on a free port of its own; the client is told that address.
@@ -2797,6 +2817,68 @@ fn autostart_discord(
     Ok(())
 }
 
+/// `phoecord shortcuts discord on|off`.
+fn shortcuts_discord(paths: &Paths, l10n: &Localizer, on: bool) -> Result<()> {
+    use phoecord_installer::discord_shortcuts as ds;
+    let env = phoecord_installer::system::Env::system()?;
+    let sys = phoecord_installer::system::RealSystem;
+    if env.skip_host_write("`phoecord shortcuts` (Discord's own shortcuts)") {
+        println!("{}", l10n.t("cli-discord-shortcuts-portable"));
+        return Ok(());
+    }
+    if env.os != phoecord_installer::system::Os::Windows {
+        println!("{}", l10n.t("cli-discord-shortcuts-unsupported"));
+        return Ok(());
+    }
+    std::fs::create_dir_all(&env.data_dir)?;
+    let log = phoecord_installer::log::InstallLog::in_dir(&env.data_dir);
+    if !on {
+        ds::disable(&env, &sys, &log)?;
+        println!("{}", l10n.t("cli-discord-shortcuts-off"));
+        return Ok(());
+    }
+    let extra = Config::load(&paths.config)
+        .map(|c| c.clients)
+        .unwrap_or_default();
+    let clients = phoecord_installer::discover::discover_with(&extra);
+    let routed = ds::enable(&env, &sys, &log, &clients, dirs::desktop_dir().as_deref())?;
+    println!(
+        "{}",
+        tf(
+            l10n,
+            "cli-discord-shortcuts-on",
+            &[("count", &routed.len().to_string())]
+        )
+    );
+    Ok(())
+}
+
+/// With "Discord's own shortcuts open PhoeCord" on, route the shortcuts Discord wrote again (its
+/// updates do). Never fails the caller.
+fn reconcile_discord_shortcuts(cfg: &Config) {
+    use phoecord_installer::discord_shortcuts as ds;
+    let Ok(env) = phoecord_installer::system::Env::system() else {
+        return;
+    };
+    if !ds::is_on(&env) {
+        return;
+    }
+    let clients = phoecord_installer::discover::discover_with(&cfg.clients);
+    let desktop = dirs::desktop_dir();
+    match ds::enforce(
+        &env,
+        &phoecord_installer::system::RealSystem,
+        &clients,
+        desktop.as_deref(),
+    ) {
+        Ok(changed) if !changed.is_empty() => {
+            tracing::info!("Discord's own shortcuts start PhoeCord again: {changed:?}");
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!("Discord's own shortcuts: {e:#}"),
+    }
+}
+
 /// What an install step was, in words.
 fn describe_step(l10n: &Localizer, step: &Step) -> String {
     match step {
@@ -2834,6 +2916,11 @@ fn describe_step(l10n: &Localizer, step: &Step) -> String {
         Step::DiscordOpenOnStartup { path } => tf(
             l10n,
             "cli-step-discord-open-on-startup",
+            &[("path", &path.display().to_string())],
+        ),
+        Step::DiscordShortcutRouted { path, .. } => tf(
+            l10n,
+            "cli-step-discord-shortcut",
             &[("path", &path.display().to_string())],
         ),
     }
