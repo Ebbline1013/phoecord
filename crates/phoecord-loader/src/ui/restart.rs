@@ -220,7 +220,10 @@ const BUTTON_FACES: bool = cfg!(any(
 
 fn needs_restart_with(id: &str, rows_are_in: bool) -> bool {
     let own_hook = BUTTON_FACES && id == "who_reacted";
-    AT_START.contains(&id) || (IN_ROWS.contains(&id) && (!rows_are_in || own_hook))
+    // DirectFileDownload's menu entry works at once; the client's own download buttons are hooked
+    // at start, on Windows.
+    let own_buttons = cfg!(all(windows, target_arch = "x86_64")) && id == "direct_file_download";
+    AT_START.contains(&id) || own_buttons || (IN_ROWS.contains(&id) && (!rows_are_in || own_hook))
 }
 
 #[cfg(test)]

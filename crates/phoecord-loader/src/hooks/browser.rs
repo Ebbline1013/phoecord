@@ -1,4 +1,6 @@
 //! OpenLinksWith: the client opens a web link in the chosen browser ([`crate::browser`]).
+//! DirectFileDownload: an attachment's link it would open is saved to Downloads instead
+//! ([`crate::download`]), which is what the client's own download buttons come to.
 //!
 //! Three imports of the client's exe are redirected (its import table, no code is patched):
 //! `ShellExecuteW`, `ShellExecuteExW` and `CreateProcessW`. A call that opens a web link is made
@@ -19,7 +21,9 @@ use windows_sys::Win32::{
     UI::Shell::SHELLEXECUTEINFOW,
 };
 
+use phoecord_plugins::direct_file_download as direct;
 use phoecord_plugins::open_links_with as plugin;
+use phoecord_transport::config::{Config, Paths};
 
 static SHELL: AtomicUsize = AtomicUsize::new(0);
 static SHELL_EX: AtomicUsize = AtomicUsize::new(0);
@@ -47,18 +51,20 @@ type ProcessFn = unsafe extern "system" fn(
     *mut PROCESS_INFORMATION,
 ) -> i32;
 
-/// Redirects the imports when the plugin is on at start.
+/// Redirects the imports when either plugin is on at start.
 pub fn install_if_on(log: &Logger) {
-    use phoecord_transport::config::{Config, Paths};
-    let on = Config::load(&Paths::resolve().config).is_ok_and(|c| c.is_enabled(plugin::PLUGIN_ID));
-    if !on {
+    let Ok(config) = Config::load(&Paths::resolve().config) else {
+        return;
+    };
+    let on: Vec<&str> = [plugin::PLUGIN_ID, direct::PLUGIN_ID]
+        .into_iter()
+        .filter(|id| config.is_enabled(id))
+        .collect();
+    if on.is_empty() {
         return;
     }
     let done = install();
-    log.log(&format!(
-        "{}: {done} of 3 calls redirected",
-        plugin::PLUGIN_ID
-    ));
+    log.log(&format!("{}: {done} of 3 calls redirected", on.join(", ")));
 }
 
 /// How many of the three imports are now redirected.
@@ -136,6 +142,76 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
+/// Whether `verb` asks to open: none given, or `open`.
+fn opens(verb: Option<&str>) -> bool {
+    verb.is_none_or(|v| v.is_empty() || v.eq_ignore_ascii_case("open"))
+}
+
+/// The name to save `link` under, when `config` has DirectFileDownload on and the link is an
+/// attachment's.
+fn to_save(config: &Config, link: &str) -> Option<String> {
+    if !config.is_enabled(direct::PLUGIN_ID) {
+        return None;
+    }
+    let media = config
+        .plugins
+        .get(direct::PLUGIN_ID)
+        .and_then(|t| t.get(direct::SETTING_MEDIA))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    direct::linked_file(link, media)
+}
+
+/// Says in the client where the file goes; without its overlay only the log has it.
+fn say_saving(config: &std::path::Path, path: &str) {
+    use phoecord_plugins::outside::{Toast, ToastKind};
+    let strings = phoecord_i18n::PluginStrings::new();
+    phoecord_plugins::register_strings(&strings);
+    let lang = crate::ui::settings::language(config);
+    let text = |key, args: &[(&str, &str)]| strings.t(direct::PLUGIN_ID, &lang, key, args);
+    let toast = Toast {
+        kind: ToastKind::Success,
+        text: text("direct-download-saving", &[("path", path)]),
+        title: text("menu-download-attachments", &[]),
+    };
+    if !crate::hooks::overlay::toaster(None, &toast) {
+        Logger::from_env().log("DirectFileDownload: saving, no overlay to say it in");
+    }
+}
+
+/// Starts saving the file of an attachment's link the client is about to open; `false` to let it
+/// open: the plugin off, another link, or the download refused (an upstream proxy is set).
+///
+/// # Safety
+/// Both null or NUL-terminated UTF-16 strings.
+unsafe fn saved(verb: *const u16, file: *const u16) -> bool {
+    // SAFETY: the caller's contract.
+    let (verb, file) = unsafe { (read(verb), read(file)) };
+    let Some(file) = file.filter(|_| opens(verb.as_deref())) else {
+        return false;
+    };
+    std::panic::catch_unwind(|| {
+        if !file.starts_with("https://") {
+            return false;
+        }
+        let paths = Paths::resolve();
+        let Ok(config) = Config::load(&paths.config) else {
+            return false;
+        };
+        let Some(path) =
+            to_save(&config, &file).and_then(|name| crate::download::start(&file, &name))
+        else {
+            return false;
+        };
+        say_saving(&paths.config, &path);
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// What a `ShellExecute` that worked answers: anything above 32.
+const STARTED: usize = 42;
+
 /// The chosen browser's program and parameters for a `ShellExecute` of `verb` and `file`.
 ///
 /// # Safety
@@ -143,7 +219,7 @@ fn wide(s: &str) -> Vec<u16> {
 unsafe fn redirected(verb: *const u16, file: *const u16) -> Option<(Vec<u16>, Vec<u16>)> {
     // SAFETY: the caller's contract.
     let (verb, file) = unsafe { (read(verb), read(file)?) };
-    if !verb.is_none_or(|v| v.is_empty() || v.eq_ignore_ascii_case("open")) {
+    if !opens(verb.as_deref()) {
         return None;
     }
     std::panic::catch_unwind(|| {
@@ -166,6 +242,9 @@ unsafe extern "system" fn shell_execute(
     // or strings that live through the call.
     unsafe {
         let original: ShellFn = std::mem::transmute(SHELL.load(Ordering::SeqCst));
+        if saved(verb, file) {
+            return STARTED as HINSTANCE;
+        }
         if let Some((program, args)) = redirected(verb, file) {
             let done = original(window, verb, program.as_ptr(), args.as_ptr(), folder, show);
             // Above 32 is success; else the link opens as it would have.
@@ -186,6 +265,12 @@ unsafe extern "system" fn shell_execute_ex(info: *mut SHELLEXECUTEINFOW) -> i32 
             return original(info);
         }
         let (verb, file, parameters) = ((*info).lpVerb, (*info).lpFile, (*info).lpParameters);
+        if saved(verb, file) {
+            // No process was started, so none is handed out.
+            (*info).hInstApp = STARTED as HINSTANCE;
+            (*info).hProcess = std::ptr::null_mut();
+            return 1;
+        }
         if let Some((program, args)) = redirected(verb, file) {
             (*info).lpFile = program.as_ptr();
             (*info).lpParameters = args.as_ptr();
@@ -269,5 +354,37 @@ unsafe extern "system" fn create_process(
             startup,
             out,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_attachment_is_saved_only_with_the_plugin_on() {
+        let zip = "https://cdn.discordapp.com/attachments/1/2/a.zip?ex=1";
+        let png = "https://cdn.discordapp.com/attachments/1/2/a.png";
+        let config = |toml: &str| -> Config {
+            let dir = std::env::temp_dir().join(format!(
+                "phoecord-browser-{}-{}",
+                std::process::id(),
+                toml.len()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("config.toml");
+            std::fs::write(&path, toml).unwrap();
+            let loaded = Config::load(&path).unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+            loaded
+        };
+        let off = config("");
+        assert_eq!(to_save(&off, zip), None);
+        let on = config("[plugins.direct_file_download]\nenabled = true\n");
+        assert_eq!(to_save(&on, zip), Some("a.zip".into()));
+        assert_eq!(to_save(&on, png), None);
+        let all = config("[plugins.direct_file_download]\nenabled = true\nmedia = true\n");
+        assert_eq!(to_save(&all, png), Some("a.png".into()));
+        assert!(opens(None) && opens(Some("OPEN")) && !opens(Some("runas")));
     }
 }
