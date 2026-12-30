@@ -702,6 +702,7 @@ pub fn prepare_linux_views(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_chat_and_menus(log, set, scan, base);
     message_click_surface(&mut hooks, scan, base, log);
+    prepare_reply_ping(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if crate::hooks::message_command::shared().is_configured()
         && !crate::hooks::skip::skipped("message_selection")
@@ -4249,6 +4250,37 @@ pub fn message_row_surface(
             phoecord_i18n::Localizer::new(&lang),
             message_row::translated,
         );
+    }
+}
+
+/// NoReplyMention's detour on what starts a reply ([`crate::hooks::reply_ping`]), when the
+/// plugin is on at start. Without it the plugin decides on the send.
+#[cfg(target_arch = "x86_64")]
+fn prepare_reply_ping(log: &Logger, set: &mut crate::hook::HookSet, base: usize) {
+    use crate::hooks::reply_ping;
+    use phoecord_transport::config::{Config, Paths};
+    let part = reply_ping::PART;
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled(reply_ping::ID) {
+        return;
+    }
+    if crate::hooks::skip::skipped(part) {
+        return log.log(&format!("{part}: off (PHOECORD_SKIP)"));
+    }
+    let found = match crate::structural::current().map(|s| &s.targets.pane_commands) {
+        Some(Ok(found)) => found.start,
+        Some(Err(e)) => return log.log(&format!("{part}: off ({e})")),
+        None => None,
+    };
+    let Some(rva) = found else {
+        return log.log(&format!(
+            "{part}: off (what starts a reply is not found on this build)"
+        ));
+    };
+    // SAFETY: the target is the client's function the locator found in this image.
+    match unsafe { reply_ping::prepare(set, base + rva) } {
+        Ok(()) => log.log(&format!("{part}: prepared (rva {rva:#x})")),
+        Err(e) => log.log(&format!("{part}: off ({e})")),
     }
 }
 
@@ -8294,6 +8326,27 @@ pub(crate) fn message_click_waiting(
         ROW_CLICK_WAIT,
         move || message_click_to_proxy(&press),
     )?
+}
+
+/// Whether a reply to `message` should ping, asked of the proxy's NoReplyMention on a thread of
+/// its own and waited for at most [`ROW_CLICK_WAIT`]; `None` when it does not answer.
+pub(crate) fn reply_ping_waiting(message: u64) -> Option<bool> {
+    static WAIT: crate::hooks::ask::Wait = crate::hooks::ask::Wait::new();
+    let ask = move || {
+        let answer = pipe::current_pipe_name()
+            .and_then(|name| pipe::request(&name, &Msg::ReplyPing { id: 1, message }));
+        match answer {
+            Ok(Msg::ReplyPingAnswer { ping, .. }) => ping,
+            Ok(_) | Err(_) => None,
+        }
+    };
+    WAIT.ask(
+        "phoecord-reply-ping",
+        std::time::Instant::now(),
+        ROW_CLICK_WAIT,
+        ask,
+    )
+    .ok()?
 }
 
 /// Queues the commands the proxy's plugin asked for, for the listener that is running.

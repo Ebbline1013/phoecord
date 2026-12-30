@@ -63,6 +63,7 @@ const NOT_RUN_ON_MAC: [&str; 42] = [
     "pin_dms",
     "quest_card",
     "radial_status",
+    "reply_ping",
     "search_menu",
     "send_limit",
     "settings_menu",

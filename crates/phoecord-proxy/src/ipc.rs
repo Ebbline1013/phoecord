@@ -519,6 +519,12 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::ReplyPing { id, message } => {
+                let ping = phoecord_plugins::no_reply_mention::reply_started(message);
+                if let Err(e) = reply_to(&mut writer, &Msg::ReplyPingAnswer { id, ping }) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::ModalPoll { id } => {
                 let relay = crate::modal_relay::shared();
                 let client = ipc::served_client();
@@ -730,7 +736,8 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::ReplayPush { .. }
             | Msg::FontsPush { .. }
             | Msg::ProfileData { .. }
-            | Msg::MessageCommands { .. } => {
+            | Msg::MessageCommands { .. }
+            | Msg::ReplyPingAnswer { .. } => {
                 break "dropped: a reply sent to the proxy".to_string();
             }
             Msg::PluginsGet { id } => {

@@ -650,6 +650,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
     prepare_counter_limit(log, &mut set, base);
     let search = prepare_search_menu(log, &mut set, scan, base);
     let viewer = prepare_avatar_viewer(log, &mut set, base);
+    let reply_ping = prepare_reply_ping(log, &mut set, base);
     let headers = prepare_role_headers(log, &mut set, scan, base);
     let voices = prepare_voice_colours(log, &mut set, scan, base);
     let edit_last = prepare_edit_last(log, &mut set, base);
@@ -674,6 +675,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
         && split.is_none()
         && search.is_none()
         && viewer.is_none()
+        && !reply_ping
         && headers.is_none()
         && voices.is_none()
         && edit_last.is_none()
@@ -1409,6 +1411,38 @@ fn prepare_search_menu(
             let _ = set.roll_back(before);
             off(&e.to_string())
         }
+    }
+}
+
+/// NoReplyMention's detour on what starts a reply (`hooks::reply_ping`), if the plugin is on.
+/// Whether it is prepared. Out until a live test (`skip::not_run_on_mac`).
+fn prepare_reply_ping(log: &Logger, set: &mut crate::hook::HookSet, base: usize) -> bool {
+    use crate::hooks::{reply_ping, skip};
+    use phoecord_transport::config::{Config, Paths};
+    let part = reply_ping::PART;
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if skip::skipped("patches") || skip::skipped(part) || !config.is_enabled(reply_ping::ID) {
+        return false;
+    }
+    let off = |why: &str| {
+        log.log(&format!("{part}: off ({why})"));
+        false
+    };
+    if let Some(why) = skip::not_run_on_mac(part) {
+        return off(&why);
+    }
+    let Some(rva) =
+        crate::structural::current().and_then(|s| s.targets.pane_commands.as_ref().ok()?.start)
+    else {
+        return off("what starts a reply is not found on this build");
+    };
+    // SAFETY: the target is the client's function the locator found in this image.
+    match unsafe { reply_ping::prepare(set, base + rva) } {
+        Ok(()) => {
+            log.log(&format!("{part}: prepared, not run on a Mac before"));
+            true
+        }
+        Err(e) => off(&e.to_string()),
     }
 }
 

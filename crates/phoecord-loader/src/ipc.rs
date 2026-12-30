@@ -415,6 +415,17 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// The client is starting a reply to `message` (NoReplyMention on the proxy transport): the
+    /// proxy's plugin says whether it should ping, with `reply.ping.answer`.
+    #[serde(rename = "reply.ping")]
+    ReplyPing { id: u64, message: u64 },
+    /// The proxy's answer to `reply.ping`; `ping` absent when the plugin has not run.
+    #[serde(rename = "reply.ping.answer")]
+    ReplyPingAnswer {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ping: Option<bool>,
+    },
     /// Ask for every plugin the settings tab lists (2.3.3, on the proxy transport, where the
     /// loader has no engine of its own).
     #[serde(rename = "plugins.get")]

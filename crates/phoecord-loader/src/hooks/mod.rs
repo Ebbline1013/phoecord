@@ -195,6 +195,9 @@ pub mod reaction_nodes;
 /// WhoReacted's reactions on the proxy transport, asked of the proxy for the drawn rows.
 #[cfg(native_hooks)]
 pub mod reactions;
+/// NoReplyMention: a reply's ping switch starts by the plugin's rule (desktop).
+#[cfg(native_hooks)]
+pub mod reply_ping;
 /// The account this client window shows, read off the account panel (ActiveAccountNotifications).
 pub mod shown_account;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
