@@ -339,6 +339,7 @@ plugin-desc-hdr_streams = مشاركة شاشة HDR بألوان صحيحة: ي�
 plugin-desc-software_video_decode = فك ترميز البث والكاميرات بالمعالج بدل بطاقة الرسومات، لعلاج البث الأخضر أو الوامض (Phoenix، Windows)
 plugin-desc-web_screen_share = اختيار دقة بثك ومعدل إطاراته وأولوية الترميز وصوته (Phoenix، Windows)
 plugin-desc-streamer_mode_on_stream = تفعيل وضع البث المباشر أثناء بثك (Phoenix، Windows)
+plugin-desc-more_accounts = أكثر من خمسة حسابات في مبدّل الحسابات (Phoenix)
 plugin-desc-more_quick_reactions = مزيد من رموزك التعبيرية الأكثر استخدامًا في شريط الرسالة عند التمرير (Phoenix)
 plugin-desc-spotify_tweaks = إبقاء Spotify يعمل أثناء حديثك في الصوت وإبقاء نشاطه ظاهرًا أثناء خمولك (Phoenix)
 plugin-desc-spotify_controls = عرض مقطع Spotify الذي تشغّله فوق لوحة الحساب (Phoenix)

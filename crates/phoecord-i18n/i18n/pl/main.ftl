@@ -343,6 +343,7 @@ plugin-desc-hdr_streams = Udostępnianie ekranu HDR z właściwymi kolorami: Dis
 plugin-desc-software_video_decode = Strumienie i kamery dekoduje procesor zamiast karty graficznej, na zielony lub migający obraz (Phoenix, Windows)
 plugin-desc-web_screen_share = Wybór rozdzielczości, liczby klatek, priorytetu kodowania i dźwięku transmisji (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Włącz tryb streamera podczas transmisji (Phoenix, Windows)
+plugin-desc-more_accounts = Więcej niż pięć kont w przełączniku kont (Phoenix)
 plugin-desc-more_quick_reactions = Więcej najczęściej używanych emoji na pasku po najechaniu na wiadomość (Phoenix)
 plugin-desc-spotify_tweaks = Spotify gra dalej, gdy rozmawiasz na kanale głosowym, a jego aktywność widać nawet w stanie bezczynności (Phoenix)
 plugin-desc-spotify_controls = Pokazuje odtwarzany utwór ze Spotify nad panelem konta (Phoenix)

@@ -114,6 +114,7 @@ pub mod message_click_actions;
 pub mod message_latency;
 pub mod message_link_embeds;
 pub mod message_logger;
+pub mod more_accounts;
 pub mod more_quick_reactions;
 pub mod music_rich_presence;
 pub mod mute_mass_mentions;
@@ -5319,6 +5320,41 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ar/stream_codec_selector.ftl"),
     ),
     (
+        "more_accounts",
+        "en",
+        include_str!("../i18n/en/more_accounts.ftl"),
+    ),
+    (
+        "more_accounts",
+        "ru",
+        include_str!("../i18n/ru/more_accounts.ftl"),
+    ),
+    (
+        "more_accounts",
+        "pl",
+        include_str!("../i18n/pl/more_accounts.ftl"),
+    ),
+    (
+        "more_accounts",
+        "es",
+        include_str!("../i18n/es/more_accounts.ftl"),
+    ),
+    (
+        "more_accounts",
+        "tr",
+        include_str!("../i18n/tr/more_accounts.ftl"),
+    ),
+    (
+        "more_accounts",
+        "id",
+        include_str!("../i18n/id/more_accounts.ftl"),
+    ),
+    (
+        "more_accounts",
+        "ar",
+        include_str!("../i18n/ar/more_accounts.ftl"),
+    ),
+    (
         "more_quick_reactions",
         "en",
         include_str!("../i18n/en/more_quick_reactions.ftl"),
@@ -6189,6 +6225,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(unlocked_avatar_zoom::UnlockedAvatarZoom::new()),
         Box::new(no_pending_count::NoPendingCount::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
+        Box::new(more_accounts::MoreAccounts::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),
         Box::new(quest_master),
         Box::new(voice_messages),

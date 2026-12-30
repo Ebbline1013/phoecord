@@ -89,6 +89,11 @@ const ELSEWHERE: &[(&str, &str, &str)] = &[
         "named_rows_go_first_in_their_own_section_and_hidden_ones_are_left_out",
     ),
     (
+        "more_accounts",
+        "phoecord-loader/src/hooks/tweaks.rs",
+        "the_account_count_is_clamped_and_five_writes_nothing",
+    ),
+    (
         "more_quick_reactions",
         "phoecord-loader/src/hooks/tweaks.rs",
         "the_reaction_count_is_clamped_and_defaults_to_five",

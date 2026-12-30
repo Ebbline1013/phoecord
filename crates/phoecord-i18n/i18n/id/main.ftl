@@ -339,6 +339,7 @@ plugin-desc-hdr_streams = Bagikan layar HDR dengan warna yang benar: Discord men
 plugin-desc-software_video_decode = Dekode siaran dan kamera dengan prosesor, bukan kartu grafis, untuk siaran yang hijau atau berkedip (Phoenix, Windows)
 plugin-desc-web_screen_share = Pilih resolusi, frame rate, petunjuk encoding, dan suara stream kamu (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Nyalakan mode streamer saat kamu sedang stream (Phoenix, Windows)
+plugin-desc-more_accounts = Lebih dari lima akun di pengalih akun (Phoenix)
 plugin-desc-more_quick_reactions = Lebih banyak emoji paling sering dipakai di bilah hover pesan (Phoenix)
 plugin-desc-spotify_tweaks = Biarkan Spotify tetap diputar saat kamu berbicara di voice dan aktivitasnya tetap tampil saat kamu idle (Phoenix)
 plugin-desc-spotify_controls = Menampilkan lagu Spotify yang sedang kamu putar di atas panel akun (Phoenix)

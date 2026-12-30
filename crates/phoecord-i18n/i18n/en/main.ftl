@@ -340,6 +340,7 @@ plugin-desc-hdr_streams = Share an HDR screen with true colours: Discord capture
 plugin-desc-software_video_decode = Decode streams and cameras on the processor instead of the graphics card, for green or flashing streams (Phoenix, Windows)
 plugin-desc-web_screen_share = Choose the resolution, frame rate, encoding hint and sound of your stream (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Turn on streamer mode while you stream (Phoenix, Windows)
+plugin-desc-more_accounts = More than five accounts in the account switcher (Phoenix)
 plugin-desc-more_quick_reactions = More of your most used emojis in the message hover bar (Phoenix)
 plugin-desc-spotify_tweaks = Keep Spotify playing while you talk in voice and its activity while you are idle (Phoenix)
 plugin-desc-spotify_controls = Shows the Spotify track you are playing above the account panel (Phoenix)

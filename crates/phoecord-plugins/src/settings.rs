@@ -132,6 +132,7 @@ pub const KNOWN: &[&str] = &[
     "fix_spotify_embeds",
     "better_youtube_embeds",
     "more_quick_reactions",
+    "more_accounts",
     "hide_composer_buttons",
     "menu_rows",
     "hide_nitro_clutter",
@@ -2770,6 +2771,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-codec-force",
             ),
         ],
+        "more_accounts" => vec![SettingSpec::new(
+            "maxAccounts",
+            SettingKind::Number,
+            Val::Int(10),
+            "setting-max-accounts",
+        )],
         "more_quick_reactions" => vec![SettingSpec::new(
             "reactionCount",
             SettingKind::Number,

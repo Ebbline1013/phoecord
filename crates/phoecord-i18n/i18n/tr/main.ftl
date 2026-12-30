@@ -340,6 +340,7 @@ plugin-desc-hdr_streams = HDR ekranı gerçek renkleriyle paylaşır: Discord on
 plugin-desc-software_video_decode = Yayınları ve kameraları ekran kartı yerine işlemciyle çözer; yeşil veya titreyen yayınlara karşı (Phoenix, Windows)
 plugin-desc-web_screen_share = Yayınının çözünürlüğünü, kare hızını, kodlama önceliğini ve sesini seçersin (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Yayın yaparken Yayıncı Modu'nu açar (Phoenix, Windows)
+plugin-desc-more_accounts = Hesap değiştiricide beşten fazla hesap (Phoenix)
 plugin-desc-more_quick_reactions = Mesajın üzerine gelince çıkan çubukta en çok kullandığın emojilerden daha fazlasını gösterir (Phoenix)
 plugin-desc-spotify_tweaks = Sesli sohbette konuşurken Spotify çalmaya devam eder, sen boştayken etkinliği görünür kalır (Phoenix)
 plugin-desc-spotify_controls = Spotify'da çaldığın parçayı hesap panelinin üstünde gösterir (Phoenix)

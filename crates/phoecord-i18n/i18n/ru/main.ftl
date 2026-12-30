@@ -345,6 +345,7 @@ plugin-desc-hdr_streams = Демонстрация HDR-экрана без вы�
 plugin-desc-software_video_decode = Стримы и камеры декодирует процессор, а не видеокарта: помогает от зелёных и мигающих стримов (Phoenix, Windows)
 plugin-desc-web_screen_share = Разрешение, частота кадров, приоритет кодирования и звук вашего стрима (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Включает режим стримера, пока вы ведёте трансляцию (Phoenix, Windows)
+plugin-desc-more_accounts = Больше пяти аккаунтов в переключателе аккаунтов (Phoenix)
 plugin-desc-more_quick_reactions = Больше часто используемых эмодзи на панели при наведении на сообщение (Phoenix)
 plugin-desc-spotify_tweaks = Spotify не встаёт на паузу, пока вы говорите в голосовом канале, и активность не пропадает в режиме «Неактивен» (Phoenix)
 plugin-desc-spotify_controls = Показывает трек Spotify, который вы слушаете, над панелью аккаунта (Phoenix)
