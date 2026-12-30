@@ -105,6 +105,7 @@ pub const KNOWN: &[&str] = &[
     "user_messages_pronouns",
     "show_me_your_name",
     "block_keywords",
+    "mute_mass_mentions",
     "fix_embeds",
     "keyword_notify",
     "global_badges",
@@ -1918,6 +1919,32 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Int(0),
             "setting-permissions-sort-order",
         )],
+        "mute_mass_mentions" => vec![
+            SettingSpec::new(
+                "everyone",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-mute-mass-mentions-everyone",
+            ),
+            SettingSpec::new(
+                "here",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-mute-mass-mentions-here",
+            ),
+            SettingSpec::new(
+                "roles",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-mute-mass-mentions-roles",
+            ),
+            SettingSpec::new(
+                "exceptServers",
+                SettingKind::List,
+                Val::List(vec![]),
+                "setting-mute-mass-mentions-except",
+            ),
+        ],
         "block_keywords" => vec![
             SettingSpec::new(
                 "blockedWords",

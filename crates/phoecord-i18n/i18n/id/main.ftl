@@ -166,6 +166,7 @@ plugin-desc-image_zoom = Perbesar gambar pada pesan di sebuah jendela (+ / − /
 plugin-desc-picture_in_picture = Putar video dari pesan di jendela kecil di atas jendela lain (Phoenix)
 plugin-desc-image_filename = Tampilkan nama file gambar pada pesan
 plugin-desc-hide_media = Sembunyikan lampiran dan embed pesan dari menunya
+plugin-desc-mute_mass_mentions = Bisukan @everyone, @here dan sebutan peran di semua server sekaligus, kecuali server pilihanmu
 plugin-desc-reveal_all_spoilers = Buka semua spoiler di sebuah pesan atau pesan terbaru di channel dari menunya
 plugin-desc-copy_emoji_markdown = Salin emoji kustom dari pesan sebagai markdown lewat menunya
 plugin-desc-copy_file_contents = Salin isi teks dari file teks di pesan lewat menunya

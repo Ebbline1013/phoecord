@@ -112,6 +112,7 @@ pub mod message_link_embeds;
 pub mod message_logger;
 pub mod more_quick_reactions;
 pub mod music_rich_presence;
+pub mod mute_mass_mentions;
 pub mod muted_servers_activity_badge;
 pub mod mutual_group_dms;
 pub mod names;
@@ -1446,6 +1447,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "hide_media",
         "id",
         include_str!("../i18n/id/hide_media.ftl"),
+    ),
+    (
+        "mute_mass_mentions",
+        "en",
+        include_str!("../i18n/en/mute_mass_mentions.ftl"),
+    ),
+    (
+        "mute_mass_mentions",
+        "ru",
+        include_str!("../i18n/ru/mute_mass_mentions.ftl"),
+    ),
+    (
+        "mute_mass_mentions",
+        "pl",
+        include_str!("../i18n/pl/mute_mass_mentions.ftl"),
+    ),
+    (
+        "mute_mass_mentions",
+        "es",
+        include_str!("../i18n/es/mute_mass_mentions.ftl"),
+    ),
+    (
+        "mute_mass_mentions",
+        "tr",
+        include_str!("../i18n/tr/mute_mass_mentions.ftl"),
+    ),
+    (
+        "mute_mass_mentions",
+        "id",
+        include_str!("../i18n/id/mute_mass_mentions.ftl"),
     ),
     (
         "replace_google_search",
@@ -5038,6 +5069,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(picture_in_picture::PictureInPicture::new()),
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
+        Box::new(mute_mass_mentions::MuteMassMentions::new()),
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),

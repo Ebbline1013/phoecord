@@ -166,6 +166,7 @@ plugin-desc-image_zoom = Zoom an image of a message in a window (+ / − / reset
 plugin-desc-picture_in_picture = Play a video of a message in a small window over the others (Phoenix)
 plugin-desc-image_filename = Show the file names of a message's images
 plugin-desc-hide_media = Hide a message's attachments and embeds from its menu
+plugin-desc-mute_mass_mentions = Mute @everyone, @here and role mentions in every server at once, with servers to leave out
 plugin-desc-reveal_all_spoilers = Reveal every spoiler of a message or of a channel's last messages from their menu
 plugin-desc-copy_emoji_markdown = Copy the custom emojis of a message as markdown from its menu
 plugin-desc-copy_file_contents = Copy the text of a message's text file from its menu

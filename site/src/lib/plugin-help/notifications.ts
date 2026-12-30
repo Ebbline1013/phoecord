@@ -1,6 +1,12 @@
 import type { Help } from "./types.ts";
 
 export const NOTIFICATIONS: Record<string, Help> = {
+  MuteMassMentions: {
+    group: "notifications",
+    en: "`@everyone`, `@here` and role mentions stop pinging you in every server at once, so you don't have to change each server's notification settings. Each of the three has its own switch. **{:menu-mute-mass-mentions}** in a server's menu lets that server ping you again, or mutes it once more. The message itself stays, and so do pings of you by name and replies to you.",
+    ru: "`@everyone`, `@here` и упоминания ролей перестают пинговать вас сразу во всех серверах, и не нужно менять настройки уведомлений каждого сервера. У каждого из трёх свой переключатель. **{:menu-mute-mass-mentions}** в меню сервера снова пускает пинги этого сервера или опять их глушит. Само сообщение остаётся, как и упоминания вас по имени и ответы вам.",
+    tr: "`@everyone`, `@here` ve rol bahsetmeleri tüm sunucularda seni tek seferde bildirmeyi bırakır; her sunucunun bildirim ayarlarını tek tek değiştirmen gerekmez. Üçünün de kendi anahtarı var. Bir sunucunun menüsündeki **{:menu-mute-mass-mentions}** o sunucunun seni yeniden bildirmesine izin verir ya da tekrar susturur. Mesajın kendisi, adınla bahsedilmen ve sana gelen yanıtlar kalır.",
+  },
   NotificationVolume: {
     group: "notifications", on: "YYN",
     en: "Three volumes, for message sounds, for call tones and for the rest (joining, muting, streams), each from 0 to 100 percent of Discord's own. It can make them quieter, not louder. Voices, videos and the soundboard are not touched.",

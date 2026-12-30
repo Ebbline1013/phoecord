@@ -171,6 +171,7 @@ plugin-desc-image_zoom = Увеличение изображения из соо
 plugin-desc-picture_in_picture = Воспроизводит видео из сообщения в маленьком окне поверх остальных (Phoenix)
 plugin-desc-image_filename = Показ имён файлов изображений из сообщения
 plugin-desc-hide_media = Скрытие вложений и встраиваний сообщения из его меню
+plugin-desc-mute_mass_mentions = Глушит @everyone, @here и упоминания ролей сразу во всех серверах, кроме выбранных
 plugin-desc-reveal_all_spoilers = Раскрытие всех спойлеров сообщения или последних сообщений канала из их меню
 plugin-desc-copy_emoji_markdown = Копирование своих эмодзи сообщения в виде разметки из его меню
 plugin-desc-copy_file_contents = Копирование текста текстового файла из сообщения через его меню

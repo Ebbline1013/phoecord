@@ -171,6 +171,7 @@ plugin-desc-image_zoom = Powiększ obraz z wiadomości w oknie (+ / − / reset)
 plugin-desc-picture_in_picture = Odtwarzaj wideo z wiadomości w małym oknie nad innymi (Phoenix)
 plugin-desc-image_filename = Pokazuje nazwy plików obrazów w wiadomości
 plugin-desc-hide_media = Ukryj załączniki i osadzenia wiadomości z jej menu
+plugin-desc-mute_mass_mentions = Wycisza @everyone, @here i wzmianki ról na wszystkich serwerach naraz, poza wybranymi
 plugin-desc-reveal_all_spoilers = Odkryj wszystkie spoilery wiadomości lub ostatnich wiadomości kanału z ich menu
 plugin-desc-copy_emoji_markdown = Kopiuj niestandardowe emoji z wiadomości jako markdown z jej menu
 plugin-desc-copy_file_contents = Kopiuj tekst pliku tekstowego z wiadomości z jej menu
