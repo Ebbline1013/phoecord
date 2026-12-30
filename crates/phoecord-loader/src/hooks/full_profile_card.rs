@@ -446,9 +446,17 @@ pub fn choose(
     best(&mut seen.into_iter().filter(|&(id, _)| pictured(id)))
 }
 
-/// The words of `len` bytes at `at`, as far as they read.
+/// The words of `len` bytes at `at`, as far as they read: at once, else a piece at a time.
 fn words(memory: &dyn Memory, at: usize, len: usize) -> Vec<(usize, u64)> {
     const CHUNK: usize = 0x100;
+    let mut whole = vec![0u8; len - len % 8];
+    if memory.read(at, &mut whole) {
+        return whole
+            .chunks(8)
+            .enumerate()
+            .map(|(i, w)| (8 * i, u64::from_le_bytes(w.try_into().unwrap_or_default())))
+            .collect();
+    }
     let mut out = Vec::with_capacity(len / 8);
     let mut buf = [0u8; CHUNK];
     let mut offset = 0;
@@ -570,6 +578,27 @@ mod tests {
         // One holds the other: no card.
         assert_eq!(split(&[1, 2], &[1, 2, 3]), None);
         assert_eq!(split(&[1, 2, 3], &[1, 2]), None);
+    }
+
+    #[test]
+    fn the_views_words_are_read_whole_or_as_far_as_they_go() {
+        struct Upto(usize);
+        impl Memory for Upto {
+            fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+                if addr + buf.len() > self.0 {
+                    return false;
+                }
+                for (i, b) in buf.iter_mut().enumerate() {
+                    *b = u8::from((addr + i).is_multiple_of(8)) * ((addr + i) / 8) as u8;
+                }
+                true
+            }
+        }
+        let all = words(&Upto(usize::MAX), 0, 0x40);
+        assert_eq!(all.len(), 8);
+        assert_eq!(all[3], (0x18, 3));
+        let part = words(&Upto(0x200), 0, 0x300);
+        assert_eq!(part.len(), 0x200 / 8);
     }
 
     #[test]
