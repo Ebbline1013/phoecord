@@ -401,6 +401,9 @@ pub mod secondary;
 pub mod section_draw;
 /// SplitLargeMessages: a long text gets through the message box's length check.
 pub mod send_limit;
+/// The server list in two or three columns (BetterFolders' `serverColumns`).
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
+pub mod server_grid;
 /// Plugin buttons under Home in the server list (task 2.4.24).
 #[cfg(feature = "dll")]
 pub mod server_list;

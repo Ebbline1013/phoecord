@@ -17,8 +17,11 @@
 //!   ([`phoecord_plugins::better_folders::Settings::toggles`]) run what a click on the folder
 //!   runs (`locate::folder_switch`), before the list's render ([`follow`]).
 //!
+//! - With `serverColumns` above 1 the list itself is a grid of that many columns
+//!   ([`crate::hooks::server_grid`]), and the open folders' column lies right of it.
+//!
 //! With the list in a row (HorizontalServerList) an open folder has its servers beside it
-//! already: there is no column, the settings that open and close folders work.
+//! already: there is no column and no grid, the settings that open and close folders work.
 //!
 //! All of the column is put in at start with the plugin on, or none. What fails later turns it
 //! off for the run ([`give_up`]): the list draws its folders as before with the next frame.
@@ -28,6 +31,7 @@
 use crate::hooks::element::{Builders, Child, intern};
 use crate::hooks::element_rules::layout::{Style, base_of, children, gpui_px, zoomed};
 use crate::hooks::element_rules::{FOUND, refresh};
+use crate::hooks::server_grid;
 use crate::hooks::server_row::{self, AreaFn, Captures, ContainsFn, Element, TransitionFn};
 use crate::hooks::sidebar_widths;
 use crate::log::Logger;
@@ -156,7 +160,7 @@ fn give_up(why: &str) {
     if BROKEN.swap(true, Ordering::AcqRel) {
         return;
     }
-    sidebar_widths::widen(false);
+    sidebar_widths::widen(0);
     Logger::from_env().log(&format!(
         "{PLUGIN}: no column for this run ({why}); a folder opens in the server list"
     ));
@@ -228,6 +232,9 @@ pub unsafe fn prepare(
 /// Said once the set the hooks were prepared in is installed.
 pub fn installed() {
     ON.store(LIVE.get().is_some(), Ordering::Release);
+    if let Some(live) = LIVE.get().filter(|live| live.column) {
+        crate::hooks::server_grid::set_columns(live.settings.server_columns);
+    }
     refresh::want();
 }
 
@@ -248,6 +255,13 @@ pub fn report(log: &Logger) {
             Some(_) => "with",
             None => "without",
         };
+        let columns = live.settings.server_columns;
+        if columns > 1 {
+            log.log(&format!("{PLUGIN}: the server list has {columns} columns"));
+        }
+        if !live.settings.sidebar {
+            return;
+        }
         return log.log(&format!(
             "{PLUGIN}: an open folder has its own column, {rules} folders that open and close by \
              themselves"
@@ -511,7 +525,9 @@ unsafe fn folders_of(
 
 /// Said before the client's own drawing of the list at `rail`, until the value is dropped.
 pub fn list(rail: usize) -> Option<Drawn> {
-    let live = LIVE.get().filter(|_| rail != 0 && active())?;
+    let live = LIVE
+        .get()
+        .filter(|live| rail != 0 && live.settings.sidebar && active())?;
     let open = rail.checked_add_signed(live.folders.open)?;
     Some(Drawn::now(Drawing::List { open }))
 }
@@ -527,7 +543,9 @@ pub unsafe fn entry(
     count: usize,
     marked: usize,
 ) -> Option<(Drawn, bool)> {
-    let live = LIVE.get().filter(|_| rail != 0 && active())?;
+    let live = LIVE
+        .get()
+        .filter(|live| rail != 0 && live.settings.sidebar && active())?;
     if DRAWING.get() == Drawing::Column {
         return None;
     }
@@ -552,35 +570,57 @@ pub unsafe fn entry(
 }
 
 /// Adds the column to the finished `Div` of the list at `out`, inside its render, each open folder
-/// drawn by `draw` as the list would.
+/// drawn by `draw` as the list would; with `serverColumns` puts the list in a grid first.
 ///
 /// # Safety
-/// `out` holds the render's finished `Div` of the list at `rail`, on the drawing thread; `draw`
-/// runs the client's drawer with an entry's place, a number and a mark, and hands back the element
-/// it made.
-pub unsafe fn wrap(out: usize, rail: usize, draw: impl Fn(usize, [usize; 2]) -> Option<Element>) {
+/// `out` holds the render's finished `Div` of the list at `rail`, drawn in `window`, on the
+/// drawing thread; `draw` runs the client's drawer with an entry's place, its number, mark and
+/// media state, and hands back the element it made.
+pub unsafe fn wrap(
+    out: usize,
+    rail: usize,
+    window: usize,
+    draw: impl Fn(usize, [usize; 3]) -> Option<Element>,
+) {
     let Some(live) = LIVE.get().filter(|_| out != 0 && rail != 0 && active()) else {
         return;
     };
     guard("building the column", || {
-        // SAFETY: forwarded from the caller's contract.
-        let Some(folders) = (unsafe { folders_of(live, rail, None) }) else {
-            return give_up("the server list could not be read");
+        let open: Vec<_> = if live.settings.sidebar {
+            // SAFETY: forwarded from the caller's contract.
+            let Some(folders) = (unsafe { folders_of(live, rail, None) }) else {
+                return give_up("the server list could not be read");
+            };
+            folders
+                .into_iter()
+                .filter(|(_, folder)| folder.open)
+                .map(|(index, folder)| (index, folder.id))
+                .collect()
+        } else {
+            Vec::new()
         };
-        let open: Vec<_> = folders
-            .into_iter()
-            .filter(|(_, folder)| folder.open)
-            .map(|(index, folder)| (index, folder.id))
-            .collect();
-        if sidebar_widths::widen(!open.is_empty()) {
+        let columns = u32::from(server_grid::columns());
+        let extra = columns - 1 + u32::from(!open.is_empty());
+        if sidebar_widths::widen(extra) {
             // The list's box and the lists beside it are made anew with the next frame.
             refresh::want_frame();
         }
-        if !sidebar_widths::boxed_wide() {
+        if sidebar_widths::boxed() != extra {
             return;
         }
+        let grid = columns > 1
+            && sidebar_widths::rail().is_some_and(|px| {
+                // SAFETY: as above.
+                unsafe {
+                    server_grid::wrap(&live.builders, &live.folders, out, rail, window, px, &draw)
+                }
+            });
+        if open.is_empty() || (columns > 1 && !grid) {
+            return;
+        }
+        let folder = |index, [count, marked]: [usize; 2]| draw(index, [count, marked, 0]);
         // SAFETY: as above.
-        if unsafe { build(live, out, &open, &draw) }.is_none() {
+        if unsafe { build(live, out, &open, &folder, grid) }.is_none() {
             give_up("the column could not be built");
         }
     });
@@ -593,6 +633,7 @@ unsafe fn build(
     out: usize,
     open: &[(usize, u64)],
     draw: &impl Fn(usize, [usize; 2]) -> Option<Element>,
+    grid: bool,
 ) -> Option<()> {
     let found = FOUND.get()?;
     let at = &found.rules.style;
@@ -638,6 +679,12 @@ unsafe fn build(
     };
     // SAFETY: as above.
     let column = unsafe { live.builders.framed(column, Some(id), &cells) }?;
+    if grid {
+        // The grid's frame is as wide as the box, the grid in its own columns at the left.
+        // SAFETY: the frame the grid put in place of the render's `Div`, not laid out yet.
+        unsafe { live.builders.push_into(out, Child::Ready(column)) }.ok()?;
+        return Some(());
+    }
     make_room(&list, rail);
     // SAFETY: the render's `Div` and its children, all live and not laid out yet; the column is
     // used once.

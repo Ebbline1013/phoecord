@@ -210,6 +210,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Int(1),
                 "setting-better-folders-icon",
             ),
+            SettingSpec::choice(
+                "serverColumns",
+                vec![Val::Int(1), Val::Int(2), Val::Int(3)],
+                Val::Int(1),
+                "setting-better-folders-columns",
+            ),
         ],
         "file_upload" => vec![
             SettingSpec::choice(

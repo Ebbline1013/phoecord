@@ -505,6 +505,11 @@ fn folder_column_surface(
             "{PLUGIN}: no column, HorizontalServerList shows an open folder's servers beside it"
         ));
     }
+    if in_row && settings.server_columns > 1 {
+        log.log(&format!(
+            "{PLUGIN}: the server list stays one row, HorizontalServerList has it"
+        ));
+    }
     let rules = match (&targets.folder_switch, &targets.open_server) {
         (Ok(switch), Ok(open)) => Some(Rules {
             switch: phoecord_sigs::locate::folder_switch::FolderSwitch {
@@ -523,8 +528,9 @@ fn folder_column_surface(
         }
     };
     // The column's own server area is followed as a `Div` only.
-    let column = settings.sidebar && !in_row && builders.styling.is_some() && !list.area_node;
-    if list.area_node && settings.sidebar && !in_row {
+    let wanted = settings.sidebar || settings.server_columns > 1;
+    let column = wanted && !in_row && builders.styling.is_some() && !list.area_node;
+    if list.area_node && wanted && !in_row {
         log.log(&format!(
             "{PLUGIN}: no column on this build yet, folders open in the list"
         ));

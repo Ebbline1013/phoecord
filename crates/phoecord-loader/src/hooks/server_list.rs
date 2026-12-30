@@ -565,6 +565,17 @@ unsafe extern "C-unwind" fn entry_detour(
                 unsafe { live.draw_again(a6) };
             }
         });
+        // The same for the list in columns.
+        #[cfg(all(native_hooks, target_arch = "x86_64"))]
+        if std::panic::catch_unwind(|| crate::hooks::server_grid::saw(index, a3, a4, a5, a6))
+            .unwrap_or_else(|_| {
+                crate::hooks::server_grid::give_up("a panic while reading an entry's badges");
+                false
+            })
+        {
+            // SAFETY: as above.
+            unsafe { live.draw_again(a6) };
+        }
     }
     // An open folder is drawn as a closed one while its servers have a column.
     #[cfg(all(native_hooks, target_arch = "x86_64"))]
@@ -661,16 +672,16 @@ unsafe extern "C-unwind" fn render_detour(
         });
     } else if returned != 0 {
         ROW_ASKED.store(false, Ordering::Relaxed);
-        let draw = |index: usize, [count, marked]: [usize; 2]| {
+        let draw = |index: usize, [count, marked, media]: [usize; 3]| {
             let mut slot = [0usize; 4];
             let at = slot.as_mut_ptr() as usize;
-            // SAFETY: the drawer with the arguments the list hands it for a folder, which has no
-            // media state, the list's own render running; it writes the whole element.
-            let drawn = unsafe { entry_detour(at, rail, index, count, marked, 0, window, cx) };
+            // SAFETY: the drawer with the arguments the list hands it (a folder has no media
+            // state, a null one), the list's own render running; it writes the whole element.
+            let drawn = unsafe { entry_detour(at, rail, index, count, marked, media, window, cx) };
             (drawn != 0).then_some(slot)
         };
         // SAFETY: the render's finished `Div`, on the drawing thread.
-        unsafe { crate::hooks::folder_column::wrap(returned, rail, draw) };
+        unsafe { crate::hooks::folder_column::wrap(returned, rail, window, draw) };
     }
     returned
 }

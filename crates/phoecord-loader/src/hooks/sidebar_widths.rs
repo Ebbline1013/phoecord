@@ -3,14 +3,17 @@
 //! which stores the first in Discord's settings.
 //!
 //! Two plugins answer for them, alone or together: CollapsibleUI hides either list ([`hide`]), and
-//! BetterFolders puts a second column beside the server list ([`widen`]). What Discord saves stays
-//! the user's own width.
+//! BetterFolders puts more columns beside the server list ([`widen`]): an open folder's, and the
+//! list's own with `serverColumns`. What Discord saves stays the user's own width.
 //!
-//! With the second column on screen only the callers around the server list are told it is twice
-//! as wide, by the address the call returns to (`locate::server_row::rail_width`): the ones in it
-//! size its entries with the same function.
+//! With more columns on screen only the callers around the server list are told it is that many
+//! times as wide, by the address the call returns to (`locate::server_row::rail_width`): the ones
+//! in it size its entries with the same function.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+/// The most columns the server list is given beside its own.
+pub const MOST_EXTRA: u32 = 3;
 
 /// Whether the detours are in: only then can a list be hidden or widened.
 static IN: AtomicBool = AtomicBool::new(false);
@@ -20,10 +23,10 @@ static RAIL_GONE: AtomicBool = AtomicBool::new(false);
 static COLUMN: AtomicU32 = AtomicU32::new(f32::NAN.to_bits());
 /// The width of both lists as Discord last had it, without what is hidden (`f32` bits).
 static SHOWN: AtomicU32 = AtomicU32::new(0);
-/// Whether the server list has a second column.
-static WIDE: AtomicBool = AtomicBool::new(false);
-/// Whether the server list's box was last made for two columns.
-static BOXED_WIDE: AtomicBool = AtomicBool::new(false);
+/// How many columns the server list has beside its own.
+static EXTRA: AtomicU32 = AtomicU32::new(0);
+/// How many the server list's box was last made for.
+static BOXED: AtomicU32 = AtomicU32::new(0);
 
 /// Whether the widths can be changed.
 pub fn ready() -> bool {
@@ -49,15 +52,16 @@ pub fn hide(rail: bool, column: Option<f32>) {
     COLUMN.store(column.unwrap_or(f32::NAN).to_bits(), Ordering::Release);
 }
 
-/// Gives the server list a second column, or takes it away. Whether that changed anything: the
-/// window then has to be drawn anew.
-pub fn widen(wide: bool) -> bool {
-    WIDE.swap(wide, Ordering::AcqRel) != wide
+/// Gives the server list `extra` columns beside its own (at most [`MOST_EXTRA`]), 0 for none.
+/// Whether that changed anything: the window then has to be drawn anew.
+pub fn widen(extra: u32) -> bool {
+    let extra = extra.min(MOST_EXTRA);
+    EXTRA.swap(extra, Ordering::AcqRel) != extra
 }
 
-/// Whether the server list's box has the room of the second column in this frame.
-pub fn boxed_wide() -> bool {
-    BOXED_WIDE.load(Ordering::Acquire)
+/// How many columns beside its own the server list's box has the room of in this frame.
+pub fn boxed() -> u32 {
+    BOXED.load(Ordering::Acquire)
 }
 
 /// The server list's own width at 100% zoom, when Discord's function for it is hooked.
@@ -71,7 +75,7 @@ pub use detours::{installed, prepare_configured};
 
 #[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod detours {
-    use super::{BOXED_WIDE, COLUMN, IN, RAIL_GONE, SHOWN, WIDE};
+    use super::{BOXED, COLUMN, EXTRA, IN, RAIL_GONE, SHOWN};
     use crate::hook::{HookError, HookSet};
     use crate::log::Logger;
     use crate::ui::collapsible_ui::{RAIL, Settings, sidebar_width};
@@ -234,11 +238,7 @@ mod detours {
         }
         // SAFETY: takes nothing and reads Discord's own constants.
         let rail = originals.rail.map_or(0.0, |rail| unsafe { rail() });
-        let second = if WIDE.load(Ordering::Acquire) {
-            rail
-        } else {
-            0.0
-        };
+        let second = rail * EXTRA.load(Ordering::Acquire) as f32;
         SHOWN.store((own + second).to_bits(), Ordering::Relaxed);
         let column = f32::from_bits(COLUMN.load(Ordering::Acquire));
         sidebar_width(
@@ -286,20 +286,20 @@ mod detours {
         let Some(callers) = CALLERS.get() else {
             return told(own, false, false);
         };
-        let wide = WIDE.load(Ordering::Acquire);
+        let extra = EXTRA.load(Ordering::Acquire);
         let boxes = returns == callers.boxes;
         if boxes {
-            BOXED_WIDE.store(wide, Ordering::Release);
+            BOXED.store(extra, Ordering::Release);
         }
-        told(own, wide, boxes || callers.beside.contains(&returns))
+        told(own, extra, boxes || callers.beside.contains(&returns))
     }
 
     /// What a caller, one around the server list or not, is told the list's width is.
-    fn told(own: f32, wide: bool, around: bool) -> f32 {
+    fn told(own: f32, extra: u32, around: bool) -> f32 {
         if RAIL_GONE.load(Ordering::Acquire) {
             0.0
-        } else if wide && around {
-            2.0 * own
+        } else if around {
+            own * (1 + extra) as f32
         } else {
             own
         }
@@ -310,10 +310,11 @@ mod detours {
         use super::*;
 
         #[test]
-        fn only_the_callers_around_the_list_are_told_of_the_second_column() {
-            assert_eq!(told(72.0, false, true), 72.0);
-            assert_eq!(told(72.0, true, true), 144.0);
-            assert_eq!(told(72.0, true, false), 72.0);
+        fn only_the_callers_around_the_list_are_told_of_the_columns() {
+            assert_eq!(told(72.0, 0, true), 72.0);
+            assert_eq!(told(72.0, 1, true), 144.0);
+            assert_eq!(told(72.0, 3, true), 288.0);
+            assert_eq!(told(72.0, 1, false), 72.0);
         }
     }
 }
