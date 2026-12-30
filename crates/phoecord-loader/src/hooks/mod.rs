@@ -146,6 +146,9 @@ pub mod frame_scripts;
 /// Asking the client for one more frame, for motion (task 2.4.9).
 pub mod frames;
 pub mod friends_page;
+/// USRBG's profile background in the full profile window, added as its card is laid out.
+#[cfg(native_hooks)]
+pub mod full_profile_card;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod gateway_frame;
 #[cfg(native_hooks)]

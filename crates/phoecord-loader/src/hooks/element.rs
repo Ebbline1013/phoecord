@@ -2458,6 +2458,22 @@ impl Builders {
         unsafe { self.push_at(mem, layout, div, Child::Ready(element.0), index) }
     }
 
+    /// The pinned `div` of [`Builders::backdrop`] as an element's words, for a container whose
+    /// children are not read yet (the full profile's card, `hooks::full_profile_card`): `None`
+    /// as [`Builders::backdrop_element`] says.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`]; `picture` is used here and nowhere else.
+    pub unsafe fn backdrop_child(
+        &self,
+        picture: Child,
+        veil: style::Gradient,
+        corners: Option<style::Corners>,
+    ) -> Result<Option<[usize; ANY_ELEMENT_WORDS]>, ElementError> {
+        // SAFETY: forwarded.
+        Ok(unsafe { self.backdrop_element(picture, veil, corners) }?.map(|slot| slot.0))
+    }
+
     /// The pinned `div` of [`Builders::backdrop`], with the picture and the veil in it, as an
     /// element; `None` without styling with its layout or when a fresh `Div` does not take its
     /// style.

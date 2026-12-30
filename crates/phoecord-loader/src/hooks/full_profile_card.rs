@@ -1,0 +1,580 @@
+//! A profile background (USRBG's `profileBackgrounds`) in the full profile window, the one
+//! "View Full Profile" opens. The popout and the panel beside a DM get theirs in
+//! [`super::profile`] and [`super::profile_background`]; this window is another view
+//! (`discord_desktop_profile_view::full_profile::FullProfileView`), whose tree is made of the
+//! client's UI nodes and becomes GPUI elements only as the window lays it out, so no call of its
+//! render can be given the picture. It goes in as the card begins its layout instead, with the
+//! element rules' layout hook ([`super::element_rules::layout`]), the way a `::before` does.
+//!
+//! * **Whose:** the view keeps the viewed user's id, at a place not read yet. Its render's `self`
+//!   is read up to [`SCAN`] bytes for user ids ([`choose`]): another person's id is taken before
+//!   the account's own, and the one met most often wins. Only an id with a picture is taken, and
+//!   another person without one leaves the card as it is (never the account's own picture on
+//!   someone else's card).
+//! * **Which element:** the card is the container of the card's avatar
+//!   (`profile-card-avatar-face`) that is not one of the tabs' (`profile-tab-body`): the child,
+//!   on the avatar's side, of the deepest container both are in. Where the column is named
+//!   (`fp-card-column`) that name is taken. Both are read from one layout of the window and the
+//!   card is known by its path (each container's place and name), so the next layout finds it as
+//!   it begins: the picture shows from the frame after the window was first laid out.
+//! * **What:** a `div` pinned to the card's edges with the picture (cover, the card's corners)
+//!   and the veil of the panel's card ([`super::profile_background::veil`]) goes first among the
+//!   card's children: painted over the card's own background, under all it holds, taking no
+//!   room. The containers in the card down to [`CLEAR_LEVELS`] below it lose their own solid
+//!   backgrounds, so the picture shows through; the banner's colour is made clear by
+//!   [`super::profile_background::BannerColour`], which asks [`inside`].
+//!
+//! Each step says once in the loader log what it found, the user ids' places in the view
+//! included, so a live run tells what to change. Read in the files of Windows Stable 2.0.102170
+//! and Canary 2.0.102280 (the ids are the same on Linux Canary 2.0.102280 and macOS); not run
+//! yet.
+
+use crate::hooks::abi::Memory;
+use crate::hooks::element::{ANY_ELEMENT_WORDS, Builders};
+use crate::hooks::element_rules::path::{FRAMES, Frame, Stack};
+use crate::hooks::guard::LogFn;
+use crate::hooks::image::Size;
+use crate::hooks::style;
+use crate::hooks::view_wrap::{RenderCall, ViewHook};
+use phoecord_plugins::picture_overrides::PictureOverrides;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The card's avatar, a name on the ID stack of everything inside it.
+pub const AVATAR: &[u8] = b"profile-card-avatar-face";
+/// The open tab's body, beside the card.
+pub const TABS: &[u8] = b"profile-tab-body";
+/// The card's column, where the client names it.
+pub const COLUMN: &[u8] = b"fp-card-column";
+/// How many container levels below the card lose their own solid backgrounds.
+pub const CLEAR_LEVELS: usize = 4;
+/// How much of the view is read for user ids: past the last field its build reads (`0x91f` on
+/// Stable 2.0.102170).
+pub const SCAN: usize = 0x940;
+/// How many places of ids the log names.
+const SAID_PLACES: usize = 12;
+
+/// What the card is drawn with, set once by [`start`].
+struct Shared {
+    builders: Builders,
+    pictures: Arc<PictureOverrides>,
+    own: Box<dyn Fn() -> Vec<u64> + Send + Sync>,
+    log: LogFn,
+}
+
+static SHARED: OnceLock<Shared> = OnceLock::new();
+/// The user the full profile shows, 0 for none known; and the client's `App`, which the picture
+/// is made with.
+static USER: AtomicU64 = AtomicU64::new(0);
+static APP: AtomicUsize = AtomicUsize::new(0);
+/// Turned off for the run after a draw failed.
+static OFF: AtomicBool = AtomicBool::new(false);
+
+/// The first time of each step, said once: [`said`].
+static SAID: [AtomicBool; 8] = [const { AtomicBool::new(false) }; 8];
+const SAID_USER: usize = 0;
+const SAID_NO_USER: usize = 1;
+const SAID_CARD: usize = 2;
+const SAID_DRAWN: usize = 3;
+const SAID_NO_PICTURE: usize = 4;
+const SAID_CLEARED: usize = 5;
+const SAID_NOT_DRAWN: usize = 6;
+const SAID_BANNER: usize = 7;
+
+fn said(step: usize, line: impl FnOnce() -> String) {
+    if let Some(shared) = SHARED.get()
+        && !SAID[step].swap(true, Ordering::AcqRel)
+    {
+        (shared.log)(&line());
+    }
+}
+
+/// Draws the full profile's backgrounds from now on with `builders` (with styling, layout and
+/// images), the pictures in `pictures`; `own` are the account's ids. `false` when it was set
+/// already.
+pub fn start(
+    builders: Builders,
+    pictures: Arc<PictureOverrides>,
+    own: Box<dyn Fn() -> Vec<u64> + Send + Sync>,
+    log: LogFn,
+) -> bool {
+    SHARED
+        .set(Shared {
+            builders,
+            pictures,
+            own,
+            log,
+        })
+        .is_ok()
+}
+
+/// One container of a path: its place among its parent's children and its own name's hash.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub place: Option<(u32, u32)>,
+    pub name: Option<u64>,
+}
+
+fn hash(name: &[u8]) -> u64 {
+    // FNV-1a: stable within the run, which is all a path needs.
+    name.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The keys of `frames`, their own names read from `stack`.
+fn keys(frames: &[Frame], stack: Stack<'_>) -> Vec<Key> {
+    frames
+        .iter()
+        .map(|frame| Key {
+            place: frame.place,
+            name: frame
+                .named
+                .then(|| frame.id_len.checked_sub(1).and_then(|at| stack.name(at)))
+                .flatten()
+                .map(hash),
+        })
+        .collect()
+}
+
+/// The containers of one layout of the window that hold the avatar, the tabs and the named
+/// column: their `Div`s and keys, outermost first.
+#[derive(Default)]
+struct Pass {
+    avatar: Option<Vec<(usize, Key)>>,
+    tabs: Option<Vec<(usize, Key)>>,
+    column: Option<Vec<Key>>,
+}
+
+/// Where the card is in the chain of the avatar and that of the tabs: the index, on the avatar's
+/// chain, of the first container that is not in both. `None` when one holds the other.
+pub fn split(avatar: &[usize], tabs: &[usize]) -> Option<usize> {
+    let common = avatar.iter().zip(tabs).take_while(|(a, b)| a == b).count();
+    (common < avatar.len() && common < tabs.len()).then_some(common)
+}
+
+thread_local! {
+    static PASS: RefCell<Pass> = RefCell::default();
+    /// The card's path, from an earlier layout.
+    static LEARNED: RefCell<Option<Vec<Key>>> = const { RefCell::new(None) };
+    /// The card with a picture being laid out: its frame's depth and its `Div`.
+    static INSIDE: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+}
+
+/// What [`container`] asks of the layout.
+pub enum Asked {
+    Nothing,
+    /// Put this element first among the container's children, as a `::before`.
+    First([usize; ANY_ELEMENT_WORDS]),
+    /// Make the container's own solid background clear.
+    Clear,
+}
+
+/// The builders the picture is made with, once [`start`] set them.
+pub fn builders() -> Option<&'static Builders> {
+    SHARED.get().map(|shared| &shared.builders)
+}
+
+/// Run as the `Div` whose frame is `depth` begins its layout, its frame pushed and its style not
+/// read yet: learns where the card is, and asks for the picture when this is the card of a user
+/// with one and `may_draw` (no theme's `::before` goes there). `stack` is the window's ID stack
+/// now.
+///
+/// # Safety
+/// On the UI thread, from the element rules' layout hook: `div` is the live `Div`, which has
+/// read neither its style nor its children.
+pub unsafe fn container(div: usize, depth: usize, stack: Stack<'_>, may_draw: bool) -> Asked {
+    let Some(shared) = SHARED.get() else {
+        return Asked::Nothing;
+    };
+    if OFF.load(Ordering::Acquire) {
+        return Asked::Nothing;
+    }
+    if depth == 0 {
+        // A new layout: the old one's chains are done.
+        let _ = PASS.try_with(|pass| pass.replace(Pass::default()));
+        let _ = INSIDE.try_with(|inside| inside.set(None));
+    }
+    FRAMES
+        .try_with(|frames| {
+            let Ok(frames) = frames.try_borrow() else {
+                return Asked::Nothing;
+            };
+            match frames.get(..=depth) {
+                // SAFETY: forwarded.
+                Some(chain) => unsafe { lay_out(shared, chain, div, depth, stack, may_draw) },
+                None => Asked::Nothing,
+            }
+        })
+        .unwrap_or(Asked::Nothing)
+}
+
+/// [`container`] with the frames from the outermost to the `Div`'s own.
+///
+/// # Safety
+/// As [`container`].
+unsafe fn lay_out(
+    shared: &Shared,
+    chain: &[Frame],
+    div: usize,
+    depth: usize,
+    stack: Stack<'_>,
+    may_draw: bool,
+) -> Asked {
+    // Inside the pictured card: its containers lose their own backgrounds.
+    if let Ok(Some((card_depth, card))) = INSIDE.try_with(Cell::get) {
+        if depth > card_depth && chain[card_depth].div == card {
+            if depth - card_depth <= CLEAR_LEVELS {
+                said(SAID_CLEARED, || {
+                    format!(
+                        "profile backgrounds: the full profile's card lets its picture show through ({CLEAR_LEVELS} levels)"
+                    )
+                });
+                return Asked::Clear;
+            }
+            return Asked::Nothing;
+        }
+        let _ = INSIDE.try_with(|inside| inside.set(None));
+    }
+    note(chain, depth, stack);
+    let learned = LEARNED.try_with(|l| {
+        l.borrow()
+            .as_ref()
+            .is_some_and(|path| path.len() == depth + 1 && *path == keys(chain, stack))
+    });
+    if !may_draw || learned != Ok(true) {
+        return Asked::Nothing;
+    }
+    // SAFETY: forwarded.
+    match unsafe { picture(shared, div) } {
+        Some(element) => {
+            let _ = INSIDE.try_with(|inside| inside.set(Some((depth, div))));
+            Asked::First(element)
+        }
+        None => Asked::Nothing,
+    }
+}
+
+/// Keeps what this container's names say of the avatar, the tabs and the column, and learns the
+/// card's path once both chains are known.
+fn note(chain: &[Frame], depth: usize, stack: Stack<'_>) {
+    let since = depth
+        .checked_sub(1)
+        .map_or(0, |parent| chain[parent].id_len.min(stack.len()));
+    let mut found = [false; 3];
+    for name in stack.names(since) {
+        for (i, wanted) in [AVATAR, TABS, COLUMN].into_iter().enumerate() {
+            found[i] |= name == wanted;
+        }
+    }
+    if found == [false; 3] {
+        return;
+    }
+    let learned = PASS.try_with(|pass| {
+        let mut pass = pass.borrow_mut();
+        let with_keys = || {
+            chain
+                .iter()
+                .map(|f| f.div)
+                .zip(keys(chain, stack))
+                .collect::<Vec<_>>()
+        };
+        if found[0] && pass.avatar.is_none() {
+            pass.avatar = Some(with_keys());
+        }
+        if found[1] && pass.tabs.is_none() {
+            pass.tabs = Some(with_keys());
+        }
+        if found[2] && pass.column.is_none() {
+            pass.column = Some(keys(chain, stack));
+        }
+        if let Some(column) = &pass.column {
+            return Some((column.clone(), "its name"));
+        }
+        let (avatar, tabs) = (pass.avatar.as_ref()?, pass.tabs.as_ref()?);
+        let divs = |c: &[(usize, Key)]| c.iter().map(|&(d, _)| d).collect::<Vec<_>>();
+        let at = split(&divs(avatar), &divs(tabs))?;
+        Some((
+            avatar[..=at].iter().map(|&(_, k)| k).collect(),
+            "the avatar and the tabs",
+        ))
+    });
+    let Ok(Some((path, how))) = learned else {
+        return;
+    };
+    let changed = LEARNED
+        .try_with(|l| {
+            let mut l = l.borrow_mut();
+            let changed = l.as_ref() != Some(&path);
+            *l = Some(path.clone());
+            changed
+        })
+        .unwrap_or(false);
+    if changed {
+        // The card is drawn from the next layout on: ask for one.
+        crate::hooks::element_rules::refresh::want_frame();
+        said(SAID_CARD, || {
+            let names: Vec<String> = stack
+                .names(0)
+                .map(|n| String::from_utf8_lossy(n).into_owned())
+                .collect();
+            format!(
+                "profile backgrounds: the full profile's card found by {how}, {} containers deep (names on the way: {})",
+                path.len(),
+                names.join(" > ")
+            )
+        });
+    }
+}
+
+/// The pinned picture of the full profile's user, for the card at `div`; `None` without a user,
+/// a picture or what it is made with.
+///
+/// # Safety
+/// As [`container`].
+unsafe fn picture(shared: &Shared, div: usize) -> Option<[usize; ANY_ELEMENT_WORDS]> {
+    let user = USER.load(Ordering::Acquire);
+    if user == 0 {
+        said(SAID_NO_USER, || {
+            "profile backgrounds: the full profile's card is laid out with no user known".into()
+        });
+        return None;
+    }
+    let Some(url) = shared.pictures.profile(user) else {
+        said(SAID_NO_PICTURE, || {
+            format!("profile backgrounds: the full profile's user has no picture (user {user})")
+        });
+        return None;
+    };
+    let images = shared.builders.images?;
+    let memory = crate::hooks::ProcessMemory;
+    // SAFETY: the caller's live `Div`, on the UI thread.
+    let corners = unsafe { shared.builders.style_of(&memory, div) }
+        .and_then(|(_, bytes)| style::corners_in(&bytes));
+    let app = APP.load(Ordering::Acquire);
+    // SAFETY: on the UI thread during a layout; the picture is used once, right here.
+    let image = unsafe { images.served_image_rounded(&url, Size::Fill, app, true, corners) }?;
+    // SAFETY: as above; the element is made now and handed to the layout once.
+    match unsafe {
+        shared
+            .builders
+            .backdrop_child(image.element, super::profile_background::veil(), corners)
+    } {
+        Ok(Some(element)) => {
+            said(SAID_DRAWN, || {
+                format!(
+                    "profile backgrounds: first picture drawn into the full profile's card (user {user}, {url})"
+                )
+            });
+            Some(element)
+        }
+        Ok(None) => {
+            said(SAID_NOT_DRAWN, || {
+                "profile backgrounds: the full profile's picture was not made (no styling)".into()
+            });
+            None
+        }
+        Err(e) => {
+            OFF.store(true, Ordering::Release);
+            (shared.log)(&format!(
+                "profile backgrounds: off in the full profile ({e:?})"
+            ));
+            None
+        }
+    }
+}
+
+/// Whether the window lays out inside a full profile card with a picture now (the banner's
+/// colour is then made clear).
+pub fn inside() -> bool {
+    let Ok(Some((depth, card))) = INSIDE.try_with(Cell::get) else {
+        return false;
+    };
+    let on = FRAMES
+        .try_with(|frames| {
+            frames
+                .try_borrow()
+                .is_ok_and(|frames| frames.get(depth).is_some_and(|f| f.div == card))
+        })
+        .unwrap_or(false);
+    if on {
+        said(SAID_BANNER, || {
+            "profile backgrounds: a banner laid out in the full profile's pictured card".into()
+        });
+    }
+    on
+}
+
+/// Which user id the full profile shows, from the words of its view: `(offset, value)`. The ids
+/// are those that are snowflakes at `now_ms`; an id of the accounts' `own` is taken only when no
+/// one else's is there. Among the others only one with a picture (`pictured`) is taken, the one
+/// met most often (the first met on a tie); when there are others and none has a picture,
+/// `None`, so the account's own picture never goes on someone else's card.
+pub fn choose(
+    words: &[(usize, u64)],
+    own: &[u64],
+    now_ms: u64,
+    pictured: &dyn Fn(u64) -> bool,
+) -> Option<u64> {
+    let mut seen: Vec<(u64, usize)> = Vec::new();
+    for &(_, word) in words {
+        if !super::profile::is_snowflake(word, now_ms) {
+            continue;
+        }
+        match seen.iter_mut().find(|(id, _)| *id == word) {
+            Some((_, count)) => *count += 1,
+            None => seen.push((word, 1)),
+        }
+    }
+    let best = |ids: &mut dyn Iterator<Item = (u64, usize)>| {
+        ids.fold(None::<(u64, usize)>, |best, (id, count)| match best {
+            Some((_, most)) if most >= count => best,
+            _ => Some((id, count)),
+        })
+        .map(|(id, _)| id)
+    };
+    let others: Vec<(u64, usize)> = seen
+        .iter()
+        .copied()
+        .filter(|(id, _)| !own.contains(id))
+        .collect();
+    if !others.is_empty() {
+        return best(&mut others.into_iter().filter(|&(id, _)| pictured(id)));
+    }
+    best(&mut seen.into_iter().filter(|&(id, _)| pictured(id)))
+}
+
+/// The words of `len` bytes at `at`, as far as they read.
+fn words(memory: &dyn Memory, at: usize, len: usize) -> Vec<(usize, u64)> {
+    const CHUNK: usize = 0x100;
+    let mut out = Vec::with_capacity(len / 8);
+    let mut buf = [0u8; CHUNK];
+    let mut offset = 0;
+    while offset < len {
+        if !memory.read(at + offset, &mut buf) {
+            break;
+        }
+        for i in 0..CHUNK / 8 {
+            let word = buf[8 * i..8 * i + 8].try_into().unwrap_or_default();
+            out.push((offset + 8 * i, u64::from_le_bytes(word)));
+        }
+        offset += CHUNK;
+    }
+    out
+}
+
+/// Before the full profile's render: reads whose profile it is.
+pub struct FullProfileUser<M> {
+    pub memory: M,
+}
+
+impl<M: Memory + Send + Sync + 'static> ViewHook for FullProfileUser<M> {
+    fn before(&self, call: &RenderCall) {
+        let Some(shared) = SHARED.get() else {
+            return;
+        };
+        let app = super::background::app_of(&self.memory, call);
+        if app != 0 {
+            APP.store(app, Ordering::Release);
+        }
+        let words = words(&self.memory, call.state, SCAN);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let own = (shared.own)();
+        let user = choose(&words, &own, now, &|id| {
+            shared.pictures.profile(id).is_some()
+        });
+        let before = USER.swap(user.unwrap_or(0), Ordering::AcqRel);
+        if before != user.unwrap_or(0) {
+            crate::hooks::element_rules::refresh::want_frame();
+        }
+        said(SAID_USER, || {
+            let places: Vec<String> = words
+                .iter()
+                .filter(|&&(_, w)| super::profile::is_snowflake(w, now))
+                .take(SAID_PLACES)
+                .map(|&(at, w)| {
+                    let whose = if own.contains(&w) { " (own)" } else { "" };
+                    format!("+{at:#x}{whose}")
+                })
+                .collect();
+            format!(
+                "profile backgrounds: the full profile's view read ({} bytes): user ids at [{}], taken: {}",
+                words.len() * 8,
+                places.join(", "),
+                user.map_or("none".into(), |u| u.to_string())
+            )
+        });
+    }
+
+    fn after(&self, _call: &RenderCall) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: u64 = 1_800_000_000_000;
+    /// Ids of 2020: snowflakes at [`NOW`].
+    const A: u64 = 700_000_000_000_000_000;
+    const B: u64 = 800_000_000_000_000_000;
+    const ME: u64 = 900_000_000_000_000_000;
+
+    fn at(values: &[u64]) -> Vec<(usize, u64)> {
+        values
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| (8 * i, v))
+            .collect()
+    }
+
+    #[test]
+    fn someone_elses_id_with_a_picture_is_taken_over_the_accounts() {
+        let words = at(&[ME, A, 5, A, 0x1234_5678]);
+        assert_eq!(choose(&words, &[ME], NOW, &|_| true), Some(A));
+    }
+
+    #[test]
+    fn someone_else_without_a_picture_gets_nothing_not_the_accounts_picture() {
+        let words = at(&[ME, A, A]);
+        assert_eq!(choose(&words, &[ME], NOW, &|id| id == ME), None);
+    }
+
+    #[test]
+    fn the_accounts_own_profile_shows_its_picture() {
+        let words = at(&[ME, 3, ME]);
+        assert_eq!(choose(&words, &[ME], NOW, &|id| id == ME), Some(ME));
+    }
+
+    #[test]
+    fn the_id_met_most_often_wins_and_the_first_on_a_tie() {
+        let words = at(&[B, A, A]);
+        assert_eq!(choose(&words, &[], NOW, &|_| true), Some(A));
+        let tie = at(&[B, A]);
+        assert_eq!(choose(&tie, &[], NOW, &|_| true), Some(B));
+        assert_eq!(choose(&words, &[], NOW, &|id| id == B), Some(B));
+    }
+
+    #[test]
+    fn pointers_and_small_numbers_are_no_ids() {
+        let words = at(&[0, 1, 0x7ff6_1234_5678, u64::MAX]);
+        assert_eq!(choose(&words, &[], NOW, &|_| true), None);
+    }
+
+    #[test]
+    fn the_card_is_the_first_container_the_avatar_and_the_tabs_do_not_share() {
+        assert_eq!(split(&[1, 2, 3, 4], &[1, 2, 5, 6]), Some(2));
+        // One holds the other: no card.
+        assert_eq!(split(&[1, 2], &[1, 2, 3]), None);
+        assert_eq!(split(&[1, 2, 3], &[1, 2]), None);
+    }
+
+    #[test]
+    fn a_name_hashes_the_same_way_each_time() {
+        assert_eq!(hash(COLUMN), hash(b"fp-card-column"));
+        assert_ne!(hash(AVATAR), hash(TABS));
+    }
+}

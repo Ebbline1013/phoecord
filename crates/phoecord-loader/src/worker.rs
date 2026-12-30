@@ -1760,6 +1760,7 @@ fn start_profile_backgrounds(
                 out,
             );
         }
+        start_full_profile_backgrounds(hooks, log, builders, pictures.clone());
     }
     if in_process().is_some() {
         pictures.mark_hooked(Picture::Profile);
@@ -1771,6 +1772,43 @@ fn start_profile_backgrounds(
     } else {
         crate::hooks::picture_feed::start_profiles(&|l: &str| log.log(l));
     }
+}
+
+/// The full profile window's card gets its picture as it is laid out
+/// ([`crate::hooks::full_profile_card`]): the view's render says whose profile it is.
+fn start_full_profile_backgrounds(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    log: &Logger,
+    builders: crate::hooks::element::Builders,
+    pictures: std::sync::Arc<phoecord_plugins::picture_overrides::PictureOverrides>,
+) {
+    #[cfg(target_os = "macos")]
+    if let Some(why) = crate::hooks::skip::not_run_on_mac("full_profile_background") {
+        log.log(&format!(
+            "profile backgrounds: the full profile is left ({why})"
+        ));
+        return;
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let own = Box::new(|| {
+        crate::start::engine()
+            .and_then(|e| {
+                let account = e.shared.account.lock().ok()?;
+                Some(account.known_ids.iter().copied().collect())
+            })
+            .unwrap_or_default()
+    });
+    if !crate::hooks::full_profile_card::start(builders, pictures, own, out) {
+        return;
+    }
+    hooks.add(
+        crate::found::View::FullProfile,
+        crate::hooks::full_profile_card::FullProfileUser {
+            memory: crate::hooks::ProcessMemory,
+        },
+    );
+    log.log("profile backgrounds: the full profile's card gets them as it is laid out");
 }
 
 /// Asks the proxy for `user`'s profile answer and keeps it for the profile surface.

@@ -597,12 +597,38 @@ unsafe fn style(found: &'static Found, window: usize, div: *mut u8, depth: usize
     if blurs && let Some(base) = base.as_ref() {
         backdrop_background(&base.style);
     }
-    let Some(builders) = builders() else {
+    // SAFETY: the client's builders, on its UI thread during this layout.
+    let [before, after] = match builders() {
+        Some(builders) => [Target::Before, Target::After].map(|ending| unsafe {
+            added(builders, &sheet, stack, since, ending, &found.rules.style)
+        }),
+        None => [None, None],
+    };
+    // PhoeCord's own, no rule's: the picture of the full profile's card, which goes in only where
+    // a theme added no `::before`, and the clear backgrounds of the containers over it.
+    // SAFETY: the caller's `Div`, whose style and children are not read yet.
+    let own = unsafe {
+        crate::hooks::full_profile_card::container(div as usize, depth, stack, before.is_none())
+    };
+    let before = match own {
+        crate::hooks::full_profile_card::Asked::First(element) => Some(element),
+        crate::hooks::full_profile_card::Asked::Clear => {
+            if let Some(base) = base.as_ref() {
+                let clear = Prop::BackgroundTint(crate::theme::Hsla {
+                    h: 0.0,
+                    s: 0.0,
+                    l: 1.0,
+                    a: 0.0,
+                });
+                write(&base.style, base.under, [&clear]);
+            }
+            before
+        }
+        crate::hooks::full_profile_card::Asked::Nothing => before,
+    };
+    let Some(builders) = builders().or_else(crate::hooks::full_profile_card::builders) else {
         return;
     };
-    // SAFETY: the client's builders, on its UI thread during this layout.
-    let [before, after] = [Target::Before, Target::After]
-        .map(|ending| unsafe { added(builders, &sheet, stack, since, ending, &found.rules.style) });
     let present = [before.is_some(), after.is_some()];
     if present == [false; 2] {
         return;

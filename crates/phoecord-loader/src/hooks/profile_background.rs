@@ -489,8 +489,12 @@ impl<M: Memory + Send + Sync + 'static> BannerColour<M> {
     }
 }
 
-/// Whether `window` is laying out inside an element named [`CARD_ID`].
+/// Whether `window` is laying out inside an element named [`CARD_ID`], or inside the full
+/// profile's card with a picture ([`super::full_profile_card::inside`]).
 fn inside_card(window: usize) -> bool {
+    if super::full_profile_card::inside() {
+        return true;
+    }
     let Some(found) = super::element_rules::FOUND.get() else {
         return false;
     };

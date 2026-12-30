@@ -32,7 +32,7 @@ pub fn skipped(part: &str) -> bool {
 /// stay out there until a live test, which names them in [`TRY`]; one that passed it leaves this
 /// list.
 #[cfg(any(target_os = "macos", test))]
-const NOT_RUN_ON_MAC: [&str; 41] = [
+const NOT_RUN_ON_MAC: [&str; 42] = [
     "account_toggles",
     "always_trust",
     "animate_hover",
@@ -45,6 +45,7 @@ const NOT_RUN_ON_MAC: [&str; 41] = [
     "expand_roles",
     "force_owner_crown",
     "format_bar",
+    "full_profile_background",
     "gif_picker_start",
     "irc_colors",
     "loading_tip",
