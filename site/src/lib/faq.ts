@@ -281,6 +281,11 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "macOS ties Screen Recording and Input Monitoring to the signature of the app that asked. PhoeCord starts a copy of Discord Phoenix, and until this fix the copy got a new signature with every Discord update, so the switch in **System Settings → Privacy & Security** stayed on but belonged to the old copy. Now the copy is signed with a key made on your Mac and has its own name for macOS (`dev.phoecord.phoenix.` and twelve characters), so a permission given once stays across updates. After the update macOS asks for it once more, and Discord may ask you to sign in again. If the switch is on and sharing still shows nothing: quit Discord, run `tccutil reset ScreenCapture com.hnc.Discord` in Terminal (with a PhoeCord that already signs the copy, put in the name that `defaults read \"$HOME/Library/Application Support/phoecord/phoenix-macos/Discord.app/Contents/Info\" CFBundleIdentifier` prints), start Discord with PhoeCord, share your screen and allow it again.",
         },
         {
+          id: "mac-left-speaker",
+          q: "On a MacBook, calls play at full volume in the left speaker and the others hear echo.",
+          a: "Discord's own app plays the left speaker of a MacBook quieter during a call, because the microphone sits next to it. In the copy of Discord Phoenix that PhoeCord starts, this may not happen. The copy is signed on your Mac and is not Discord's signed app; which part of that makes the difference is not known yet. Until then use headphones or an external microphone, or start Discord without PhoeCord for the call. Keep **Echo Cancellation** on in **User Settings → Voice & Video**.",
+        },
+        {
           id: "menu-entries",
           q: "Why does a plugin's entry show only on some messages?",
           a: "Since 1.0.3 PhoeCord draws a plugin's entry in a message's menu only where it fits: Silent Delete on your own messages, Image File Names, Search Image and Zoom image on messages with an image, Copy File Contents on messages with a text file, Picture in Picture on messages with a video, Download Attachments on messages with attachments, Hide or Show Media on messages with attachments, embeds, stickers or components, and Copy Emoji Markdown and Emoji... on messages with a custom emoji. Silent Delete does not show on another person's message even if you may manage messages.",
@@ -805,6 +810,11 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "macOS привязывает «Запись экрана» и «Мониторинг ввода» к подписи приложения, которое попросило доступ. PhoeCord запускает копию Discord Phoenix, и до этого исправления копия получала новую подпись с каждым обновлением Discord, поэтому переключатель в **Системных настройках → Конфиденциальность и безопасность** оставался включённым, но относился к старой копии. Теперь копия подписана ключом, созданным на вашем Mac, и у неё своё имя для macOS (`dev.phoecord.phoenix.` и двенадцать символов), так что разрешение, выданное один раз, переживает обновления. После обновления macOS спросит его ещё раз, а Discord может попросить войти заново. Если переключатель включён, а демонстрация всё равно пустая: закройте Discord, выполните в Терминале `tccutil reset ScreenCapture com.hnc.Discord` (если PhoeCord уже подписывает копию, подставьте имя, которое выводит `defaults read \"$HOME/Library/Application Support/phoecord/phoenix-macos/Discord.app/Contents/Info\" CFBundleIdentifier`), запустите Discord через PhoeCord, начните демонстрацию и разрешите доступ снова.",
         },
         {
+          id: "mac-left-speaker",
+          q: "На MacBook в звонке левый динамик играет в полную громкость, и собеседники слышат эхо.",
+          a: "Приложение самого Discord во время звонка играет левый динамик MacBook тише, потому что рядом с ним микрофон. В копии Discord Phoenix, которую запускает PhoeCord, этого может не происходить. Копия подписана на вашем Mac, это не подписанное приложение Discord; какое именно отличие на это влияет, пока неизвестно. Пока используйте наушники или внешний микрофон либо запускайте Discord для звонка без PhoeCord. Оставьте **Эхоподавление** включённым в **Настройки пользователя → Голос и видео**.",
+        },
+        {
           id: "menu-entries",
           q: "Почему пункт плагина есть не у каждого сообщения?",
           a: "С 1.0.3 PhoeCord рисует пункт плагина в меню сообщения только там, где он подходит: «Тихо удалить» у ваших сообщений; «Имена файлов изображений», «Найти изображение» и «Увеличить изображение» у сообщений с картинкой; «Копировать содержимое файла» у сообщений с текстовым файлом; «Картинка в картинке» у сообщений с видео; «Скачать вложения» у сообщений с вложениями; «Скрыть или показать медиа» у сообщений с вложениями, эмбедами, стикерами или компонентами; «Копировать разметку эмодзи» и «Эмодзи…» у сообщений с кастомным эмодзи. «Тихо удалить» не показывается на чужом сообщении, даже если у вас есть право управлять сообщениями.",
@@ -1327,6 +1337,11 @@ export const FAQ: Record<Lang, Category[]> = {
           id: "mac-screen-recording",
           q: "Mac'te Ekran Kaydı açık olduğu hâlde ekran paylaşımı boş görünüyor.",
           a: "macOS, Ekran Kaydı ve Girdi İzleme iznini izni isteyen uygulamanın imzasına bağlar. PhoeCord, Discord Phoenix'in bir kopyasını başlatır ve bu düzeltmeye kadar kopya her Discord güncellemesinde yeni bir imza alıyordu; bu yüzden **Sistem Ayarları → Gizlilik ve Güvenlik** içindeki anahtar açık kalsa da eski kopyaya aitti. Artık kopya Mac'inizde oluşturulan bir anahtarla imzalanır ve macOS için kendi adı vardır (`dev.phoecord.phoenix.` ve on iki karakter), böylece bir kez verilen izin güncellemelerden sonra da kalır. Güncellemeden sonra macOS izni bir kez daha ister ve Discord yeniden giriş yapmanızı isteyebilir. Anahtar açıkken paylaşım hâlâ boşsa: Discord'u kapatın, Terminal'de `tccutil reset ScreenCapture com.hnc.Discord` komutunu çalıştırın (kopyayı zaten imzalayan bir PhoeCord'da `defaults read \"$HOME/Library/Application Support/phoecord/phoenix-macos/Discord.app/Contents/Info\" CFBundleIdentifier` komutunun yazdığı adı kullanın), Discord'u PhoeCord ile başlatın, ekranınızı paylaşın ve izni yeniden verin.",
+        },
+        {
+          id: "mac-left-speaker",
+          q: "MacBook'ta aramada sol hoparlör tam seste çalıyor ve karşıdakiler yankı duyuyor.",
+          a: "Discord'un kendi uygulaması arama sırasında MacBook'un sol hoparlörünü daha kısık çalar, çünkü mikrofon onun yanındadır. PhoeCord'un başlattığı Discord Phoenix kopyasında bu olmayabilir. Kopya senin Mac'inde imzalanır, Discord'un imzalı uygulaması değildir; farkı bunun hangi kısmının yarattığı henüz bilinmiyor. O zamana kadar kulaklık ya da harici mikrofon kullan veya arama için Discord'u PhoeCord olmadan başlat. **Kullanıcı Ayarları → Ses ve Görüntü** içindeki **Yankı Engelleme** açık kalsın.",
         },
         {
           id: "menu-entries",
