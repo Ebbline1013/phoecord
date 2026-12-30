@@ -95,6 +95,7 @@ pub mod instant_screenshare;
 pub mod iphone;
 pub mod irc_colors;
 pub mod jump_to_top;
+pub mod keep_bluetooth_quality;
 pub mod keyword_notify;
 pub mod late;
 pub mod loading_quotes;

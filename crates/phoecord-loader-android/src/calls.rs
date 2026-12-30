@@ -173,6 +173,10 @@ pub trait Plugins: Send + Sync {
     }
     /// A section was drawn for `user`: their reviews are wanted.
     fn ask_reviews(&self, _user: u64) {}
+    /// Whether the plugin `id` is switched on. By default none is.
+    fn is_on(&self, _id: &str) -> bool {
+        false
+    }
 }
 
 impl Plugins for Bridge {
@@ -283,6 +287,9 @@ impl Plugins for Bridge {
     }
     fn ask_reviews(&self, user: u64) {
         reviews::ask(self.engine(), user);
+    }
+    fn is_on(&self, id: &str) -> bool {
+        self.engine().cfg().is_enabled(id)
     }
 }
 
@@ -407,6 +414,11 @@ impl Calls {
             profiles: Mutex::default(),
             watch: Watch::default(),
         }
+    }
+
+    /// Whether the plugin `id` is switched on now. Takes no lock of ours.
+    pub fn plugin_on(&self, id: &str) -> bool {
+        self.plugins.is_on(id)
     }
 
     /// From now on PhoeCord can be in Discord's settings; `names` as `view_names` gives them.

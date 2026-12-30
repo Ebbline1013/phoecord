@@ -20,7 +20,7 @@ use phoecord_plugins::{
     silent_message_toggle, silent_typing, spotify_share_commands, sticker_paste, translate,
     unindent, valid_reply, valid_user, view_raw, write_uppercase,
 };
-use phoecord_plugins::{hide_composer_buttons, hide_nitro_clutter};
+use phoecord_plugins::{hide_composer_buttons, hide_nitro_clutter, keep_bluetooth_quality};
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
 use phoecord_transport::host::Shared;
@@ -143,6 +143,8 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(hide_nitro_clutter::HideNitroClutter::new()),
         // It reads the reviews; `reviews.rs` shows them.
         Box::new(review_db::ReviewDb::on_android()),
+        // It follows your voice state; `bluetooth.rs` does the rest.
+        Box::new(keep_bluetooth_quality::KeepBluetoothQuality::new()),
     ];
     (plugins, commands)
 }
@@ -204,6 +206,11 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
         "fix_images_quality" => {
             "Load attached images as they were uploaded, once the option on its page is on. They \
              load slower and use more data"
+        }
+        keep_bluetooth_quality::PLUGIN_ID => {
+            "Keep a Bluetooth headset in media quality while you are in no call: when Discord \
+             puts the phone into call mode outside a call, it is set back. In a call nothing \
+             changes"
         }
         client_theme::PLUGIN_ID => {
             "Discord in a colour you choose, or in the colours of a PhoeCord theme. For Discord's \

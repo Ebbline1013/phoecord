@@ -14,7 +14,7 @@ use crate::calls::Calls;
 use crate::env::{self, checked, clear_exception, jni};
 use crate::jvm::{self, Attached};
 use crate::starts::{self, Exit};
-use crate::{engine, hooks, log, notices, watch};
+use crate::{bluetooth, engine, hooks, log, notices, watch};
 
 /// How long the app may take to make its `Application` object.
 const APPLICATION_WAIT: Duration = Duration::from_secs(30);
@@ -112,6 +112,9 @@ fn start() -> anyhow::Result<()> {
     if let Err(e) = start_notices() {
         log::line(&format!("notices of plugins are not shown: {e:#}"));
     }
+    if let Err(e) = start_bluetooth(calls) {
+        log::line(&format!("bluetooth: not watched: {e:#}"));
+    }
     // SAFETY: as above. The thread stays attached: `attached` lives as long as the loop does.
     unsafe { calls.run_timers(env) }
 }
@@ -154,6 +157,29 @@ fn start_notices() -> anyhow::Result<()> {
             Ok(Ok(())) => {}
             Ok(Err(e)) => log::line(&format!("notices of plugins are not shown: {e:#}")),
             Err(_) => log::line("notices of plugins are not shown: panic"),
+        }
+    })?;
+    Ok(())
+}
+
+/// Starts the thread of KeepBluetoothQuality, which looks at the audio mode while it is on.
+fn start_bluetooth(calls: &'static Calls) -> anyhow::Result<()> {
+    let started = std::thread::Builder::new().name("phoecord-audio".into());
+    started.spawn(|| {
+        let run = || -> anyhow::Result<()> {
+            // SAFETY: this is the process's VM, and the thread is new.
+            let attached = unsafe { Attached::new(jvm::vm()?) }?;
+            // SAFETY: `env` is this thread's, with no exception pending. It stays attached, and
+            // the reference to the application live, for as long as the loop runs.
+            unsafe {
+                let app = application(attached.env)?;
+                bluetooth::run(attached.env, app, calls)
+            }
+        };
+        match catch_unwind(AssertUnwindSafe(run)) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => log::line(&format!("bluetooth: not watched: {e:#}")),
+            Err(_) => log::line("bluetooth: not watched: panic"),
         }
     })?;
     Ok(())
