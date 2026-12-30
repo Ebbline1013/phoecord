@@ -9,6 +9,9 @@ runtime: org.freedesktop.Platform
 runtime-version: "24.08"
 sdk: org.freedesktop.Sdk
 command: phoecord-flatpak
+# flatpak-builder before 1.4 (Ubuntu 22.04's, in CI) runs `appstream-compose`, which the 24.08 SDK
+# no longer has. The metainfo file is installed all the same.
+appstream-compose: false
 finish-args:
   # flatpak-spawn --host: PhoeCord has to run outside the sandbox.
   - --talk-name=org.freedesktop.Flatpak
