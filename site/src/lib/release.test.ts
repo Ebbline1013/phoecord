@@ -30,9 +30,10 @@ test("only a repository without a release says \"coming soon\"", async () => {
 
 test("each button takes its own file", async () => {
   const names = ["PhoeCord_1.4.4_x64-setup.exe", "PhoeCord_1.4.4_aarch64.dmg", "PhoeCord_1.4.4_amd64.deb", "PhoeCord_1.4.4_x86_64.rpm",
-    "phoecord-v1.4.4-linux-x86_64.tar.gz", "phoecord-v1.4.4-windows-x86_64.zip", "PhoeCord-Portable-0.1.1-win-x64.zip"];
+    "phoecord-v1.4.4-linux-x86_64.tar.gz", "phoecord-v1.4.4-windows-x86_64.zip", "PhoeCord-Portable-0.1.1-win-x64.zip",
+    "PhoeCord_1.4.4_arm64.deb", "PhoeCord_1.4.4_aarch64.rpm"];
   const assets = names.map((name) => ({ name, browser_download_url: name }));
   const [r, portable] = await withReply(async () => Response.json({ tag_name: "v1.4.4", html_url: "u", assets }));
-  assert.deepEqual(r.assets, { windows: names[0], macosArm: names[1], deb: names[2], rpm: names[3], archive: names[4] });
+  assert.deepEqual(r.assets, { windows: names[0], macosArm: names[1], deb: names[2], rpm: names[3], archive: names[4], debArm: names[7], rpmArm: names[8] });
   assert.equal(portable.zip, names[6]);
 });
