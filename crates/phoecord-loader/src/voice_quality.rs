@@ -115,7 +115,7 @@ impl Stream {
             // J += (|D| - J) / 16, kept times 16.
             self.jitter16 += d - (self.jitter16 + 8) / 16;
         }
-        if ahead != 0 && ahead < 0x8000 || self.received == 1 {
+        if (ahead != 0 && ahead < 0x8000) || self.received == 1 {
             self.last = (now_us, p.timestamp);
         }
     }
@@ -144,10 +144,9 @@ impl Stream {
 
     fn quality(&mut self, now_ms: u64) -> Option<Member> {
         self.roll(now_ms);
-        let (expected, received) = self
-            .steps
-            .iter()
-            .fold((0u32, 0u32), |(e, r), s| (e + s.expected, r + s.received));
+        let (expected, received) = self.steps.iter().fold((0u32, 0u32), |(e, r), s| {
+            (e.saturating_add(s.expected), r.saturating_add(s.received))
+        });
         let jitter_ms = u32::try_from(self.jitter16 / 16 / RATE_PER_MS).unwrap_or(u32::MAX);
         if received < ENOUGH {
             // Not enough heard lately; what was last measured stays, if anything was.
@@ -269,8 +268,13 @@ static CALLS: Mutex<Option<Calls>> = Mutex::new(None);
 /// Microseconds since the first call, the clock of the packets.
 pub fn clock_us() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_micros())
-        .unwrap_or(u64::MAX)
+    u64::try_from(
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_micros(),
+    )
+    .unwrap_or(u64::MAX)
 }
 
 /// The process's streams.
@@ -348,8 +352,18 @@ pub fn pieces(m: Member, words: Words) -> Vec<&'static str> {
         Grade::Poor => "▂▄  ",
         Grade::Bad => "▂   ",
     };
-    let mut out = vec![bars, plain(u64::from(m.lost_percent.min(99))), "% ", words.lost];
-    out.extend([" · ", plain(u64::from(m.jitter_ms.min(99))), " ms ", words.jitter]);
+    let mut out = vec![
+        bars,
+        plain(u64::from(m.lost_percent.min(99))),
+        "% ",
+        words.lost,
+    ];
+    out.extend([
+        " · ",
+        plain(u64::from(m.jitter_ms.min(99))),
+        " ms ",
+        words.jitter,
+    ]);
     out
 }
 

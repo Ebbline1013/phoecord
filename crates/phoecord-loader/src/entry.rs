@@ -5040,9 +5040,7 @@ fn voice_row_over(
         .map_err(|_| "hook set poisoned".to_owned())?;
     // SAFETY: the render is the unique match of its locator in this image, which read where it
     // keeps the user there.
-    unsafe {
-        crate::hooks::voice_row_over::prepare(&mut set, base + over.render, over.user, layer)
-    }
+    unsafe { crate::hooks::voice_row_over::prepare(&mut set, base + over.render, over.user, layer) }
         .and_then(|()| set.install_all())
         .map_err(|e| e.to_string())
 }
@@ -5131,10 +5129,12 @@ fn voice_ping_members_surface(scan: &crate::hooks::found::Scan<'_>, base: usize,
         },
         Err(e) => off(&e.to_string()),
     }
-    log.log(&match voice_row_over(base, Box::new(voice_ping::MemberLayer(card()))) {
-        Ok(()) => "voice ping: members' cards in the new channel list".to_owned(),
-        Err(why) => format!("voice ping: no members' cards in the new channel list ({why})"),
-    });
+    log.log(
+        &match voice_row_over(base, Box::new(voice_ping::MemberLayer(card()))) {
+            Ok(()) => "voice ping: members' cards in the new channel list".to_owned(),
+            Err(why) => format!("voice ping: no members' cards in the new channel list ({why})"),
+        },
+    );
 }
 
 /// FakeDeafen's marks on your own voice row (P.98): placed wherever the row builder and the flags

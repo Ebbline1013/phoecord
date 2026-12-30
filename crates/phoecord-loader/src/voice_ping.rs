@@ -309,6 +309,16 @@ mod tests {
     };
 
     #[test]
+    fn others_is_off_until_switched_on() {
+        let config = |text: &str| -> Config { toml::from_str(text).unwrap() };
+        let on = "[plugins.voice_ping]\nenabled = true\n";
+        assert_eq!(wanted(&config(on)).map(|o| o.others), Some(false));
+        let others = format!("{on}others = true\n");
+        assert_eq!(wanted(&config(&others)).map(|o| o.others), Some(true));
+        assert_eq!(wanted(&config("")), None);
+    }
+
+    #[test]
     fn only_the_keepalive_is_read() {
         assert_eq!(
             packet([0x13, 0x37, 0xca, 0xfe, 0, 0, 1, 2]),

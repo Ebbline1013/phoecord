@@ -32,7 +32,13 @@ fn read(mem: &impl Memory, text: usize, len: usize) -> Option<voice_quality::Sai
         return None;
     }
     // Most frames are heartbeats: skip the parse unless an op that names senders is there.
-    let wanted = [&b"\"op\":5"[..], b"\"op\":12", b"\"op\":13", b"\"op\":2,", b"\"op\":2}"];
+    let wanted = [
+        &b"\"op\":5"[..],
+        b"\"op\":12",
+        b"\"op\":13",
+        b"\"op\":2,",
+        b"\"op\":2}",
+    ];
     if !wanted
         .iter()
         .any(|op| bytes.windows(op.len()).any(|w| w == *op))
@@ -103,7 +109,10 @@ mod tests {
             })
         );
         let beat = br#"{"op":6,"d":{"t":1234567890123,"seq_ack":3}}"#;
-        assert_eq!(read(&ProcessMemory, beat.as_ptr() as usize, beat.len()), None);
+        assert_eq!(
+            read(&ProcessMemory, beat.as_ptr() as usize, beat.len()),
+            None
+        );
         assert_eq!(read(&ProcessMemory, 0, frame.len()), None, "no text");
         assert_eq!(read(&ProcessMemory, at, 1 << 30), None, "not a length");
     }
