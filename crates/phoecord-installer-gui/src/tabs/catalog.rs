@@ -27,7 +27,7 @@ pub enum Load {
 #[derive(Default)]
 pub struct State {
     /// What is typed into the search.
-    query: String,
+    pub query: String,
     pub load: Load,
     /// The user's sources, as `config.toml` has them.
     pub sources: Vec<CatalogSource>,
@@ -71,6 +71,19 @@ impl State {
             Load::Ready(lists) => sources::pending(lists, packages),
             _ => Vec::new(),
         };
+    }
+
+    /// How many entries of the lists already read `query` finds that are not installed.
+    pub fn matching(&self, query: &str) -> usize {
+        let Load::Ready(lists) = &self.load else {
+            return 0;
+        };
+        lists
+            .iter()
+            .filter_map(|l| l.index.as_ref().ok())
+            .flat_map(|i| &i.plugins)
+            .filter(|e| !self.marks.contains_key(&e.id) && matches(e, query))
+            .count()
     }
 
     fn any_listed(&self) -> bool {
@@ -338,9 +351,6 @@ impl App {
                         act = Some(Act::Install(Box::new(e), origin));
                     }
                 }
-                if nothing_found(lists, &self.catalog.query) {
-                    widgets::muted(ui, self.tr.t("gui-plugins-no-match"));
-                }
             }
         }
         for (id, link) in &self.catalog.orphans {
@@ -349,6 +359,27 @@ impl App {
                 &[("name", &self.package_name(id)), ("source", &plain(link))],
             );
             widgets::caption(ui, text);
+        }
+        // The built-in plugins, after the community's.
+        let q = self.catalog.query.trim().to_string();
+        let builtin = self.builtin_rows(&q, true);
+        if !builtin.is_empty() {
+            ui.add_space(theme::S4);
+            self.section_title(ui, &self.tr.t("gui-plugins-builtin"), builtin.len());
+            for (i, r) in builtin.iter().enumerate() {
+                self.plugin_row(ui, r, i);
+            }
+        } else if let Load::Ready(lists) = &self.catalog.load
+            && !q.is_empty()
+            && !any_found(lists, &q)
+        {
+            widgets::muted(ui, self.tr.t("gui-plugins-no-match"));
+            let count = self.package_rows(&q).len();
+            if self.elsewhere(ui, "gui-search-in-installed", count) {
+                self.search = self.catalog.query.clone();
+                let ctx = ui.ctx().clone();
+                self.go(&ctx, Tab::Plugins);
+            }
         }
         ui.add_space(theme::S5);
         self.sources_section(ui, &mut act);
@@ -574,14 +605,13 @@ fn matches(e: &Entry, query: &str) -> bool {
             .any(|s| phoecord_i18n::fold(s).contains(&q))
 }
 
-/// The lists have entries, and the search leaves none of them.
-fn nothing_found(lists: &[Loaded], query: &str) -> bool {
-    let mut entries = lists
+/// Whether the search leaves an entry of the lists.
+fn any_found(lists: &[Loaded], query: &str) -> bool {
+    lists
         .iter()
         .filter_map(|l| l.index.as_ref().ok())
         .flat_map(|i| &i.plugins)
-        .peekable();
-    entries.peek().is_some() && !entries.any(|e| matches(e, query))
+        .any(|e| matches(e, query))
 }
 
 #[cfg(test)]
@@ -608,9 +638,9 @@ mod tests {
             assert!(matches(e, q), "{q:?}");
         }
         assert!(!matches(e, "p1"), "not the id");
-        assert!(nothing_found(&lists, "zzz"));
-        assert!(!nothing_found(&lists, "n"));
-        assert!(!nothing_found(&[], "zzz"), "nothing to search");
+        assert!(!any_found(&lists, "zzz"));
+        assert!(any_found(&lists, "n"));
+        assert!(!any_found(&[], "n"), "nothing to search");
     }
 
     #[test]

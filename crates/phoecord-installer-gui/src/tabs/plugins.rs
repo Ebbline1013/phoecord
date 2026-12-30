@@ -1,7 +1,8 @@
-//! The Plugins tab: built-in plugins and installed packages with a switch each, install from a
-//! file, a dropped file or an HTTPS link (rights shown first), remove with a confirm.
+//! The Installed tab: the built-in plugins that are on and the installed packages with a switch
+//! each, install from a file, a dropped file or an HTTPS link (rights shown first), remove with a
+//! confirm. The Catalog tab draws the built-in plugins with the same rows and a "Turn on" button.
 
-use crate::app::{App, Dialog, button_row};
+use crate::app::{App, Dialog, Tab, button_row};
 use crate::motion::{self, dur};
 use crate::packages::{self, Asks};
 use crate::theme::{self, color};
@@ -10,8 +11,8 @@ use eframe::egui::{self, Align2, Id, Rect, Sense, StrokeKind, pos2, vec2};
 use egui_phosphor::regular as icon;
 use phoecord_catalog::asks as words;
 
-/// A row in one of the two lists.
-struct Row {
+/// A row of a list of plugins.
+pub(crate) struct Row {
     id: String,
     name: String,
     desc: String,
@@ -19,6 +20,8 @@ struct Row {
     on: bool,
     package: bool,
     problem: Option<String>,
+    /// On the Catalog tab: a "Turn on" / "Turn off" button in the switch's place.
+    turn: bool,
 }
 
 impl App {
@@ -107,60 +110,11 @@ impl App {
         }
         ui.add_space(theme::S4);
 
-        let q = phoecord_i18n::fold(self.search.trim());
-        let matches = |r: &Row| {
-            q.is_empty()
-                || phoecord_i18n::fold(&r.name).contains(&q)
-                || r.id.contains(&q)
-                || phoecord_i18n::fold(&r.desc).contains(&q)
-        };
-        let packages: Vec<Row> = self
-            .packages
-            .iter()
-            .map(|p| match &p.manifest {
-                Some(m) => Row {
-                    id: p.id.clone(),
-                    name: m.manifest.name.clone(),
-                    desc: m.manifest.description.clone(),
-                    meta: {
-                        let by = self.by_line(&m.manifest.version, &m.manifest.authors);
-                        if self.catalog.orphans.iter().any(|(id, _)| *id == p.id) {
-                            format!("{by} · {}", self.tr.t("gui-source-orphan-short"))
-                        } else {
-                            by
-                        }
-                    },
-                    on: self.config.is_enabled(&p.id),
-                    package: true,
-                    problem: None,
-                },
-                None => Row {
-                    id: p.id.clone(),
-                    name: p.id.clone(),
-                    desc: String::new(),
-                    meta: String::new(),
-                    on: false,
-                    package: true,
-                    problem: p.problem.clone(),
-                },
-            })
-            .filter(|r| matches(r))
-            .collect();
-        let builtin: Vec<Row> = self
-            .builtin
-            .iter()
-            .map(|m| Row {
-                id: m.id.clone(),
-                name: m.name.clone(),
-                desc: self.tr.plugin_desc(&m.id, &m.description),
-                // The section title already says "Built in".
-                meta: String::new(),
-                on: self.config.is_enabled(&m.id),
-                package: false,
-                problem: None,
-            })
-            .filter(|r| matches(r))
-            .collect();
+        let q = self.search.trim().to_string();
+        let packages = self.package_rows(&q);
+        // What is installed of the built-in plugins: those that are on.
+        let mut builtin = self.builtin_rows(&q, false);
+        builtin.retain(|r| r.on);
 
         self.section_title(ui, &self.tr.t("gui-plugins-yours"), packages.len());
         if packages.is_empty() {
@@ -189,18 +143,111 @@ impl App {
         for (i, r) in packages.iter().enumerate() {
             self.plugin_row(ui, r, i);
         }
-        // The built-in plugins, after the packages.
-        if !self.builtin.is_empty() {
+        // The built-in plugins that are on, after the packages.
+        if !builtin.is_empty() {
             ui.add_space(theme::S5);
             self.section_title(ui, &self.tr.t("gui-plugins-builtin"), builtin.len());
-            if builtin.is_empty() {
-                widgets::muted(ui, self.tr.t("gui-plugins-no-match"));
-            }
             for (i, r) in builtin.iter().enumerate() {
                 self.plugin_row(ui, r, packages.len() + i);
             }
+        } else if q.is_empty() {
+            ui.add_space(theme::S4);
+            widgets::muted(ui, self.tr.t("gui-installed-empty"));
+            ui.add_space(theme::S2);
+            let open = self.tr.t("gui-catalog-title");
+            if Button::new(&open, Kind::Secondary)
+                .icon(icon::STOREFRONT)
+                .show(ui)
+                .clicked()
+            {
+                self.go(&ctx, Tab::Catalog);
+            }
         }
-        let _ = ctx;
+        // A search that found nothing here says what the Catalog has for it, from what is at
+        // hand: no list is read for this.
+        if !q.is_empty() && packages.is_empty() && builtin.is_empty() {
+            let off = self
+                .builtin_rows(&q, false)
+                .iter()
+                .filter(|r| !r.on)
+                .count();
+            let count = off + self.catalog.matching(&q);
+            if self.elsewhere(ui, "gui-search-in-catalog", count) {
+                self.catalog.query = self.search.clone();
+                self.go(&ctx, Tab::Catalog);
+            }
+        }
+    }
+
+    /// "In the catalog: N" with its button, when there is something there; true when clicked.
+    pub(crate) fn elsewhere(&self, ui: &mut egui::Ui, key: &str, count: usize) -> bool {
+        if count == 0 {
+            return false;
+        }
+        ui.add_space(theme::S3);
+        widgets::body(ui, self.tr.f(key, &[("count", &count.to_string())]));
+        ui.add_space(theme::S2);
+        let show = self.tr.t("gui-search-show");
+        Button::new(&show, Kind::Primary)
+            .icon(icon::MAGNIFYING_GLASS)
+            .show(ui)
+            .clicked()
+    }
+
+    /// The installed packages that `query` finds.
+    pub(crate) fn package_rows(&self, query: &str) -> Vec<Row> {
+        self.packages
+            .iter()
+            .map(|p| match &p.manifest {
+                Some(m) => Row {
+                    id: p.id.clone(),
+                    name: m.manifest.name.clone(),
+                    desc: m.manifest.description.clone(),
+                    meta: {
+                        let by = self.by_line(&m.manifest.version, &m.manifest.authors);
+                        if self.catalog.orphans.iter().any(|(id, _)| *id == p.id) {
+                            format!("{by} · {}", self.tr.t("gui-source-orphan-short"))
+                        } else {
+                            by
+                        }
+                    },
+                    on: self.config.is_enabled(&p.id),
+                    package: true,
+                    problem: None,
+                    turn: false,
+                },
+                None => Row {
+                    id: p.id.clone(),
+                    name: p.id.clone(),
+                    desc: String::new(),
+                    meta: String::new(),
+                    on: false,
+                    package: true,
+                    problem: p.problem.clone(),
+                    turn: false,
+                },
+            })
+            .filter(|r| r.matches(query))
+            .collect()
+    }
+
+    /// The built-in plugins that `query` finds; with `turn`, their rows have a button.
+    pub(crate) fn builtin_rows(&self, query: &str, turn: bool) -> Vec<Row> {
+        self.builtin
+            .iter()
+            .map(|m| Row {
+                id: m.id.clone(),
+                name: m.name.clone(),
+                desc: self.tr.plugin_desc(&m.id, &m.description),
+                // The section title already says "Built in".
+                meta: String::new(),
+                on: self.config.is_enabled(&m.id),
+                package: false,
+                problem: None,
+                turn,
+            })
+            .filter(|r| r.matches(query))
+            .collect()
     }
 
     pub(crate) fn by_line(&self, version: &str, authors: &[String]) -> String {
@@ -215,7 +262,7 @@ impl App {
         }
     }
 
-    fn section_title(&self, ui: &mut egui::Ui, title: &str, count: usize) {
+    pub(crate) fn section_title(&self, ui: &mut egui::Ui, title: &str, count: usize) {
         ui.horizontal(|ui| {
             widgets::title(ui, title);
             widgets::text(
@@ -231,7 +278,7 @@ impl App {
     /// A plugin row. It grows in when it first appears and collapses before its package is
     /// removed.
     /// One plugin. `i` is its place in the tab, for the staggered entrance when the tab opens.
-    fn plugin_row(&mut self, ui: &mut egui::Ui, r: &Row, i: usize) {
+    pub(crate) fn plugin_row(&mut self, ui: &mut egui::Ui, r: &Row, i: usize) {
         let ctx = ui.ctx().clone();
         let id = Id::new(("plugin-row", r.package, &r.id));
         let leaving = self.leaving.contains(&r.id) && r.package;
@@ -268,13 +315,30 @@ impl App {
             StrokeKind::Inside,
         );
         let inner = rect.shrink2(vec2(16.0, 12.0));
-        // Right side: switch, then (packages) a remove button.
+        // Right side: switch (or the Catalog's button), then (packages) a remove button.
         let sw = Rect::from_min_size(
             pos2(inner.right() - 40.0, inner.center().y - 12.0),
             vec2(40.0, 24.0),
         );
         let mut text_right = sw.left() - theme::S4;
-        if r.problem.is_none() {
+        if r.turn {
+            let area = Rect::from_min_max(pos2(inner.right() - 140.0, inner.top()), inner.max);
+            let mut c = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(area)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            let (key, kind) = match r.on {
+                true => ("gui-turn-off", Kind::Secondary),
+                false => ("gui-turn-on", Kind::Primary),
+            };
+            let label = self.tr.t(key);
+            let button = Button::new(&label, kind).show(&mut c);
+            if button.clicked() {
+                self.toggle(&ctx, &r.id, !r.on);
+            }
+            text_right = button.rect.left() - theme::S3;
+        } else if r.problem.is_none() {
             let mut c = ui.new_child(egui::UiBuilder::new().max_rect(sw));
             if widgets::switch(&mut c, r.on, &r.name).clicked() {
                 self.toggle(&ctx, &r.id, !r.on);
@@ -755,6 +819,17 @@ impl App {
 
     fn tr_opt(&self, key: &str) -> Option<String> {
         self.tr.try_t(key)
+    }
+}
+
+impl Row {
+    /// Whether `query` is in the name, the id or the description, ignoring case.
+    fn matches(&self, query: &str) -> bool {
+        let q = phoecord_i18n::fold(query.trim());
+        q.is_empty()
+            || phoecord_i18n::fold(&self.name).contains(&q)
+            || self.id.contains(&q)
+            || phoecord_i18n::fold(&self.desc).contains(&q)
     }
 }
 
