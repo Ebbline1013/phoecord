@@ -10,6 +10,8 @@
 //! The names: `\\.\pipe\discord-ipc-N` on Windows; on Linux and macOS `discord-ipc-N` in
 //! `$XDG_RUNTIME_DIR`, else `$TMPDIR`, `$TMP`, `$TEMP`, else `/tmp`, where apps look.
 
+// DISCORD-BUG: the client's own endpoint takes apps' SET_ACTIVITY without showing it; remove with RichPresenceBridge when a game's Rich Presence shows with the plugin off (docs/DISCORD-BUGS.md).
+
 use crate::pipe;
 use std::io::{self, Read, Write};
 use std::sync::Arc;

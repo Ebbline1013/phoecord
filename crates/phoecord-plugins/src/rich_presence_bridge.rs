@@ -29,6 +29,8 @@
 //! so switching it on needs a client restart. Switched off later, the relay goes on (apps keep
 //! reaching the client) and no activity is added.
 
+// DISCORD-BUG: the client accepts apps at its own `discord-ipc-N` but an app's SET_ACTIVITY never shows on the profile; remove when a game's Rich Presence shows with this plugin off (docs/DISCORD-BUGS.md).
+
 use crate::presence::{self, IDENTIFY};
 use crate::state::{Shared, dispatch_data};
 use phoecord_core::plugin::TIMER_EVENT;
