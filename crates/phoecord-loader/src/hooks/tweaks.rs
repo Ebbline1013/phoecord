@@ -845,6 +845,21 @@ mod tests {
     }
 
     #[test]
+    fn the_gift_button_and_the_muted_badge_are_switches_of_their_own() {
+        let on = |text: &str| wanted(&config(text));
+        assert_eq!(
+            on("[plugins.hide_composer_buttons]\nenabled = true"),
+            vec![Switch::ComposerGift]
+        );
+        assert!(on("[plugins.hide_composer_buttons]\nenabled = true\ngift = false").is_empty());
+        assert_eq!(
+            on("[plugins.muted_servers_activity_badge]\nenabled = true"),
+            vec![Switch::MutedBadge]
+        );
+        assert!(on("[plugins.muted_servers_activity_badge]\nenabled = false").is_empty());
+    }
+
+    #[test]
     fn the_reaction_count_is_clamped_and_defaults_to_five() {
         let on = |extra: &str| {
             wanted(&config(&format!(
