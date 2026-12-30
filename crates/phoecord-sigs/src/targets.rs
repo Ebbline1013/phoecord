@@ -787,6 +787,10 @@ pub struct Tweaks {
     /// yourself (`locate::self_mute`), as RVAs. Not a patch.
     #[serde(default = "self_mute_not_run")]
     pub self_mute: Found<crate::locate::self_mute::SelfMute>,
+    /// VoicePing `others`: the voice gateway's text frame decoder (`locate::voice_gateway`), as
+    /// an RVA. Not a patch: its entry is detoured to read who sends which audio stream.
+    #[serde(default = "voice_gateway_not_run")]
+    pub voice_gateway: Found<usize>,
     /// FakeNitro `enableStreamQualityBypass`: one 4-byte patch per gated row of Phoenix's static
     /// `ApplicationStreamSettingRequirements` tables (`locate::stream::requirement_gates`), each
     /// opening the row's premium gates, in address order.
@@ -870,6 +874,10 @@ fn self_mute_not_run() -> Found<crate::locate::self_mute::SelfMute> {
     Err("not run on this cached result".into())
 }
 
+fn voice_gateway_not_run() -> Found<usize> {
+    Err("not run on this cached result".into())
+}
+
 fn img_not_run() -> Found<crate::locate::image::ImgBuilders> {
     Err("not run on this cached result".into())
 }
@@ -900,6 +908,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "go_live",
     "go_live_cameras",
     "self_mute",
+    "voice_gateway",
     "stream_gates",
     "stream_hd",
     "animate_emoji",
@@ -945,6 +954,7 @@ impl Tweaks {
             go_live: Err(why.to_owned()),
             go_live_cameras: Err(why.to_owned()),
             self_mute: Err(why.to_owned()),
+            voice_gateway: Err(why.to_owned()),
             stream_gates: Err(why.to_owned()),
             stream_hd: Err(why.to_owned()),
             animate_emoji: Err(why.to_owned()),
@@ -1010,6 +1020,7 @@ impl Tweaks {
                 .map(|c| c.map(rva)),
             go_live: go_live.map(|g| g.map(rva)),
             self_mute: crate::locate::self_mute::self_mute(ix).map(|m| m.map(rva)),
+            voice_gateway: crate::locate::voice_gateway::text_decoder(ix).map(rva),
             stream_gates: crate::locate::stream::requirement_gates(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             stream_hd: crate::locate::stream::hd_gate_patch(ix).map(|p| Patch::of(p, rva)),
@@ -1223,6 +1234,13 @@ impl Tweaks {
                 self.self_mute
                     .as_ref()
                     .map(|found| format!("{found:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "voice_gateway",
+                self.voice_gateway
+                    .as_ref()
+                    .map(|rva| format!("{rva:#010x}"))
                     .map_err(Clone::clone),
             ),
             (

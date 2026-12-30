@@ -209,6 +209,8 @@ pub mod video;
 pub mod video_player;
 #[cfg(desktop_locators)]
 pub mod views;
+#[cfg(desktop_locators)]
+pub mod voice_gateway;
 pub mod voice_join;
 #[cfg(desktop_locators)]
 pub mod voice_name_view;
@@ -998,6 +1000,12 @@ pub const LOCATORS: &[Locator] = &[
             let go = go_live::go_live(ix)?;
             go_live::cameras(ix, &go).map(|found| format!("{found:x?}"))
         },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "voice gateway text",
+        families: DESKTOP,
+        run: |ix| voice_gateway::text_decoder(ix).map(|found| format!("{found:#x}")),
     },
     #[cfg(desktop_locators)]
     Locator {
