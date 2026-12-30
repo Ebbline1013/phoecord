@@ -53,6 +53,7 @@ pub mod phoenix_release;
 pub mod plugin_list;
 pub mod portable_ca;
 pub mod portable_phoenix_dir;
+pub mod profiles;
 pub mod redact;
 pub mod report;
 pub mod shortcut;

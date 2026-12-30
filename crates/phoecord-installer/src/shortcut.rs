@@ -267,14 +267,19 @@ pub(crate) fn launcher_script(exe: &Path, args: &[String]) -> String {
 
 /// Build the macOS launcher `.app` at `bundle`: `Contents/Info.plist` and an executable
 /// `Contents/MacOS/launch` script. Repeating setup rewrites both in place.
-fn write_macos_bundle(bundle: &Path, exe: &Path, t: &Target) -> Result<()> {
+pub(crate) fn write_macos_bundle(
+    bundle: &Path,
+    exe: &Path,
+    name: &str,
+    args: &[String],
+) -> Result<()> {
     let macos = bundle.join("Contents/MacOS");
     std::fs::create_dir_all(&macos).with_context(|| format!("creating {}", macos.display()))?;
     let plist = bundle.join("Contents/Info.plist");
-    std::fs::write(&plist, plist_text(&target_name(t)))
+    std::fs::write(&plist, plist_text(name))
         .with_context(|| format!("writing {}", plist.display()))?;
     let script = macos.join("launch");
-    std::fs::write(&script, launcher_script(exe, &target_args(t)))
+    std::fs::write(&script, launcher_script(exe, args))
         .with_context(|| format!("writing {}", script.display()))?;
     // The launcher wears PhoeCord's own icon (the one in `PhoeCord.app/Contents/Resources`), so it
     // is not a blank tile in Launchpad and Spotlight. A `phoecord` outside a bundle has none.
@@ -363,7 +368,7 @@ pub fn install_target_shortcut(
                 brand(sys, &file, Some(&env.proxy_exe));
             }
         }
-        Os::MacOs => write_macos_bundle(&file, &env.proxy_exe, t)?,
+        Os::MacOs => write_macos_bundle(&file, &env.proxy_exe, &target_name(t), &target_args(t))?,
         Os::Linux => std::fs::write(&file, desktop_text(&env.proxy_exe, t))
             .with_context(|| format!("writing {}", file.display()))?,
     }
