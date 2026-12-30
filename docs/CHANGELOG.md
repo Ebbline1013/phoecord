@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - macOS: AlwaysAnimate can play the banner in a DM's profile panel without the pointer on it, to try with `PHOECORD_MAC_TRY=animate_hover` (#1657). Without the variable that banner moves only on hover, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
+- Website: the banner gallery at phoecord.dev/banners shows every picture of #banner-gallery with its number; a press opens its post in Discord. The footer links to it.
 - macOS: with `PHOECORD_MAC_TRY=message_alerts` PhoeCord lets message alerts (toast and sound) through on an account the client holds them back for, as on Windows and Linux. Your notification settings, mutes and Do Not Disturb stay as they are.
 
 ## [1.6.24] - 2026-12-30
