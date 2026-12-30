@@ -15,7 +15,7 @@
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 
-const PLUGIN_ID: &str = "more_accounts";
+pub const PLUGIN_ID: &str = "more_accounts";
 
 pub struct MoreAccounts {
     manifest: Manifest,
