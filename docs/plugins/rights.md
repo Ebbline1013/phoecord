@@ -34,8 +34,9 @@ There are ten, in this order in `Right::ALL`:
 | `plugins` | `plugin-enabled`, `set-plugin-enabled` | See and switch the user's other plugins |
 | `data` | `append-data` | Append lines to a file in your own folder |
 | `overlay` | `pointer`, `sprite-image`, `sprite-show`, `sprite-hide` | Read where the mouse is over Discord's window and draw small pictures there |
+| `ui` | `open-modal`, `close-modal` | Show windows, cards and a settings page of your own ([Windows, pages and commands](ui.md)) |
 
-Always allowed, no right needed: `setting`, `self-id`, `log`, `t`, `schedule`, `cancel-schedule`, `request-query`, `now-ms`.
+Always allowed, no right needed: `setting`, `self-id`, `log`, `t`, `schedule`, `cancel-schedule`, `request-query`, `now-ms`, `command-reply` (only while handling your own [command](ui.md#a-phoecord-command)).
 
 `now-ms` (milliseconds since 1970, UTC) is newer than the v1 freeze: a plugin that calls it does not load in a PhoeCord from before it (the changelog names the version). It is the only host call that also answers while the plugin starts.
 
@@ -128,6 +129,11 @@ For pets and other small things that move over Discord (the built-in oneko is on
 
 - `append-data(file, line) -> result<_, string>`: append one line (plus a newline) to `plugins/<id>/<file>`. `file` is a bare file name: no `/`, `\` or `:`, no dot or space at the end, and not one of the package's own files (`plugin.toml`, `plugin.wasm`, `kv.json`, `.catalog.json`, `i18n`); anything else is an error. It is the only way a plugin writes a file; there is no read-back, and the host enforces no size cap, so rotate or limit what you write.
 - The user shown: "Save files in its own folder".
+
+### `ui`
+
+- `open-modal(window: tree) -> result<_, string>`, `close-modal(id) -> result<_, string>`: what a window may hold, when it may open and the limits are in [Windows, pages and commands](ui.md). Newer than the v1 freeze, as `now-ms` is: a plugin that calls them does not load in an older PhoeCord.
+- The user shown: "Show windows, cards and a settings page in Discord".
 
 ## `hide`: parts of Discord
 

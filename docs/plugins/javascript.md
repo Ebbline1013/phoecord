@@ -39,6 +39,7 @@ The first comment of the file says what `plugin.toml` says for other packages, w
 | `@layers`, `@api` | the same | default `network` and `1` |
 | `@setting` | `[[setting]]` | `@setting shout = { kind = "bool", default = false, label = "Shout" }`, on one line. The label may be plain text: one file has no translations |
 | `@menu` | `[[menu]]` | `@menu copy = { label = "Copy it" }`; add `ui:menu_action` to `@events` |
+| `@command` | `[[command]]` | `@command hello = { description = "Say hello" }`: [`/phoecord hello`](ui.md#a-phoecord-command); add `ui:slash_command` to `@events` |
 
 - Write `{id}` where `plugin.toml` has `*` between slashes: `*/` would end the comment.
 - An unknown tag at the start of a line is an error, so a misspelled `@right` is not silently a plugin without rights.
@@ -78,7 +79,7 @@ Payloads are ordinary objects, arrays, strings and numbers.
 
 ## The `host` object
 
-The functions of [`wit/phoecord.wit`](../../wit/phoecord.wit) in camelCase: `log`, `setting`, `kvGet`, `kvSet`, `selfId`, `notify`, `emitSend`, `emitDispatch`, `guildEmojis`, `channelGuild`, `rest(method, route, body)`, `restFiles(method, route, payload, files)`, `pluginEnabled`, `setPluginEnabled`, `appendData`, `t`, `schedule(ms, tag)`, `cancelSchedule`, `requestQuery`, `nowMs`, and the four of the [`overlay` right](rights.md#overlay) (`pointer`, `spriteImage`, `spriteShow`, `spriteHide`). `fetch(url, { method, headers, body })` returns `{ status, body, text, headers, bytes }` directly. A missing value is `undefined`; a refused call throws. Use them inside `onEvent`, not while the file loads.
+The functions of [`wit/phoecord.wit`](../../wit/phoecord.wit) in camelCase: `log`, `setting`, `kvGet`, `kvSet`, `selfId`, `notify`, `emitSend`, `emitDispatch`, `guildEmojis`, `channelGuild`, `rest(method, route, body)`, `restFiles(method, route, payload, files)`, `pluginEnabled`, `setPluginEnabled`, `appendData`, `t`, `schedule(ms, tag)`, `cancelSchedule`, `requestQuery`, `nowMs`, the four of the [`overlay` right](rights.md#overlay) (`pointer`, `spriteImage`, `spriteShow`, `spriteHide`), and `openModal(obj)`, `closeModal`, `commandReply` ([Windows, pages and commands](ui.md)). `fetch(url, { method, headers, body })` returns `{ status, body, text, headers, bytes }` directly. A missing value is `undefined`; a refused call throws. Use them inside `onEvent`, not while the file loads.
 
 ## What is not there
 
