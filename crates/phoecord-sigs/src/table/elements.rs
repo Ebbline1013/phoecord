@@ -2550,6 +2550,45 @@ mod tests {
         assert!(!sets(0x40, 0));
     }
 
+    /// macOS Stable 2.0.102170's play setter, with a call in the cleanup behind its return.
+    #[test]
+    fn an_arm64_setter_calls_once_before_it_returns() {
+        const MADE: u32 = 20;
+        let sets = |second: u32| {
+            let mut words = vec![
+                0xD100_C3FF, // sub sp, sp, #0x30
+                0xA901_4FF4, // stp x20, x19, [sp, #0x10]
+                0xAA01_03F3, // mov x19, x1
+                0xF900_07E0, // str x0, [sp, #8]
+                0x9100_23E0, // add x0, sp, #8
+                0x9400_0000 | (MADE - 5),
+                0x3901_D413, // strb w19, [x0, #0x75]
+                second,
+                0xF940_07E0, // ldr x0, [sp, #8]
+                0xD65F_03C0, // ret
+                0x9400_0000 | (MADE - 10),
+                0x9400_0000 | (MADE - 11),
+            ];
+            words.resize(MADE as usize, 0xD503_201F);
+            words.push(0xD65F_03C0);
+            arm64_functions(&words, &[0, MADE as usize], |ix| sets_a_byte(ix, BASE))
+        };
+        assert!(sets(0xD503_201F));
+        assert!(!sets(0x9400_0000 | (MADE - 7)));
+    }
+
+    #[test]
+    fn an_arm64_byte_is_followed_through_the_one_added_to_it() {
+        let read = |add: u32| {
+            // ldrb w8, [x20, #0xa1]; add w1, w8, #…; ret
+            arm64_functions(&[0x3942_8688, add, 0xD65F_03C0], &[0], |ix| {
+                byte_behind(1, &ix.func(BASE).unwrap().steps())
+            })
+        };
+        assert_eq!(read(0x1100_0501), Some((20, 0xa1)));
+        assert_eq!(read(0x1100_0901), None); // #2
+    }
+
     #[test]
     fn a_byte_is_followed_through_the_register_it_was_changed_in() {
         const RSI: Reg = 6;
