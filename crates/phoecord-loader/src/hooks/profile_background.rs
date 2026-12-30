@@ -163,6 +163,8 @@ pub struct PhoenixBackdrop<M> {
     layout: OnceLock<Option<ChildrenLayout>>,
     /// The first frame's look was logged.
     frame_said: AtomicBool,
+    /// The first frame's children were logged.
+    children_said: AtomicBool,
 }
 
 impl<M: Memory + Send + Sync + 'static> PhoenixBackdrop<M> {
@@ -177,6 +179,7 @@ impl<M: Memory + Send + Sync + 'static> PhoenixBackdrop<M> {
             log,
             layout: OnceLock::new(),
             frame_said: AtomicBool::new(false),
+            children_said: AtomicBool::new(false),
         }
     }
 }
@@ -229,8 +232,58 @@ impl<M: Memory + Send + Sync + 'static> BackdropClient for PhoenixBackdrop<M> {
             // Not an https link: this one picture is left out, the others still show.
             return Ok(());
         };
+        // A panel lays its own fill (Mana's `SurfaceFill`, pinned to its edges) first: the
+        // picture goes after it, else the fill covers it.
+        let (children, fills) = match place {
+            Place::Card => {
+                let kids = b
+                    .children_words(&self.memory, layout, div)
+                    .unwrap_or_default();
+                if !self.children_said.load(Ordering::Acquire) {
+                    let kinds: Vec<&str> = kids
+                        .iter()
+                        .map(|k| {
+                            let data = k[1] as usize;
+                            if is_component(&self.memory, data, SURFACE_FILL) {
+                                "fill"
+                            } else if is_component(&self.memory, data, THEME_SURFACE) {
+                                "theme"
+                            } else {
+                                "?"
+                            }
+                        })
+                        .collect();
+                    (self.log)(&format!(
+                        "profile backgrounds: the card's frame's children: [{}]",
+                        kinds.join(", ")
+                    ));
+                }
+                // After the last fill, wherever it is.
+                let fills = kids
+                    .iter()
+                    .rposition(|k| is_component(&self.memory, k[1] as usize, SURFACE_FILL))
+                    .map_or(0, |last| last + 1);
+                (kids.len(), fills)
+            }
+            _ => (0, 0),
+        };
+        if place == Place::Card && !self.children_said.swap(true, Ordering::AcqRel) {
+            (self.log)(&format!(
+                "profile backgrounds: the card's frame has {children} children, the picture goes in at {fills} (after the panel's fill)"
+            ));
+        }
         // SAFETY: as above, `div` is a live `Div` of this render.
-        match unsafe { b.backdrop(&self.memory, layout, div, image.element, veil(), corners) } {
+        match unsafe {
+            b.backdrop(
+                &self.memory,
+                layout,
+                div,
+                image.element,
+                veil(),
+                corners,
+                fills,
+            )
+        } {
             Ok(true) => Ok(()),
             Ok(false) => Err(format!(
                 "the {what} is not as expected: {}",
@@ -252,6 +305,32 @@ impl<M: Memory + Send + Sync + 'static> BackdropClient for PhoenixBackdrop<M> {
             _ => false,
         }
     }
+}
+
+/// The type name Mana's panel fill is made with (Stable 2.0.102170: kept as a `&str` in the
+/// component, `0x3c0` bytes into what its `into_any` boxes).
+const SURFACE_FILL: &[u8] = b"mana_gpui::gradient_theme::SurfaceFill";
+/// The type name of Discord's profile theme layer, which wraps the whole card.
+const THEME_SURFACE: &[u8] =
+    b"discord_desktop_features_ui::features_ui::profile_theme::ProfileThemeSurface";
+/// How much of an element's data is searched for its type name.
+const NAME_WITHIN: usize = 0x500;
+
+/// Whether the element whose data is at `data` is the component named `name`: a `&str` of
+/// exactly that text among its first [`NAME_WITHIN`] bytes.
+fn is_component(memory: &dyn Memory, data: usize, name: &[u8]) -> bool {
+    let mut raw = vec![0u8; NAME_WITHIN + 16];
+    if data == 0 || !memory.read(data, &mut raw) {
+        return false;
+    }
+    let word = |at: usize| u64::from_le_bytes(raw[at..at + 8].try_into().unwrap_or_default());
+    (0..NAME_WITHIN).step_by(8).any(|at| {
+        if word(at + 8) != name.len() as u64 {
+            return false;
+        }
+        let mut text = vec![0u8; name.len()];
+        memory.read(word(at) as usize, &mut text) && text == name
+    })
 }
 
 #[cfg(test)]
@@ -416,5 +495,34 @@ mod tests {
         assert_eq!(v.from, Hsla::rgb(0, VEIL_TOP));
         assert_eq!(v.to, Hsla::rgb(0, VEIL_BOTTOM));
         const { assert!(0.0 < VEIL_TOP && VEIL_TOP < VEIL_BOTTOM && VEIL_BOTTOM < 0.5) };
+    }
+
+    #[test]
+    fn a_component_is_told_by_its_type_name() {
+        struct Data;
+        const AT: usize = 0x7000_0000;
+        const NAME: usize = 0x6000_0000;
+        impl Memory for Data {
+            fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+                if addr == NAME && buf.len() == SURFACE_FILL.len() {
+                    buf.copy_from_slice(SURFACE_FILL);
+                    return true;
+                }
+                if addr != AT {
+                    return false;
+                }
+                buf.fill(0);
+                buf[0x3c0..0x3c8].copy_from_slice(&(NAME as u64).to_le_bytes());
+                buf[0x3c8..0x3d0].copy_from_slice(&(SURFACE_FILL.len() as u64).to_le_bytes());
+                true
+            }
+        }
+        assert!(is_component(&Data, AT, SURFACE_FILL));
+        assert!(!is_component(
+            &Data,
+            AT,
+            b"mana_gpui::gradient_theme::SurfaceFilX"
+        ));
+        assert!(!is_component(&Data, AT + 8, SURFACE_FILL));
     }
 }

@@ -2108,6 +2108,34 @@ impl Builders {
         div: usize,
         child: Child,
     ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.push_at(mem, layout, div, child, 0) }
+    }
+
+    /// The children of the `Div` at `div`, each an `AnyElement`'s words, as `layout` says;
+    /// `None` when they do not read as elements.
+    pub fn children_words(
+        &self,
+        mem: &dyn Memory,
+        layout: &ChildrenLayout,
+        div: usize,
+    ) -> Option<Vec<[u64; ANY_ELEMENT_WORDS]>> {
+        children_of(mem, div, layout, 0).ok().map(|list| list.items)
+    }
+
+    /// [`Builders::push_first`], but the child goes in at `index` (at most the number of
+    /// children): the ones before it stay before it.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`].
+    pub unsafe fn push_at(
+        &self,
+        mem: &dyn Memory,
+        layout: &ChildrenLayout,
+        div: usize,
+        child: Child,
+        index: usize,
+    ) -> Result<bool, ElementError> {
         if div == 0 || !div.is_multiple_of(8) || mem.word(div).is_none() {
             return Err(ElementError::Unreadable);
         }
@@ -2125,8 +2153,10 @@ impl Builders {
         if after.len != before.len + 1 || after.last() != Some(words) {
             return Err(ElementError::NotAnElement);
         }
-        let mut moved = vec![words];
-        moved.extend(&after.items[..before.len]);
+        let index = index.min(before.len);
+        let mut moved = after.items[..index].to_vec();
+        moved.push(words);
+        moved.extend(&after.items[index..before.len]);
         // SAFETY: `after.ptr` holds `after.len` elements (read just now), owned by the `Div`; the
         // same words, in a new order, are written back over them, so nothing is lost or doubled.
         unsafe {
@@ -2395,13 +2425,15 @@ impl Builders {
     /// as it, under a `veil`, a translucent gradient that keeps what is over it readable: a `div`
     /// pinned to its four edges, holding the picture and then the veil, goes first among its
     /// children ([`Builders::push_first`]), so it is painted over the `div`'s own background and
-    /// under its content. It takes no room. What lies outside the `div` is not drawn; `corners`,
+    /// under its content (or at `index`, after the fills a panel puts first). It takes no room.
+    /// What lies outside the `div` is not drawn; `corners`,
     /// the `div`'s own, round the veil as they round it (the picture is rounded by its builder).
     /// `Ok(false)` when there is no styling with its layout, a fresh `Div` does not look as
     /// expected, or the children are not as `layout` says; the `div` is then left as it was.
     ///
     /// # Safety
     /// As [`Builders::push_first`]; `picture` is used here and nowhere else.
+    #[allow(clippy::too_many_arguments)]
     pub unsafe fn backdrop(
         &self,
         mem: &dyn Memory,
@@ -2410,6 +2442,7 @@ impl Builders {
         picture: Child,
         veil: style::Gradient,
         corners: Option<style::Corners>,
+        index: usize,
     ) -> Result<bool, ElementError> {
         let Some(styling) = self.styling.filter(|_| self.layout) else {
             return Ok(false);
@@ -2452,7 +2485,7 @@ impl Builders {
             (self.into_any)(address(&mut element), address(&mut holder));
         }
         // SAFETY: forwarded; the element was made just now and is used once.
-        unsafe { self.push_first(mem, layout, div, Child::Ready(element.0)) }
+        unsafe { self.push_at(mem, layout, div, Child::Ready(element.0), index) }
     }
 
     /// [`Builders::cover`] or, `behind`, [`Builders::underlay`].
@@ -4595,7 +4628,8 @@ mod push_first_tests {
                     at,
                     Child::EmptyDiv,
                     veil,
-                    Some(corners)
+                    Some(corners),
+                    0
                 ),
                 Ok(true)
             );
