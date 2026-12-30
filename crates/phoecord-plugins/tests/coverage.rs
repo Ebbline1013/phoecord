@@ -164,6 +164,11 @@ const ELSEWHERE: &[(&str, &str, &str)] = &[
         "a_ring_command_gets_the_secret_name_and_nothing_else_changes",
     ),
     (
+        "software_video_decode",
+        "phoecord-loader/src/hooks/video_decode.rs",
+        "the_chain_is_skipped_whatever_its_tag",
+    ),
+    (
         "sticker_server_icons",
         "phoecord-loader/src/hooks/sticker_server_icons.rs",
         "the_hash_is_taken_out_of_an_icon_s_address",

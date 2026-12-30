@@ -188,6 +188,7 @@ pub mod show_timeout_duration;
 pub mod silent_delete;
 pub mod silent_message_toggle;
 pub mod silent_typing;
+pub mod software_video_decode;
 pub mod sort_friend_requests;
 pub mod soundboard_sound;
 pub mod soundboard_to_voice;
@@ -6115,6 +6116,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(timezone_db),
         Box::new(show_hidden_things),
         Box::new(hdr_streams::HdrStreams::new()),
+        Box::new(software_video_decode::SoftwareVideoDecode::new()),
         Box::new(experiments),
         Box::new(expression_manager::ExpressionManager::new()),
         Box::new(typing_tweaks::TypingTweaks::new()),

@@ -335,6 +335,7 @@ plugin-desc-disable_call_idle = Discord'un 3 dakika yalnız kalınca DM araması
 plugin-desc-ignore_calls = Seçtiğin kişilerden veya DM'lerden gelen aramaları ya da tüm aramaları sessize alır
 plugin-desc-stream_codec_selector = Yayınının sunduğu görüntü ve ses codec'lerini ve yedek görüntü codec'ini seçersin (Phoenix)
 plugin-desc-hdr_streams = HDR ekranı gerçek renkleriyle paylaşır: Discord onu HDR olarak yakalar ve SDR'ye dönüştürür (Phoenix, Windows)
+plugin-desc-software_video_decode = Yayınları ve kameraları ekran kartı yerine işlemciyle çözer; yeşil veya titreyen yayınlara karşı (Phoenix, Windows)
 plugin-desc-web_screen_share = Yayınının çözünürlüğünü, kare hızını, kodlama önceliğini ve sesini seçersin (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Yayın yaparken Yayıncı Modu'nu açar (Phoenix, Windows)
 plugin-desc-more_quick_reactions = Mesajın üzerine gelince çıkan çubukta en çok kullandığın emojilerden daha fazlasını gösterir (Phoenix)

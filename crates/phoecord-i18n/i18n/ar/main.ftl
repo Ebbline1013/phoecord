@@ -334,6 +334,7 @@ plugin-desc-disable_call_idle = منع Discord من مغادرة المكالم�
 plugin-desc-ignore_calls = إسكات المكالمات الواردة من أشخاص أو محادثات تختارها، أو كل المكالمات
 plugin-desc-stream_codec_selector = اختيار برامج ترميز الفيديو والصوت التي يعرضها بثك، وبرنامج ترميز احتياطي للفيديو (Phoenix)
 plugin-desc-hdr_streams = مشاركة شاشة HDR بألوان صحيحة: يلتقطها Discord بنطاق HDR ثم يحوّل درجاتها إلى SDR (Phoenix، Windows)
+plugin-desc-software_video_decode = فك ترميز البث والكاميرات بالمعالج بدل بطاقة الرسومات، لعلاج البث الأخضر أو الوامض (Phoenix، Windows)
 plugin-desc-web_screen_share = اختيار دقة بثك ومعدل إطاراته وأولوية الترميز وصوته (Phoenix، Windows)
 plugin-desc-streamer_mode_on_stream = تفعيل وضع البث المباشر أثناء بثك (Phoenix، Windows)
 plugin-desc-more_quick_reactions = مزيد من رموزك التعبيرية الأكثر استخدامًا في شريط الرسالة عند التمرير (Phoenix)

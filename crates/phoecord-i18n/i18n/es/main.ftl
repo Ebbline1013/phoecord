@@ -334,6 +334,7 @@ plugin-desc-disable_call_idle = Evita que Discord salga de una llamada de MD tra
 plugin-desc-ignore_calls = Silencia las llamadas entrantes de personas o MD que elijas, o todas las llamadas
 plugin-desc-stream_codec_selector = Elige los códecs de vídeo y audio que ofrece tu transmisión y un códec de vídeo alternativo (Phoenix)
 plugin-desc-hdr_streams = Comparte una pantalla HDR con sus colores: Discord la captura en HDR y la convierte a SDR (Phoenix, Windows)
+plugin-desc-software_video_decode = Decodifica directos y cámaras con el procesador en lugar de la tarjeta gráfica, contra la imagen verde o parpadeante (Phoenix, Windows)
 plugin-desc-web_screen_share = Elige la resolución, los fotogramas, la prioridad de codificación y el sonido de tu transmisión (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Activa el modo streamer mientras transmites (Phoenix, Windows)
 plugin-desc-more_quick_reactions = Más de tus emojis más usados en la barra que aparece al pasar el cursor por el mensaje (Phoenix)

@@ -120,6 +120,7 @@ pub const KNOWN: &[&str] = &[
     "ignore_calls",
     "stream_codec_selector",
     "hdr_streams",
+    "software_video_decode",
     "web_screen_share",
     "no_f1",
     "no_pending_count",

@@ -334,6 +334,7 @@ plugin-desc-disable_call_idle = Hentikan Discord keluar dari panggilan DM setela
 plugin-desc-ignore_calls = Bisukan panggilan masuk dari orang atau DM pilihanmu, atau semua panggilan
 plugin-desc-stream_codec_selector = Pilih codec video dan audio yang ditawarkan stream kamu, beserta codec video cadangan (Phoenix)
 plugin-desc-hdr_streams = Bagikan layar HDR dengan warna yang benar: Discord menangkapnya dalam HDR lalu mengubahnya ke SDR (Phoenix, Windows)
+plugin-desc-software_video_decode = Dekode siaran dan kamera dengan prosesor, bukan kartu grafis, untuk siaran yang hijau atau berkedip (Phoenix, Windows)
 plugin-desc-web_screen_share = Pilih resolusi, frame rate, petunjuk encoding, dan suara stream kamu (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Nyalakan mode streamer saat kamu sedang stream (Phoenix, Windows)
 plugin-desc-more_quick_reactions = Lebih banyak emoji paling sering dipakai di bilah hover pesan (Phoenix)
