@@ -402,44 +402,61 @@ pub fn rules() -> std::sync::Arc<crate::theme::elements::Elements> {
     ))
 }
 
-/// Where `BaseUserProfileBanner` keeps the colours it paints, from the start of the banner in
-/// its cell: two `Hsla`s. The second is the profile's banner or accent colour (the render hands
-/// it to a transition and paints what that gives), the first one goes to the same painting.
-/// Read in the render on Stable 2.0.102170.
+/// Where `BaseUserProfileBanner` keeps the colours it paints, from the start of the banner: the
+/// one at `0x50` is its "background" (the render gives it to a transition of that name and paints
+/// what that gives), the one at `0x40` goes to the same painting. Read in the render on Stable
+/// 2.0.102170.
 pub const BANNER_COLOURS: [usize; 2] = [0x40, 0x50];
 
-/// The addresses of the alphas of the colours the banner of the cell behind `state` (the
-/// render closure's `&&RefCell<Option<Banner>>`) paints. Empty for a borrowed or taken cell, and
-/// for a value that is no `Hsla`.
+/// Where the banner starts in the cell behind `state` (a render closure's second argument).
+/// One closure's cell is a `RefCell<Option<Banner>>`, the banner after its free borrow flag (0);
+/// the others' is a bare `Option<Banner>`, the banner at the cell itself (Stable 2.0.102170: one
+/// of the first kind, two of the second; [`super::banner::read`] tells them apart the same way).
+/// A banner starts with its `Option<f32>` height, tag 0 or 1; 2 is a taken one.
+fn banner_start(memory: &dyn Memory, state: usize) -> Option<usize> {
+    let cell = memory.word(state)?;
+    let at = match memory.word(cell)? {
+        0 => cell + super::banner::BANNER_AT,
+        _ => cell,
+    };
+    let mut tag = [0u8; 4];
+    (memory.read(at, &mut tag) && u32::from_le_bytes(tag) <= 1).then_some(at)
+}
+
+/// The four floats at `at`.
+fn floats(memory: &dyn Memory, at: usize) -> Option<[f32; 4]> {
+    let mut raw = [0u8; 16];
+    memory.read(at, &mut raw).then(|| {
+        std::array::from_fn(|i| {
+            f32::from_le_bytes(raw[4 * i..4 * i + 4].try_into().unwrap_or_default())
+        })
+    })
+}
+
+/// The addresses of the alphas of the colours the banner of the cell behind `state` paints
+/// ([`BANNER_COLOURS`]). Empty for a borrowed or taken cell, and for values that are no colour.
 pub fn banner_alphas(memory: &dyn Memory, state: usize) -> Vec<usize> {
-    let tag = |at: usize| {
-        let mut raw = [0u8; 4];
-        memory.read(at, &mut raw).then(|| u32::from_le_bytes(raw))
-    };
-    let Some(cell) = memory.word(state) else {
+    let Some(banner) = banner_start(memory, state) else {
         return Vec::new();
     };
-    // A free cell (no borrow) that holds a banner: the `Option<f32>` it starts with is 0 or 1.
-    let banner = cell + super::banner::BANNER_AT;
-    if memory.word(cell) != Some(0) || tag(banner).is_none_or(|t| t > 1) {
-        return Vec::new();
-    }
     BANNER_COLOURS
         .iter()
         .filter_map(|&at| {
-            let mut raw = [0u8; 16];
-            if !memory.read(banner + at, &mut raw) {
-                return None;
-            }
+            let parts = floats(memory, banner + at)?;
             // Each part is 0 or a normal number up to 1: no pointer, size or denormal is.
-            let part = |i: usize| {
-                let v = f32::from_le_bytes(raw[4 * i..4 * i + 4].try_into().unwrap_or_default());
-                (v == 0.0 || (1e-6..=1.0).contains(&v)).then_some(v)
-            };
-            let (_, _, _, alpha) = (part(0)?, part(1)?, part(2)?, part(3)?);
-            (alpha > 0.0).then_some(banner + at + 12)
+            let colour = parts.iter().all(|&v| v == 0.0 || (1e-6..=1.0).contains(&v));
+            (colour && parts[3] > 0.0).then_some(banner + at + 12)
         })
         .collect()
+}
+
+/// What the banner held, for the log: where it starts and the floats at [`BANNER_COLOURS`].
+fn banner_said(memory: &dyn Memory, state: usize) -> String {
+    let (Some(cell), Some(banner)) = (memory.word(state), banner_start(memory, state)) else {
+        return "no banner in the cell".into();
+    };
+    let values = BANNER_COLOURS.map(|at| floats(memory, banner + at));
+    format!("at +{}: {values:?}", banner - cell)
 }
 
 /// Makes the banner's own colour clear on a card that has a profile background: run around the
@@ -492,9 +509,10 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for BannerColour<M> {
         let alphas = banner_alphas(&self.memory, call.state);
         if !self.said.swap(true, Ordering::AcqRel) {
             (self.log)(&format!(
-                "profile backgrounds: the banner's colour under a picture: {} of {} colours made clear",
+                "profile backgrounds: the banner's colour under a picture: {} of {} colours made clear ({})",
                 alphas.len(),
-                BANNER_COLOURS.len()
+                BANNER_COLOURS.len(),
+                banner_said(&self.memory, call.state)
             ));
         }
         for at in alphas {
@@ -793,6 +811,23 @@ mod tests {
         mem.put(CELL, &0u64.to_le_bytes());
         mem.put(banner, &2u32.to_le_bytes());
         assert!(banner_alphas(&mem, 0x1000).is_empty());
+    }
+
+    #[test]
+    fn a_bare_option_banner_starts_at_its_cell() {
+        const CELL: usize = 0x2000;
+        let mut mem = Bytes::default();
+        mem.put(0x1000, &(CELL as u64).to_le_bytes());
+        mem.put(CELL, &[0; 8 + crate::hooks::banner::BANNER_LEN]);
+        // Tag 1 and a height: no borrow flag.
+        mem.put(CELL, &1u32.to_le_bytes());
+        mem.put(CELL + 4, &105f32.to_le_bytes());
+        let colour: Vec<u8> = [0.6f32, 0.5, 0.25, 1.0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        mem.put(CELL + 0x50, &colour);
+        assert_eq!(banner_alphas(&mem, 0x1000), [CELL + 0x50 + 12]);
     }
 
     #[test]

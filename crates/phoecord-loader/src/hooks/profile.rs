@@ -37,7 +37,8 @@
 //! * **The card's content (Windows):** the builder takes the card's finished element as its
 //!   fifth argument, and without a collectible frame hands it back as it is. Its calls
 //!   ([`builder_calls`]: the function both `modal-frame` and `panel-frame` are given to) are
-//!   redirected ([`card_content`]) for the full profile, and on a build with no frame calls
+//!   redirected ([`card_content`]) for the older full profile (the one seen live on Stable
+//!   2.0.102170 is another view, drawn with no call to this builder), and on a build with no frame calls
 //!   (Canary) for the popout and the panel too; the picture is put under that element.
 //! * **Linux (3.4.4):** the client calls through GOT slots (`call [rip + slot]`), so the frames'
 //!   calls are found by the slots that hold `into_any_element`, and redirected by pointing the
@@ -197,7 +198,7 @@ pub enum Backdrop {
     /// clear, so the picture under it shows.
     UnderCard,
     /// The card's content, a finished element not yet given to the frame's builder
-    /// ([`card_content`]): the full profile, and every card where the frame's calls are not
+    /// ([`card_content`]): the older full profile, and every card where the frame's calls are not
     /// found (Canary 2.0.102280).
     Content,
 }
@@ -1038,7 +1039,7 @@ fn builder_calls(
     })
 }
 
-/// Redirects the frame builder's calls to [`card_content`]: the full profile's, and with
+/// Redirects the frame builder's calls to [`card_content`]: the older full profile's, and with
 /// `all` the popout's and the panel's too (where their frames' calls are not reached).
 ///
 /// # Safety
@@ -1249,7 +1250,7 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
             log("profile backgrounds: the card's frame builder is not found; drawn into its body")
         }
     }
-    // The full profile's frame is made by the builder alone: its content gets the picture.
+    // The older full profile's frame is made by the builder alone: its content gets the picture.
     #[cfg(all(windows, target_arch = "x86_64"))]
     // SAFETY: the caller's contract: `code` is the client's code at `at`.
     unsafe {
