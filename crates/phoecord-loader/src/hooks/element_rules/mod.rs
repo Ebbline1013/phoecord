@@ -307,10 +307,13 @@ pub enum Owner {
     Bookmarks,
     /// What plugins hide ([`crate::hooks::plugin_parts`]).
     PluginParts,
+    /// The backgrounds cleared over a profile background
+    /// ([`crate::hooks::profile_background::RULES`]).
+    ProfileBackgrounds,
 }
 
 impl Owner {
-    const COUNT: usize = 3;
+    const COUNT: usize = 4;
 }
 
 /// Puts `owner`'s rules over the theme's, whatever theme is or comes in effect, and takes

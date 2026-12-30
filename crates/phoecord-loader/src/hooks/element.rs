@@ -2444,8 +2444,28 @@ impl Builders {
         corners: Option<style::Corners>,
         index: usize,
     ) -> Result<bool, ElementError> {
-        let Some(styling) = self.styling.filter(|_| self.layout) else {
+        // SAFETY: forwarded.
+        let Some(element) = (unsafe { self.backdrop_element(picture, veil, corners) })? else {
             return Ok(false);
+        };
+        // SAFETY: forwarded; the element was made just now and is used once.
+        unsafe { self.push_at(mem, layout, div, Child::Ready(element.0), index) }
+    }
+
+    /// The pinned `div` of [`Builders::backdrop`], with the picture and the veil in it, as an
+    /// element; `None` without styling with its layout or when a fresh `Div` does not take its
+    /// style.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`]; `picture` is used here and nowhere else.
+    unsafe fn backdrop_element(
+        &self,
+        picture: Child,
+        veil: style::Gradient,
+        corners: Option<style::Corners>,
+    ) -> Result<Option<AnySlot>, ElementError> {
+        let Some(styling) = self.styling.filter(|_| self.layout) else {
+            return Ok(None);
         };
         let pinned = Style {
             inset: Some([Some(0.0); 4]),
@@ -2472,7 +2492,7 @@ impl Builders {
                 && style::write((styling.style)(address(&mut shade)) as *mut u8, &shaded)
         };
         if !styled {
-            return Ok(false);
+            return Ok(None);
         }
         let mut element = AnySlot([0; 4]);
         // SAFETY: each value is moved once: a push consumes an `AnyElement`, `into_any` a `Div`.
@@ -2484,8 +2504,72 @@ impl Builders {
             (self.push_child)(address(&mut holder) + CHILDREN, address(&mut veil));
             (self.into_any)(address(&mut element), address(&mut holder));
         }
-        // SAFETY: forwarded; the element was made just now and is used once.
-        unsafe { self.push_at(mem, layout, div, Child::Ready(element.0), index) }
+        Ok(Some(element))
+    }
+
+    /// Wraps child `index` of the `Div` at `div` (not yet an element) in a new `div` named `id`
+    /// that fills its place (`width` and `height` 100 %, a flex column) and holds, first, the
+    /// pinned picture of [`Builders::backdrop`], then the child: the picture is painted under
+    /// the child and everything in it, and the child's containers have `id` on the window's ID
+    /// stack, for element rules scoped to it. `Ok(false)`, with `div` as it was, without
+    /// styling with its layout, the click functions (which name a `div`), the name, or when the
+    /// children are not as `layout` says.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`]; `picture` is used here and nowhere else.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn wrap_with_backdrop(
+        &self,
+        mem: &dyn Memory,
+        layout: &ChildrenLayout,
+        div: usize,
+        index: usize,
+        picture: Child,
+        veil: style::Gradient,
+        corners: Option<style::Corners>,
+        id: &str,
+    ) -> Result<bool, ElementError> {
+        let (Some(styling), Some(clicks), Some(id)) = (self.styling, self.clicks, intern(id))
+        else {
+            return Ok(false);
+        };
+        if div == 0 || !div.is_multiple_of(8) || mem.word(div).is_none() {
+            return Err(ElementError::Unreadable);
+        }
+        let Ok(list) = children_of(mem, div, layout, 0) else {
+            return Ok(false);
+        };
+        let Some(original) = list.items.get(index).copied() else {
+            return Ok(false);
+        };
+        let slot = list.ptr + index * 8 * ANY_ELEMENT_WORDS;
+        let location = (&raw const LOCATION) as usize;
+        let mut root = DivSlot([0; DIV_ROOM]);
+        // SAFETY: forwarded from the caller's contract; the `Div` has just been made, with no id.
+        let styled = unsafe {
+            (self.div)(address(&mut root), location);
+            styling.fill_column(address(&mut root))
+        };
+        if !styled {
+            return Ok(false);
+        }
+        // SAFETY: forwarded.
+        let Some(element) = (unsafe { self.backdrop_element(picture, veil, corners) })? else {
+            return Ok(false);
+        };
+        // SAFETY: `root` is a `Div` just made, with no id yet; each value is moved once: the
+        // child's words leave its slot for the root, and the root's element is written over the
+        // slot, which the `Div` at `div` owns (read just now).
+        unsafe {
+            clicks.name(address(&mut root), id);
+            let mut element = element;
+            let mut child = AnySlot(original.map(|w| w as usize));
+            let list_at = address(&mut root) + CHILDREN;
+            (self.push_child)(list_at, address(&mut element));
+            (self.push_child)(list_at, address(&mut child));
+            (self.into_any)(slot, address(&mut root));
+        }
+        Ok(true)
     }
 
     /// [`Builders::cover`] or, `behind`, [`Builders::underlay`].

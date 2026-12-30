@@ -234,6 +234,10 @@ thread_local! {
 
 /// Which `Div` gets the picture: `PHOECORD_PROFILE_BG=body` keeps it in the card's body (the
 /// first version), else the card's frame where one is reached.
+pub fn body_only_mode() -> bool {
+    body_only()
+}
+
 fn body_only() -> bool {
     static BODY_ONLY: OnceLock<bool> = OnceLock::new();
     *BODY_ONLY.get_or_init(|| {

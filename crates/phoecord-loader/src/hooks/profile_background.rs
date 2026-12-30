@@ -234,7 +234,7 @@ impl<M: Memory + Send + Sync + 'static> BackdropClient for PhoenixBackdrop<M> {
         };
         // A panel lays its own fill (Mana's `SurfaceFill`, pinned to its edges) first: the
         // picture goes after it, else the fill covers it.
-        let (children, fills) = match place {
+        let (children, fills, theme) = match place {
             Place::Card => {
                 let kids = b
                     .children_words(&self.memory, layout, div)
@@ -263,10 +263,43 @@ impl<M: Memory + Send + Sync + 'static> BackdropClient for PhoenixBackdrop<M> {
                     .iter()
                     .rposition(|k| is_component(&self.memory, k[1] as usize, SURFACE_FILL))
                     .map_or(0, |last| last + 1);
-                (kids.len(), fills)
+                let theme = kids
+                    .iter()
+                    .position(|k| is_component(&self.memory, k[1] as usize, THEME_SURFACE));
+                (kids.len(), fills, theme)
             }
-            _ => (0, 0),
+            _ => (0, 0, None),
         };
+        // The theme layer is wrapped with the picture, under a name the scoped rules clear its
+        // backgrounds by ([`RULES`]).
+        if let Some(index) = theme {
+            // SAFETY: as below, `div` is a live `Div` of this render.
+            let wrapped = unsafe {
+                b.wrap_with_backdrop(
+                    &self.memory,
+                    layout,
+                    div,
+                    index,
+                    image.element,
+                    veil(),
+                    corners,
+                    CARD_ID,
+                )
+            };
+            if !self.children_said.swap(true, Ordering::AcqRel) {
+                (self.log)(&format!(
+                    "profile backgrounds: the card's theme layer (child {index} of {children}) wrapped as #{CARD_ID}: {wrapped:?}"
+                ));
+            }
+            return match wrapped {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(format!(
+                    "the theme layer could not be wrapped: {}",
+                    b.explain_children(&self.memory, div, Some(layout), 0)
+                )),
+                Err(e) => Err(format!("the theme layer could not be wrapped: {e:?}")),
+            };
+        }
         if place == Place::Card && !self.children_said.swap(true, Ordering::AcqRel) {
             (self.log)(&format!(
                 "profile backgrounds: the card's frame has {children} children, the picture goes in at {fills} (after the panel's fill)"
@@ -305,6 +338,31 @@ impl<M: Memory + Send + Sync + 'static> BackdropClient for PhoenixBackdrop<M> {
             _ => false,
         }
     }
+}
+
+/// The name the card's theme layer is wrapped under, with the picture first in it.
+pub const CARD_ID: &str = "phoecord-profile-card";
+
+/// What is cleared over the picture, only under [`CARD_ID`] (so only on a card whose user has
+/// one): the solid backgrounds of the card's own layers (`profile-reveal`, `profile-card-reveal`,
+/// `profile`, `profile-body`) and of the banner's strip (`profile-banner`, the header block
+/// above the name and its fill pinned under the banner, `div:nth-child(1)`), seen live on Stable
+/// 2.0.102170. A banner picture of the person's own is painted over that fill, so it stays.
+pub const RULES: &str = "\
+#phoecord-profile-card #profile-reveal, #phoecord-profile-card #profile-card-reveal, \
+#phoecord-profile-card #profile, #phoecord-profile-card #profile-body, \
+#phoecord-profile-card #profile-banner, \
+#phoecord-profile-card #profile-body > div:nth-child(2) > div:nth-child(1), \
+#phoecord-profile-card #profile-body > div:nth-child(2) > div:nth-child(1) div:nth-child(1) \
+{ background-tint: #ffffff00; }
+";
+
+/// [`RULES`], read.
+pub fn rules() -> std::sync::Arc<crate::theme::elements::Elements> {
+    std::sync::Arc::new(crate::theme::elements::Elements::parse(
+        &[RULES.to_owned()],
+        &std::collections::BTreeMap::new(),
+    ))
 }
 
 /// The type name Mana's panel fill is made with (Stable 2.0.102170: kept as a `&str` in the
@@ -524,5 +582,12 @@ mod tests {
             b"mana_gpui::gradient_theme::SurfaceFilX"
         ));
         assert!(!is_component(&Data, AT + 8, SURFACE_FILL));
+    }
+
+    #[test]
+    fn the_scoped_rules_read_without_a_problem() {
+        let read = rules();
+        assert!(read.problems.is_empty(), "{:?}", read.problems);
+        assert_eq!(read.dark.rules.len(), 7, "one rule for each selector");
     }
 }

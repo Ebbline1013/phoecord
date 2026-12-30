@@ -1659,6 +1659,15 @@ fn start_profile_backgrounds(log: &Logger, builders: Option<crate::hooks::elemen
     })) {
         return;
     }
+    // The card's own backgrounds over the picture, cleared only under the name it is wrapped in.
+    if crate::hooks::profile::root_redirected() || !crate::hooks::profile::body_only_mode() {
+        crate::hooks::element_rules::set_own(
+            crate::hooks::element_rules::Owner::ProfileBackgrounds,
+            Some(crate::hooks::profile_background::rules()),
+            log,
+        );
+        log.log("profile backgrounds: scoped rules in (under #phoecord-profile-card)");
+    }
     if in_process().is_some() {
         pictures.mark_hooked(Picture::Profile);
         log.log(if crate::hooks::profile::root_redirected() {
