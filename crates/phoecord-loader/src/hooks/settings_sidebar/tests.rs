@@ -16,6 +16,7 @@ fn labels() -> Labels {
             "Implicit Friends",
             "QuestMaster",
             "FontLoader",
+            "PhoeCord banner",
         ],
     }
 }
@@ -97,15 +98,19 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
             "Sessions",
             "Implicit Friends",
             "QuestMaster",
-            "FontLoader"
+            "FontLoader",
+            "PhoeCord banner"
         ]
     );
     // Developer's and appearance's icons are there to borrow; for the others the first row's.
     let icons: Vec<u16> = built.rows.iter().map(|r| r.icon).collect();
-    assert_eq!(icons, [116, 100, 100, 111, 100, 116, 100, 100, 111, 111]);
+    assert_eq!(
+        icons,
+        [116, 100, 100, 111, 100, 116, 100, 100, 111, 111, 100]
+    );
     assert!(built.rows.iter().all(|r| !r.selected && r.flag == 0));
     // Each row's click is a counted copy of the first client row's, sent to the carrier page.
-    assert_eq!((built.context_clones, built.weak_clones), (10, 10));
+    assert_eq!((built.context_clones, built.weak_clones), (11, 11));
     for row in &built.rows {
         assert_eq!(row.captures[..0x50], stand_in::captures(1)[..0x50]);
         assert_eq!(row.captures[0x50], CARRIER);
@@ -181,7 +186,7 @@ fn the_open_rows_click_can_be_the_one_copied() {
     list.push_open_row(1, 100);
     stand_in::take();
     assert_eq!(extend(&mut list, None), Ok(()));
-    assert_eq!(stand_in::take().rows.len(), 10);
+    assert_eq!(stand_in::take().rows.len(), 11);
     assert_eq!(list.open_row(0).byte(0xa2), 1);
 }
 
@@ -536,7 +541,7 @@ fn the_carrier_is_16_unless_a_valid_override_names_another() {
 
 #[test]
 fn font_loader_page_matches_the_sidebar_and_wrapper_counts() {
-    assert_eq!(PhoeCordPage::ALL.len(), 10);
+    assert_eq!(PhoeCordPage::ALL.len(), 11);
     assert_eq!(PhoeCordPage::FontLoader.plugin(), Some("font_loader"));
     assert_eq!(sidebar().wrappers.len(), PhoeCordPage::ALL.len() + 1);
 }

@@ -377,13 +377,13 @@ pub static SELECTION: Selection = Selection::new();
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Labels {
     pub heading: &'static str,
-    pub pages: [&'static str; 10],
+    pub pages: [&'static str; PhoeCordPage::ALL.len()],
 }
 
 impl Labels {
     /// `ui` gives a key's text. `None` when a string cannot be kept ([`intern`] is full).
     pub fn new(ui: &dyn Fn(&str) -> String) -> Option<Labels> {
-        let mut pages = [""; 10];
+        let mut pages = [""; PhoeCordPage::ALL.len()];
         for (slot, page) in pages.iter_mut().zip(PhoeCordPage::ALL) {
             *slot = intern(&ui(page.title_key()))?;
         }
@@ -438,7 +438,7 @@ pub struct Sidebar {
     functions: Functions,
     /// The address a client page row carries.
     row_vtable: usize,
-    wrappers: &'static [VTable; 11],
+    wrappers: &'static [VTable; 12],
     captures: CaptureLayout,
 }
 
@@ -832,13 +832,13 @@ fn calls<const PAGE: u8>() -> [usize; 3] {
 }
 
 /// PhoeCord's vtables, made once for the client's one: the client rows' first, then each page's
-/// at its number (1 to 10), so one more than there are pages.
+/// at its number (1 to 11), so one more than there are pages.
 fn wrappers(
     drop_in_place: usize,
     client: [usize; 3],
     size: usize,
-) -> Result<&'static [VTable; 11], SidebarError> {
-    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 11])> = OnceLock::new();
+) -> Result<&'static [VTable; 12], SidebarError> {
+    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 12])> = OnceLock::new();
     let (made_drop, made_for, made_size, tables) = WRAPPERS.get_or_init(|| {
         for (slot, call) in CLIENT_CALLS.iter().zip(client) {
             slot.store(call, Ordering::Release);
@@ -861,6 +861,7 @@ fn wrappers(
             table(calls::<8>()),
             table(calls::<9>()),
             table(calls::<10>()),
+            table(calls::<11>()),
         ];
         (drop_in_place, client, size, tables)
     });
