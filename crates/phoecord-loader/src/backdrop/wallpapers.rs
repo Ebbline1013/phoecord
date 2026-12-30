@@ -78,6 +78,10 @@ pub fn library_folders(vdf: &str) -> Vec<PathBuf> {
 
 /// A file `project.json` names, when it stays inside the wallpaper's folder.
 fn inside(folder: &Path, name: &str) -> Option<PathBuf> {
+    // A `\` is a folder on Windows only: refused everywhere, so a name means the same on any OS.
+    if name.contains('\\') {
+        return None;
+    }
     let name = Path::new(name);
     let plain = name.components().all(|c| matches!(c, Component::Normal(_)));
     (plain && name.components().next().is_some()).then(|| folder.join(name))
