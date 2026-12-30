@@ -363,6 +363,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "view layout",
     "typing view",
     "viewer layout",
+    "viewer entries",
     "text field",
     "interactivity",
     "element writes",
@@ -440,6 +441,9 @@ pub struct Layouts {
     /// The media viewer's zoom and pan and the window's mouse (`hooks::image_zoom::ViewerLayout`).
     #[serde(default = "not_decoded")]
     pub viewer_layout: Found<views::ViewerLayoutFound>,
+    /// The media viewer's entries and the one on screen (ImageZoom's lens reads its link).
+    #[serde(default = "not_decoded")]
+    pub viewer_entries: Found<views::ViewerEntries>,
     /// The text field `hooks::input` builds (`TextInput`'s size, its placeholder, the state's
     /// pending value).
     #[serde(default = "not_decoded")]
@@ -644,6 +648,7 @@ impl Layouts {
             sidebar_list_call: Err(why.to_owned()),
             view_layout: Err(why.to_owned()),
             viewer_layout: Err(why.to_owned()),
+            viewer_entries: Err(why.to_owned()),
             text_field: Err(why.to_owned()),
             interactivity: Err(why.to_owned()),
             element: Err(why.to_owned()),
@@ -726,6 +731,7 @@ impl Layouts {
             sidebar_list_call: settings::list_call(ix).map(rva),
             view_layout: views::view_layout(ix),
             viewer_layout: views::viewer_layout(ix),
+            viewer_entries: views::viewer_entries(ix),
             text_field: text_field(ix),
             interactivity: elements::interactivity_layout(ix),
             element: elements::element_writes(ix),
@@ -893,6 +899,13 @@ impl Layouts {
             (
                 "viewer layout",
                 self.viewer_layout
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "viewer entries",
+                self.viewer_entries
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

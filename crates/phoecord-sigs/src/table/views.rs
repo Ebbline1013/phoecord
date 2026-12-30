@@ -228,6 +228,145 @@ pub fn viewer_layout(ix: &Index<'_>) -> Found<ViewerLayoutFound> {
     })
 }
 
+/// Where the media viewer keeps the entries it shows and which one is on screen: `Viewer` holds
+/// a `Vec` of entries (its pointer at `entries`, its length at `len`, each `stride` bytes) and the
+/// shown entry's index (a `usize` at `index`). Read off the small function the viewer's render
+/// calls for the entry on screen (Windows Stable 2.0.102170 and Canary 2.0.102280):
+/// `add rcx, I; call G; mov rdx, [rsi + len]; cmp rax, rdx; jae ..; imul rax, rax, stride;
+/// add rax, [rsi + entries]`, where `G` is `mov rax, [rcx + K]; ret` (the index at `I + K`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub struct ViewerEntries {
+    pub index: usize,
+    pub entries: usize,
+    pub len: usize,
+    pub stride: usize,
+}
+
+/// [`ViewerEntries`], from the callees of the viewer's render (x86-64 only: the lens that reads
+/// it is Windows').
+pub fn viewer_entries(ix: &Index<'_>) -> Found<ViewerEntries> {
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Err("the viewer's entries are not read on this ISA".to_owned());
+    }
+    let gpui = locate::gpui::gpui(ix)?;
+    let render = ix.func(locate::views::view_render(ix, VIEWER, gpui.div_into_any)?)?;
+    let mut calls = render.calls();
+    calls.sort_unstable();
+    calls.dedup();
+    let read = |at: u64, len: usize| ix.image.read(usize::try_from(at).ok()?, len);
+    let found = calls
+        .into_iter()
+        .filter_map(|callee| entries_shape(read(callee as u64, 64)?, callee as u64, &read))
+        .collect::<Vec<_>>();
+    crate::only(found, "the viewer's entry on screen")
+}
+
+/// [`ViewerEntries`] from the head of a function at `ip` (`code`), the shape [`ViewerEntries`]
+/// describes, with `read` for the index getter's code. `None` for any other function.
+fn entries_shape<'a>(
+    code: &[u8],
+    ip: u64,
+    read: &impl Fn(u64, usize) -> Option<&'a [u8]>,
+) -> Option<ViewerEntries> {
+    const BOUND: u64 = 0x10000;
+    let mut decoder = Decoder::with_ip(64, code, ip, DecoderOptions::NONE);
+    let mut added = None;
+    let mut index = None;
+    let mut len: Option<(Register, Register, u64)> = None;
+    let mut compared = false;
+    let mut stride = None;
+    for _ in 0..16 {
+        if !decoder.can_decode() {
+            return None;
+        }
+        let insn = decoder.decode();
+        match insn.mnemonic() {
+            Mnemonic::Add
+                if index.is_none()
+                    && insn.op_count() == 2
+                    && insn.op0_kind() == OpKind::Register
+                    && insn.op0_register().is_gpr64()
+                    && matches!(
+                        insn.op1_kind(),
+                        OpKind::Immediate32to64 | OpKind::Immediate8to64
+                    ) =>
+            {
+                added = Some(insn.immediate(1));
+            }
+            Mnemonic::Call if index.is_none() => {
+                let base = added?;
+                let target = insn.near_branch_target();
+                let mut getter =
+                    Decoder::with_ip(64, read(target, 16)?, target, DecoderOptions::NONE);
+                let load = getter.decode();
+                let ret = getter.decode();
+                if load.mnemonic() != Mnemonic::Mov
+                    || load.op0_register() != Register::RAX
+                    || load.op1_kind() != OpKind::Memory
+                    || load.memory_index() != Register::None
+                    || ret.mnemonic() != Mnemonic::Ret
+                {
+                    return None;
+                }
+                index = Some(base.checked_add(load.memory_displacement64())?);
+            }
+            Mnemonic::Mov
+                if index.is_some()
+                    && len.is_none()
+                    && insn.op0_kind() == OpKind::Register
+                    && insn.op0_register().is_gpr64()
+                    && insn.op1_kind() == OpKind::Memory
+                    && insn.memory_index() == Register::None =>
+            {
+                len = Some((
+                    insn.op0_register(),
+                    insn.memory_base(),
+                    insn.memory_displacement64(),
+                ));
+            }
+            Mnemonic::Cmp if len.is_some() => {
+                let (reg, _, _) = len?;
+                let regs = [insn.op0_register(), insn.op1_register()];
+                compared = regs.contains(&Register::RAX) && regs.contains(&reg);
+            }
+            Mnemonic::Jae | Mnemonic::Jbe | Mnemonic::Jb | Mnemonic::Ja if compared => {}
+            Mnemonic::Imul
+                if compared
+                    && insn.op_count() == 3
+                    && insn.op0_register() == Register::RAX
+                    && insn.op1_register() == Register::RAX =>
+            {
+                stride = Some(insn.immediate(2));
+            }
+            Mnemonic::Add if stride.is_some() => {
+                let (_, base, len) = len?;
+                if insn.op0_register() != Register::RAX
+                    || insn.op1_kind() != OpKind::Memory
+                    || insn.memory_base() != base
+                    || insn.memory_index() != Register::None
+                {
+                    return None;
+                }
+                let entries = insn.memory_displacement64();
+                let (index, stride) = (index?, stride?);
+                let fits = [index, len, entries].iter().all(|&at| at < BOUND)
+                    && (0x20..BOUND).contains(&stride);
+                return fits.then(|| ViewerEntries {
+                    index: index as usize,
+                    entries: entries as usize,
+                    len: len as usize,
+                    stride: stride as usize,
+                });
+            }
+            Mnemonic::Push | Mnemonic::Sub | Mnemonic::Mov | Mnemonic::Nop => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// The functions that load `id`.
 fn loaders(ix: &Index<'_>, id: &[u8]) -> Vec<usize> {
     dedup(
@@ -1233,6 +1372,52 @@ mod tests {
             test_image::{BASE, arm64, arm64_functions, arm64_image, image},
         },
     };
+
+    /// Windows Stable 2.0.102170's function for the viewer's entry on screen, and its getter.
+    #[test]
+    fn the_viewers_entry_on_screen_is_read_off_its_function() {
+        let code: &[u8] = &[
+            0x56, // push rsi
+            0x48, 0x83, 0xec, 0x20, // sub rsp, 0x20
+            0x48, 0x89, 0xce, // mov rsi, rcx
+            0x48, 0x81, 0xc1, 0xf0, 0x04, 0, 0, // add rcx, 0x4f0
+            0xe8, 0x1b, 0, 0, 0, // call +0x1b (ip 0x1014 + 0x1b = 0x102f... see below)
+            0x48, 0x8b, 0x96, 0x20, 0x02, 0, 0, // mov rdx, [rsi + 0x220]
+            0x48, 0x39, 0xd0, // cmp rax, rdx
+            0x73, 0x14, // jae
+            0x48, 0x69, 0xc0, 0xf8, 0x02, 0, 0, // imul rax, rax, 0x2f8
+            0x48, 0x03, 0x86, 0x18, 0x02, 0, 0, // add rax, [rsi + 0x218]
+        ];
+        const IP: u64 = 0x1000;
+        // The call ends at IP + 0x14; its target is IP + 0x14 + 0x1b = IP + 0x2f.
+        let getter: &[u8] = &[0x48, 0x8b, 0x41, 0x08, 0xc3]; // mov rax, [rcx + 8]; ret
+        let read = |at: u64, len: usize| -> Option<&[u8]> {
+            (at == IP + 0x2f).then(|| &getter[..len.min(getter.len())])
+        };
+        assert_eq!(
+            entries_shape(code, IP, &read),
+            Some(ViewerEntries {
+                index: 0x4f8,
+                entries: 0x218,
+                len: 0x220,
+                stride: 0x2f8,
+            })
+        );
+        // Another getter: not this function.
+        let other: &[u8] = &[0x48, 0x8b, 0x41, 0x08, 0x90, 0xc3];
+        let read = |at: u64, len: usize| -> Option<&[u8]> {
+            (at == IP + 0x2f).then(|| &other[..len.min(other.len())])
+        };
+        assert_eq!(entries_shape(code, IP, &read), None);
+        // The pointer read from another base than the length.
+        let mut bent = code.to_vec();
+        let at = bent.len() - 5;
+        bent[at] = 0x87; // add rax, [rdi + 0x218]
+        let read = |at: u64, len: usize| -> Option<&[u8]> {
+            (at == IP + 0x2f).then(|| &getter[..len.min(getter.len())])
+        };
+        assert_eq!(entries_shape(&bent, IP, &read), None);
+    }
 
     /// The fifth argument's first read in the System V function `code`.
     fn sysv_read(code: &[u8]) -> Option<usize> {
