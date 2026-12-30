@@ -349,6 +349,7 @@ fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
             tweaks::Switch::AnimateHover => "animate_hover",
             tweaks::Switch::VideoSpeed => "video_speed",
             tweaks::Switch::VoiceSpeed => "voice_speed",
+            tweaks::Switch::MoreAccounts(_) => "more_accounts",
             _ => "",
         };
         if let Some(why) = crate::hooks::skip::not_run_on_mac(part) {
@@ -383,9 +384,18 @@ fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
         }
         let mut sites = Vec::new();
         let mut failed = None;
-        for patch in &patches {
+        for (n, patch) in patches.iter().enumerate() {
             if let Err(e) = apply_tweak(base, patch) {
                 failed = Some(e);
+                // A switch is all or none: the patches written before this one go back.
+                for done in patches[..n].iter().rev() {
+                    let back = phoecord_sigs::targets::Patch {
+                        shipped: done.patched,
+                        patched: done.shipped,
+                        ..*done
+                    };
+                    let _ = apply_tweak(base, &back);
+                }
                 break;
             }
             sites.push(format!("{:#x}", patch.site));

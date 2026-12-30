@@ -7,6 +7,7 @@
 //! | SpotifyTweaks | `keepPlayingInVoice` | the function that pauses Spotify after 30 s of talking in voice returns at once |
 //! | SpotifyTweaks | `keepActivityWhenIdle` | the presence builder keeps the Spotify activity while you are idle |
 //! | MoreQuickReactions | `reactionCount` | the message hover bar's `take(3)` of your most used emojis takes 1 to 20 |
+//! | MoreAccounts | `maxAccounts` | the account switcher keeps 5 to 20 accounts: the saved list's split at five, the old app's import, the "Manage Accounts" notice's test and its text (every site of `locate::more_accounts`, written together) |
 //! | HideComposerButtons | `gift` | the chat bar's branch past the Nitro gift button always jumps |
 //! | AlwaysExpandRoles | (enabled) | the profile popout's role list draws every role, with no "View All Roles" button (two patches, written together) |
 //! | DisableCallIdle | `dmCall` | the solo DM call's 3-minute disconnect timer ends its future at once |
@@ -36,7 +37,7 @@
 
 use phoecord_sigs::{
     index::Isa,
-    locate::reactions,
+    locate::{more_accounts, reactions},
     targets::{Patch, Tweaks},
 };
 use phoecord_transport::config::Config;
@@ -66,6 +67,10 @@ pub const ROUND_DOWN_ID: &str = "dont_round_my_timestamps";
 pub const FAKE_NITRO_ID: &str = "fake_nitro";
 /// MoreQuickReactions' table in `config.toml`.
 pub const REACTIONS_ID: &str = "more_quick_reactions";
+/// MoreAccounts' table in `config.toml`.
+pub const ACCOUNTS_ID: &str = "more_accounts";
+/// How many accounts MoreAccounts keeps when `maxAccounts` is not set.
+pub const ACCOUNTS_DEFAULT: u8 = 10;
 /// AlwaysAnimate's table in `config.toml` (P.46), the same plugin as the picture URL hook's
 /// [`super::cdn::ANIMATE_PLUGIN`].
 pub const ANIMATE_ID: &str = "always_animate";
@@ -146,6 +151,9 @@ pub enum Switch {
     PhoneMark,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
+    /// MoreAccounts `maxAccounts`: how many accounts the switcher keeps, 5 to
+    /// [`more_accounts::MOST`].
+    MoreAccounts(u8),
 }
 
 impl Switch {
@@ -182,6 +190,7 @@ impl Switch {
         match self {
             Switch::SpotifyAutoPause | Switch::SpotifyIdleActivity => SPOTIFY_ID,
             Switch::QuickReactions(_) => REACTIONS_ID,
+            Switch::MoreAccounts(_) => ACCOUNTS_ID,
             Switch::ComposerGift => COMPOSER_ID,
             Switch::StayAfterForward => FORWARD_ID,
             Switch::ExpandRoles => ROLES_ID,
@@ -210,6 +219,7 @@ impl Switch {
             Switch::SpotifyAutoPause => "keepPlayingInVoice",
             Switch::SpotifyIdleActivity => "keepActivityWhenIdle",
             Switch::QuickReactions(_) => "reactionCount",
+            Switch::MoreAccounts(_) => "maxAccounts",
             Switch::ComposerGift => "gift",
             Switch::PhoneMark => "colorMobileIndicator",
             Switch::StayAfterForward
@@ -250,6 +260,9 @@ impl Switch {
     /// build. A switch of several patches gets all of them or none: one miss is a miss of the
     /// switch.
     pub fn patches(self, tweaks: &Tweaks) -> Result<Vec<Patch>, String> {
+        if let Switch::MoreAccounts(most) = self {
+            return accounts_patches(tweaks, most);
+        }
         if self == Switch::RoundDown {
             return tweaks
                 .round_down
@@ -325,7 +338,7 @@ impl Switch {
             | Switch::NoOnboardingDelay => {
                 return Err("a switch of two patches".into());
             }
-            Switch::RoundDown => {
+            Switch::RoundDown | Switch::MoreAccounts(_) => {
                 return Err("a switch of several patches".into());
             }
             Switch::SettingsFade => {
@@ -389,6 +402,45 @@ fn reactions_patch(site: usize, code: [u8; 4], count: u8) -> Patch {
     }
 }
 
+/// MoreAccounts' patches for `most` accounts: every located site or none. A miss leaves the client
+/// at its five, which is safe: the split and the window stay as they ship.
+fn accounts_patches(tweaks: &Tweaks, most: u8) -> Result<Vec<Patch>, String> {
+    let limits = tweaks
+        .more_accounts
+        .as_ref()
+        .map_err(|e| format!("locator missed: {e}"))?;
+    limits
+        .iter()
+        .map(|l| {
+            let patched = l
+                .with(most)
+                .ok_or_else(|| format!("{most} accounts do not fit at rva {:#x}", l.site))?;
+            Ok(Patch {
+                site: l.site,
+                len: l.len(),
+                shipped: l.shipped,
+                patched,
+            })
+        })
+        .collect()
+}
+
+/// MoreAccounts' count: `maxAccounts` rounded into 5..=[`more_accounts::MOST`], or the default.
+fn accounts_count(cfg: &Config) -> u8 {
+    let value = cfg
+        .plugins
+        .get(ACCOUNTS_ID)
+        .and_then(|t| t.get("maxAccounts"))
+        .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)));
+    match value {
+        Some(v) if v.is_finite() => v
+            .round()
+            .clamp(f64::from(more_accounts::SHIPPED), f64::from(more_accounts::MOST))
+            as u8,
+        _ => ACCOUNTS_DEFAULT,
+    }
+}
+
 /// MoreQuickReactions' count: `reactionCount` rounded into 1..=[`REACTIONS_MOST`], or the default.
 fn reaction_count(cfg: &Config) -> u8 {
     let value = cfg
@@ -408,6 +460,12 @@ pub fn wanted(cfg: &Config) -> Vec<Switch> {
     let reactions = cfg
         .is_enabled(REACTIONS_ID)
         .then(|| Switch::QuickReactions(reaction_count(cfg)));
+    // The count only; five is what the client ships, so there is nothing to write.
+    let accounts = cfg
+        .is_enabled(ACCOUNTS_ID)
+        .then(|| accounts_count(cfg))
+        .filter(|&n| n > more_accounts::SHIPPED)
+        .map(Switch::MoreAccounts);
     Switch::SWITCHES
         .into_iter()
         .filter(|s| cfg.is_enabled(s.plugin()))
@@ -419,6 +477,7 @@ pub fn wanted(cfg: &Config) -> Vec<Switch> {
                 .unwrap_or(true)
         })
         .chain(reactions)
+        .chain(accounts)
         .collect()
 }
 
@@ -872,6 +931,60 @@ mod tests {
         assert_eq!(on("reactionCount = 0"), vec![Switch::QuickReactions(1)]);
         assert_eq!(on("reactionCount = 42"), vec![Switch::QuickReactions(20)]);
         assert!(wanted(&config("[plugins.more_quick_reactions]\nenabled = false")).is_empty());
+    }
+
+    #[test]
+    fn the_account_count_is_clamped_and_five_writes_nothing() {
+        let on = |extra: &str| {
+            wanted(&config(&format!(
+                "[plugins.more_accounts]\nenabled = true\n{extra}"
+            )))
+        };
+        assert_eq!(on(""), vec![Switch::MoreAccounts(ACCOUNTS_DEFAULT)]);
+        assert_eq!(on("maxAccounts = 8"), vec![Switch::MoreAccounts(8)]);
+        assert_eq!(on("maxAccounts = 6.4"), vec![Switch::MoreAccounts(6)]);
+        assert_eq!(on("maxAccounts = 99"), vec![Switch::MoreAccounts(20)]);
+        assert!(on("maxAccounts = 5").is_empty());
+        assert!(on("maxAccounts = 1").is_empty());
+        assert!(wanted(&config("[plugins.more_accounts]\nenabled = false")).is_empty());
+    }
+
+    #[test]
+    fn the_account_limits_are_written_all_or_none() {
+        use more_accounts::{Field, Limit, Meaning};
+        let mut t = Tweaks::missed("x");
+        assert!(Switch::MoreAccounts(8).patches(&t).is_err());
+        let limit = |site, field, meaning, bytes: &[u8]| {
+            let mut shipped = [0; 8];
+            shipped[..bytes.len()].copy_from_slice(bytes);
+            Limit {
+                site,
+                field,
+                meaning,
+                shipped,
+            }
+        };
+        t.more_accounts = Ok(vec![
+            limit(0x10, Field::Imm8, Meaning::Most, &[5]),
+            limit(0x20, Field::Imm8, Meaning::Minus, &[0xFB]),
+            limit(0x30, Field::Imm32, Meaning::Bytes(0x68), &[8, 2, 0, 0]),
+            limit(0x40, Field::Imm8, Meaning::Below, &[4]),
+            limit(0x50, Field::Imm64, Meaning::Float, &5f64.to_bits().to_le_bytes()),
+        ]);
+        let p = Switch::MoreAccounts(8).patches(&t).unwrap();
+        assert_eq!(p.len(), 5);
+        assert_eq!(p[0].patched(), &[8]);
+        assert_eq!(p[1].patched(), &[0xF8]);
+        assert_eq!(p[2].patched(), &(8u32 * 0x68).to_le_bytes());
+        assert_eq!(p[3].patched(), &[7]);
+        assert_eq!(p[4].patched(), &8f64.to_bits().to_le_bytes());
+        assert!(p.iter().all(|p| check(p, p.shipped()) == Ok(true)));
+        // One site that cannot hold the count turns the whole switch off.
+        t.more_accounts = Ok(vec![
+            limit(0x10, Field::Imm8, Meaning::Most, &[5]),
+            limit(0x60, Field::Imm12, Meaning::Bytes(0x400), &0x9100_0000u32.to_le_bytes()),
+        ]);
+        assert!(Switch::MoreAccounts(20).patches(&t).is_err());
     }
 
     #[test]
