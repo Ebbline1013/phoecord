@@ -5,11 +5,12 @@
 //! function in `ops/voice_options.rs` that reads the `libdiscord.voice.channel_change_alert`
 //! preference: `true` opens the confirmation (the join runs only after it is confirmed), `false`
 //! joins at once. The same file has the settings sync codec, which loads the same key next to
-//! `switch_channel_warning_enabled`; that one is left out. Builds before 2.0 never ask.
+//! `switch_channel_warning_enabled`; that one is left out. Builds before 2.0 never ask. The key is
+//! loaded as a literal on Linux and macOS, and through its `(ptr, len)` slot on Windows.
 
 use crate::{
     Found,
-    index::Index,
+    index::{Funcs, Index},
     locate::{stack_arity, voice_join::JOIN_VOICE_RUN_OP},
 };
 
@@ -38,8 +39,7 @@ pub fn switch_confirm(ix: &Index<'_>) -> Found<SwitchConfirm> {
         return Ok(SwitchConfirm::BeforeJoinOps);
     }
     let codecs = ix.literal(SYNC_NAME);
-    let check = ix
-        .literal(CHANNEL_CHANGE_ALERT)
+    let check = key_loaders(ix)
         .and(&ix.source(VOICE_OPTIONS))
         .filter(|func| codecs.iter().all(|codec| codec.start != func.start))
         .one("voice switch confirmation check")?;
@@ -57,4 +57,27 @@ pub fn switch_confirm(ix: &Index<'_>) -> Found<SwitchConfirm> {
         )),
         _ => Ok(SwitchConfirm::Check(check.start)),
     }
+}
+
+/// The functions loading the preference key, as a literal or through a `(ptr, len)` slot pointing
+/// at it.
+fn key_loaders<'ix>(ix: &'ix Index<'ix>) -> Funcs<'ix> {
+    let mut sites: Vec<usize> = ix
+        .literal(CHANNEL_CHANGE_ALERT)
+        .iter()
+        .map(|func| func.start)
+        .collect();
+    for slot in ix
+        .text(CHANNEL_CHANGE_ALERT)
+        .into_iter()
+        .flat_map(|at| ix.strs_over(at).filter(move |slot| slot.ptr == at))
+        .filter(|slot| slot.len == CHANNEL_CHANGE_ALERT.len())
+    {
+        sites.extend(
+            ix.loaders(slot.slot..slot.slot + 1)
+                .iter()
+                .map(|func| func.start),
+        );
+    }
+    ix.funcs(sites)
 }

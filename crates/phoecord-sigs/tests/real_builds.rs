@@ -295,6 +295,29 @@ fn the_voice_join_is_found_on_the_given_builds() {
     }
 }
 
+/// VoiceChatDoubleClick: the "switch voice channel?" check is one function on Phoenix 2.0.x. The
+/// RVAs are printed (`--nocapture`) for the live check.
+#[test]
+fn the_voice_switch_check_is_found_on_the_given_builds() {
+    use phoecord_sigs::locate::voice_switch::{SwitchConfirm, switch_confirm};
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let found = switch_confirm(&ix).unwrap_or_else(|why| panic!("{name}: {why}"));
+        eprintln!("{name}: voice switch {found:x?}");
+        assert!(
+            matches!(found, SwitchConfirm::Check(_)),
+            "{name}: {found:x?}"
+        );
+    }
+}
+
 /// PlatformIndicators' phone in every status: the avatar picks the kind of its mark once on each
 /// given build, and the patch rewrites the test of the status there with one store.
 #[test]
