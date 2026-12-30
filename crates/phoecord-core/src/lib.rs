@@ -14,6 +14,7 @@ pub mod modal;
 pub mod plugin;
 pub mod plugin_data;
 pub mod portable;
+pub mod profile;
 pub mod route;
 pub mod stall;
 mod val;

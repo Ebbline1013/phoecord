@@ -102,7 +102,8 @@ pub fn current_user_sid() -> io::Result<String> {
 
 /// The pipe path for the current user: `\\.\pipe\phoecord-<SID>`; in a portable run (the proxy
 /// of a portable folder, or the client it started: `PHOECORD_PORTABLE_ROOT`) its own
-/// `...-p<hash of the root>`, so it never meets an installed PhoeCord's pipe. A safe start has
+/// `...-p<hash of the root>`, so it never meets an installed PhoeCord's pipe. A profile
+/// (`phoecord_core::profile`) has its own, `...-u<tag of its name>`. A safe start has
 /// its own too ([`crate::safe_mode::own_pipe`]).
 pub fn current_pipe_name() -> io::Result<String> {
     let sid = current_user_sid()?;
@@ -113,10 +114,12 @@ pub fn current_pipe_name() -> io::Result<String> {
                 .filter(|v| !v.is_empty())
                 .map(std::path::PathBuf::from)
         });
-    Ok(crate::safe_mode::own_pipe(match root {
-        Some(r) => crate::ipc::portable_pipe_name(&sid, &r),
-        None => crate::ipc::pipe_name(&sid),
-    }))
+    Ok(crate::safe_mode::own_pipe(phoecord_core::profile::own_name(
+        match root {
+            Some(r) => crate::ipc::portable_pipe_name(&sid, &r),
+            None => crate::ipc::pipe_name(&sid),
+        },
+    )))
 }
 
 fn wide(s: &str) -> Vec<u16> {
