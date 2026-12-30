@@ -473,6 +473,30 @@ fn init_logs(data: &std::path::Path) {
     }
 }
 
+/// Looks for plugin updates at start and every few hours, with a desktop notice for each.
+fn spawn_plugin_updates(paths: &Paths, signatures: Option<std::path::PathBuf>) {
+    let config = paths.config.clone();
+    let notify = move |notice: phoecord_catalog::auto::Notice| {
+        let language = phoecord_transport::config::Config::load(&config)
+            .ok()
+            .and_then(|c| c.language);
+        let lang = phoecord_i18n::resolve_language(
+            None,
+            language.as_deref(),
+            phoecord_i18n::detect_os_language().as_deref(),
+        )
+        .lang;
+        let (title, body) = notice.words(&lang);
+        phoecord_transport::host::desktop_notify(&title, &body);
+    };
+    let paths = Paths {
+        config: paths.config.clone(),
+        data: paths.data.clone(),
+    };
+    phoecord_catalog::auto::Updater::new(paths, signatures)
+        .spawn(notify, |line| tracing::info!("{line}"));
+}
+
 fn chain() -> Chain {
     Chain::new(phoecord_plugins::builtin())
 }
@@ -1278,7 +1302,18 @@ async fn run(
     let paths_data = paths.data.clone();
     // Portable: the PC's one PhoeCord CA, never one of this folder's own.
     let ca_dir = ca_dir(&paths)?;
-    let proxy = Proxy::with_ca_dir(paths, cfg, chain(), false, &ca_dir)?;
+    // The signed plugin data bundle and its hotfixes (docs/plugin-updates.md).
+    let updates_on = cfg.catalog.auto_updates() && !cfg.held;
+    let signatures =
+        phoecord_loader::signatures::default_dir(phoecord_core::portable::local_app_data());
+    let mut plugin_data = phoecord_catalog::data::Bundles::new(&paths.data)
+        .activate(signatures.as_deref(), updates_on);
+    let builtins = plugin_data.replace_builtins(&paths.data, phoecord_plugins::builtin());
+    plugin_data
+        .log
+        .iter()
+        .for_each(|line| tracing::info!("{line}"));
+    let proxy = Proxy::with_ca_dir(paths, cfg, Chain::new(builtins), false, &ca_dir)?;
     timing::step("proxy: plugin chain built");
     // A safe start's proxy leaves the token to the one on the usual port.
     if !safe {
@@ -1286,6 +1321,10 @@ async fn run(
     }
     proxy.shared.set_language_flag(lang_flag);
     phoecord_plugins::register_strings(&proxy.shared.strings);
+    plugin_data.patch_strings(&proxy.shared.strings);
+    if updates_on {
+        spawn_plugin_updates(&proxy.paths, signatures);
+    }
     // On the proxy transport the client's menus run plugins here, so this process opens links,
     // writes the clipboard, saves files and plays videos for them (a text the clipboard does not
     // take is shown as a notification).
