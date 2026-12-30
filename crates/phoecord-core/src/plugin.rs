@@ -141,6 +141,10 @@ pub struct Manifest {
     /// Only a description: values still come from [`Host::setting`], and a key missing here is
     /// still read. WASM packages declare them as `[[setting]]` in `plugin.toml`.
     pub settings: Vec<SettingSpec>,
+    /// `/phoecord <name>` commands a package adds. The host lists them beside the built-in ones
+    /// and a call comes back as [`UiEvent::SlashCommand`]. WASM packages declare them as
+    /// `[[command]]` in `plugin.toml`. Added in v1.
+    pub commands: Vec<CommandSpec>,
     /// Scripts the host runs in embedded web pages (WebView2 frames such as a YouTube or Spotify
     /// embed), each guarded to its own origin and path. Built-in plugins only: WASM packages
     /// cannot declare them, and a frame script never talks back to the plugin.
@@ -169,8 +173,55 @@ impl Manifest {
             hide: Vec::new(),
             menu: Vec::new(),
             settings: Vec::new(),
+            commands: Vec::new(),
             frames: Vec::new(),
         }
+    }
+}
+
+/// One `/phoecord <name>` command of a plugin package, declared in [`Manifest::commands`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CommandSpec {
+    /// The subcommand's name: 1 to 32 of `a-z`, `0-9`, `_` and `-`.
+    pub name: String,
+    /// A key of the plugin's own `i18n/<lang>.ftl`, shown through [`Host::t`].
+    pub description: String,
+    /// String options, in order.
+    pub options: Vec<CommandOptionSpec>,
+}
+
+/// A string option of a [`CommandSpec`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CommandOptionSpec {
+    pub name: String,
+    /// A key of the plugin's own strings.
+    pub description: String,
+    pub required: bool,
+}
+
+impl CommandSpec {
+    pub fn new(name: impl Into<String>, description: impl Into<String>) -> CommandSpec {
+        CommandSpec {
+            name: name.into(),
+            description: description.into(),
+            options: Vec::new(),
+        }
+    }
+
+    pub fn option(
+        mut self,
+        name: impl Into<String>,
+        description: impl Into<String>,
+        required: bool,
+    ) -> CommandSpec {
+        self.options.push(CommandOptionSpec {
+            name: name.into(),
+            description: description.into(),
+            required,
+        });
+        self
     }
 }
 
@@ -800,6 +851,16 @@ pub enum UiEvent<'a> {
     /// `toggle` (play or pause) or `next`. Delivered to the `spotify_controls` plugin only,
     /// through [`Chain::ui_to`]'s path. Val form: `{"action"}`.
     PlayerAction { action: &'a str },
+    /// The user ran one of this plugin's [`Manifest::commands`] as `/phoecord <command>`.
+    /// Delivered to the declaring plugin only; [`Host::command_reply`] answers it. It never comes
+    /// from a loader, so [`UiEvent::from_val`] does not read it.
+    /// Val form: `{"command", "options": {name: value}, "channel_id"?, "guild_id"?}`.
+    SlashCommand {
+        command: &'a str,
+        options: &'a [(String, String)],
+        channel_id: Option<u64>,
+        guild_id: Option<u64>,
+    },
 }
 
 impl<'a> UiEvent<'a> {
@@ -820,6 +881,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ModalClosed { .. } => "modal_closed",
             UiEvent::MessageClick { .. } => "message_click",
             UiEvent::PlayerAction { .. } => "player_action",
+            UiEvent::SlashCommand { .. } => "slash_command",
         }
     }
 
@@ -840,7 +902,8 @@ impl<'a> UiEvent<'a> {
             | UiEvent::ModalAction { .. }
             | UiEvent::ModalClosed { .. }
             | UiEvent::MessageClick { .. }
-            | UiEvent::PlayerAction { .. } => None,
+            | UiEvent::PlayerAction { .. }
+            | UiEvent::SlashCommand { .. } => None,
         }
     }
 
@@ -930,6 +993,25 @@ impl<'a> UiEvent<'a> {
                 put("backspace", Val::Bool(backspace));
             }
             UiEvent::PlayerAction { action } => put("action", Val::Str(action.into())),
+            UiEvent::SlashCommand {
+                command,
+                options,
+                channel_id,
+                guild_id,
+            } => {
+                put("command", Val::Str(command.into()));
+                let options = options
+                    .iter()
+                    .map(|(k, v)| (Val::Str(k.clone()), Val::Str(v.clone())))
+                    .collect();
+                put("options", Val::Map(options));
+                if let Some(c) = channel_id {
+                    put("channel_id", id(c));
+                }
+                if let Some(g) = guild_id {
+                    put("guild_id", id(g));
+                }
+            }
         }
         Val::Map(out)
     }
@@ -1262,6 +1344,13 @@ pub trait Host {
     fn open_modal(&mut self, modal: Modal) -> Result<(), String> {
         let _ = modal;
         Err("Host::open_modal is not supported by this host".into())
+    }
+    /// Show `text` as the answer to the `/phoecord` command being handled
+    /// ([`UiEvent::SlashCommand`]): a message only the user sees. A second call replaces the
+    /// first. `Err` outside such an event. Added to v1 as an additive method.
+    fn command_reply(&mut self, text: &str) -> Result<(), String> {
+        let _ = text;
+        Err("Host::command_reply is not supported by this host".into())
     }
     /// Close this plugin's open modal `id` (nothing open under it: no-op). The plugin gets no
     /// [`UiEvent::ModalClosed`] for it.

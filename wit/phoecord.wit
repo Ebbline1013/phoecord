@@ -250,6 +250,19 @@ interface host {
     sprite-show: func(id: string, image: string, at: tuple<f64, f64>, cut: tuple<u32, u32, u32, u32>, scale: f64) -> result<_, string>;
     /// Take the sprite `id` away. Right `overlay`.
     sprite-hide: func(id: string) -> result<_, string>;
+    /// Show a window or a card over Discord, described by `window` (docs/plugins/ui.md):
+    /// `{"id", "title", "card"?, "body"?: [item], "buttons"?: [button]}`. Opening an id that is
+    /// open replaces it. What the user does comes back as the `modal_field`, `modal_action` and
+    /// `modal_closed` UI events. A window that covers Discord opens only from something the user
+    /// did (a menu entry, a button, a command); from other events use `card`. Right `ui`.
+    /// Newer than the v1 freeze, as the two below: a plugin that calls it does not work in a
+    /// PhoeCord without it.
+    open-modal: func(window: tree) -> result<_, string>;
+    /// Close this plugin's window `id`. No `modal_closed` follows. Right `ui`.
+    close-modal: func(id: string) -> result<_, string>;
+    /// Answer the `/phoecord` command being handled (the `slash_command` UI event) with `text`,
+    /// which only the user sees. An error outside that event. Always allowed.
+    command-reply: func(text: string) -> result<_, string>;
 }
 
 world plugin {
