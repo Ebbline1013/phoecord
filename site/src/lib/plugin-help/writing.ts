@@ -87,9 +87,9 @@ export const WRITING: Record<string, Help> = {
   },
   NoReplyMention: {
     group: "writing",
-    en: "Replies you send do not ping the author. In the settings, list people and roles and say whether only they are pinged or everyone but them. Discord's own @ switch in the reply bar still looks as before.",
-    ru: "Ваши ответы не упоминают автора. В настройках можно перечислить людей и роли и выбрать, упоминать только их или всех, кроме них. Переключатель @ самого Discord в панели ответа выглядит как раньше.",
-    tr: "Gönderdiğin yanıtlar yazara bildirim göndermez. Ayarlarda kişileri ve rolleri yazıp yalnızca onlara mı yoksa onlar dışındaki herkese mi bildirim gideceğini seçebilirsin. Discord'un yanıt çubuğundaki @ anahtarı eskisi gibi görünür.",
+    en: "Replies you send do not ping the author: on Windows and Linux the @ switch in the reply bar starts off, and you can switch it on for one reply (holding Shift as you press Reply does the same). In the settings, list people and roles and say whether only they are pinged or everyone but them. On Android the switch still looks on, and the reply goes without a ping all the same.",
+    ru: "Ваши ответы не упоминают автора: на Windows и Linux переключатель @ в панели ответа изначально выключен, и для одного ответа его можно включить (то же делает Shift при нажатии «Ответить»). В настройках можно перечислить людей и роли и выбрать, упоминать только их или всех, кроме них. На Android переключатель по-прежнему выглядит включённым, а ответ всё равно уходит без упоминания.",
+    tr: "Gönderdiğin yanıtlar yazara bildirim göndermez: Windows ve Linux'ta yanıt çubuğundaki @ anahtarı kapalı başlar ve tek bir yanıt için açabilirsin (Yanıtla'ya basarken Shift tutmak da aynısını yapar). Ayarlarda kişileri ve rolleri yazıp yalnızca onlara mı yoksa onlar dışındaki herkese mi bildirim gideceğini seçebilirsin. Android'de anahtar hâlâ açık görünür, yanıt yine de bildirimsiz gider.",
   },
   CtrlEnterSend: {
     group: "writing", on: "YNN",
