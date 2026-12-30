@@ -25,7 +25,7 @@ use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
 use phoecord_transport::host::Shared;
 
-use crate::{counts, fetch, log, notices};
+use crate::{counts, fetch, log, notices, words};
 
 /// The plugin behind `/phoecord`, the way in when the settings page breaks.
 const COMMANDS: &str = "commands";
@@ -154,123 +154,39 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
     let mut info = PluginInfo::of(plugin);
     // The bridge reads the gateway from the start, so no other switch waits for a new connection.
     info.gateway = opens_again(&info.id);
-    let here = match info.id.as_str() {
-        "no_track" => {
-            "Block Discord's own analytics. Crash reports and the statistics of the Google and \
-             AppsFlyer libraries still go out on Android"
-        }
-        "one_ping_per_dm" => {
-            "Only the first unread message of a DM pings while Discord is open. Push \
-             notifications come as before"
-        }
-        "block_keywords" => {
-            "Hide messages that contain words you choose. Add them with /phoecord blockword"
-        }
-        "keyword_notify" => {
-            "Notify you when someone says one of your keywords in a server you watch, while \
-             Discord runs. Add them with /phoecord keyword. A server or channel may be missing \
-             its name"
-        }
-        "relationship_notifier" => {
-            "Notify you when you're unfriended or removed from a server or group, while Discord \
-             runs: what happens while it is closed is not told. A server may be shown by its \
-             number instead of its name"
-        }
-        "silent_message_toggle" => {
-            "Send messages without notifications: the next one after /phoecord silent, or all of \
-             them with the option on its page"
-        }
-        "translate" => {
-            "Translate a message: hold it and tap Translate message. Only you see the answer, below the \
-             chat. Google gets the text of that message"
-        }
-        "view_raw" => {
-            "Show a message as Discord sends it (JSON): hold it and tap View Raw. Only you see \
-             the answer, below the chat"
-        }
-        "hide_composer_buttons" => {
-            "Hide the gift button beside the message box, and the others there you choose"
-        }
-        "hide_nitro_clutter" => {
-            "Hide Shop and Quests in Discord's settings. Discord's other offers are still there"
-        }
-        BADGES => {
-            "Show PhoeCord's badges in the profiles of people who asked for one. The list comes \
-             from GitHub, once an hour at most"
-        }
-        "review_db" => {
-            "Show what people wrote about somebody on ReviewDB, at the end of their profile. The \
-             site (manti.vendicated.dev) learns whose profile you open. Reviews by people you \
-             blocked are left out once Discord was opened again"
-        }
-        "fix_images_quality" => {
-            "Load attached images as they were uploaded, once the option on its page is on. They \
-             load slower and use more data"
-        }
-        keep_bluetooth_quality::PLUGIN_ID => {
-            "Keep a Bluetooth headset in media quality while you are in no call: when Discord \
-             puts the phone into call mode outside a call, it is set back. In a call nothing \
-             changes"
-        }
-        client_theme::PLUGIN_ID => {
-            "Discord in a colour you choose, or in the colours of a PhoeCord theme. For Discord's \
-             own theme Dark: the others stay as they are. /phoecord clienttheme takes any colour"
-        }
-        _ => return info,
-    };
-    info.description = here.into();
+    if let Some(here) = words::here(&info.id, "en") {
+        info.description = here;
+    }
     info
+}
+
+/// The plugins of [`plugins`], in English and without the restart note.
+pub fn listed_all() -> &'static [PluginInfo] {
+    static LISTED: OnceLock<Vec<PluginInfo>> = OnceLock::new();
+    LISTED.get_or_init(|| plugins().iter().map(|p| listed(&**p)).collect())
 }
 
 /// The plugins of [`plugins`] as the settings page shows them (5.4.1).
 pub fn shown() -> &'static [PluginInfo] {
     static SHOWN: OnceLock<Vec<PluginInfo>> = OnceLock::new();
     SHOWN.get_or_init(|| {
-        let mut all: Vec<PluginInfo> = plugins().iter().map(|p| listed(&**p)).collect();
-        for info in all.iter_mut().filter(|info| info.gateway) {
-            info.description = format!("{}. {}", info.description, RESTART[0].1);
+        let mut all = listed_all().to_vec();
+        for info in &mut all {
+            info.description = words::description(info, "en");
         }
         all
     })
 }
 
-/// What `/phoecord toggle` says of those in [`NEEDS_READY`], in the place of the desktop's Ctrl+R.
-const RESTART: [(&str, &str); 6] = [
-    (
-        "en",
-        "Once on, it starts to work after Discord is closed and opened again.",
-    ),
-    (
-        "ru",
-        "После включения заработает, когда закроешь и снова откроешь Discord.",
-    ),
-    (
-        "pl",
-        "Po włączeniu zacznie działać, gdy zamkniesz i ponownie otworzysz Discorda.",
-    ),
-    (
-        "es",
-        "Una vez activado, empieza a funcionar al cerrar y volver a abrir Discord.",
-    ),
-    (
-        "tr",
-        "Açıldıktan sonra, Discord kapatılıp yeniden açılınca çalışmaya başlar.",
-    ),
-    (
-        "id",
-        "Setelah diaktifkan, plugin mulai bekerja setelah Discord ditutup dan dibuka kembali.",
-    ),
-];
-
 fn register_strings(shared: &Shared) {
     phoecord_plugins::register_strings(&shared.strings);
     let commands = phoecord_plugins::I18N.iter().filter(|s| s.0 == COMMANDS);
     for (id, lang, ftl) in commands {
-        if let Some((_, restart)) = RESTART.iter().find(|r| r.0 == *lang) {
-            // Of two messages with one name the last counts.
-            let ftl = format!("{ftl}\ntoggle-reconnect = {restart}\n");
-            shared.strings.set(id, lang, &ftl);
-        }
+        // `/phoecord toggle` says this in the place of the desktop's Ctrl+R. Of two messages
+        // with one name the last counts.
+        let restart = words::strings(lang).t("android-page-restart");
+        let ftl = format!("{ftl}\ntoggle-reconnect = {restart}\n");
+        shared.strings.set(id, lang, &ftl);
     }
 }
 
@@ -738,7 +654,8 @@ mod tests {
             assert_eq!(said.contains("opened again"), waits, "{said}");
             assert!(!said.contains("Ctrl"), "{said}");
         }
-        for (lang, text) in RESTART {
+        for lang in phoecord_i18n::SUPPORTED {
+            let text = words::strings(lang).t("android-page-restart");
             let said = engine
                 .shared
                 .strings

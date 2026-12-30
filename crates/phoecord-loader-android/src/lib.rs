@@ -66,3 +66,5 @@ mod start;
 mod starts;
 #[cfg(any(target_os = "android", test))]
 mod watch;
+#[cfg(any(target_os = "android", test))]
+mod words;

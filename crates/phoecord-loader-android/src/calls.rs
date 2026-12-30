@@ -63,7 +63,7 @@ use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
 use phoecord_android_bridge::{Bridge, Due, Invoke, Ready, ToJava, waits_here, with_events};
 use phoecord_android_ui::{
     Change, Chosen, Job, Menus, Offer, Opened, Paint, Plugin, Profiles, Rest, Screens, Section,
-    Spot,
+    Spot, Words,
 };
 
 use crate::alarm::Alarm;
@@ -78,6 +78,7 @@ use crate::log;
 use crate::options;
 use crate::reviews;
 use crate::watch::Watch;
+use crate::words;
 
 /// The frame header, enough to tell whether the bridge wants the rest.
 const HEADER: usize = 16;
@@ -141,6 +142,10 @@ pub trait Plugins: Send + Sync {
     }
     /// The plugins a user can switch.
     fn list(&self) -> Vec<Plugin>;
+    /// What the page says around them.
+    fn words(&self) -> Words {
+        Words::default()
+    }
     fn switch(&self, id: &str, on: bool) -> Result<(), String>;
     /// Changes a setting of the plugin `id`.
     fn change(&self, id: &str, key: &str, change: Change) -> Result<(), String>;
@@ -246,16 +251,20 @@ impl Plugins for Bridge {
     }
     fn list(&self) -> Vec<Plugin> {
         let config = self.engine().cfg();
-        let shown = engine::shown().iter();
-        shown
+        let lang = words::language(&config);
+        let listed = engine::listed_all().iter();
+        listed
             .map(|p| Plugin {
                 id: p.id.clone(),
                 name: p.name.clone(),
-                description: p.description.clone(),
+                description: words::description(p, lang),
                 on: config.is_enabled(&p.id),
-                settings: options::of(self.engine(), &p.id),
+                settings: options::of(self.engine(), &p.id, lang),
             })
             .collect()
+    }
+    fn words(&self) -> Words {
+        words::page(words::language(&self.engine().cfg()))
     }
     fn switch(&self, id: &str, on: bool) -> Result<(), String> {
         Bridge::switch(self, id, on)
@@ -814,11 +823,15 @@ impl Calls {
                     log::line(&format!("settings page: {e}"));
                 }
                 let list = self.plugins(|plugins| plugins.list());
+                let words = self.plugins(|plugins| plugins.words());
                 let changes = matches!(job, Job::Switch { .. } | Job::Set { .. });
                 if changes {
                     self.painter.set(self.plugins.paint());
                 }
-                let batch = self.screens(|screens| screens.run(handle, &job, &list));
+                let batch = self.screens(|screens| {
+                    screens.set_words(words);
+                    screens.run(handle, &job, &list)
+                });
                 let batch = batch.map(|batch| self.painter.page(handle, batch, changes));
                 if let Some(batch) = batch
                     && !self.send(env, host, &[&DRAWING, &batch[..]].concat())
