@@ -495,6 +495,10 @@ pub mod user_stack;
 #[cfg(native_hooks)]
 pub mod user_time;
 pub mod user_volume;
+/// SoftwareVideoDecode's patch of the media engine: received videos decode in software (2.0.x,
+/// `discord_media_core.dll`).
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod video_decode;
 pub mod view_layout;
 pub mod view_wrap;
 /// UserVoiceShow's speaker icon on the DM list (task P.82).

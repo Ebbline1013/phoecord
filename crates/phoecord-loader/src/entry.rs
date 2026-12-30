@@ -260,6 +260,8 @@ fn run() {
     crate::chat_bar::apply(&log);
     #[cfg(target_arch = "x86_64")]
     start_soundboard_to_voice(&log);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    start_software_video_decode(&log);
     crate::voice_flow::start(&log, launched_in_process());
     if let Some(r) = analyze(&log) {
         report_to_proxy(&log, r);
@@ -752,6 +754,18 @@ fn start_soundboard_to_voice(log: &Logger) {
         .is_ok_and(|c| c.is_enabled(phoecord_plugins::soundboard_to_voice::PLUGIN_ID));
     if on && !in_process {
         watch(&|line| log.log(line), Plugins::InProxy);
+    }
+}
+
+/// SoftwareVideoDecode, when it is on at start: received videos decode in software from the
+/// media engine's load on (`hooks::video_decode`).
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn start_software_video_decode(log: &Logger) {
+    use phoecord_plugins::software_video_decode::PLUGIN_ID;
+    use phoecord_transport::config::{Config, Paths};
+    let on = Config::load(&Paths::resolve().config).is_ok_and(|c| c.is_enabled(PLUGIN_ID));
+    if on {
+        crate::hooks::video_decode::watch(log);
     }
 }
 
