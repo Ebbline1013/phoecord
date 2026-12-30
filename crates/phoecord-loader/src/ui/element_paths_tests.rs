@@ -29,7 +29,8 @@ fn matches_one(recording: &Recording, select: &str) -> bool {
     let selector = Selector::parse(select).unwrap_or_else(|e| panic!("{e}"));
     recording.paths.iter().any(|path| {
         let path: Vec<Level> = path.iter().map(|name| level(name)).collect();
-        selector.matches(&path)
+        // Each container above a recorded one is one of the client's too.
+        (1..=path.len()).any(|end| selector.matches(&path[..end]))
     })
 }
 
