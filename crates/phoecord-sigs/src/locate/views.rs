@@ -862,6 +862,10 @@ pub const VIEW_TYPES: &[(&str, &str)] = &[
         "discord_desktop_private_channels::ui::sidebar::dm_row_view::DmRowView",
     ),
     (
+        "full_profile_render",
+        "discord_desktop_profile_view::full_profile::FullProfileView",
+    ),
+    (
         "guild_header_render",
         "discord_desktop::ui::sidebar::banner::GuildHeaderView",
     ),
