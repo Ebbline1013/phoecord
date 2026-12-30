@@ -6,13 +6,17 @@
 //! its stereo media profile for the mono call one, and music and the rest of the phone sound like
 //! a phone call. The loader (`phoecord-loader-android/src/bluetooth.rs`) looks at the phone's
 //! audio mode now and then and sets it back to normal while this plugin says that none of your
-//! accounts is in a voice channel or a call. In a call nothing is changed.
+//! accounts is in a voice channel or a call. In a call nothing is changed, unless the setting
+//! `inCalls` is on: then the headset stays in its media profile in a call too, and the call's
+//! microphone is the phone's own, because a Bluetooth headset has no stereo mode with a
+//! microphone.
 //!
 //! This plugin only follows your own voice state in the gateway: `READY` (and the voice states of
 //! its servers), `VOICE_STATE_UPDATE` and its batch, and `CALL_CREATE`. It changes nothing in the
-//! traffic and has no settings.
+//! traffic.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
@@ -21,6 +25,8 @@ use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use crate::state::dispatch_data;
 
 pub const PLUGIN_ID: &str = "keep_bluetooth_quality";
+/// The setting that also keeps the headset in media quality during a call; off by default.
+pub const IN_CALLS: &str = "inCalls";
 
 const EVENTS: &[&str] = &[
     "READY",
@@ -33,6 +39,8 @@ const EVENTS: &[&str] = &[
 #[derive(Debug)]
 pub struct VoiceState {
     inner: Mutex<Inner>,
+    /// The `inCalls` setting, as it was at the last event.
+    in_calls: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -49,6 +57,7 @@ impl VoiceState {
                 in_voice: HashSet::new(),
                 left: Instant::now(),
             }),
+            in_calls: AtomicBool::new(false),
         }
     }
 
@@ -60,6 +69,11 @@ impl VoiceState {
     pub fn free_since(&self) -> Option<Instant> {
         let inner = self.lock();
         inner.in_voice.is_empty().then_some(inner.left)
+    }
+
+    /// Whether the headset is kept in media quality in calls too.
+    pub fn in_calls(&self) -> bool {
+        self.in_calls.load(Ordering::Relaxed)
     }
 
     fn set(&self, user: u64, in_voice: bool) {
@@ -147,6 +161,11 @@ impl Plugin for KeepBluetoothQuality {
             return Verdict::Pass;
         };
         let d = dispatch_data(payload);
+        // Read here, so that joining a call brings the setting up to date.
+        let in_calls = host.setting(IN_CALLS).and_then(|v| v.as_bool());
+        self.state
+            .in_calls
+            .store(in_calls.unwrap_or(false), Ordering::Relaxed);
         let mut own = host.self_ids();
         match name {
             "READY" => {

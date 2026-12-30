@@ -4246,6 +4246,41 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ar/super_reaction_tweaks.ftl"),
     ),
     (
+        "keep_bluetooth_quality",
+        "en",
+        include_str!("../i18n/en/keep_bluetooth_quality.ftl"),
+    ),
+    (
+        "keep_bluetooth_quality",
+        "ru",
+        include_str!("../i18n/ru/keep_bluetooth_quality.ftl"),
+    ),
+    (
+        "keep_bluetooth_quality",
+        "pl",
+        include_str!("../i18n/pl/keep_bluetooth_quality.ftl"),
+    ),
+    (
+        "keep_bluetooth_quality",
+        "es",
+        include_str!("../i18n/es/keep_bluetooth_quality.ftl"),
+    ),
+    (
+        "keep_bluetooth_quality",
+        "tr",
+        include_str!("../i18n/tr/keep_bluetooth_quality.ftl"),
+    ),
+    (
+        "keep_bluetooth_quality",
+        "id",
+        include_str!("../i18n/id/keep_bluetooth_quality.ftl"),
+    ),
+    (
+        "keep_bluetooth_quality",
+        "ar",
+        include_str!("../i18n/ar/keep_bluetooth_quality.ftl"),
+    ),
+    (
         "silent_typing",
         "en",
         include_str!("../i18n/en/silent_typing.ftl"),
