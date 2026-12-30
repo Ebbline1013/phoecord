@@ -44,7 +44,7 @@ use super::abi::Memory;
 use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};
 #[cfg(target_os = "linux")]
-use crate::linux::detour::redirect_call;
+pub(crate) use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::{MenuKind, MenuWhen};
 use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, timezone_db, volume_booster};
