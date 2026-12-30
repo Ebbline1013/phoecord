@@ -353,7 +353,7 @@ fn entries_shape<'a>(
                 let (index, stride) = (index?, stride?);
                 let fits = [index, len, entries].iter().all(|&at| at < BOUND)
                     && (0x20..BOUND).contains(&stride);
-                return fits.then(|| ViewerEntries {
+                return fits.then_some(ViewerEntries {
                     index: index as usize,
                     entries: entries as usize,
                     len: len as usize,
