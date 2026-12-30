@@ -281,6 +281,7 @@ plugin-desc-dont_round_my_timestamps = تقريب الأوقات النسبية 
 plugin-desc-better_activities = أيقونات الأنشطة في قائمة الأعضاء وكل الأنشطة في الملف الشخصي (Phoenix)
 plugin-desc-oneko = قطة تتبع مؤشر الفأرة فوق العميل (Phoenix)
 plugin-desc-open_links_with = افتح الروابط في المتصفح الذي تختاره بدل الافتراضي في النظام (Windows)
+plugin-desc-plain_call_tiles = اطلِ المربعات الملونة في المكالمة وخلفيتها بالأسود أو بلونك
 plugin-desc-better_role_context = تعديل رتبة أو نسخ لونها أو عرض أيقونتها من قائمة الزر الأيمن (Phoenix: على Windows، رتب الملف الشخصي والإشارات إلى الرتب)
 plugin-desc-better_role_dot = إضافة «نسخ لون الرتبة» إلى قائمة الزر الأيمن للرتبة (نقاط تحت رتب الملف الشخصي حيث لا يمكن تغيير القائمة)
 plugin-desc-always_expand_roles = عرض كل الرتب في نافذة الملف الشخصي المنبثقة، من دون زر «عرض كل الرتب» (Phoenix)

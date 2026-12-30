@@ -1790,6 +1790,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/id/plain_call_tiles.ftl"),
     ),
     (
+        "plain_call_tiles",
+        "ar",
+        include_str!("../i18n/ar/plain_call_tiles.ftl"),
+    ),
+    (
         "hide_messages",
         "en",
         include_str!("../i18n/en/hide_messages.ftl"),
