@@ -46,7 +46,8 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    pub fn gave_up(&self) -> bool {
+    #[cfg(test)]
+    fn gave_up(&self) -> bool {
         self.gave_up
     }
 
