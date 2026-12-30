@@ -545,6 +545,7 @@ gui-right-fetch = الاتصال بالمواقع المذكورة أدناه
 gui-right-rest = استخدام Discord API باسمك: الإرسال والتعديل والحذف نيابة عنك
 gui-right-plugins = رؤية إضافاتك الأخرى وتفعيلها وتعطيلها
 gui-right-data = حفظ ملفات في مجلدها الخاص
+gui-right-overlay = معرفة مكان الفأرة فوق Discord ورسم صور صغيرة هناك
 gui-hide-gift = إخفاء زر الهدية عند مربع الرسالة
 gui-hide-gif = إخفاء زر GIF عند مربع الرسالة
 gui-hide-stickers = إخفاء زر الملصقات عند مربع الرسالة
