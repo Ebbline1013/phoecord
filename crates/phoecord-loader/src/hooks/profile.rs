@@ -1974,6 +1974,88 @@ mod tests {
         }
     }
 
+    /// `PHOECORD_PHOENIX_EXE` (paths): where the card's frame builder and its call to
+    /// `into_any` are in each build, for every call after the panel's name that [`frame_calls`]
+    /// finds two frames for (one of them is `into_any`).
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn the_card_frame_builder_in_real_builds() {
+        struct Sections<'a>(Vec<(usize, &'a [u8])>);
+        impl Memory for Sections<'_> {
+            fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+                self.0.iter().any(|(at, bytes)| {
+                    let from = addr.checked_sub(*at);
+                    match from.and_then(|from| bytes.get(from..from + buf.len())) {
+                        Some(found) => {
+                            buf.copy_from_slice(found);
+                            true
+                        }
+                        None => false,
+                    }
+                })
+            }
+        }
+        let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+            return;
+        };
+        for path in std::env::split_paths(&paths) {
+            let data = std::fs::read(&path).unwrap();
+            let pe = crate::pe::Pe::parse(&data).unwrap();
+            let sections = [".text", ".rdata"].map(|name| {
+                let at = pe.section(name).unwrap().virtual_address as usize;
+                (at, pe.section_bytes(name).unwrap())
+            });
+            let (at, code) = sections[0];
+            let memory = Sections(sections.into());
+            let named = |address: usize, name: &[u8]| {
+                let mut read = [0u8; 16];
+                memory.read(address, &mut read[..name.len()]) && read.starts_with(name)
+            };
+            let panels: Vec<usize> = code
+                .windows(7)
+                .enumerate()
+                .filter(|(i, w)| {
+                    matches!(w[0], 0x48 | 0x4C)
+                        && w[1] == 0x8D
+                        && w[2] & 0xC7 == 0x05
+                        && named(relative(at + i + 7, &w[3..]), FRAMES[0])
+                })
+                .map(|(i, _)| i)
+                .collect();
+            let mut tried = std::collections::BTreeSet::new();
+            let mut builders = 0;
+            let mut roots = Vec::new();
+            for &i in &panels {
+                for j in i + 7 + NAME_TO_CALL..(i + NAMED_WITHIN).min(code.len() - 5) {
+                    if code[j] != 0xE8 {
+                        continue;
+                    }
+                    let callee = relative(at + j + 5, &code[j + 1..j + 5]);
+                    if !tried.insert(callee) {
+                        continue;
+                    }
+                    let sites = frame_calls(code, at, callee, &[], &named);
+                    if sites.len() != 2 {
+                        continue;
+                    }
+                    builders += frame_builder(code, at, &sites, &named).is_some() as usize;
+                    if let Some(root) = frame_root_site(code, at, &sites, callee, &named) {
+                        roots.push((callee, sites, root));
+                    }
+                }
+            }
+            println!(
+                "{}: {builders} builders found, calls to into_any in them {roots:x?}",
+                path.display()
+            );
+            // Stable 2.0.102170: `into_any` 0xcfff9f0, its frames 0x11b058d and 0x11b0fc4, the
+            // builder's call 0x11dbf3b. Canary 2.0.102280 has none (no `Div` in its builder).
+            if roots.iter().any(|(callee, ..)| *callee == 0xcfff9f0) {
+                assert!(roots.contains(&(0xcfff9f0, vec![0x11b058d, 0x11b0fc4], 0x11dbf3b)));
+            }
+        }
+    }
+
     #[test]
     fn the_frames_calls_are_those_named_just_before() {
         const AT: usize = 0x1000;
