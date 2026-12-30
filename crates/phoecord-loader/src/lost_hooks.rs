@@ -310,6 +310,7 @@ const VIEWS: &[(&str, &[&str])] = &[
     ),
     ("dm_row", &["lists", "dm name", "voice icon"]),
     ("edit_field", &["edit box"]),
+    ("full_profile", &["profile backgrounds"]),
     ("gif_picker", &["gif provider selector"]),
     ("layer_host", &["modal"]),
     ("media_viewer", &["image zoom"]),

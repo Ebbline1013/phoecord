@@ -672,10 +672,14 @@ pub enum View {
     /// `discord_desktop_quests::nav::quest_bar_bounty::QuestBarBountyView`, the other form of
     /// that card (HideNitroClutter). Found structurally only.
     QuestBarBounty,
+    /// `discord_desktop_profile_view::full_profile::FullProfileView`, the full profile window
+    /// "View Full Profile" opens (USRBG's profile backgrounds read whose profile it is,
+    /// `hooks::full_profile_card`). Found structurally only.
+    FullProfile,
 }
 
 impl View {
-    pub const ALL: [View; 44] = [
+    pub const ALL: [View; 45] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -720,6 +724,7 @@ impl View {
         View::VideoPlayer,
         View::QuestBar,
         View::QuestBarBounty,
+        View::FullProfile,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -769,6 +774,7 @@ impl View {
             View::VideoPlayer => "video_player_render",
             View::QuestBar => "quest_bar_render",
             View::QuestBarBounty => "quest_bar_bounty_render",
+            View::FullProfile => "full_profile_render",
         }
     }
 }
@@ -2867,6 +2873,7 @@ mod view_tests {
                     | View::VideoPlayer
                     | View::QuestBar
                     | View::QuestBarBounty
+                    | View::FullProfile
             )
         }) {
             assert!(
