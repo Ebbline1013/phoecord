@@ -57,9 +57,9 @@ export const MEDIA: Record<string, Help> = {
   },
   DirectFileDownload: {
     group: "media",
-    en: "**{:menu-download-attachments}** in a message's menu saves every attachment to your Downloads folder under its own name, never over a file that is there. With an upstream proxy set, the links open in the browser instead.",
-    ru: "**{:menu-download-attachments}** в меню сообщения сохраняет все вложения в папку «Загрузки» под их именами и никогда не затирает существующий файл. Если задан вышестоящий прокси, ссылки вместо этого открываются в браузере.",
-    tr: "Mesaj menüsündeki **{:menu-download-attachments}** tüm ekleri kendi adlarıyla İndirilenler klasörüne kaydeder, var olan bir dosyanın üzerine yazmaz. Üst proxy ayarlıysa bağlantılar bunun yerine tarayıcıda açılır.",
+    en: "**{:menu-download-attachments}** in a message's menu saves every attachment to your Downloads folder under its own name, never over a file that is there. On Windows, after a restart, Discord's own download button on a file saves it the same way instead of opening the browser, and so does a click on the file's link. Pictures and videos open as before (the media viewer's Save keeps them) unless you turn that on in the settings. With an upstream proxy set, the links open in the browser instead.",
+    ru: "**{:menu-download-attachments}** в меню сообщения сохраняет все вложения в папку «Загрузки» под их именами и никогда не затирает существующий файл. В Windows после перезапуска так же сохраняет файл и собственная кнопка скачивания Discord вместо открытия браузера, и нажатие на ссылку файла тоже. Картинки и видео открываются как раньше (их сохраняет кнопка сохранения в просмотрщике), пока вы не включите это в настройках. Если задан вышестоящий прокси, ссылки вместо этого открываются в браузере.",
+    tr: "Mesaj menüsündeki **{:menu-download-attachments}** tüm ekleri kendi adlarıyla İndirilenler klasörüne kaydeder, var olan bir dosyanın üzerine yazmaz. Windows'ta yeniden başlattıktan sonra Discord'un kendi indirme düğmesi de dosyayı tarayıcıda açmak yerine aynı şekilde kaydeder; dosyanın bağlantısına tıklamak da öyle. Resim ve videolar, ayarlardan açmadıkça eskisi gibi açılır (medya görüntüleyicisindeki kaydetme düğmesi onları zaten kaydeder). Üst proxy ayarlıysa bağlantılar bunun yerine tarayıcıda açılır.",
   },
   FileUpload: {
     group: "media", on: "YYS",
