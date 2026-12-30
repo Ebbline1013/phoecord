@@ -221,6 +221,9 @@ fn message_alerts(log: &Logger, base: usize, targets: &phoecord_sigs::targets::T
     if crate::hooks::skip::skipped("message_alerts") {
         return log.log("message_alerts: left as they are (PHOECORD_SKIP)");
     }
+    if let Some(why) = crate::hooks::skip::not_run_on_mac("message_alerts") {
+        return log.log(&format!("message_alerts: left as they are ({why})"));
+    }
     patch_const(
         log,
         "message_alerts",
