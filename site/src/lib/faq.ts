@@ -364,7 +364,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "broke-after-update",
           q: "Plugins broke after a Discord update.",
-          a: "Start Discord with the **Discord Phoenix (PhoeCord)** shortcut first. If Discord opens without plugins, the new build is not supported yet and started gate-only: it is expected, and a PhoeCord update brings support. Network plugins rarely break; `phoecord selftest` checks REST and Gateway against the real Discord with no login.",
+          a: "Start Discord with the **Discord Phoenix (PhoeCord)** shortcut first. If Discord opens without plugins, the new build is not supported yet and started gate-only: it is expected, and a PhoeCord update brings support. If Discord opens and a card says that some plugins are off, only those lost their place in the new build: the rest work, your settings are kept, and a PhoeCord update brings them back. Network plugins rarely break; `phoecord selftest` checks REST and Gateway against the real Discord with no login.",
         },
         {
           id: "no-access",
@@ -873,7 +873,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "broke-after-update",
           q: "Плагины сломались после обновления Discord.",
-          a: "Сначала запустите Discord ярлыком **Discord Phoenix (PhoeCord)**. Если Discord открылся без плагинов, новая сборка пока не поддерживается и запущена только с обходом: так и задумано, поддержку принесёт обновление PhoeCord. Сетевые плагины ломаются редко; `phoecord selftest` проверит REST и Gateway на настоящем Discord без входа в аккаунт.",
+          a: "Сначала запустите Discord ярлыком **Discord Phoenix (PhoeCord)**. Если Discord открылся без плагинов, новая сборка пока не поддерживается и запущена только с обходом: так и задумано, поддержку принесёт обновление PhoeCord. Если Discord открылся и карточка говорит, что часть плагинов выключена, не нашлись только их места в новой сборке: остальные работают, настройки сохранены, а обновление PhoeCord вернёт и эти. Сетевые плагины ломаются редко; `phoecord selftest` проверит REST и Gateway на настоящем Discord без входа в аккаунт.",
         },
         {
           id: "no-access",
@@ -1382,7 +1382,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "broke-after-update",
           q: "Discord güncellemesinden sonra eklentiler bozuldu.",
-          a: "Önce Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla başlat. Discord eklentisiz açılıyorsa yeni sürüm henüz desteklenmiyor ve gate-only başlamış demektir: bu beklenen bir durum, desteği bir PhoeCord güncellemesi getirir. Ağ eklentileri nadiren bozulur; `phoecord selftest`, REST ve Gateway'i giriş yapmadan gerçek Discord'a karşı dener.",
+          a: "Önce Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla başlat. Discord eklentisiz açılıyorsa yeni sürüm henüz desteklenmiyor ve gate-only başlamış demektir: bu beklenen bir durum, desteği bir PhoeCord güncellemesi getirir. Discord açılıyor ve bir kart bazı eklentilerin kapalı olduğunu söylüyorsa, yeni sürümde yalnızca onların yeri bulunamamıştır: kalanlar çalışır, ayarların korunur, bir PhoeCord güncellemesi onları da geri getirir. Ağ eklentileri nadiren bozulur; `phoecord selftest`, REST ve Gateway'i giriş yapmadan gerçek Discord'a karşı dener.",
         },
         {
           id: "no-access",
