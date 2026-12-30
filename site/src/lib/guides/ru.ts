@@ -207,8 +207,8 @@ export const ru: Guide[] = [
         blocks: [
           { ol: [
             "[Скачайте PhoeCord](/ru/download), установите его и нажмите **{gui-install-action}** на вкладке **{gui-tab-install}**.",
-            "Откройте вкладку **{gui-tab-plugins}**, введите название в поиск и включите плагин.",
-            `Откройте Discord ярлыком ${SHORTCUT}. Тот же список есть в настройках Discord: раздел PhoeCord, страница **{phoenix-sidebar-plugins}**.`,
+            "Откройте вкладку **{gui-tab-catalog}**, введите название в поиск и включите плагин.",
+            `Откройте Discord ярлыком ${SHORTCUT}. Тот же список есть в настройках Discord: раздел PhoeCord, страница **{phoenix-sidebar-catalog}**.`,
           ] },
         ],
       },
@@ -446,11 +446,11 @@ export const ru: Guide[] = [
         blocks: [
           { ol: [
             "[Скачайте PhoeCord](/ru/download), установите и откройте Discord ярлыком **Discord Phoenix (PhoeCord)**. Ещё нет Phoenix? Вот [как получить Discord Phoenix](/ru/guides/get-discord-phoenix).",
-            "Зайдите в настройки Discord, в конце списка найдите раздел PhoeCord и откройте **{phoenix-sidebar-plugins}**.",
+            "Зайдите в настройки Discord, в конце списка найдите раздел PhoeCord и откройте **{phoenix-sidebar-catalog}**.",
             "Найдите **MessageLogger** и включите. Сам по себе он выключен.",
             "Полностью закройте Discord, в том числе в трее, и снова откройте тем же ярлыком.",
           ] },
-          { p: "Включить можно и в окне PhoeCord, на вкладке **{gui-tab-plugins}**. Если пользовались им в Vencord, лучше [перенесите настройки Vencord](/ru/guides/vencord-for-discord-phoenix)." },
+          { p: "Включить можно и в окне PhoeCord, на вкладке **{gui-tab-catalog}**. Если пользовались им в Vencord, лучше [перенесите настройки Vencord](/ru/guides/vencord-for-discord-phoenix)." },
         ],
       },
       {
@@ -558,11 +558,11 @@ export const ru: Guide[] = [
         blocks: [
           { ol: [
             "[Скачайте PhoeCord](/ru/download), установите и откройте Discord ярлыком **Discord Phoenix (PhoeCord)**.",
-            "Зайдите в настройки Discord, в конце списка найдите раздел PhoeCord и откройте **{phoenix-sidebar-plugins}**.",
+            "Зайдите в настройки Discord, в конце списка найдите раздел PhoeCord и откройте **{phoenix-sidebar-catalog}**.",
             "Найдите плагин и включите его. Шестерёнка открывает его настройки.",
             "Если в таблице сказано, что нужен перезапуск, полностью закройте Discord, в том числе в трее, и откройте снова.",
           ] },
-          { p: "Те же переключатели есть в окне PhoeCord на вкладке **{gui-tab-plugins}**. Переходите с другого мода? Смотрите про [Vencord](/ru/guides/vencord-for-discord-phoenix) и [BetterDiscord](/ru/guides/betterdiscord-on-discord-phoenix)." },
+          { p: "Те же переключатели есть в окне PhoeCord на вкладке **{gui-tab-catalog}**. Переходите с другого мода? Смотрите про [Vencord](/ru/guides/vencord-for-discord-phoenix) и [BetterDiscord](/ru/guides/betterdiscord-on-discord-phoenix)." },
           { p: "Таблицы про компьютер. Какие плагины работают на Android, описано в [PhoeCord на Android](/ru/guides/phoecord-android), а отличия на Mac в [Discord Phoenix на Mac](/ru/guides/discord-phoenix-mac)." },
         ],
       },
@@ -592,7 +592,7 @@ export const ru: Guide[] = [
         blocks: [
           { ol: [
             "[Скачайте PhoeCord](/ru/download), установите и откройте Discord ярлыком **Discord Phoenix (PhoeCord)**.",
-            "Зайдите в настройки Discord, найдите раздел PhoeCord и откройте **{phoenix-sidebar-plugins}**.",
+            "Зайдите в настройки Discord, найдите раздел PhoeCord и откройте **{phoenix-sidebar-catalog}**.",
             "Найдите **ChannelTabs** и включите. Сам по себе он выключен.",
             "Полностью закройте Discord, в том числе в трее, и откройте снова. Вкладки появятся после этого перезапуска.",
           ] },

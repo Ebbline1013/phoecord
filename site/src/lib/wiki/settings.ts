@@ -11,9 +11,9 @@ export const PAGE: TPage = {
     "Discord Phoenix'te PhoeCord'un, Discord ayarlarının sonunda kendi bölümü vardır.",
   ],
   description: [
-    "PhoeCord's section in Discord Phoenix's settings: its own options, the Plugins page with filters, the Catalog, Themes, Backup & Restore, and pages of plugins.",
-    "Раздел PhoeCord в настройках Discord Phoenix: свои параметры, страница плагинов с фильтрами, каталог, темы, резервная копия и страницы плагинов.",
-    "Discord Phoenix ayarlarındaki PhoeCord bölümü: kendi seçenekleri, filtreli Eklentiler sayfası, katalog, temalar, yedekleme ve eklentilerin sayfaları.",
+    "PhoeCord's section in Discord Phoenix's settings: its own options, the Installed and Catalog pages, Themes, Backup & Restore, and pages of plugins.",
+    "Раздел PhoeCord в настройках Discord Phoenix: свои параметры, страницы «Установленные» и «Каталог», темы, резервная копия и страницы плагинов.",
+    "Discord Phoenix ayarlarındaki PhoeCord bölümü: kendi seçenekleri, Kurulu ve Katalog sayfaları, temalar, yedekleme ve eklentilerin sayfaları.",
   ],
   sections: [
     {
@@ -57,6 +57,11 @@ export const PAGE: TPage = {
       blocks: [
         { ul: [
           [
+            "**{phoenix-sidebar-plugins}** lists what you have: the built-in plugins that are on and the ones you added. Everything else is in **{phoenix-sidebar-catalog}**, where a built-in plugin has **{gui-turn-on}** and **{gui-turn-off}**. A search that finds nothing on one page but something on the other says so and takes you there.",
+            "**{phoenix-sidebar-plugins}**: то, что у вас есть, то есть включённые встроенные плагины и те, что добавили вы. Всё остальное в **{phoenix-sidebar-catalog}**, где у встроенного плагина кнопки **{gui-turn-on}** и **{gui-turn-off}**. Если поиск на одной странице ничего не нашёл, а на другой есть, это будет сказано и туда можно перейти.",
+            "**{phoenix-sidebar-plugins}** sahip olduklarını listeler: açık yerleşik eklentiler ve senin eklediklerin. Geri kalanı **{phoenix-sidebar-catalog}** sayfasındadır; yerleşik bir eklentide **{gui-turn-on}** ve **{gui-turn-off}** vardır. Bir sayfada arama bir şey bulmaz ama diğerinde bulursa bu yazar ve oraya geçebilirsin.",
+          ],
+          [
             "**The card** of each plugin has a switch, a star for your favourites and a cog (or an info icon when there is nothing to set). A plugin that is read at start shows a restart card when you switch it.",
             "**Карточка** каждого плагина: переключатель, звёздочка для избранного и шестерёнка (или значок «i», если настроек нет). Если плагин читается при запуске, после переключения появится карточка о перезапуске.",
             "Her eklentinin **kartında** bir anahtar, favori yıldızı ve dişli (ayarı yoksa bilgi simgesi) vardır. Başlangıçta okunan bir eklentiyi değiştirince yeniden başlatma kartı çıkar.",
@@ -95,9 +100,9 @@ export const PAGE: TPage = {
       title: ["The page “{phoenix-sidebar-catalog}”", "Страница «{phoenix-sidebar-catalog}»", "\"{phoenix-sidebar-catalog}\" sayfası"],
       blocks: [
         { p: [
-          "Plugins other people published in PhoeCord's catalog (since 1.6.10). Look for one, see what it asks for and whether the team has read its code, then install or update it without leaving Discord. **{gui-catalog-update-all}** updates all of them, **{phoenix-sources-manage}** adds lists of your own, which PhoeCord does not check.",
-          "Плагины, которые другие люди опубликовали в каталоге PhoeCord (с 1.6.10). Найдите нужный, посмотрите, что он просит и читала ли команда его код, и установите или обновите, не выходя из Discord. **{gui-catalog-update-all}** обновляет все сразу, **{phoenix-sources-manage}** добавляет свои списки, их PhoeCord не проверяет.",
-          "Başkalarının PhoeCord kataloğunda yayımladığı eklentiler (1.6.10'dan beri). Birini ara, ne istediğine ve ekibin kodunu okuyup okumadığına bak, sonra Discord'dan çıkmadan kur veya güncelle. **{gui-catalog-update-all}** hepsini günceller, **{phoenix-sources-manage}** ile kendi listelerini eklersin; PhoeCord onları denetlemez.",
+          "Everything you can get: PhoeCord's built-in plugins, with **{gui-turn-on}** and **{gui-turn-off}**, and the plugins other people published in PhoeCord's catalog (since 1.6.10). Look for one, see what it asks for and whether the team has read its code, then install or update it without leaving Discord. **{gui-catalog-update-all}** updates all of them, **{phoenix-sources-manage}** adds lists of your own, which PhoeCord does not check.",
+          "Всё, что можно получить: встроенные плагины PhoeCord с кнопками **{gui-turn-on}** и **{gui-turn-off}** и плагины, которые другие люди опубликовали в каталоге PhoeCord (с 1.6.10). Найдите нужный, посмотрите, что он просит и читала ли команда его код, и установите или обновите, не выходя из Discord. **{gui-catalog-update-all}** обновляет все сразу, **{phoenix-sources-manage}** добавляет свои списки, их PhoeCord не проверяет.",
+          "Alabileceğin her şey: PhoeCord'un yerleşik eklentileri (**{gui-turn-on}** ve **{gui-turn-off}** ile) ve başkalarının PhoeCord kataloğunda yayımladığı eklentiler (1.6.10'dan beri). Birini ara, ne istediğine ve ekibin kodunu okuyup okumadığına bak, sonra Discord'dan çıkmadan kur veya güncelle. **{gui-catalog-update-all}** hepsini günceller, **{phoenix-sources-manage}** ile kendi listelerini eklersin; PhoeCord onları denetlemez.",
         ] },
       ],
     },

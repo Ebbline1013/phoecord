@@ -99,9 +99,9 @@ export const MESSAGES: Record<string, Help> = {
   },
   NoUnblockToJump: {
     group: "messages", on: "YNN",
-    en: "A jump to a message of someone you blocked works without unblocking them. It has no card on the Plugins page: write `enabled = true` under `[plugins.no_unblock_to_jump]` in `config.toml` and restart Discord.",
-    ru: "Переход к сообщению заблокированного человека работает без разблокировки. Карточки на странице плагинов нет: впишите `enabled = true` в раздел `[plugins.no_unblock_to_jump]` файла `config.toml` и перезапустите Discord.",
-    tr: "Engellediğin birinin mesajına, engeli kaldırmadan atlayabilirsin. Eklentiler sayfasında kartı yok: `config.toml` içinde `[plugins.no_unblock_to_jump]` altına `enabled = true` yaz ve Discord'u yeniden başlat.",
+    en: "A jump to a message of someone you blocked works without unblocking them. It has no card in PhoeCord's pages: write `enabled = true` under `[plugins.no_unblock_to_jump]` in `config.toml` and restart Discord.",
+    ru: "Переход к сообщению заблокированного человека работает без разблокировки. Карточки на страницах PhoeCord нет: впишите `enabled = true` в раздел `[plugins.no_unblock_to_jump]` файла `config.toml` и перезапустите Discord.",
+    tr: "Engellediğin birinin mesajına, engeli kaldırmadan atlayabilirsin. PhoeCord sayfalarında kartı yok: `config.toml` içinde `[plugins.no_unblock_to_jump]` altına `enabled = true` yaz ve Discord'u yeniden başlat.",
   },
   FullSearchContext: {
     group: "messages",

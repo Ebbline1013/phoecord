@@ -173,7 +173,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "not-yet",
           q: "What does not work yet?",
-          a: "Some plugins work only on Windows so far, and some have parts that are not ported: the plugin's page says so, and the Plugins page marks a part that is off on your Discord build. In a server's menu PhoeCord's entries sit in one \"PhoeCord\" submenu. A click on a member-list row opens no profile and no menu: that is Phoenix's own issue (it happens without PhoeCord's plugins too), so click the author of a message or open the DM instead. A newer Canary may start gate-only until it is supported.",
+          a: "Some plugins work only on Windows so far, and some have parts that are not ported: the plugin's page says so, and the plugin's card marks a part that is off on your Discord build. In a server's menu PhoeCord's entries sit in one \"PhoeCord\" submenu. A click on a member-list row opens no profile and no menu: that is Phoenix's own issue (it happens without PhoeCord's plugins too), so click the author of a message or open the DM instead. A newer Canary may start gate-only until it is supported.",
         },
         {
           id: "linux",
@@ -702,7 +702,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "not-yet",
           q: "Что пока не работает?",
-          a: "Некоторые плагины пока работают только на Windows, а у некоторых перенесены не все части: это сказано на странице плагина, а страница «Плагины» помечает часть, которая не работает на вашей сборке Discord. В меню сервера пункты PhoeCord собраны в одно подменю «PhoeCord». Клик по участнику в списке участников не открывает ни профиль, ни меню: это ошибка самого Phoenix (бывает и без плагинов PhoeCord), так что кликайте по автору сообщения или откройте ЛС. Более новый Canary может запускаться только с обходом, пока его не поддержат.",
+          a: "Некоторые плагины пока работают только на Windows, а у некоторых перенесены не все части: это сказано на странице плагина, а карточка плагина помечает часть, которая не работает на вашей сборке Discord. В меню сервера пункты PhoeCord собраны в одно подменю «PhoeCord». Клик по участнику в списке участников не открывает ни профиль, ни меню: это ошибка самого Phoenix (бывает и без плагинов PhoeCord), так что кликайте по автору сообщения или откройте ЛС. Более новый Canary может запускаться только с обходом, пока его не поддержат.",
         },
         {
           id: "linux",
@@ -1231,7 +1231,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "not-yet",
           q: "Henüz ne çalışmıyor?",
-          a: "Bazı eklentiler şimdilik yalnızca Windows'ta çalışıyor, bazılarının da henüz taşınmamış kısımları var. Bu, eklentinin sayfasında yazar; Eklentiler sayfası da senin Discord sürümünde kapalı olan kısmı işaretler. Sunucu menüsünde PhoeCord'un girdileri tek bir \"PhoeCord\" alt menüsünde durur. Üye listesindeki bir satıra tıklamak ne profil ne de menü açar: bu Phoenix'in kendi sorunu (PhoeCord eklentileri olmadan da oluyor), onun yerine bir mesajın yazarına tıkla veya DM'yi aç. Daha yeni bir Canary, desteklenene kadar gate-only başlayabilir.",
+          a: "Bazı eklentiler şimdilik yalnızca Windows'ta çalışıyor, bazılarının da henüz taşınmamış kısımları var. Bu, eklentinin sayfasında yazar; eklentinin kartı da senin Discord sürümünde kapalı olan kısmı işaretler. Sunucu menüsünde PhoeCord'un girdileri tek bir \"PhoeCord\" alt menüsünde durur. Üye listesindeki bir satıra tıklamak ne profil ne de menü açar: bu Phoenix'in kendi sorunu (PhoeCord eklentileri olmadan da oluyor), onun yerine bir mesajın yazarına tıkla veya DM'yi aç. Daha yeni bir Canary, desteklenene kadar gate-only başlayabilir.",
         },
         {
           id: "linux",

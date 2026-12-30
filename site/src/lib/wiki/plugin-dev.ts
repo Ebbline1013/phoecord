@@ -276,9 +276,9 @@ export const PAGE: TPage = {
             "Paketi yukarıdaki düzende hazırla, `plugin.toml` dosyasını doldur ve sürümünü SemVer ile numarala. v1'in dondurulması yalnızca ekleme yapılabileceği anlamına gelir.",
           ],
           [
-            "Describe settings with `[[setting]]` (kinds: bool, number, text, choice, list) so PhoeCord's Plugins page can draw them; label menu entries and settings in `i18n/<lang>.ftl`.",
-            "Описывайте настройки через `[[setting]]` (виды: bool, number, text, choice, list), чтобы страница «Плагины» PhoeCord могла их нарисовать; подписи пунктов меню и настроек кладите в `i18n/<lang>.ftl`.",
-            "PhoeCord'un Eklentiler sayfası çizebilsin diye ayarları `[[setting]]` ile tanımla (türler: bool, number, text, choice, list); menü girdilerinin ve ayarların adlarını `i18n/<lang>.ftl` dosyasına yaz.",
+            "Describe settings with `[[setting]]` (kinds: bool, number, text, choice, list) so the plugin's window in PhoeCord can draw them; label menu entries and settings in `i18n/<lang>.ftl`.",
+            "Описывайте настройки через `[[setting]]` (виды: bool, number, text, choice, list), чтобы окно плагина в PhoeCord могло их нарисовать; подписи пунктов меню и настроек кладите в `i18n/<lang>.ftl`.",
+            "PhoeCord'daki eklenti penceresi çizebilsin diye ayarları `[[setting]]` ile tanımla (türler: bool, number, text, choice, list); menü girdilerinin ve ayarların adlarını `i18n/<lang>.ftl` dosyasına yaz.",
           ],
           [
             "Users install with `phoecord install <id>` (catalog) or `phoecord install <https://...zip>`; `phoecord catalog` lists what is available, `phoecord update` updates.",

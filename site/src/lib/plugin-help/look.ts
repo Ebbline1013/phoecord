@@ -87,9 +87,9 @@ export const LOOK: Record<string, Help> = {
   },
   ShowAllMessageButtons: {
     group: "look", on: "YYN",
-    en: "The bar over a message always shows the buttons you otherwise get with Shift held down. It has no card on the Plugins page: write `enabled = true` under `[plugins.show_all_message_buttons]` in `config.toml` and restart Discord.",
-    ru: "Панель над сообщением всегда показывает кнопки, которые обычно видны с зажатым Shift. Карточки на странице плагинов нет: впишите `enabled = true` в раздел `[plugins.show_all_message_buttons]` файла `config.toml` и перезапустите Discord.",
-    tr: "Mesajın üzerindeki çubuk, normalde Shift basılıyken çıkan düğmeleri hep gösterir. Eklentiler sayfasında kartı yok: `config.toml` içinde `[plugins.show_all_message_buttons]` altına `enabled = true` yaz ve Discord'u yeniden başlat.",
+    en: "The bar over a message always shows the buttons you otherwise get with Shift held down. It has no card in PhoeCord's pages: write `enabled = true` under `[plugins.show_all_message_buttons]` in `config.toml` and restart Discord.",
+    ru: "Панель над сообщением всегда показывает кнопки, которые обычно видны с зажатым Shift. Карточки на страницах PhoeCord нет: впишите `enabled = true` в раздел `[plugins.show_all_message_buttons]` файла `config.toml` и перезапустите Discord.",
+    tr: "Mesajın üzerindeki çubuk, normalde Shift basılıyken çıkan düğmeleri hep gösterir. PhoeCord sayfalarında kartı yok: `config.toml` içinde `[plugins.show_all_message_buttons]` altına `enabled = true` yaz ve Discord'u yeniden başlat.",
   },
   NoF1: {
     group: "look", on: "YYS",
@@ -99,9 +99,9 @@ export const LOOK: Record<string, Help> = {
   },
   AlwaysTrust: {
     group: "look", on: "YYS",
-    en: "Links and files open without Discord's warning about unknown sites and suspicious files. It has no card on the Plugins page: write `enabled = true` under `[plugins.always_trust]` in `config.toml` and restart Discord. `domain` and `file` are on, `protocol` (links that open other programs) is off. Those warnings protect you from harmful links, so think before you switch them off.",
-    ru: "Ссылки и файлы открываются без предупреждений Discord о незнакомых сайтах и подозрительных файлах. Карточки на странице плагинов нет: впишите `enabled = true` в раздел `[plugins.always_trust]` файла `config.toml` и перезапустите Discord. `domain` и `file` включены, `protocol` (ссылки, открывающие другие программы) выключен. Эти предупреждения защищают от вредных ссылок, подумайте, прежде чем их убирать.",
-    tr: "Bağlantılar ve dosyalar, Discord'un tanınmayan siteler ve şüpheli dosyalar uyarısı olmadan açılır. Eklentiler sayfasında kartı yok: `config.toml` içinde `[plugins.always_trust]` altına `enabled = true` yaz ve Discord'u yeniden başlat. `domain` ve `file` açık, `protocol` (başka programları açan bağlantılar) kapalıdır. Bu uyarılar seni zararlı bağlantılardan korur, kapatmadan önce düşün.",
+    en: "Links and files open without Discord's warning about unknown sites and suspicious files. It has no card in PhoeCord's pages: write `enabled = true` under `[plugins.always_trust]` in `config.toml` and restart Discord. `domain` and `file` are on, `protocol` (links that open other programs) is off. Those warnings protect you from harmful links, so think before you switch them off.",
+    ru: "Ссылки и файлы открываются без предупреждений Discord о незнакомых сайтах и подозрительных файлах. Карточки на страницах PhoeCord нет: впишите `enabled = true` в раздел `[plugins.always_trust]` файла `config.toml` и перезапустите Discord. `domain` и `file` включены, `protocol` (ссылки, открывающие другие программы) выключен. Эти предупреждения защищают от вредных ссылок, подумайте, прежде чем их убирать.",
+    tr: "Bağlantılar ve dosyalar, Discord'un tanınmayan siteler ve şüpheli dosyalar uyarısı olmadan açılır. PhoeCord sayfalarında kartı yok: `config.toml` içinde `[plugins.always_trust]` altına `enabled = true` yaz ve Discord'u yeniden başlat. `domain` ve `file` açık, `protocol` (başka programları açan bağlantılar) kapalıdır. Bu uyarılar seni zararlı bağlantılardan korur, kapatmadan önce düşün.",
   },
   ChannelTabs: {
     group: "look", on: "YPP",

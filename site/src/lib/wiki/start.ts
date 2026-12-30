@@ -129,9 +129,9 @@ export const PAGE: TPage = {
             "Discord'u her zaman PhoeCord üzerinden başlat: **Discord Phoenix (PhoeCord)** kısayoluyla veya penceredeki düğmeyle.",
           ],
           [
-            "Switch plugins on: on the window's **{gui-tab-plugins}** tab or on the **{phoenix-sidebar-plugins}** page in Discord's settings.",
-            "Включите плагины: на вкладке **{gui-tab-plugins}** в окне или на странице **{phoenix-sidebar-plugins}** в настройках Discord.",
-            "Eklentileri aç: penceredeki **{gui-tab-plugins}** sekmesinde veya Discord ayarlarındaki **{phoenix-sidebar-plugins}** sayfasında.",
+            "Switch plugins on: on the window's **{gui-tab-catalog}** tab or on the **{phoenix-sidebar-catalog}** page in Discord's settings.",
+            "Включите плагины: на вкладке **{gui-tab-catalog}** в окне или на странице **{phoenix-sidebar-catalog}** в настройках Discord.",
+            "Eklentileri aç: penceredeki **{gui-tab-catalog}** sekmesinde veya Discord ayarlarındaki **{phoenix-sidebar-catalog}** sayfasında.",
           ],
         ] },
         { note: [
