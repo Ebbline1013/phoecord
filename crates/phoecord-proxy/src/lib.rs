@@ -28,6 +28,7 @@ pub mod process;
 pub mod profile_cache;
 pub mod record;
 pub mod rest;
+pub mod rpc_bridge;
 pub mod server;
 pub mod timers;
 pub mod timing;

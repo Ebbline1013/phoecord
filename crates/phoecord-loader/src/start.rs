@@ -188,6 +188,19 @@ pub fn engine_from(
         phoecord_plugins::voice_messages::set_microphone(Arc::new(microphone));
         phoecord_plugins::voice_messages::set_shown_channel(crate::hooks::typing::shown_channel);
     }
+    // RichPresenceBridge: apps and games reach PhoeCord at `discord-ipc-0` and are relayed to
+    // the client's own endpoint; the plugin shows their activities.
+    #[cfg(any(windows, unix))]
+    {
+        let running = Arc::downgrade(&engine);
+        let wanted = move || {
+            let id = phoecord_plugins::rich_presence_bridge::PLUGIN_ID;
+            running
+                .upgrade()
+                .is_some_and(|e| e.chain.enabled_ids().iter().any(|on| on == id))
+        };
+        crate::rpc_endpoint::lend(wanted, |line| crate::log::Logger::from_env().log(line));
+    }
     // SoundboardToVoice adds sounds to the microphone inside the voice engine (P.72).
     if soundboard {
         #[cfg(all(windows, target_arch = "x86_64"))]

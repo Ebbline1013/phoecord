@@ -19,14 +19,14 @@ Visual plugins and panels are in scope, not only network ones: every 🎨 plugin
 
 | Layer | What it means | Count |
 |:---|:---|---:|
-| 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | 41 |
+| 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | 42 |
 | 🌐 + 🎨 | The data part in the proxy, the on-screen part with UI hooks | 49 |
 | 🎨 UI | Needs hooks into the client's own code | 106 |
 | 🖌️ Theme | Done by the theme engine (palette, spacing) | 1 |
 | ♻️ Replaced | PhoeCord or Discord does it in another form | 8 |
 | ⛔ N/A | Web-only, DevTools-only, Vencord internals or out of scope | 17 |
 
-Total: 222 rows in the four tables below: 168 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 40 other desktop plugins. They do not count the 13 plugins under "Removed" or the one under "Archived".
+Total: 223 rows in the four tables below: 168 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 41 other desktop plugins. They do not count the 13 plugins under "Removed" or the one under "Archived".
 
 **Since** is the release a plugin came with (`1.0.0` for everything v1.0 had, "—" for what is not built, replaced or not applicable); a plugin that was removed and came back has the release it came back in.
 
@@ -276,6 +276,7 @@ Desktop plugins outside Vencord's official list, agreed for 2.4.23 (ruling 2026-
 | PdfPreview | Open a PDF attachment in a window without downloading it (not a Vencord plugin) | 🎨 UI | 1.5.0 | done (not seen live in Discord): `pdf_preview`, off by default, Windows x64 only: "Preview PDF" opens a PDF attachment (up to 16 MB) in a window with zoom, search and print; nothing is saved to disk, and scripts and links are blocked. Without WebView2 the link opens in the browser |
 | AppIcon | Phoenix's icon in another colour, or your own picture (not a Vencord plugin; a user's request, 2026-12-23) | 🎨 UI | 1.5.5 | done on Windows: `app_icon`, off by default, needs a restart: `color` (ten colours or `customColor`) or your own `picture` for the icon on PhoeCord's shortcuts, taskbar pin and window. Discord's own files, shortcuts and tray icon stay. Not in portable mode |
 | FontLoader | Load Google Fonts into Phoenix's interface and code block font slots (Equicord plugin, not in Vencord) | 🌐 + 🎨 | 1.6.13 | done (`font_loader`, off by default, no restart needed, desktop Phoenix, not seen live yet): search Google Fonts or apply an exact family name from PhoeCord's Fonts settings page; downloads SFNT `.ttf`/`.otf` files into `<data>/plugins/font_loader/fonts/` and works on both proxy (`fonts.sub`/`fonts.push`) and in-process transports. Settings: `selectedFont`, `applyOnCodeBlocks`, `monoFont`. On `READY`, re-applies cached fonts only (no network fetch; missing cache notifies). Requests go to Google Fonts only on search or apply, with no font previews. Follow-up to the 2026-12-13 `FontChanger` removal below (owner's ruling, 2026-12-27, #1521) |
+| RichPresenceBridge | Games and apps that talk to Discord on your PC show their Rich Presence on your profile (not a Vencord plugin) | 🌐 Network | 1.6.25 | done (`rich_presence_bridge`, off by default, needs a client restart; not seen live yet): PhoeCord takes the local RPC endpoint `discord-ipc-0` before the client does and passes every app on to the client's own endpoint unchanged, so the client still answers them; the activity an app sets goes into your presence, for the account the client's answer named, with its name, images, times, party and buttons. It comes off when the app clears it or closes. When the client already shows an app's activity itself, PhoeCord adds nothing for that app. Windows, Linux and macOS; on Linux and macOS only when `XDG_RUNTIME_DIR` or `TMPDIR` is a folder of your own. Not done: join and spectate secrets, the other RPC commands answered by PhoeCord itself |
 
 ## May go when Discord does it itself
 
@@ -295,6 +296,7 @@ What Discord is building that one of our plugins does already. A plugin goes onl
 | CallTimer | `2026-10-gdm-duration-timer` | in part: group DMs by its name | the timer in servers, the time of other people |
 | TypingTweaks | `2026-12-custom-typing-indicator-desktop` | in part | avatars and role colours |
 | MediaPlaybackSpeed | its own speed slider, still an experiment on Stable | in part | speeds Discord does not offer |
+| RichPresenceBridge | the client serves apps at `discord-ipc-N` itself, and Canary 2.0.102280 reads `SET_ACTIVITY`'s fields where Stable 2.0.102170 does not | maybe: goes once an app's activity shows with the plugin off | nothing |
 
 Look at it again with every release: search the newest Canary client for `20YY-MM-` names, then update this table.
 

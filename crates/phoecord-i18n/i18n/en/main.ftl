@@ -184,6 +184,7 @@ plugin-desc-always_animate = Animated avatars, banners and group chat icons with
 plugin-desc-permissions_viewer = What users, channels and roles are allowed to do
 plugin-desc-unsuppress_embeds = Show the embeds of a message again, or hide them
 plugin-desc-music_rich_presence = Rich Presence for what you scrobble to Last.fm or ListenBrainz
+plugin-desc-rich_presence_bridge = Shows the Rich Presence of games and apps that talk to Discord on your PC (needs a client restart)
 plugin-desc-custom_rpc = Add a fully custom Rich Presence to your profile
 plugin-desc-commands = The /phoecord slash command: plugins, toggle
 plugin-desc-i_love_spam = Do not hide messages from 'likely spammers'

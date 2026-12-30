@@ -184,6 +184,7 @@ plugin-desc-always_animate = Avatarlar, bannerlar ve grup sohbeti simgeleri üze
 plugin-desc-permissions_viewer = Kullanıcıların, kanalların ve rollerin nelere izni olduğunu gösterir
 plugin-desc-unsuppress_embeds = Mesajın gömülü içeriklerini yeniden gösterir veya gizler
 plugin-desc-music_rich_presence = Last.fm veya ListenBrainz'e scrobble ettiklerin için Rich Presence
+plugin-desc-rich_presence_bridge = Bilgisayarınızda Discord ile konuşan oyunların ve uygulamaların Rich Presence'ını gösterir (istemcinin yeniden başlatılması gerekir)
 plugin-desc-custom_rpc = Profiline tamamen özel bir Rich Presence ekler
 plugin-desc-commands = /phoecord slash komutu: plugins, toggle
 plugin-desc-i_love_spam = 'Muhtemel spamcıların' mesajlarını gizlemez

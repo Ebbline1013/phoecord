@@ -1278,6 +1278,8 @@ async fn run(
     // VoiceMessages runs in this process, so it records here; the device opens only for a take.
     #[cfg(windows)]
     phoecord_proxy::voice_record::lend(&proxy, phoecord_loader::microphone::WaveIn::new);
+    // RichPresenceBridge runs here too, so apps and games find this process's endpoint.
+    phoecord_proxy::rpc_bridge::lend(&proxy);
     // The loader inside the client reports here (Windows only; elsewhere this does nothing).
     // Its message-menu hook (2.3.5) lists and runs plugin entries through this proxy's chain.
     phoecord_proxy::ipc::set_ui(proxy.clone());

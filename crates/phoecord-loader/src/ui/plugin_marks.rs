@@ -75,6 +75,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("channel_tabs", "1.6.3"),
     ("better_folders", "1.6.5"),
     ("font_loader", "1.6.13"),
+    ("rich_presence_bridge", "1.6.25"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

@@ -97,6 +97,10 @@ pub mod pipe;
 #[path = "pipe_unix.rs"]
 pub mod pipe;
 
+/// The local RPC endpoint apps look for, for RichPresenceBridge.
+#[cfg(any(windows, unix))]
+pub mod rpc_endpoint;
+
 /// What the loader reports about its client, told again to a proxy that started anew.
 #[cfg(any(windows, unix))]
 pub mod report;

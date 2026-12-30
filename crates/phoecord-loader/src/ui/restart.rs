@@ -79,6 +79,8 @@ pub const AT_START: &[&str] = &[
     crate::hooks::format_bar::ID,
     // SoundboardToVoice's detour in the voice engine (`hooks::mic_block`); its settings are live.
     phoecord_plugins::soundboard_to_voice::PLUGIN_ID,
+    // RichPresenceBridge takes the apps' endpoint before the client does (`rpc_endpoint`).
+    phoecord_plugins::rich_presence_bridge::PLUGIN_ID,
     crate::oneko_window::ID,
     calls::ID,
     voice_join::ID,

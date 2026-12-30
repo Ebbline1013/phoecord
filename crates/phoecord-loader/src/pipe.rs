@@ -18,8 +18,8 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
-        LocalFree,
+        ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE,
+        INVALID_HANDLE_VALUE, LocalFree,
     },
     Security::{
         Authorization::{
@@ -34,10 +34,14 @@ use windows_sys::Win32::{
         Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
             PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+            PeekNamedPipe,
         },
         Threading::{GetCurrentProcess, OpenProcessToken},
     },
 };
+
+/// One connection to the proxy (a `UnixStream` on Linux and macOS).
+pub type Conn = File;
 
 /// Size of the pipe's in and out buffers.
 const BUFFER: u32 = 64 * 1024;
@@ -225,6 +229,32 @@ pub fn peer_pid(conn: &File) -> Option<u32> {
     // SAFETY: `conn` is an open handle for the whole call, and the call writes one `u32`.
     let ok = unsafe { GetNamedPipeClientProcessId(conn.as_raw_handle(), &mut pid) };
     (ok != 0 && pid != 0).then_some(pid)
+}
+
+/// How many bytes wait to be read on `conn` (either end of a pipe), without waiting for any;
+/// `None` once the other end has closed.
+pub fn bytes_waiting(conn: &File) -> io::Result<Option<usize>> {
+    let mut avail = 0u32;
+    // SAFETY: `conn` is an open pipe handle for the whole call; no buffer is passed (size 0), and
+    // the call writes one `u32` to `avail`.
+    let ok = unsafe {
+        PeekNamedPipe(
+            conn.as_raw_handle(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            &mut avail,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        let e = io::Error::last_os_error();
+        if e.raw_os_error() == Some(ERROR_BROKEN_PIPE as i32) {
+            return Ok(None);
+        }
+        return Err(e);
+    }
+    Ok(Some(avail as usize))
 }
 
 /// Opens the pipe as a client. Does not wait: no server gives `NotFound`, a server whose

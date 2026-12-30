@@ -184,6 +184,7 @@ plugin-desc-always_animate = Avatar, banner, dan ikon grup tetap bergerak tanpa 
 plugin-desc-permissions_viewer = Lihat izin apa saja yang dimiliki pengguna, channel, dan role
 plugin-desc-unsuppress_embeds = Tampilkan kembali embed sebuah pesan, atau sembunyikan
 plugin-desc-music_rich_presence = Rich Presence untuk lagu yang kamu scrobble ke Last.fm atau ListenBrainz
+plugin-desc-rich_presence_bridge = Menampilkan Rich Presence game dan aplikasi di PC kamu yang terhubung ke Discord (perlu memulai ulang klien)
 plugin-desc-custom_rpc = Tambahkan Rich Presence kustom sepenuhnya ke profilmu
 plugin-desc-commands = Perintah slash /phoecord: plugins, toggle
 plugin-desc-i_love_spam = Jangan sembunyikan pesan dari 'kemungkinan spammer'
