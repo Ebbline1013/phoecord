@@ -3,7 +3,7 @@
 //!
 //! Every hook that stays out already says so in `loader.log`. [`heard`] sees each of those lines
 //! and keeps what stands before the colon: a plugin's id, or a surface of [`SURFACES`] that
-//! several plugins draw on (or one of [`FEATURES`]). A test reads the loader's sources, so a new
+//! several plugins draw on (or a part of PhoeCord the user switches on). A test reads the loader's sources, so a new
 //! "off" line needs an entry here. A line about a choice (a skip, a setting, a part another OS does not
 //! have) is left out.
 //!
@@ -150,6 +150,7 @@ const TYPING: &[&str] = &["no_typing_animation", "typing_tweaks"];
 const ICON_PACK: &str = "icon_pack";
 const QUICK_TOGGLES: &str = crate::ui::account::ID;
 const TOOLBOX: &str = crate::ui::toolbox::ID;
+#[cfg(test)]
 const FEATURES: &[&str] = &[ICON_PACK, QUICK_TOGGLES, TOOLBOX];
 
 /// What a line's start stands for when it is not a plugin's id.
@@ -462,7 +463,7 @@ fn affected(keys: &BTreeSet<String>, enabled: impl Fn(&str) -> bool) -> Vec<Stri
         .collect()
 }
 
-/// Whether the user has a plugin, or one of [`FEATURES`], on.
+/// Whether the user has a plugin, or such a part, on.
 fn is_on(config: &Config, id: &str) -> bool {
     match id {
         ICON_PACK => crate::theme::looks::Looks::read(config).icon_pack.is_some(),
@@ -472,7 +473,7 @@ fn is_on(config: &Config, id: &str) -> bool {
     }
 }
 
-/// What the card calls a plugin or one of [`FEATURES`].
+/// What the card calls a plugin or such a part.
 fn name_of(tr: &Localizer, id: &str) -> String {
     match id {
         ICON_PACK => tr.t("phoenix-icon-packs-title"),
