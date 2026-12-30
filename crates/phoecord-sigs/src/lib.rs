@@ -37,6 +37,8 @@ pub mod table;
 #[cfg(desktop_locators)]
 pub mod targets;
 #[cfg(desktop_locators)]
+pub mod video_decode;
+#[cfg(desktop_locators)]
 pub mod x86;
 
 /// The most threads one search may use, 0 for one per core.
