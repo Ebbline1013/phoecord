@@ -309,6 +309,14 @@ mod tests {
                 "quick_reply",
                 "only decides whose Ctrl+Up and Ctrl+Down are",
             ),
+            (
+                "add_attachments",
+                "its menu entry works live; only pasting into the edit box comes at the next start",
+            ),
+            (
+                "hide_media",
+                "hiding works live; only the stickers' whole update hook comes at the next start",
+            ),
             ("silent_message_toggle", "its chat bar button is asked live"),
             ("silent_typing", "its chat bar button is asked live"),
             ("spoiler_mode", "its chat bar button is asked live"),

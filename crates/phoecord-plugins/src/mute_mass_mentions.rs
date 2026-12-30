@@ -124,6 +124,7 @@ impl MuteMassMentions {
             "Mute @everyone, @here and role mentions in every server, with servers to leave out",
         );
         m.authors = vec!["Cheterin Group".into()];
+        m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
         m.menu = vec![
             MenuEntry::new(MENU_TOGGLE, "menu-mute-mass-mentions")
                 .with_icon("BellSlash")
