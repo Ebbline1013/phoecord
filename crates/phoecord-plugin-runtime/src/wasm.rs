@@ -1048,7 +1048,7 @@ pub enum Right {
 }
 
 impl Right {
-    pub const ALL: [Right; 10] = [
+    pub const ALL: [Right; 11] = [
         Right::Kv,
         Right::Notify,
         Right::EmitSend,
