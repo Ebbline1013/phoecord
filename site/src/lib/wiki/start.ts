@@ -211,9 +211,9 @@ export const PAGE: TPage = {
               "macOS 13 Ventura veya daha yenisi; yalnızca Apple Silicon (Intel işlemcili Mac'lerde 0.10.1'den beri kaynak koddan derlemek gerekiyor)",
             ], "`..._aarch64.dmg`"],
             ["Linux", "x86_64", [
-              "`..._amd64.deb` (Debian, Ubuntu, Mint), `..._x86_64.rpm` (Fedora, openSUSE), or the CLI archive",
-              "`..._amd64.deb` (Debian, Ubuntu, Mint), `..._x86_64.rpm` (Fedora, openSUSE) или архив CLI",
-              "`..._amd64.deb` (Debian, Ubuntu, Mint), `..._x86_64.rpm` (Fedora, openSUSE) veya komut satırı arşivi",
+              "`..._amd64.deb` (Debian, Ubuntu, Mint), `..._x86_64.rpm` (Fedora, openSUSE), `.AppImage` or `.flatpak` (other distributions), or the CLI archive",
+              "`..._amd64.deb` (Debian, Ubuntu, Mint), `..._x86_64.rpm` (Fedora, openSUSE), `.AppImage` или `.flatpak` (другие дистрибутивы) или архив CLI",
+              "`..._amd64.deb` (Debian, Ubuntu, Mint), `..._x86_64.rpm` (Fedora, openSUSE), `.AppImage` ya da `.flatpak` (diğer dağıtımlar) veya komut satırı arşivi",
             ]],
           ],
         } },

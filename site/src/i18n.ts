@@ -147,7 +147,7 @@ const en = {
     os: {
       windows: { name: "Windows", note: "Windows 10 and 11, x64", button: "Download installer (.exe)" },
       macos: { name: "macOS", note: "Apple Silicon (M series)", arm: "Apple Silicon (.dmg)", intel: "Intel Mac: no download since 0.10.1, build from source.", intelLink: "How" },
-      linux: { name: "Linux", note: "x86_64", deb: "Debian / Ubuntu (.deb)", rpm: "Fedora / openSUSE (.rpm)", arm: "ARM64 (Discord has no Phoenix for it yet):" },
+      linux: { name: "Linux", note: "x86_64", deb: "Debian / Ubuntu (.deb)", rpm: "Fedora / openSUSE (.rpm)", arm: "ARM64 (Discord has no Phoenix for it yet):", appimage: "Any distribution (.AppImage)", flatpak: "Flatpak (.flatpak)", flatpakNote: "The Flatpak copies PhoeCord to your user folder and runs it outside the sandbox." },
     },
     android: {
       title: "Android (beta)",
@@ -350,7 +350,7 @@ const ru: typeof en = {
     os: {
       windows: { name: "Windows", note: "Windows 10 и 11, x64", button: "Скачать установщик (.exe)" },
       macos: { name: "macOS", note: "Apple Silicon (серия M)", arm: "Apple Silicon (.dmg)", intel: "Intel Mac: с 0.10.1 готовой сборки нет, соберите из исходников.", intelLink: "Как" },
-      linux: { name: "Linux", note: "x86_64", deb: "Debian / Ubuntu (.deb)", rpm: "Fedora / openSUSE (.rpm)", arm: "ARM64 (Phoenix для него у Discord пока нет):" },
+      linux: { name: "Linux", note: "x86_64", deb: "Debian / Ubuntu (.deb)", rpm: "Fedora / openSUSE (.rpm)", arm: "ARM64 (Phoenix для него у Discord пока нет):", appimage: "Любой дистрибутив (.AppImage)", flatpak: "Flatpak (.flatpak)", flatpakNote: "Flatpak копирует PhoeCord в вашу папку и запускает его вне песочницы." },
     },
     android: {
       title: "Android (бета)",
@@ -553,7 +553,7 @@ const tr: typeof en = {
     os: {
       windows: { name: "Windows", note: "Windows 10 ve 11, x64", button: "Kurulum dosyasını indir (.exe)" },
       macos: { name: "macOS", note: "Apple Silicon (M serisi)", arm: "Apple Silicon (.dmg)", intel: "Intel işlemcili Mac: 0.10.1'den beri hazır indirme yok, kaynak koddan derle.", intelLink: "Nasıl?" },
-      linux: { name: "Linux", note: "x86_64", deb: "Debian / Ubuntu (.deb)", rpm: "Fedora / openSUSE (.rpm)", arm: "ARM64 (Discord'un bunun için henüz Phoenix'i yok):" },
+      linux: { name: "Linux", note: "x86_64", deb: "Debian / Ubuntu (.deb)", rpm: "Fedora / openSUSE (.rpm)", arm: "ARM64 (Discord'un bunun için henüz Phoenix'i yok):", appimage: "Her dağıtım (.AppImage)", flatpak: "Flatpak (.flatpak)", flatpakNote: "Flatpak, PhoeCord'u kullanıcı klasörünüze kopyalar ve korumalı alanın dışında çalıştırır." },
     },
     android: {
       title: "Android (beta)",

@@ -3,7 +3,7 @@ import { t, type Lang } from "../i18n";
 import { page } from "../lib/links";
 import Phoenix from "./Phoenix.astro";
 import { mirrored } from "../lib/mirror";
-import { getRelease, getPortableRelease, PORTABLE_REPO, REPO } from "../lib/release";
+import { getRelease, getPortableRelease, LATEST, PORTABLE_REPO, REPO } from "../lib/release";
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
@@ -11,7 +11,7 @@ const s = t(lang).downloadPage;
 const prefix = t(lang).prefix;
 const r = await getRelease();
 const pr = await getPortableRelease();
-const own = ([["Windows", "windows"], ["macOS", "macosArm"], [".deb", "deb"], [".rpm", "rpm"], [".tar.gz", "archive"]] as const)
+const own = ([["Windows", "windows"], ["macOS", "macosArm"], [".deb", "deb"], [".rpm", "rpm"], [".AppImage", "appimage"], [".tar.gz", "archive"]] as const)
   .flatMap(([name, target]) => { const href = mirrored(r.assets[target]); return href ? [{ name, href }] : []; });
 ---
 <Phoenix stage="download" lang={lang} />
@@ -41,7 +41,10 @@ const own = ([["Windows", "windows"], ["macOS", "macosArm"], [".deb", "deb"], ["
       <p class="note">{s.os.linux.note}</p>
       <a class="btn btn-primary" data-burn href={r.assets.deb}>{s.os.linux.deb}</a>
       <a class="btn btn-ghost" href={r.assets.rpm}>{s.os.linux.rpm}</a>
-      <p class="note">{s.os.linux.arm} <a href={r.assets.debArm}>.deb</a> · <a href={r.assets.rpmArm}>.rpm</a></p>
+      {r.assets.appimage !== LATEST && <a class="btn btn-ghost" href={r.assets.appimage}>{s.os.linux.appimage}</a>}
+      {r.assets.flatpak !== LATEST && <a class="btn btn-ghost" href={r.assets.flatpak}>{s.os.linux.flatpak}</a>}
+      {r.assets.flatpak !== LATEST && <p class="note">{s.os.linux.flatpakNote}</p>}
+      <p class="note">{s.os.linux.arm} <a href={r.assets.debArm}>.deb</a> · <a href={r.assets.rpmArm}>.rpm</a>{r.assets.appimageArm !== LATEST && <> · <a href={r.assets.appimageArm}>.AppImage</a></>}{r.assets.flatpakArm !== LATEST && <> · <a href={r.assets.flatpakArm}>.flatpak</a></>}</p>
     </div>
   </div>
   <p class="dl-meta">

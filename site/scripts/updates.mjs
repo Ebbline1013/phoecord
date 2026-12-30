@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MIRRORED } from "../src/lib/mirror.ts";
+import { MIRRORED, MIRRORED_OPTIONAL } from "../src/lib/mirror.ts";
 
 const LATEST = "https://api.github.com/repos/Nanda070/phoecord/releases/latest";
 const SUMS = ["SHA256SUMS", "SHA256SUMS.minisig"];
@@ -32,8 +32,10 @@ async function get(name) {
 
 const [sums, signature] = await Promise.all(SUMS.map(get));
 const listed = new Map(sums.toString("utf8").trim().split("\n").map((line) => line.trim().split(/\s+\*?/).reverse()));
-const names = release.assets.map((a) => a.name).filter((name) => MIRRORED.some((re) => re.test(name)));
+const all_names = release.assets.map((a) => a.name);
+const names = all_names.filter((name) => MIRRORED.some((re) => re.test(name)));
 if (names.length !== MIRRORED.length) throw new Error(`${release.tag_name} has only ${names.join(", ")}`);
+names.push(...all_names.filter((name) => MIRRORED_OPTIONAL.some((re) => re.test(name))));
 const files = await Promise.all(names.map(async (name) => {
   const bytes = await get(name);
   if (createHash("sha256").update(bytes).digest("hex") !== listed.get(name)) throw new Error(`${name} is not the file in SHA256SUMS`);
