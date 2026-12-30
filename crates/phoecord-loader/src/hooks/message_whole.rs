@@ -33,7 +33,7 @@ use phoecord_sigs::locate::message::MessageFields;
 /// The key of the data PhoeCord's own updates carry when the client should take them whole.
 pub const MARK: &str = phoecord_plugins::hide_media::WHOLE_MARK;
 /// The edit time a message never edited is parsed with.
-const MADE_UP: &str = "\"2001-02-03T04:05:06.070809+00:00\"";
+const MADE_UP: &str = "2001-02-03T04:05:06.070809+00:00";
 /// [`MADE_UP`] in a `Message`: microseconds since 1970 with the sign bit flipped, which leaves
 /// zero for none.
 const HELD: u64 = 981_173_106_070_809 + (1 << 63);
@@ -81,10 +81,7 @@ pub struct Marked {
 
 /// Reads a marked update's data; `None` when it carries no [`MARK`] or is no message.
 pub fn marked(data: &[u8]) -> Option<Marked> {
-    use serde_json::value::RawValue;
-    if memchr::memmem::find(data, MARK.as_bytes()).is_none() {
-        return None;
-    }
+    memchr::memmem::find(data, MARK.as_bytes())?;
     let mut map: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(data).ok()?;
     map.remove(MARK)?;
     let id_of = |key: &str| map.get(key)?.as_str()?.parse::<u64>().ok();
@@ -93,9 +90,10 @@ pub fn marked(data: &[u8]) -> Option<Marked> {
         .get("edited_timestamp")
         .is_none_or(serde_json::Value::is_null);
     if never {
-        let made_up: Box<RawValue> = serde_json::from_str(MADE_UP).ok()?;
-        let made_up = serde_json::to_value(made_up).ok()?;
-        map.insert("edited_timestamp".into(), made_up);
+        map.insert(
+            "edited_timestamp".into(),
+            serde_json::Value::String(MADE_UP.into()),
+        );
     }
     Some(Marked {
         text: serde_json::to_string(&map).ok()?,
