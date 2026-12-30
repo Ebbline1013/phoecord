@@ -188,9 +188,9 @@ export const PAGE: TPage = {
             "**Oturum açılmamış olarak başlar.** Orada oturumu kendin aç. PhoeCord token veya giriş kopyalamaz, yalnızca kendi ayarlarını ve temalarını o anki haliyle alır. Sonrasında eklentiler ve ayarları ayrıdır; eklediğin eklentileri yeniden eklemen gerekir.",
           ],
           [
-            "**What both share:** the Discord install and its build, so the Phoenix settings of the main one count for profiles too. Keyboard shortcuts set in both work in both, and links from the browser open in the main one.",
-            "**Что общее:** установка Discord и её сборка, поэтому настройки Phoenix из основного действуют и в профилях. Горячие клавиши, заданные в обоих, срабатывают в обоих, а ссылки из браузера открываются в основном.",
-            "**İkisinin ortak yanı:** Discord kurulumu ve sürümü; bu yüzden ana olanın Phoenix ayarları profillerde de geçerlidir. İkisinde de tanımlı klavye kısayolları ikisinde de çalışır, tarayıcıdan gelen bağlantılar ana olanda açılır.",
+            "**What both share:** the Discord install and its build, so the Phoenix settings of the main one count for profiles too. `discord://` links open in the main one.",
+            "**Что общее:** установка Discord и её сборка, поэтому настройки Phoenix из основного действуют и в профилях. Ссылки `discord://` открываются в основном.",
+            "**İkisinin ortak yanı:** Discord kurulumu ve sürümü; bu yüzden ana olanın Phoenix ayarları profillerde de geçerlidir. `discord://` bağlantıları ana olanda açılır.",
           ],
           [
             "**Removing one** deletes its sign-in data and settings. Quit its Discord first, and log out in it first if you want the session ended.",
