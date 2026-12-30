@@ -5033,7 +5033,7 @@ pub fn character_counter_surface(
         }),
         enabled: Box::new(|| {
             crate::start::engine()
-                .map(|e| DRAFT_PLUGINS.iter().any(|(id, _)| e.cfg().is_enabled(id)))
+                .map(|e| e.cfg().is_enabled(ID))
                 .unwrap_or(true)
         }),
     };
@@ -5195,7 +5195,7 @@ pub fn draft_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logge
     };
     let enabled = std::sync::Arc::new(|| {
         crate::start::engine()
-            .map(|e| e.cfg().is_enabled(ID))
+            .map(|e| DRAFT_PLUGINS.iter().any(|(id, _)| e.cfg().is_enabled(id)))
             .unwrap_or(true)
     });
     let out: crate::hooks::guard::LogFn =
