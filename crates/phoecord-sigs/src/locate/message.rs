@@ -1,5 +1,7 @@
 //! The chat's message rows: `MessageRow::render`, the body builder it calls,
 //! and the fields their arguments keep the message in.
+//!
+//! Third-party code (EUPL-1.2): see LICENSES/.
 
 use std::{cmp::Reverse, ops::Range};
 
@@ -621,8 +623,8 @@ pub fn message_writer(ix: &Index<'_>) -> Found<MessageWriter> {
 }
 
 /// Where a `Message` keeps its id, its channel's id and its last edit time, as its serializer
-/// (`<Message as Serialize>::serialize`, the one [`message_writer`] finds on arm64) reads them:
-/// the address it passes beside each key. x86-64 only so far.
+/// (`<Message as Serialize>::serialize`) reads them: the address it passes beside each key
+/// (`locate::message_author::message_fields`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MessageFields {
     /// `message + id` holds the id.
@@ -641,117 +643,6 @@ pub struct UpdateParse {
     /// carries an edit time, the whole `Message`.
     pub func: usize,
     pub fields: MessageFields,
-}
-
-/// The strings `code` loads, with where.
-fn loaded_strings<'ix>(ix: &'ix Index<'_>, code: &[Step]) -> Vec<(usize, &'ix [u8])> {
-    code.iter()
-        .enumerate()
-        .filter_map(|(at, step)| match step.op {
-            Op::Addr { target, .. } => Some((at, ix.image.read(target, 16)?)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The register an x86-64 `Message` serializer keeps `&Message` in: the copy of its first
-/// argument it makes as it opens (`mov rbx, rcx`).
-fn x86_message_base(ix: &Index<'_>, code: &[Step]) -> Option<Reg> {
-    let message = ix.isa.arg(0)?;
-    code.iter().take(16).find_map(|step| match step.op {
-        Op::Move { dst, src } if src == message => Some(dst),
-        _ => None,
-    })
-}
-
-/// Whether `code` is the x86-64 `Message` serializer: its first strings are `{` and the `id`
-/// key, with `channel_id`, `guild_id` and `edited_timestamp` keys and no `kind` (another
-/// `Message` model's).
-fn is_x86_serializer(ix: &Index<'_>, code: &[Step]) -> bool {
-    let strings = loaded_strings(ix, code);
-    let [(_, open), (_, id), ..] = strings.as_slice() else {
-        return false;
-    };
-    let has = |key: &[u8]| strings.iter().any(|(_, text)| text.starts_with(key));
-    open.starts_with(b"{")
-        && id.starts_with(b"id")
-        && has(b"channel_id")
-        && has(b"guild_id")
-        && has(b"edited_timestamp")
-        && !has(b"kind")
-}
-
-/// Where the `Message` the serializer `code` writes keeps the field it writes under `key`: the
-/// address of `base + offset` it passes in the fourth argument register around the key's load,
-/// between the calls before and after it.
-fn serialized_at(ix: &Index<'_>, code: &[Step], base: Reg, key: &[u8]) -> Found<usize> {
-    let name = || String::from_utf8_lossy(key).into_owned();
-    let value = ix.isa.arg(3).ok_or("no value argument register")?;
-    let loaded = code
-        .iter()
-        .position(|step| {
-            matches!(step.op, Op::Addr { target, .. } if ix.image.read(target, key.len()) == Some(key))
-        })
-        .ok_or_else(|| format!("the serializer writes no {}", name()))?;
-    let start = code[..loaded]
-        .iter()
-        .rposition(flow::calls)
-        .map_or(0, |call| call + 1);
-    let end = code[loaded..]
-        .iter()
-        .position(flow::calls)
-        .map_or(code.len(), |call| loaded + call);
-    code[start..end]
-        .iter()
-        .rev()
-        .find_map(|step| match step.op {
-            Op::Offset {
-                reg,
-                base: from,
-                offset,
-            } if reg == value && from == base => usize::try_from(offset).ok(),
-            _ => None,
-        })
-        .ok_or_else(|| format!("the serializer passes no address for {}", name()))
-}
-
-/// Locates [`MessageFields`] from the x86-64 serializer.
-pub fn message_fields(ix: &Index<'_>) -> Found<MessageFields> {
-    if ix.isa == Isa::Aarch64 {
-        return Err("arm64 not supported yet".to_owned());
-    }
-    let mut loaders = ix
-        .text(b"mention_everyone")
-        .into_iter()
-        .flat_map(|hit| ix.flat_loaders(hit..hit + 1))
-        .collect::<Vec<_>>();
-    loaders.sort_unstable_by_key(|func| func.start);
-    loaders.dedup_by_key(|func| func.start);
-    let found = loaders
-        .iter()
-        .filter_map(|func| {
-            let code = func.flat_steps();
-            if !is_x86_serializer(ix, &code) {
-                return None;
-            }
-            Some((code.clone(), x86_message_base(ix, &code)?))
-        })
-        .collect::<Vec<_>>();
-    let [(code, base)] = found.as_slice() else {
-        return Err(format!("{} Message serializers", found.len()));
-    };
-    let fields = MessageFields {
-        id: serialized_at(ix, code, *base, b"id")?,
-        channel_id: serialized_at(ix, code, *base, b"channel_id")?,
-        edited: serialized_at(ix, code, *base, b"edited_timestamp")?,
-    };
-    let distinct = fields.id != fields.channel_id
-        && fields.id != fields.edited
-        && fields.channel_id != fields.edited;
-    if !distinct {
-        return Err(format!("the serializer's fields overlap: {fields:x?}"));
-    }
-    Ok(fields)
 }
 
 /// Locates [`UpdateParse`] from `handler`, `MESSAGE_UPDATE`'s: the handler,
@@ -777,7 +668,7 @@ pub fn update_parse(ix: &Index<'_>, handler: usize) -> Found<UpdateParse> {
     super::entry_hookable(ix, func)?;
     Ok(UpdateParse {
         func,
-        fields: message_fields(ix)?,
+        fields: super::message_author::message_fields(ix)?,
     })
 }
 

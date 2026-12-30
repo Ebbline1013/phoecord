@@ -1,5 +1,7 @@
 //! A message PhoeCord sends the client whole, in place of the one it holds (HideMedia's stickers).
 //!
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
 //! DISCORD-BUG: Phoenix takes the `Message` of a `MESSAGE_UPDATE` only when the update carries an
 //! edit time; of a message never edited it takes a few fields instead, and stickers are not among
 //! them, so HideMedia could not hide or show the stickers of a message already drawn. Remove when
