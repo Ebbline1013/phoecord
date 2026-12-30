@@ -120,7 +120,7 @@ enum OnOff {
 
 #[derive(Subcommand)]
 enum AutostartCmd {
-    /// Open Discord through PhoeCord at sign-in instead of Discord's own start-up entry (Windows).
+    /// Open Discord through PhoeCord at startup instead of Discord's own start-up entry (Windows).
     Discord {
         #[arg(value_enum)]
         state: OnOff,
@@ -275,7 +275,7 @@ enum Cmd {
         /// Do everything up to starting the client, log how long each step took, and stop.
         #[arg(long, hide = true)]
         dry_run: bool,
-        /// Start Discord Phoenix without its window (what the sign-in entry passes when Discord's
+        /// Start Discord Phoenix without its window (what the startup entry passes when Discord's
         /// own "Start minimized" is on).
         #[arg(long, hide = true, conflicts_with = "command")]
         minimized: bool,
@@ -289,7 +289,7 @@ enum Cmd {
         channel: Option<ChannelArg>,
         #[arg(long)]
         loader: bool,
-        /// Do not open Discord through PhoeCord at sign-in (Windows).
+        /// Do not open Discord through PhoeCord at startup (Windows).
         #[arg(long)]
         no_discord_autostart: bool,
     },

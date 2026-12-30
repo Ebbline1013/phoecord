@@ -101,7 +101,7 @@ impl Step {
                 format!("Task Manager 'disabled' state of {name} (kept from Discord's entry)")
             }
             Step::DiscordOpenOnStartup { path } => {
-                format!("Discord's open-at-sign-in setting in {}", path.display())
+                format!("Discord's open-at-startup setting in {}", path.display())
             }
             Step::DiscordShortcutRouted { path, .. } => {
                 format!("Discord's own shortcut {}", path.display())
