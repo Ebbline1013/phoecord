@@ -415,6 +415,28 @@ fn remove_loader_files(env: &Env, ended: bool, report: &mut UninstallReport) {
             }
         }
     }
+    // The signed plugin data bundle and the signature table written from it
+    // (docs/plugin-updates.md): PhoeCord's by definition, never logged.
+    let signatures = env.loader_dir.join("signatures");
+    for entry in std::fs::read_dir(&signatures)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name();
+        if name
+            .to_string_lossy()
+            .starts_with(phoecord_loader::signatures::DATA_PREFIX)
+            && remove_file_of(&entry.path(), ended)
+        {
+            report.removed.push(Step::File { path: entry.path() });
+        }
+    }
+    let _ = std::fs::remove_dir(&signatures);
+    let bundle = env.data_dir.join("signed");
+    if std::fs::remove_dir_all(&bundle).is_ok() {
+        report.removed.push(Step::Dir { path: bundle });
+    }
     if env.loader_dir != env.data_dir && std::fs::remove_dir(&env.loader_dir).is_ok() {
         report.removed.push(Step::Dir {
             path: env.loader_dir.clone(),
