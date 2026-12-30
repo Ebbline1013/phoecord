@@ -11,7 +11,7 @@
 //! the lockout test chooses between the two:
 //! - Stable 2.0.102170: `test rax, rax; je` on the lookup of the server's onboarding (none: no
 //!   check);
-//! - Canary 2.0.102280: `cmp target, server; jne` (not @everyone: no check).
+//! - Canary 2.0.102280, Windows and Linux: `cmp target, server; jne` (not @everyone: no check).
 //!
 //! Both checks are the client's only: Discord's API takes the overwrite either way. The patches:
 //! the lockout test's `jne` (`0F 85`) becomes `jo` (`0F 80`), one byte, which never jumps after a
@@ -29,7 +29,7 @@ use crate::{
 /// The dialogs' file. `Index::source` matches `/` against either path separator.
 const SOURCE: &str = "channel_permission_dialogs.rs";
 /// How far past the lockout branch's target the call to the dialog builder is: 0x1c bytes on
-/// Stable 2.0.102170, 0x48 on Canary 2.0.102280.
+/// Windows Stable 2.0.102170, 0x48 on Windows Canary 2.0.102280, 0x25 on Linux Canary 2.0.102280.
 const DIALOG_REACH: usize = 0x100;
 /// The second opcode byte of `jo rel32`, which a `jne rel32`'s `0F 85` becomes.
 const JO: u8 = 0x80;
@@ -84,13 +84,20 @@ fn sites(ix: &Index<'_>, editor: &Func<'_>, dialogs: &[usize]) -> Option<(usize,
         Decoder::with_ip(64, code, editor.start as u64, DecoderOptions::NONE)
             .into_iter()
             .collect();
+    // A direct call on Windows; on Linux a call through the pointer at `[rip + slot]`.
+    let callee = |insn: &Instruction| match insn.op0_kind() {
+        OpKind::NearBranch64 => Some(insn.near_branch_target() as usize),
+        OpKind::Memory if insn.is_ip_rel_memory_operand() => {
+            ix.image.read_usize(insn.ip_rel_memory_address() as usize)
+        }
+        _ => None,
+    };
     let calls_dialog = |from: usize| {
         insns.iter().any(|insn| {
             let at = insn.ip() as usize;
             (from..from + DIALOG_REACH).contains(&at)
                 && insn.mnemonic() == Mnemonic::Call
-                && insn.op0_kind() == OpKind::NearBranch64
-                && dialogs.contains(&(insn.near_branch_target() as usize))
+                && callee(insn).is_some_and(|to| dialogs.contains(&to))
         })
     };
     let mut found = Vec::new();

@@ -57,6 +57,9 @@ pub const AT_START: &[&str] = &[
     "no_middle_click_paste",
     // FakeNitro's `enableStreamQualityBypass` patches the client's table at start.
     tweaks::FAKE_NITRO_ID,
+    // PermissionFreeWill's window works at once; its patches of Discord's own permission editor
+    // (`lockout`, `onboarding`) go in at start.
+    tweaks::PFW_ID,
     // The icon is made by `phoecord launch` and set as the window opens (`taskbar`).
     phoecord_plugins::app_icon::PLUGIN_ID,
     // StreamCodecSelector's detour on the voice codec list (`hooks::codecs`).

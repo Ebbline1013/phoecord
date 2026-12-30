@@ -87,9 +87,9 @@ export const SERVERS: Record<string, Help> = {
   },
   PermissionFreeWill: {
     group: "servers",
-    en: "**{:pfw-menu}** in a channel's menu opens PhoeCord's own editor of its permissions, without Discord's checks that stop you. Switch the two settings off and it warns you before a risky save. Discord's own editor is not changed.",
-    ru: "**{:pfw-menu}** в меню канала открывает редактор прав PhoeCord, без проверок Discord, которые вас останавливают. Если выключить две настройки, перед рискованным сохранением будет предупреждение. Редактор самого Discord не меняется.",
-    tr: "Kanal menüsündeki **{:pfw-menu}** PhoeCord'un kendi izin düzenleyicisini, Discord'un seni durduran denetimleri olmadan açar. İki ayarı kapatırsan riskli kayıttan önce uyarır. Discord'un kendi düzenleyicisi değişmez.",
+    en: "**{:pfw-menu}** in a channel's menu opens PhoeCord's own editor of its permissions, without Discord's checks that stop you. Switch the two settings off and it warns you before a risky save. On Windows the same two settings also take the checks out of Discord's own permission editor, after a restart.",
+    ru: "**{:pfw-menu}** в меню канала открывает редактор прав PhoeCord, без проверок Discord, которые вас останавливают. Если выключить две настройки, перед рискованным сохранением будет предупреждение. На Windows те же две настройки убирают проверки и из редактора прав самого Discord, после перезапуска.",
+    tr: "Kanal menüsündeki **{:pfw-menu}** PhoeCord'un kendi izin düzenleyicisini, Discord'un seni durduran denetimleri olmadan açar. İki ayarı kapatırsan riskli kayıttan önce uyarır. Windows'ta aynı iki ayar, yeniden başlattıktan sonra Discord'un kendi izin düzenleyicisindeki denetimleri de kaldırır.",
   },
   NoOnboardingDelay: {
     group: "servers",
