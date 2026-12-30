@@ -285,6 +285,8 @@ pub const OPTIONAL_TABLE: &[&str] = &[
     "banner_render_2",
     "banner_render_3",
     "banner_render_4",
+    "banner_render_5",
+    "banner_render_6",
     "edit_field_render",
     "message_body_render_2",
     "message_body_render_3",

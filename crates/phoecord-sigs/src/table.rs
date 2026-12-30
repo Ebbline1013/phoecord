@@ -118,6 +118,8 @@ pub const NAMES: &[&str] = &[
     "banner_render_2",
     "banner_render_3",
     "banner_render_4",
+    "banner_render_5",
+    "banner_render_6",
     "profile_roles_render",
     "composer_buttons_render",
     "edit_field_render",
