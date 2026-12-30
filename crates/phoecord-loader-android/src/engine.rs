@@ -166,8 +166,9 @@ pub fn listed_all() -> &'static [PluginInfo] {
     LISTED.get_or_init(|| plugins().iter().map(|p| listed(&**p)).collect())
 }
 
-/// The plugins of [`plugins`] as the settings page shows them (5.4.1).
-pub fn shown() -> &'static [PluginInfo] {
+/// The plugins of [`plugins`] as the settings page shows them in English (5.4.1).
+#[cfg(test)]
+fn shown() -> &'static [PluginInfo] {
     static SHOWN: OnceLock<Vec<PluginInfo>> = OnceLock::new();
     SHOWN.get_or_init(|| {
         let mut all = listed_all().to_vec();
