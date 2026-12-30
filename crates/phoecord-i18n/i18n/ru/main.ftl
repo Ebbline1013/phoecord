@@ -2434,3 +2434,10 @@ android-desc-review_db = Показывает в конце профиля, чт
 android-desc-fix_images_quality = Загружает вложенные изображения такими, какими их отправили, когда включена опция на странице плагина. Они грузятся дольше и тратят больше трафика
 android-desc-keep_bluetooth_quality = Держит Bluetooth-гарнитуру в режиме качества музыки, пока вы не в звонке: если Discord вне звонка переводит телефон в режим звонка, режим возвращается. Во время звонка ничего не меняется
 android-desc-client_theme = Discord в выбранном вами цвете или в цветах темы PhoeCord. Для темы Dark самого Discord: остальные не меняются. /phoecord clienttheme принимает любой цвет
+
+# The card after a Discord update (hooks not found on a new build).
+phoenix-lost-title = Discord изменился: часть плагинов пока не работает
+phoenix-lost-body = PhoeCord ещё не знает эту сборку Discord, поэтому эти плагины выключены или работают не полностью:
+phoenix-lost-rest = и ещё { $count }
+phoenix-lost-later = Обновление PhoeCord вернёт их. Настройки сохранены.
+phoenix-lost-more = Подробнее

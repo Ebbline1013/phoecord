@@ -510,6 +510,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
     {
         log.log(&line);
     }
+    crate::lost_hooks::start(Some(&build), &log);
     let s = crate::structural::Structural { targets };
     for line in s.report() {
         log.log(&line);

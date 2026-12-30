@@ -3799,7 +3799,7 @@ pub fn modal_surface(
     // On the proxy transport the plugins run in the proxy: what the user does with their
     // windows goes back over the pipe, and their windows come in over it.
     let deliver: modal::Deliver = std::sync::Arc::new(|said| {
-        let said = crate::ui::safe_mode::own(said);
+        let said = crate::lost_hooks::own(crate::ui::safe_mode::own(said));
         if said.is_empty() {
             return;
         }

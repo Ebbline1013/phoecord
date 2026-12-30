@@ -60,6 +60,8 @@ pub mod log;
 /// What another process plays (VoiceTimeMachine), for the proxy.
 #[cfg(windows)]
 pub mod loopback;
+/// The card after a Discord update: the plugins whose hooks were not found.
+pub mod lost_hooks;
 /// The macOS loader (P.89): its constructor, the arm64 detours and the re-signed copy it runs in.
 /// The parsing parts build on every OS.
 pub mod macos;

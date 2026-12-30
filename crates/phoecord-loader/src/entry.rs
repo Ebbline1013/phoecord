@@ -271,6 +271,7 @@ fn warn_unsupported(log: &Logger, installed: Option<&str>) {
     if let Some(line) = crate::supported::mismatch_line(installed, &manifest) {
         log.log(&line);
     }
+    crate::lost_hooks::start(installed, log);
 }
 
 /// Retries in the background (this is our own thread, never the client's), a few times, then

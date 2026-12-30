@@ -2442,3 +2442,10 @@ android-desc-review_db = Tampilkan di akhir profil apa yang ditulis orang tentan
 android-desc-fix_images_quality = Muat gambar lampiran seperti saat diunggah, jika opsi di halamannya aktif. Lebih lambat dimuat dan memakai lebih banyak data
 android-desc-keep_bluetooth_quality = Jaga headset Bluetooth tetap berkualitas media saat kamu tidak sedang menelepon: jika Discord memasukkan ponsel ke mode panggilan di luar panggilan, mode dikembalikan. Saat panggilan tidak ada yang berubah
 android-desc-client_theme = Discord dalam warna pilihanmu, atau dalam warna tema PhoeCord. Untuk tema Dark milik Discord: yang lain tetap seperti adanya. /phoecord clienttheme menerima warna apa pun
+
+# The card after a Discord update (hooks not found on a new build).
+phoenix-lost-title = Discord berubah: sebagian plugin mati untuk sementara
+phoenix-lost-body = PhoeCord belum mengenal versi Discord ini, jadi plugin berikut mati atau hanya berfungsi sebagian:
+phoenix-lost-rest = dan { $count } lainnya
+phoenix-lost-later = Pembaruan PhoeCord akan mengembalikannya. Pengaturanmu tetap aman.
+phoenix-lost-more = Selengkapnya

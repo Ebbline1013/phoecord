@@ -2435,3 +2435,10 @@ android-desc-review_db = Muestra al final de un perfil lo que la gente escribió
 android-desc-fix_images_quality = Carga las imágenes adjuntas tal como se subieron, con la opción de su página activada. Tardan más en cargar y gastan más datos
 android-desc-keep_bluetooth_quality = Mantiene unos auriculares Bluetooth en calidad multimedia mientras no estás en una llamada: si Discord pone el teléfono en modo llamada fuera de una, se restablece. Durante una llamada nada cambia
 android-desc-client_theme = Discord en el color que elijas o en los colores de un tema de PhoeCord. Para el tema Dark del propio Discord: los demás no cambian. /phoecord clienttheme admite cualquier color
+
+# The card after a Discord update (hooks not found on a new build).
+phoenix-lost-title = Discord ha cambiado: algunos plugins no funcionan por ahora
+phoenix-lost-body = PhoeCord aún no conoce esta versión de Discord, así que estos plugins están desactivados o funcionan solo en parte:
+phoenix-lost-rest = y { $count } más
+phoenix-lost-later = Una actualización de PhoeCord los recuperará. Tus ajustes se conservan.
+phoenix-lost-more = Más información

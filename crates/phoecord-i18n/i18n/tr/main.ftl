@@ -2437,3 +2437,10 @@ android-desc-review_db = İnsanların biri hakkında ReviewDB'ye yazdıklarını
 android-desc-fix_images_quality = Sayfasındaki seçenek açıkken ekteki görselleri yüklendikleri gibi yükler. Daha yavaş yüklenir ve daha çok veri harcar
 android-desc-keep_bluetooth_quality = Görüşmede değilken Bluetooth kulaklığı medya kalitesinde tutar: Discord görüşme dışında telefonu görüşme moduna alırsa geri alınır. Görüşme sırasında hiçbir şey değişmez
 android-desc-client_theme = Discord seçtiğin renkte ya da bir PhoeCord temasının renklerinde. Discord'un kendi Dark teması için: diğerleri olduğu gibi kalır. /phoecord clienttheme her rengi kabul eder
+
+# The card after a Discord update (hooks not found on a new build).
+phoenix-lost-title = Discord değişti: bazı eklentiler şimdilik kapalı
+phoenix-lost-body = PhoeCord bu Discord sürümünü henüz tanımıyor, bu yüzden şu eklentiler kapalı ya da yalnızca kısmen çalışıyor:
+phoenix-lost-rest = ve { $count } tane daha
+phoenix-lost-later = Bir PhoeCord güncellemesi onları geri getirecek. Ayarların korunur.
+phoenix-lost-more = Ayrıntılar
