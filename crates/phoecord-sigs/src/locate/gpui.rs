@@ -388,9 +388,20 @@ fn located_runs(ix: &Index<'_>, page: &Func<'_>) -> HashMap<[usize; 3], Vec<usiz
 ///   `Interactivity` that `div_new` boxes.
 /// - The feedback form's "Attach logs" row (`send-feedback-attach-logs`) is a `Switch` with a
 ///   label, a description and a handler, set in that order.
+///
+/// Canary 2.0.102293 builds the voice settings out of nodes too; the feedback form itself still
+/// opens its columns with the same run, so the same read runs on it.
 fn gpui_from_forms(ix: &Index<'_>) -> Found<Gpui> {
+    gpui_from_page(ix, b"app-voice-auto-vad").or_else(|voice| {
+        gpui_from_page(ix, b"send-feedback-attach-logs")
+            .map_err(|form| format!("{voice}; the feedback form: {form}"))
+    })
+}
+
+/// [`gpui_from_forms`] on the page that loads `page`'s literal.
+fn gpui_from_page(ix: &Index<'_>, page: &[u8]) -> Found<Gpui> {
     const STYLE_MUT: usize = 0x80;
-    let (voice, ..) = anchored(ix, b"app-voice-auto-vad")?;
+    let (voice, ..) = anchored(ix, page)?;
     let mut runs = located_runs(ix, &voice)
         .into_iter()
         .filter(|(run, _)| !run.iter().any(|&callee| ix.is_block_copy(callee)))
@@ -400,23 +411,44 @@ fn gpui_from_forms(ix: &Index<'_>) -> Found<Gpui> {
     let (caller_loc, [div_new, div_flex, div_flex_col]) = match runs[..] {
         [(top, run, caller), (next, ..), ..] if top > 1 && top > next => (caller, run),
         [(top, run, caller)] if top > 1 => (caller, run),
-        _ => return Err("the voice page has no flex column it makes most".to_owned()),
+        _ => return Err("the page has no flex column it makes most".to_owned()),
     };
     let mut callees = voice.calls();
     callees.sort_unstable();
     callees.dedup();
-    let mut children = callees
-        .iter()
-        .filter_map(|&callee| {
-            let (into_any, push) = child_adder(ix, callee)?;
-            Some((ix.call_sites(callee).len(), callee, into_any, push))
-        })
-        .collect::<Vec<_>>();
+    let adders = |candidates: &mut dyn Iterator<Item = usize>| {
+        candidates
+            .filter_map(|callee| {
+                let (into_any, push) = child_adder(ix, callee)?;
+                Some((ix.call_sites(callee).len(), callee, into_any, push))
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut children = adders(&mut callees.iter().copied());
+    if children.is_empty() {
+        // The feedback form of Canary 2.0.102293 adds its `Div`s inline: `into_any_element`, a
+        // jump to the one `Div::child` holds, then the push. The adders are that one's callers.
+        let mut owners = callees
+            .iter()
+            .filter_map(|&callee| match ix.func(callee).ok()?.steps()[..] {
+                [step, ..] => match step.op {
+                    Op::Jump(inner) => Some(inner),
+                    _ => None,
+                },
+                [] => None,
+            })
+            .flat_map(|inner| ix.call_sites(inner))
+            .filter_map(|site| ix.function(site).map(|func| func.start))
+            .collect::<Vec<_>>();
+        owners.sort_unstable();
+        owners.dedup();
+        children = adders(&mut owners.into_iter());
+    }
     children.sort_unstable_by(|a, b| b.cmp(a));
     let (div_child_div, inner, push) = match children[..] {
         [(top, child, into_any, push), (next, ..), ..] if top > next => (child, into_any, push),
         [(_, child, into_any, push)] => (child, into_any, push),
-        _ => return Err("the voice page adds no Div to a Div".to_owned()),
+        _ => return Err("the page adds no Div to a Div".to_owned()),
     };
     let div_into_any = callees
         .iter()
@@ -443,7 +475,7 @@ fn gpui_from_forms(ix: &Index<'_>) -> Found<Gpui> {
         .collect::<Vec<_>>();
     opens.sort_unstable();
     opens.dedup();
-    let div_style_mut = crate::one("the voice page's style_mut", &opens)?;
+    let div_style_mut = crate::one("the page's style_mut", &opens)?;
 
     let row = switch_row(ix, b"send-feedback-attach-logs")?;
     Ok(Gpui {
@@ -491,7 +523,10 @@ fn child_adder(ix: &Index<'_>, callee: usize) -> Option<(usize, usize)> {
         .into_iter()
         .map(|(at, len)| at + len)
         .max()?;
-    (moved > PARENT && push_of(ix, &func) == Some(push)).then_some((into_any, push))
+    // A parent larger than a `Div` is another element (the feedback form of Canary 2.0.102293 adds
+    // to a 0x410-byte one more often than to a `Div`).
+    (moved > PARENT && moved <= crate::layout::DIV_CAP && push_of(ix, &func) == Some(push))
+        .then_some((into_any, push))
 }
 
 /// The function `child` hands a field of its parent to, the children `SmallVec`'s push.
