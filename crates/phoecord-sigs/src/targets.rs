@@ -169,6 +169,10 @@ pub struct Targets {
     /// VoiceChatDoubleClick (P.74) skips a single click. Kept apart from [`Targets::report`] like
     /// `tweaks`.
     pub voice_join: Found<VoiceJoin>,
+    /// The "switch voice channel?" check (`locate::voice_switch`), as an RVA; VoiceChatDoubleClick
+    /// answers no to it so the first click of a double click is not taken by the confirmation.
+    #[serde(default = "voice_switch_not_run")]
+    pub voice_switch: Found<crate::locate::voice_switch::SwitchConfirm>,
     /// The dispatcher, focus observer, message box render and `Div::id` CtrlEnterSend (P.87) hooks
     /// (`locate::ctrl_enter`), as RVAs; the layouts are offsets. Kept apart from
     /// [`Targets::report`] like `tweaks`.
@@ -395,6 +399,10 @@ fn text_area_not_run() -> Found<crate::locate::fields::TextArea> {
 }
 
 fn bundled_icons_not_run() -> Found<crate::locate::svg::BundledIcons> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn voice_switch_not_run() -> Found<crate::locate::voice_switch::SwitchConfirm> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1336,6 +1344,7 @@ impl Targets {
             quick_switcher: Err(not_x86()),
             friends_page: Err(not_x86()),
             voice_join: Err(not_x86()),
+            voice_switch: Err(not_x86()),
             ctrl_enter: Err(not_x86()),
             text_selection: Err(not_x86()),
             composer_draft: Err(not_x86()),
@@ -1541,6 +1550,12 @@ impl Targets {
             voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
                 joins: v.joins.into_iter().map(rva).collect(),
                 ..v
+            }),
+            voice_switch: crate::locate::voice_switch::switch_confirm(ix).map(|v| match v {
+                crate::locate::voice_switch::SwitchConfirm::Check(at) => {
+                    crate::locate::voice_switch::SwitchConfirm::Check(rva(at))
+                }
+                before => before,
             }),
             ctrl_enter: crate::locate::ctrl_enter::ctrl_enter(ix).map(|c| CtrlEnter {
                 dispatch: rva(c.dispatch),
@@ -1885,6 +1900,18 @@ impl Targets {
                         let joins: Vec<String> =
                             v.joins.iter().map(|j| format!("{j:#010x}")).collect();
                         format!("{} (channel at arg {})", joins.join(", "), v.channel_arg)
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "voice_switch",
+                self.voice_switch
+                    .as_ref()
+                    .map(|v| match v {
+                        crate::locate::voice_switch::SwitchConfirm::Check(at) => {
+                            format!("{at:#010x}")
+                        }
+                        before => format!("{before:?}"),
                     })
                     .map_err(Clone::clone),
             ),

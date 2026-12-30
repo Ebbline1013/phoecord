@@ -209,6 +209,7 @@ pub mod views;
 pub mod voice_join;
 #[cfg(desktop_locators)]
 pub mod voice_name_view;
+pub mod voice_switch;
 #[cfg(desktop_locators)]
 pub mod voice_user_row;
 #[cfg(desktop_locators)]
@@ -1076,6 +1077,14 @@ pub const LOCATORS: &[Locator] = &[
                 joins.join(", "),
                 found.channel_arg
             ))
+        },
+    },
+    Locator {
+        name: "voice switch confirm",
+        families: DESKTOP,
+        run: |ix| match voice_switch::switch_confirm(ix)? {
+            voice_switch::SwitchConfirm::Check(check) => hookable(ix, check),
+            before => Ok(format!("{before:?}")),
         },
     },
     Locator {
