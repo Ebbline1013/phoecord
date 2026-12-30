@@ -573,7 +573,9 @@ unsafe fn style(found: &'static Found, window: usize, div: *mut u8, depth: usize
     // SAFETY: the `Div`'s base style, as `interactivity` has it.
     let base = LazyCell::new(|| unsafe { Boxed::open(base, found) });
     let mut hover = None;
+    let mut blurs = false;
     let styled = container(stack, depth, has_id, |rule| {
+        blurs |= rule.block == Block::Set && rule.props.iter().any(super::blur::blurs);
         let boxed = match rule.block {
             Block::Set => base.as_ref(),
             Block::Hover if has_id => {
@@ -592,6 +594,9 @@ unsafe fn style(found: &'static Found, window: usize, div: *mut u8, depth: usize
     let Some((sheet, since)) = styled else {
         return;
     };
+    if blurs && let Some(base) = base.as_ref() {
+        backdrop_background(&base.style);
+    }
     let Some(builders) = builders() else {
         return;
     };
@@ -1011,6 +1016,23 @@ fn write_box(
     true
 }
 
+/// The alpha a box with a backdrop blur and no background of its own is painted with: GPUI paints
+/// no quad for a transparent box, and the blur is pushed around its quad.
+pub(super) const BACKDROP_ALPHA: f32 = 1.0 / 255.0;
+
+/// Gives a box a backdrop blur matched whose background is none or fully transparent the least
+/// alpha, so that it is painted.
+fn backdrop_background(style: &Style) {
+    match style.solid() {
+        Some(mut hsla) if hsla[3] <= 0.0 => {
+            hsla[3] = BACKDROP_ALPHA;
+            style.solid_background(hsla);
+        }
+        None => style.solid_background([0.0, 0.0, 0.0, BACKDROP_ALPHA]),
+        Some(_) => {}
+    }
+}
+
 /// Writes `props` into a `StyleRefinement`, a tint over `under`.
 fn write<'a>(style: &Style, under: Option<[f32; 4]>, props: impl IntoIterator<Item = &'a Prop>) {
     let at = style.at;
@@ -1291,6 +1313,23 @@ pub(crate) mod tests {
         assert_eq!(l, 1.0);
         assert!((a - 0x22 as f32 / 255.0).abs() < 1e-3);
         assert_eq!(sheet.dark.rules[1].props, sheet.dark.rules[0].props);
+    }
+
+    /// A box with a backdrop blur keeps its own background, and gets the least alpha without one.
+    #[test]
+    fn a_blurred_box_without_a_background_is_still_painted() {
+        let at = offsets();
+        let mut bytes = vec![0u8; 0x280];
+        // SAFETY: a buffer of `at.bytes` bytes.
+        let style = unsafe { Style::at(bytes.as_mut_ptr(), at) };
+        backdrop_background(&style);
+        assert_eq!(style.solid().map(|hsla| hsla[3]), Some(BACKDROP_ALPHA));
+        style.solid_background([0.0, 0.0, 0.0, 0.0]);
+        backdrop_background(&style);
+        assert_eq!(style.solid().map(|hsla| hsla[3]), Some(BACKDROP_ALPHA));
+        style.solid_background([0.5, 0.5, 0.5, 0.4]);
+        backdrop_background(&style);
+        assert_eq!(style.solid(), Some([0.5, 0.5, 0.5, 0.4]));
     }
 
     /// A tint recolours only a solid background Discord set, its alpha times the tint's; a flex

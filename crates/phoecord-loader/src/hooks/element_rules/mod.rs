@@ -23,6 +23,7 @@
 //! rest of the run: every hook passes its calls on and is taken out, the log says why, and the
 //! theme's colours apply as before.
 
+mod blur;
 pub mod fonts;
 pub mod layout;
 pub(crate) mod paint;
@@ -159,6 +160,8 @@ pub(crate) struct InEffect {
     pub mode: ThemeMode,
     /// What [`GENERATION`] was when these were published.
     pub generation: u64,
+    /// Whether a rule blurs a backdrop ([`blur`]).
+    pub blur: bool,
 }
 
 impl std::ops::Deref for InEffect {
@@ -415,11 +418,13 @@ fn put_in_effect(log: &Logger) {
     let published = elements.filter(|_| has_rules).map(|elements| {
         let rules = elements.dark.rules.len();
         log.log(&format!("element rules: {rules} rules in effect"));
+        // Phoenix's own light and dark switch is not read yet: the dark sheet applies.
+        let mode = ThemeMode::Dark;
         Arc::new(InEffect {
             elements: Arc::clone(elements),
-            // Phoenix's own light and dark switch is not read yet: the dark sheet applies.
-            mode: ThemeMode::Dark,
+            mode,
             generation: GENERATION.load(Ordering::Acquire) + 1,
+            blur: blur::wanted(elements.get(mode)),
         })
     });
     if published.is_none() {
@@ -568,7 +573,12 @@ fn wanted_for(sheet: Option<&Sheet>, paints: bool, nodes: bool, svg: bool) -> Wa
                     .iter()
                     .any(Option::is_some)),
         svg: svg && ending(Target::Svg),
-        paints: paint::ENDINGS.map(|target| paints && ending(target)),
+        paints: {
+            let mut wanted = paint::ENDINGS.map(|target| paints && ending(target));
+            // A backdrop blur is pushed around the box's quad as it is painted.
+            wanted[paint::QUAD] |= paints && blur::wanted(sheet);
+            wanted
+        },
     }
 }
 
@@ -761,6 +771,7 @@ mod tests {
         let elements = elements(css);
         let generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
         let now = Arc::new(InEffect {
+            blur: blur::wanted(&elements.dark),
             elements: elements.clone(),
             mode: ThemeMode::Dark,
             generation,

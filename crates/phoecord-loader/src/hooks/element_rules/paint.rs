@@ -71,8 +71,24 @@ unsafe fn painted<const KIND: usize>(mut call: Call) -> usize {
         // SAFETY: `Window`'s paint function's own arguments, decoded by `paints`.
         unsafe { repaint(KIND, &mut call.x) };
     });
+    // A blur of what lies behind the box, read off the quad as it will be painted.
+    let mut blur = None;
+    if KIND == QUAD {
+        guard("blurring a backdrop", || {
+            // SAFETY: `paint_quad`'s own arguments, the quad not painted yet.
+            blur = unsafe { super::blur::open(&call.x) };
+        });
+    }
+    if let Some(blur) = &blur {
+        // SAFETY: the window `open` read is being painted, before the quad.
+        unsafe { blur.push() };
+    }
     // SAFETY: the caller's call, its subject at most swapped for a copy.
     let out = unsafe { HOOKS[KIND].pass(&call) };
+    if let Some(blur) = &blur {
+        // SAFETY: right after the quad was painted in the layer just pushed.
+        unsafe { blur.pop() };
+    }
     #[cfg(target_arch = "x86_64")]
     if let Some((at, clip)) = clip {
         // SAFETY: the window's own clip, which painting a quad neither moves nor drops.
@@ -282,7 +298,7 @@ fn set(sides: &mut Floats, side: u8, value: Option<f32>) {
 
 /// A copy of a `PaintQuad`, its parts where `shape` has them.
 #[derive(Clone, Copy)]
-struct Quad {
+pub(super) struct Quad {
     bytes: [u8; layout::PAINT_QUAD_CAP],
     shape: QuadShape,
 }
@@ -297,7 +313,7 @@ impl Quad {
 
     /// # Safety
     /// `at` points to a `PaintQuad` of `shape`.
-    unsafe fn read(at: *const u8, shape: &QuadShape) -> Self {
+    pub(super) unsafe fn read(at: *const u8, shape: &QuadShape) -> Self {
         let mut quad = Self::empty(*shape);
         let bytes = shape.bytes.min(layout::PAINT_QUAD_CAP);
         // SAFETY: the caller's quad, `shape.bytes` long, which the locator checked fits the copy.
@@ -305,7 +321,7 @@ impl Quad {
         quad
     }
 
-    fn get(&self, at: usize) -> Floats {
+    pub(super) fn get(&self, at: usize) -> Floats {
         std::array::from_fn(|index| {
             let word = self.bytes[at + index * 4..at + index * 4 + 4]
                 .try_into()
@@ -320,7 +336,7 @@ impl Quad {
         }
     }
 
-    fn filled(&self) -> bool {
+    pub(super) fn filled(&self) -> bool {
         let background = self.shape.background;
         self.bytes[background..background + 4] != [0; 4] || self.get(self.shape.solid())[3] > 0.0
     }

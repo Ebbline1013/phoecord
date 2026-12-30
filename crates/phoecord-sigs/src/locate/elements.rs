@@ -1143,6 +1143,13 @@ pub struct ElementRules {
     pub nodes: Found<NodeLayout>,
     /// `Window`'s paints, for rules ending in `::text`, `::icon`, `::image` and `::box`.
     pub paints: Found<Paints>,
+    /// The scene's effect layers, for `backdrop-filter: blur(...)`; found only with the paints.
+    #[serde(default = "effects_not_run")]
+    pub effects: Found<crate::locate::effects::Effects>,
+}
+
+fn effects_not_run() -> Found<crate::locate::effects::Effects> {
+    Err("not located by this build of the cache".to_owned())
 }
 
 impl ElementRules {
@@ -1164,6 +1171,9 @@ impl ElementRules {
             code.extend(paints.svg.map(|svg| ("paint svg", svg)));
             code.push(("paint quad", paints.quad));
         }
+        if let Ok(effects) = &self.effects {
+            code.extend([("effect push", effects.push), ("effect pop", effects.pop)]);
+        }
         code
     }
 
@@ -1184,6 +1194,10 @@ impl ElementRules {
             paints.svg = paints.svg.map(&map);
             paints.quad = map(paints.quad);
         }
+        if let Ok(effects) = &mut self.effects {
+            effects.push = map(effects.push);
+            effects.pop = map(effects.pop);
+        }
         self
     }
 }
@@ -1201,6 +1215,10 @@ pub fn element_rules(ix: &Index<'_>) -> Found<ElementRules> {
     let svg_layout = crate::locate::svg::svg_layout(ix, &svg);
     let nodes = node_layout(ix);
     let paints = crate::locate::paint::paints(ix);
+    let effects = paints
+        .as_ref()
+        .map_err(|why| format!("no paints ({why})"))
+        .and_then(|paints| crate::locate::effects::effects(ix, paints));
     Ok(ElementRules {
         ids,
         styles,
@@ -1209,6 +1227,7 @@ pub fn element_rules(ix: &Index<'_>) -> Found<ElementRules> {
         svg: svg_layout,
         nodes,
         paints,
+        effects,
     })
 }
 

@@ -45,6 +45,10 @@ pub struct Paints {
     /// them, on the stack.
     pub subject: [usize; 4],
     pub shape: QuadShape,
+    /// Where `Window` keeps the scale factor `paint_quad` multiplies the quad's bounds by, the
+    /// device pixels per logical one. `None` where no single field does.
+    #[serde(default)]
+    pub scale: Option<usize>,
     /// Where `Window` keeps the pointer of its stack of content masks, the bounds in pixels that
     /// clip what is painted, its length after it. Read off `paint_quad` on x86-64 alone; without
     /// it only the server list in a row goes without its markers' turn.
@@ -195,10 +199,11 @@ fn paints_from<'ix>(ix: &'ix Index<'ix>, window: &Funcs<'ix>, image: Func<'ix>) 
                 .filter(|&index| reads(ix, &steps, index) != (0, false))
                 .collect::<Vec<_>>();
             let index = crate::one("quad", &read).ok()?;
-            Some((func, index, quad_shape(ix, &func, ix.isa.arg(index)?).ok()?))
+            let (shape, scale) = quad_shape(ix, &func, ix.isa.arg(index)?).ok()?;
+            Some((func, index, shape, scale))
         })
         .collect::<Vec<_>>();
-    let (quad, quad_arg, shape) = crate::one("paint_quad", &quads)?;
+    let (quad, quad_arg, shape, scale) = crate::one("paint_quad", &quads)?;
     for func in [&glyph, &image, &quad] {
         passes_on(ix, func)?;
     }
@@ -221,6 +226,7 @@ fn paints_from<'ix>(ix: &'ix Index<'ix>, window: &Funcs<'ix>, image: Func<'ix>) 
         quad: quad.start,
         subject,
         shape,
+        scale,
         clips: only(clips(ix, &quad), "window content masks").ok(),
     })
 }
@@ -335,7 +341,7 @@ fn subject_of(ix: &Index<'_>, steps: &[Step], count: usize, what: &str) -> Found
 /// bytes, a bit each, and whether it leads to more than a color or corners:
 /// they read past those, or add its last two floats, the size of bounds, to
 /// others. Arguments past the registers are on the stack.
-fn reads(ix: &Index<'_>, steps: &[Step], index: usize) -> (u16, bool) {
+pub(super) fn reads(ix: &Index<'_>, steps: &[Step], index: usize) -> (u16, bool) {
     if let Some(arg) = ix.isa.arg(index) {
         return reads_through(ix, steps, arg, true);
     }
@@ -423,7 +429,11 @@ fn reads_through(ix: &Index<'_>, steps: &[Step], arg: Reg, callees: bool) -> (u1
 /// and color space as one word; and fades the background's solid color and
 /// the border color by the element's opacity, both alphas by one multiplier.
 /// Floats pass through the stack on x86. The parts must not overlap.
-fn quad_shape(ix: &Index<'_>, quad: &Func<'_>, arg: Reg) -> Found<QuadShape> {
+fn quad_shape(
+    ix: &Index<'_>,
+    quad: &Func<'_>,
+    arg: Reg,
+) -> Found<(QuadShape, Option<usize>)> {
     /// An `Hsla`'s alpha, and the solid color's in a `Background`.
     const ALPHA: usize = 12;
     let mut held = Held::default();
@@ -495,6 +505,7 @@ fn quad_shape(ix: &Index<'_>, quad: &Func<'_>, arg: Reg) -> Found<QuadShape> {
         .filter(|&at| (1..4).all(|side| zeroed.contains(&(at + 4 * side))))
         .collect();
     let bounds = only(bounds(sums, &addends, &pairs), "PaintQuad bounds")?;
+    let scale = window_scale(ix, &products, bounds)?;
     let border_widths = only(sides, "PaintQuad border widths")?;
     scaled.retain(|&at| {
         [bounds, border_widths]
@@ -521,7 +532,39 @@ fn quad_shape(ix: &Index<'_>, quad: &Func<'_>, arg: Reg) -> Found<QuadShape> {
             "{quad:?} reads a quad of overlapping parts: {shape:x?}"
         ));
     }
-    Ok(shape)
+    Ok((shape, scale))
+}
+
+/// The field of the window, the first argument, that the quad's bounds are multiplied by: its
+/// scale factor. `None` where none is; an error where several are.
+fn window_scale(
+    ix: &Index<'_>,
+    products: &[(Source, usize)],
+    bounds: usize,
+) -> Found<Option<usize>> {
+    let window = ix.isa.arg(0);
+    let mut fields = products
+        .iter()
+        .filter_map(|&(by, at)| match by {
+            Source::Memory(Operand::Mem {
+                base,
+                offset,
+                size: 4,
+            }) if window == Some(base) && (bounds..bounds + 16).contains(&at) => {
+                usize::try_from(offset).ok()
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    fields.sort_unstable();
+    fields.dedup();
+    match fields[..] {
+        [] => Ok(None),
+        [at] => Ok(Some(at)),
+        _ => Err(format!(
+            "PaintQuad is scaled by several window fields: {fields:x?}"
+        )),
+    }
 }
 
 /// The bounds, the origin of the `sums` of two of its 8-byte fields, or,
@@ -676,6 +719,13 @@ impl Held {
                         }
                     } else if let Some(&kept) = self.kept.get(&(load.base, slot)) {
                         *lanes = kept;
+                    } else if load.size == 4 {
+                        // A float of other memory, such as the window's scale factor.
+                        *lanes = [Source::Memory(Operand::Mem {
+                            base: load.base,
+                            offset: slot,
+                            size: 4,
+                        }); 4];
                     }
                 }
             }
