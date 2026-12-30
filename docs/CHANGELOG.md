@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.25] - 2026-12-30
+
 ### Added
 
 - macOS (Apple Silicon) Stable 2.0.102170 and Canary 2.0.102275: `element paints` is found again (#1657), so a theme's `::text`, `::image` and `::box` rules and `backdrop-filter` go in there again, as they did on 2.0.101652. Not tried live on these builds. Canary names the atlas message in a cold function of its own; `paint_glyph` picks its sprite kind on two paths and moves the origin with a lane insert; the bounds of `paint_image` are told from its corners by the zero tests of their size. `paint_svg` takes nine arguments there and is left out: icons keep their colour.
@@ -11,11 +13,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS: PdfPreview's "Preview PDF" opens the file in a window there too, in the system's own viewer (#1657): nothing is saved to disk, and links in the file do nothing. Not tried in Discord.
 - macOS: NoMaskedUrlPaste can be tried with `PHOECORD_MAC_TRY=no_masked_url_paste` (#1657): a link pasted with Cmd+V over selected text in the message box goes in as the plain link. Not tried live.
 - macOS: PictureInPicture's button on a video can be tried with `PHOECORD_MAC_TRY=picture_in_picture` (#1657): the video plays in a small window over the others, in the system's own player. A WebM opens in the browser instead. Not tried in Discord.
-
-## [1.6.25] - 2026-12-30
-
-### Added
-
 - macOS: BetterUploadButton can be tried with `PHOECORD_MAC_TRY=better_upload_button` (#1657): a click on "+" opens the file dialog, Shift+click the menu. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: GPUI's `Window::refresh` (`window_refresh`) is found in the files of Stable 2.0.102170 and Canary 2.0.102275 (#1657). Nothing uses it on macOS yet.
 - macOS: UserVoiceShow's icon after a name in the DM list can be tried with `PHOECORD_MAC_TRY=dm_name` (#1657): who is in voice, muted or deafened, in one-to-one DMs. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
