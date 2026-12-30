@@ -11,8 +11,20 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("es", "Español"),
     ("tr", "Türkçe"),
     ("id", "Bahasa Indonesia"),
-    ("ar", "العربية"),
 ];
+
+/// Languages the window cannot draw yet: its font has no glyphs for them and egui does not join
+/// Arabic letters, so they would show as squares. The window uses English for them; the rest of
+/// PhoeCord (the CLI, the pages inside Discord, the plugins) keeps the language.
+const NOT_DRAWN: &[&str] = &["ar"];
+
+fn drawn(lang: String) -> String {
+    if NOT_DRAWN.contains(&lang.as_str()) {
+        "en".to_string()
+    } else {
+        lang
+    }
+}
 
 /// The entries of the language list: "System" (nothing saved, the OS language), then
 /// [`LANGUAGES`]. "System" names the language it stands for, so that it can be told apart.
@@ -21,7 +33,7 @@ pub fn language_options(tr: &Tr) -> Vec<(Option<&'static str>, String)> {
     static SYSTEM: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let system = SYSTEM.get_or_init(|| {
         let os = phoecord_i18n::detect_os_language();
-        resolve_language(None, None, os.as_deref()).lang
+        drawn(resolve_language(None, None, os.as_deref()).lang)
     });
     let name = LANGUAGES
         .iter()
@@ -54,7 +66,7 @@ impl Tr {
         let os = phoecord_i18n::detect_os_language();
         let r = resolve_language(None, setting, os.as_deref());
         Tr {
-            l: Localizer::new(&r.lang),
+            l: Localizer::new(&drawn(r.lang)),
         }
     }
 
@@ -103,7 +115,11 @@ mod tests {
         assert!(opts[0].1.starts_with("Sistema ("), "{}", opts[0].1);
         let mut codes: Vec<_> = opts[1..].iter().filter_map(|o| o.0).collect();
         codes.sort();
-        let mut all = phoecord_i18n::SUPPORTED.to_vec();
+        let mut all: Vec<_> = phoecord_i18n::SUPPORTED
+            .iter()
+            .copied()
+            .filter(|c| !NOT_DRAWN.contains(c))
+            .collect();
         all.sort();
         assert_eq!(codes, all);
         assert!(opts.iter().all(|o| !o.1.is_empty()));
@@ -113,7 +129,12 @@ mod tests {
     fn the_list_shows_the_saved_choice() {
         let opts = language_options(&Tr::new(None));
         for &code in phoecord_i18n::SUPPORTED {
-            assert_eq!(opts[language_index(Some(code))].0, Some(code));
+            let shown = if NOT_DRAWN.contains(&code) {
+                None
+            } else {
+                Some(code)
+            };
+            assert_eq!(opts[language_index(Some(code))].0, shown);
         }
         assert_eq!(opts[language_index(None)].0, None);
         assert_eq!(opts[language_index(Some("xx"))].0, None);
