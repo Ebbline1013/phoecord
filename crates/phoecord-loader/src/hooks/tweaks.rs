@@ -433,10 +433,10 @@ fn accounts_count(cfg: &Config) -> u8 {
         .and_then(|t| t.get("maxAccounts"))
         .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)));
     match value {
-        Some(v) if v.is_finite() => v
-            .round()
-            .clamp(f64::from(more_accounts::SHIPPED), f64::from(more_accounts::MOST))
-            as u8,
+        Some(v) if v.is_finite() => v.round().clamp(
+            f64::from(more_accounts::SHIPPED),
+            f64::from(more_accounts::MOST),
+        ) as u8,
         _ => ACCOUNTS_DEFAULT,
     }
 }
@@ -969,7 +969,12 @@ mod tests {
             limit(0x20, Field::Imm8, Meaning::Minus, &[0xFB]),
             limit(0x30, Field::Imm32, Meaning::Bytes(0x68), &[8, 2, 0, 0]),
             limit(0x40, Field::Imm8, Meaning::Below, &[4]),
-            limit(0x50, Field::Imm64, Meaning::Float, &5f64.to_bits().to_le_bytes()),
+            limit(
+                0x50,
+                Field::Imm64,
+                Meaning::Float,
+                &5f64.to_bits().to_le_bytes(),
+            ),
         ]);
         let p = Switch::MoreAccounts(8).patches(&t).unwrap();
         assert_eq!(p.len(), 5);
@@ -982,7 +987,12 @@ mod tests {
         // One site that cannot hold the count turns the whole switch off.
         t.more_accounts = Ok(vec![
             limit(0x10, Field::Imm8, Meaning::Most, &[5]),
-            limit(0x60, Field::Imm12, Meaning::Bytes(0x400), &0x9100_0000u32.to_le_bytes()),
+            limit(
+                0x60,
+                Field::Imm12,
+                Meaning::Bytes(0x400),
+                &0x9100_0000u32.to_le_bytes(),
+            ),
         ]);
         assert!(Switch::MoreAccounts(20).patches(&t).is_err());
     }

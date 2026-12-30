@@ -227,7 +227,11 @@ fn a64_bhi(word: u32) -> bool {
 
 /// The split at five, in the one small function the remember step calls that holds it.
 fn keep(ix: &Index<'_>) -> Found<Vec<Limit>> {
-    let mut callees: Vec<usize> = ix.literal(REMEMBER).iter().flat_map(|f| f.calls()).collect();
+    let mut callees: Vec<usize> = ix
+        .literal(REMEMBER)
+        .iter()
+        .flat_map(|f| f.calls())
+        .collect();
     if callees.is_empty() {
         return Err("no remember step".into());
     }
@@ -483,9 +487,20 @@ mod tests {
 
     #[test]
     fn x86_immediates_take_the_count() {
-        assert_eq!(limit(Field::Imm8, Meaning::Most, &[5]).with(12).unwrap()[0], 12);
-        assert_eq!(limit(Field::Imm8, Meaning::Below, &[4]).with(12).unwrap()[0], 11);
-        assert_eq!(limit(Field::Imm8, Meaning::Minus, &[0xFB]).with(12).unwrap()[0], 0xF4);
+        assert_eq!(
+            limit(Field::Imm8, Meaning::Most, &[5]).with(12).unwrap()[0],
+            12
+        );
+        assert_eq!(
+            limit(Field::Imm8, Meaning::Below, &[4]).with(12).unwrap()[0],
+            11
+        );
+        assert_eq!(
+            limit(Field::Imm8, Meaning::Minus, &[0xFB])
+                .with(12)
+                .unwrap()[0],
+            0xF4
+        );
         let bytes = limit(Field::Imm32, Meaning::Bytes(0x68), &[8, 2, 0, 0]);
         assert_eq!(bytes.with(20).unwrap()[..4], 0x820u32.to_le_bytes());
         let text = limit(Field::Imm64, Meaning::Float, &5f64.to_bits().to_le_bytes());
@@ -501,7 +516,11 @@ mod tests {
             0xF100_2515
         );
         // `add x1, x9, #0x208` becomes `#0x820` for 20.
-        let add = limit(Field::Imm12, Meaning::Bytes(0x68), &0x9108_2121u32.to_le_bytes());
+        let add = limit(
+            Field::Imm12,
+            Meaning::Bytes(0x68),
+            &0x9108_2121u32.to_le_bytes(),
+        );
         let w = u32::from_le_bytes(add.with(20).unwrap()[..4].try_into().unwrap());
         assert_eq!((w >> 10) & 0xFFF, 0x820);
         // `mov w9, #5`.
@@ -520,7 +539,11 @@ mod tests {
             limit(Field::Imm8, Meaning::Minus, &[0xFB]),
             limit(Field::Imm8, Meaning::Below, &[4]),
             limit(Field::MovZ, Meaning::Float, &0xD2E8_0289u32.to_le_bytes()),
-            limit(Field::Imm12, Meaning::Bytes(0x68), &0x9108_2121u32.to_le_bytes()),
+            limit(
+                Field::Imm12,
+                Meaning::Bytes(0x68),
+                &0x9108_2121u32.to_le_bytes(),
+            ),
         ] {
             assert_eq!(l.with(SHIPPED), Some(l.shipped));
         }
@@ -528,7 +551,11 @@ mod tests {
 
     #[test]
     fn a_count_that_does_not_fit_is_refused() {
-        let add = limit(Field::Imm12, Meaning::Bytes(0x400), &0x9100_0000u32.to_le_bytes());
+        let add = limit(
+            Field::Imm12,
+            Meaning::Bytes(0x400),
+            &0x9100_0000u32.to_le_bytes(),
+        );
         assert_eq!(add.with(20), None);
     }
 }
