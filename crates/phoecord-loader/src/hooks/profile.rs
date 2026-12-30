@@ -32,7 +32,13 @@
 //!   background goes first into that `div`. Stable 2.0.102170: the builder `0x11db8d3`, called for
 //!   the panel, the popout, the preview and the full profile's `modal-frame`, its call `0x11dbf3b`;
 //!   Canary 2.0.102280 builds the frame through a slot builder (`frame-back`, `card`,
-//!   `frame-front`) with no `Div` there, so the builder is not found and the body is used.
+//!   `frame-front`) with no `Div` there, and its frames make no call to `into_any` of the kind
+//!   looked for.
+//! * **The card's content (Windows):** the builder takes the card's finished element as its
+//!   fifth argument, and without a collectible frame hands it back as it is. Its calls
+//!   ([`builder_calls`]: the function both `modal-frame` and `panel-frame` are given to) are
+//!   redirected ([`card_content`]) for the full profile, and on a build with no frame calls
+//!   (Canary) for the popout and the panel too; the picture is put under that element.
 //! * **Linux (3.4.4):** the client calls through GOT slots (`call [rip + slot]`), so the frames'
 //!   calls are found by the slots that hold `into_any_element`, and redirected by pointing the
 //!   call at a slot of ours. The footer is pushed into the body by a call found by following the
@@ -2273,6 +2279,21 @@ mod tests {
                 })
                 .map(|(i, _)| i)
                 .collect();
+            // The calls that give the builder a card's content: Stable 2.0.102170's builder is
+            // `0x11db8d3` (one call for the full profile, two for panel and popout), Canary
+            // 2.0.102280's `0x11b3593` (the same shape).
+            if let Some(found) = builder_calls(code, at, &named) {
+                println!(
+                    "{}: builder {:x}, modal {:x?}, frames {:x?}",
+                    path.display(),
+                    found.builder,
+                    found.modal,
+                    found.frames
+                );
+                assert_eq!((found.modal.len(), found.frames.len()), (1, 2));
+            } else {
+                println!("{}: no builder calls", path.display());
+            }
             let mut tried = std::collections::BTreeSet::new();
             let mut builders = 0;
             let mut roots = Vec::new();
@@ -2305,6 +2326,44 @@ mod tests {
                 assert!(roots.contains(&(0xcfff9f0, vec![0x11b058d, 0x11b0fc4], 0x11dbf3b)));
             }
         }
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn the_builder_is_the_one_both_the_modal_and_the_panel_name_is_given_to() {
+        const AT: usize = 0x1000;
+        const BUILDER: usize = 0x5000;
+        let mut code = Vec::new();
+        // lea r8, [name]; mov r9d, len; call to
+        let mut put = |name: usize, to: usize| {
+            let start = AT + code.len();
+            code.extend_from_slice(&[0x4C, 0x8D, 0x05]);
+            code.extend(((name as i64 - (start + 7) as i64) as i32).to_le_bytes());
+            code.extend_from_slice(&[0x41, 0xB9, 0x0B, 0, 0, 0]);
+            let call = start + 13;
+            code.push(0xE8);
+            code.extend(((to as i64 - (call + 5) as i64) as i32).to_le_bytes());
+            call
+        };
+        let modal = put(0x9000, BUILDER);
+        let panel = put(0x9100, BUILDER);
+        let other_popout = put(0x9200, 0x6000);
+        let popout = put(0x9200, BUILDER);
+        code.extend([0x90; 16]);
+        let named = |address: usize, name: &[u8]| {
+            matches!(
+                (address, name),
+                (0x9000, b"modal-frame") | (0x9100, b"panel-frame") | (0x9200, b"popout-frame")
+            )
+        };
+        let found = builder_calls(&code, AT, &named).expect("a builder");
+        assert_eq!(found.builder, BUILDER);
+        assert_eq!(found.modal, [modal]);
+        assert_eq!(found.frames, [panel, popout]);
+        assert!(!found.frames.contains(&other_popout));
+        // Without the panel's name there is nothing to tell the builder by.
+        let only = |address: usize, name: &[u8]| (address, name) == (0x9000, b"modal-frame");
+        assert!(builder_calls(&code, AT, &only).is_none());
     }
 
     #[test]

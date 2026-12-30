@@ -23,8 +23,14 @@
 //!   it off for the run, said once in the loader log; nothing is drawn then, and the card is as
 //!   the client made it.
 //!
-//! Not run on Phoenix with the frame: the frame builder is found on Windows Stable 2.0.102170
-//! (static); Canary 2.0.102280 builds its frame through another builder, so it keeps the body.
+//! * **The content** ([`Place::Content`]): the full profile, and on Canary 2.0.102280 every card,
+//!   gets the picture under the finished element the frame builder is given.
+//! * **The banner's colour** ([`BannerColour`]): a banner without a picture paints the profile's
+//!   colour over the background, so it is made clear while the banner is laid out inside a card
+//!   with a picture.
+//!
+//! The panel's card was seen live on Stable 2.0.102170; the rest is read in the files of Stable
+//! 2.0.102170 and Canary 2.0.102280.
 
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, ChildrenLayout, ElementError};
@@ -739,5 +745,67 @@ mod tests {
         let read = rules();
         assert!(read.problems.is_empty(), "{:?}", read.problems);
         assert_eq!(read.dark.rules.len(), 8, "one rule for each selector");
+    }
+
+    /// Byte-addressed memory of a test.
+    #[derive(Default)]
+    struct Bytes(std::collections::HashMap<usize, u8>);
+
+    impl Bytes {
+        fn put(&mut self, at: usize, bytes: &[u8]) {
+            for (i, b) in bytes.iter().enumerate() {
+                self.0.insert(at + i, *b);
+            }
+        }
+    }
+
+    impl Memory for Bytes {
+        fn read(&self, at: usize, out: &mut [u8]) -> bool {
+            for (i, b) in out.iter_mut().enumerate() {
+                match self.0.get(&(at + i)) {
+                    Some(v) => *b = *v,
+                    None => return false,
+                }
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn only_the_banners_colours_are_cleared() {
+        const CELL: usize = 0x2000;
+        let banner = CELL + crate::hooks::banner::BANNER_AT;
+        let mut mem = Bytes::default();
+        mem.put(0x1000, &(CELL as u64).to_le_bytes());
+        mem.put(CELL, &[0; 8 + crate::hooks::banner::BANNER_LEN]);
+        // A pointer where the first colour would be (its high half is a denormal), a colour at
+        // the second.
+        mem.put(banner + 0x40, &0x0000_0231_7a5f_0010u64.to_le_bytes());
+        let colour: Vec<u8> = [0.6f32, 0.5, 0.25, 1.0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        mem.put(banner + 0x50, &colour);
+        assert_eq!(banner_alphas(&mem, 0x1000), [banner + 0x50 + 12]);
+        // Borrowed, and taken (`None` is 2): nothing.
+        mem.put(CELL, &u64::MAX.to_le_bytes());
+        assert!(banner_alphas(&mem, 0x1000).is_empty());
+        mem.put(CELL, &0u64.to_le_bytes());
+        mem.put(banner, &2u32.to_le_bytes());
+        assert!(banner_alphas(&mem, 0x1000).is_empty());
+    }
+
+    #[test]
+    fn the_cards_content_is_drawn_like_its_frame() {
+        let seen = Arc::new(Seen::default());
+        let (b, said) = backdrop(Some(USER), seen.clone());
+        b.draw(&call(), 0x900, Place::Content);
+        assert_eq!(*seen.places.lock().unwrap(), [Place::Content]);
+        assert!(
+            said.lock()
+                .unwrap()
+                .iter()
+                .any(|l| l.contains("drawn into the card's content"))
+        );
     }
 }
