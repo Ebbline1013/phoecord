@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- macOS: AlwaysAnimate can play the banner in a DM's profile panel without the pointer on it, to try with `PHOECORD_MAC_TRY=animate_hover` (#1657). Without the variable that banner moves only on hover, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: with `PHOECORD_MAC_TRY=message_alerts` PhoeCord lets message alerts (toast and sound) through on an account the client holds them back for, as on Windows and Linux. Your notification settings, mutes and Do Not Disturb stay as they are.
 
 ## [1.6.24] - 2026-12-30
@@ -19,7 +20,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS: ShowAllMessageButtons can be tried with `PHOECORD_MAC_TRY=message_buttons`: a message's hover bar shows the buttons you get with Shift held (#1657). Without the variable they need Shift, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: CharacterCounter can be tried with `PHOECORD_MAC_TRY=character_counter`: the `152/2000` count in the message box's button row, with the limit Discord itself uses (#1657). Without the variable nothing is counted, as before. CtrlEnterSend's place of the message box is now right on Stable 2.0.102170 too. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: MutedServersActivityBadge can be tried with `PHOECORD_MAC_TRY=muted_badge`: a muted server's icon keeps the voice, stream, stage and activity badge (#1657). Without the variable a muted server shows none, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
-- macOS: AlwaysAnimate can play the banner in a DM's profile panel without the pointer on it, to try with `PHOECORD_MAC_TRY=animate_hover` (#1657). Without the variable that banner moves only on hover, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 
 ### Fixed
 
