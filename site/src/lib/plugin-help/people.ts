@@ -9,9 +9,9 @@ export const PEOPLE: Record<string, Help> = {
   },
   EditUsers: {
     group: "people", on: "YPP",
-    en: "**{:menu-edit-user}** in someone's menu gives them a name, a name colour, an avatar and a banner that only you see. Names count on servers, not in DMs. Colour and pictures need a restart of Discord and work on Windows; Linux and macOS have the name. Pictures are given by their address, not as a file.",
-    ru: "**{:menu-edit-user}** в меню человека задаёт ему имя, цвет имени, аватар и баннер, которые видите только вы. Имена действуют на серверах, но не в ЛС. Цвет и картинки требуют перезапуска Discord и работают на Windows, на Linux и macOS есть только имя. Картинки задаются адресом, а не файлом.",
-    tr: "Birinin menüsündeki **{:menu-edit-user}** ona yalnızca senin gördüğün bir ad, ad rengi, avatar ve afiş verir. Adlar sunucularda geçerlidir, DM'lerde değil. Renk ve resimler Discord'un yeniden başlatılmasını ister ve Windows'ta çalışır; Linux ve macOS'ta yalnızca ad vardır. Resimler dosya olarak değil, adresiyle verilir.",
+    en: "**{:menu-edit-user}** in someone's menu gives them a name, a name colour, an avatar and a banner that only you see. Names count on servers, not in DMs. Colour and pictures need a restart of Discord and work on Windows; Linux and macOS have the name. Pictures are given by their address, not as a file. You can also hide their server nickname and set the pronouns and banner colour on their profile.",
+    ru: "**{:menu-edit-user}** в меню человека задаёт ему имя, цвет имени, аватар и баннер, которые видите только вы. Имена действуют на серверах, но не в ЛС. Цвет и картинки требуют перезапуска Discord и работают на Windows, на Linux и macOS есть только имя. Картинки задаются адресом, а не файлом. Можно также скрыть их ник на сервере и задать местоимения и цвет баннера в профиле.",
+    tr: "Birinin menüsündeki **{:menu-edit-user}** ona yalnızca senin gördüğün bir ad, ad rengi, avatar ve afiş verir. Adlar sunucularda geçerlidir, DM'lerde değil. Renk ve resimler Discord'un yeniden başlatılmasını ister ve Windows'ta çalışır; Linux ve macOS'ta yalnızca ad vardır. Resimler dosya olarak değil, adresiyle verilir. Sunucu takma adını gizleyebilir, profilindeki zamirleri ve afiş rengini de ayarlayabilirsin.",
   },
   IrcColors: {
     group: "people",
