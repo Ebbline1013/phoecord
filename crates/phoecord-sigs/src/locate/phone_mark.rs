@@ -17,7 +17,9 @@
 //! ```
 //!
 //! The `test` becomes `cmp al, al`, which always answers "equal". Nothing the avatar's body loads or
-//! calls names it alone, but these instructions are in the program once.
+//! calls names it alone, but these instructions are in the program once. Canary 2.0.102278 keeps
+//! the kind in `ebx` and has them twice: the avatar's body and a smaller one beside it, which reads
+//! the same fields and picks the kind the same way, so both are patched.
 //!
 //! Discord has a second avatar, a GPUI component (the member list of 2.0.102170), that picks the
 //! kind for itself by the same rule ([`any_status_view`]):
@@ -46,54 +48,72 @@ use crate::{
 /// `mov ecx, 2; cmove ecx, eax`.
 const KIND: [u8; 8] = [0xB9, 2, 0, 0, 0, 0x0F, 0x44, 0xC8];
 /// How many bytes after them are read.
-const REST: usize = 11;
-/// `cmp al, al; nop`, before the byte after the `test`: a patch is written with one store.
-const ALWAYS: [u8; 3] = [0x38, 0xC0, 0x90];
+const REST: usize = 15;
+/// `cmp al, al`, padded with `nop` to the length of the `test` it takes the place of, before the
+/// byte after that `test`: a patch is written with one store.
+const ALWAYS: [u8; 2] = [0x38, 0xC0];
+/// The most avatar bodies that pick the kind of the mark.
+const MOST_BODIES: usize = 2;
 
-/// The patch that lets the mark be a phone's whatever the status.
-pub fn any_status(ix: &Index<'_>) -> Found<CodePatch> {
+/// The patches that let the mark be a phone's whatever the status, one per avatar body, in the
+/// order of their sites.
+pub fn any_status(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
     if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
         return Err("the phone's mark is patched on Windows x86-64 only".into());
     }
-    let sites: Vec<(usize, u8)> = ix
+    let mut sites: Vec<(usize, usize, u8)> = ix
         .image
         .find_bytes(&KIND)
         .into_iter()
         .map(|at| at + KIND.len())
         .filter(|&at| ix.image.is_code(at))
         .filter_map(|at| {
-            let (test, next) = status_test(ix.image.read(at, REST)?)?;
-            Some((at + test, next))
+            let (test, len, next) = status_test(ix.image.read(at, REST)?)?;
+            Some((at + test, len, next))
         })
         .collect();
-    let [(site, next)] = sites[..] else {
+    sites.sort_unstable();
+    if sites.is_empty() || sites.len() > MOST_BODIES {
         return Err(format!("avatar: {} choices of a mark, not 1", sites.len()));
-    };
-    let [a, b, c] = ALWAYS;
-    CodePatch::at(ix, site, &[a, b, c, next])
+    }
+    sites
+        .into_iter()
+        .map(|(site, len, next)| {
+            let mut patched = ALWAYS.to_vec();
+            patched.resize(len, 0x90);
+            patched.push(next);
+            CodePatch::at(ix, site, &patched)
+        })
+        .collect()
 }
 
-/// Where `code`, what follows [`KIND`], tests the status, and the byte after that `test`:
-/// `xor kind, kind; test status, status; cmove kind, ecx; jmp`, the registers of r8 to r15.
-fn status_test(code: &[u8]) -> Option<(usize, u8)> {
-    let &[
-        0x45,
-        0x31,
-        zero,
-        0x45,
-        0x84,
-        test,
-        next @ 0x44,
-        0x0F,
-        0x44,
-        take,
-        0xEB,
-    ] = code
-    else {
-        return None;
-    };
+/// Where `code`, what follows [`KIND`], tests the status, the length of that `test` and the byte
+/// after it: `xor kind, kind; test status, status; cmove kind, ecx; jmp`. The kind is in `eax` to
+/// `edi` or `r8d` to `r15d`; the status in a byte register.
+fn status_test(code: &[u8]) -> Option<(usize, usize, u8)> {
     let twice = |modrm: u8| modrm >= 0xC0 && modrm >> 3 & 7 == modrm & 7;
-    (twice(zero) && twice(test) && take == 0xC1 | (zero & 7) << 3).then_some((3, next))
+    // `xor kind, kind`, with both REX bits for r8d to r15d.
+    let (wide, at) = match code {
+        [0x45, 0x31, zero, ..] if twice(*zero) => (true, 1),
+        [0x31, zero, ..] if twice(*zero) => (false, 0),
+        _ => return None,
+    };
+    let zero = code[at + 1];
+    let test = at + 2;
+    // `test status, status`: no REX for al to bl, 0x40 for spl to dil, 0x45 for r8b to r15b.
+    let (rex, op) = match code.get(test..)? {
+        [0x84, modrm, ..] if twice(*modrm) && *modrm & 7 < 4 => (0, test),
+        [0x40 | 0x45, 0x84, modrm, ..] if twice(*modrm) => (1, test + 1),
+        _ => return None,
+    };
+    let after = op + 2;
+    let take = 0xC1 | (zero & 7) << 3;
+    let jmp = match (wide, code.get(after..)?) {
+        (true, [0x44, 0x0F, 0x44, cmov, jmp, ..]) if *cmov == take => *jmp,
+        (false, [0x0F, 0x44, cmov, jmp, ..]) if *cmov == take => *jmp,
+        _ => return None,
+    };
+    matches!(jmp, 0xEB | 0xE9).then_some((test, rex + 2, code[after]))
 }
 
 /// The component's choice up to the frame slot of the status; `None`: any byte.
@@ -237,13 +257,31 @@ mod tests {
     use super::*;
 
     /// Stable 2.0.101989 at `0xa839448`.
-    const CODE: [u8; REST] = [
+    const CODE: [u8; 11] = [
         0x45, 0x31, 0xFF, 0x45, 0x84, 0xED, 0x44, 0x0F, 0x44, 0xF9, 0xEB,
     ];
 
     #[test]
     fn the_test_of_the_status_is_found() {
-        assert_eq!(status_test(&CODE), Some((3, 0x44)));
+        assert_eq!(status_test(&CODE), Some((3, 3, 0x44)));
+    }
+
+    /// Canary 2.0.102278: the kind in `ebx`, and the second body's `jmp` a near one.
+    #[test]
+    fn the_kind_in_a_low_register() {
+        let short = [0x31, 0xDB, 0x45, 0x84, 0xF6, 0x0F, 0x44, 0xD9, 0xEB, 0x1B];
+        assert_eq!(status_test(&short), Some((2, 3, 0x0F)));
+        let near = [0x31, 0xDB, 0x45, 0x84, 0xF6, 0x0F, 0x44, 0xD9, 0xE9, 0x02];
+        assert_eq!(status_test(&near), Some((2, 3, 0x0F)));
+        // The status in `bl`, a test with no REX.
+        let low = [0x31, 0xC0, 0x84, 0xDB, 0x0F, 0x44, 0xC1, 0xEB];
+        assert_eq!(status_test(&low), Some((2, 2, 0x0F)));
+        // `cmove ebx, ecx` into another register; a `call` where the `jmp` was.
+        for (at, byte) in [(7, 0xC1), (8, 0xE8)] {
+            let mut code = short;
+            code[at] = byte;
+            assert_eq!(status_test(&code), None, "{at}");
+        }
     }
 
     /// Stable 2.0.102170 at `0xb48c28c`.

@@ -308,10 +308,12 @@ fn the_phone_mark_patch_is_found_on_the_given_builds() {
         let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
         let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
         let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
-        let patch = phoecord_sigs::locate::phone_mark::any_status(&ix)
+        let patches = phoecord_sigs::locate::phone_mark::any_status(&ix)
             .unwrap_or_else(|e| panic!("{name}: phone_mark: {e}"));
-        eprintln!("{name}: phone_mark at {:#x}: {patch:02x?}", patch.site);
-        assert!(patch.site % 64 + 4 <= 64, "{name}");
+        for patch in patches {
+            eprintln!("{name}: phone_mark at {:#x}: {patch:02x?}", patch.site);
+            assert!(patch.site % 64 + patch.len <= 64, "{name}");
+        }
         // The second avatar was read on 2.0.102170 only: older builds may not have it.
         match phoecord_sigs::locate::phone_mark::any_status_view(&ix) {
             Ok(view) => {

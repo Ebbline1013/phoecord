@@ -291,8 +291,12 @@ impl Switch {
         }
         if self == Switch::PhoneMark {
             // The client has two avatars; a build may have only the first.
-            let first = self.patch(tweaks)?;
-            return Ok(std::iter::once(first)
+            let first = tweaks
+                .phone_mark
+                .clone()
+                .map_err(|e| format!("locator missed: {e}"))?;
+            return Ok(first
+                .into_iter()
                 .chain(tweaks.phone_mark_view.as_ref().ok().copied())
                 .collect());
         }
@@ -328,6 +332,7 @@ impl Switch {
                 return Err("a switch of three patches".into());
             }
             Switch::StreamQuality
+            | Switch::PhoneMark
             | Switch::NoFriendCount
             | Switch::StatusShape
             | Switch::VideoSpeed
@@ -337,7 +342,6 @@ impl Switch {
             Switch::StreamHd => &tweaks.stream_hd,
             Switch::MutedBadge => &tweaks.muted_badge,
             Switch::MessageButtons => &tweaks.message_buttons,
-            Switch::PhoneMark => &tweaks.phone_mark,
             Switch::AnimateEmoji => &tweaks.animate_emoji,
             Switch::AnimateGifs => &tweaks.animate_gifs,
             Switch::AnimateStickers => &tweaks.animate_stickers,
@@ -1257,11 +1261,15 @@ enabled = true"
         let mut t = Tweaks::missed("not found");
         assert!(Switch::PhoneMark.patches(&t).is_err());
         let first = patch(&[0x45, 0x84, 0xED, 0x44], &[0x38, 0xC0, 0x90, 0x44]);
-        t.phone_mark = Ok(first);
+        t.phone_mark = Ok(vec![first]);
         assert_eq!(Switch::PhoneMark.patches(&t), Ok(vec![first]));
         let view = patch(&[0x0F, 0x45, 0xC1, 0x88], &[0x0F, 0x1F, 0x00, 0x88]);
         t.phone_mark_view = Ok(view);
         assert_eq!(Switch::PhoneMark.patches(&t), Ok(vec![first, view]));
+        // Canary 2.0.102278 picks the kind in two avatar bodies.
+        let second = patch(&[0x45, 0x84, 0xF6, 0x0F], &[0x38, 0xC0, 0x90, 0x0F]);
+        t.phone_mark = Ok(vec![first, second]);
+        assert_eq!(Switch::PhoneMark.patches(&t), Ok(vec![first, second, view]));
     }
 
     #[test]

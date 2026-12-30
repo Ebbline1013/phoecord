@@ -464,6 +464,10 @@ fn phone_mark_not_run() -> Found<Patch> {
     Err("not run on this cached result".into())
 }
 
+fn phone_marks_not_run() -> Found<Vec<Patch>> {
+    Err("not run on this cached result".into())
+}
+
 fn on_mobile_not_run() -> Found<usize> {
     Err("not run on this cached result".into())
 }
@@ -679,9 +683,10 @@ pub struct Tweaks {
     /// (`locate::message_buttons`).
     #[serde(default = "message_buttons_not_run")]
     pub message_buttons: Found<Patch>,
-    /// PlatformIndicators: an avatar's phone mark in every status (`locate::phone_mark`).
-    #[serde(default = "phone_mark_not_run")]
-    pub phone_mark: Found<Patch>,
+    /// PlatformIndicators: an avatar's phone mark in every status (`locate::phone_mark`), one
+    /// patch per avatar body.
+    #[serde(default = "phone_marks_not_run")]
+    pub phone_mark: Found<Vec<Patch>>,
     /// The same on the client's second avatar (`locate::phone_mark::any_status_view`).
     #[serde(default = "phone_mark_not_run")]
     pub phone_mark_view: Found<Patch>,
@@ -922,7 +927,8 @@ impl Tweaks {
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             muted_badge: muted_media::muted_patch(ix).map(|p| Patch::of(p, rva)),
             message_buttons: message_buttons::expanded_patch(ix).map(|p| Patch::of(p, rva)),
-            phone_mark: phone_mark::any_status(ix).map(|p| Patch::of(p, rva)),
+            phone_mark: phone_mark::any_status(ix)
+                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             phone_mark_view: phone_mark::any_status_view(ix).map(|p| Patch::of(p, rva)),
             mark_shape: phone_mark::mark_shape(ix).map(rva),
             mark_at_rest: phone_mark::mark_at_rest(ix).map(rva),
@@ -1079,7 +1085,25 @@ impl Tweaks {
             ),
             ("muted_badge", patch(&self.muted_badge)),
             ("message_buttons", patch(&self.message_buttons)),
-            ("phone_mark", patch(&self.phone_mark)),
+            (
+                "phone_mark",
+                self.phone_mark
+                    .as_ref()
+                    .map(|all| {
+                        all.iter()
+                            .map(|p| {
+                                format!(
+                                    "{:#010x} {:02x?} -> {:02x?}",
+                                    p.site,
+                                    p.shipped(),
+                                    p.patched()
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    })
+                    .map_err(Clone::clone),
+            ),
             ("phone_mark_view", patch(&self.phone_mark_view)),
             (
                 "mark_shape",
@@ -1896,7 +1920,13 @@ impl Targets {
                     .map(|found| {
                         let found: Vec<String> = found
                             .iter()
-                            .map(|t| format!("{:#010x} (side at arg {})", t.entry, t.placement))
+                            .map(|t| match t.field {
+                                None => format!("{:#010x} (side at arg {})", t.entry, t.placement),
+                                Some(field) => format!(
+                                    "call {:#010x} (side at arg {} +{field:#x})",
+                                    t.entry, t.placement
+                                ),
+                            })
                             .collect();
                         found.join(", ")
                     })
