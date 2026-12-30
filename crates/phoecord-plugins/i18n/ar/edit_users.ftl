@@ -26,3 +26,11 @@ window-cancel = إلغاء
 notice-no-window = لا يمكن عرض النافذة على إصدار Discord هذا.
 notice-not-saved = لم يتم الحفظ: تعذرت الكتابة في ملف الإعدادات.
 notice-too-many = عدّلت 500 شخص بالفعل. أعد ضبط أحدهم أولًا.
+
+# Server nickname, pronouns and banner colour
+window-disable-nick = إخفاء لقبه في الخادم
+window-pronouns-now = الضمائر: { $pronouns }
+window-remove-pronouns = إزالة الضمائر
+window-pronouns = الضمائر في الملف الشخصي
+window-banner-color = لون الغلاف في الملف الشخصي، مثل #ff8800
+window-remove-banner-color = إزالة لون الغلاف ({ $color })

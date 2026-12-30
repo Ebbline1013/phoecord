@@ -2511,3 +2511,54 @@ phoenix-lost-later = سيعيدها تحديث قادم من PhoeCord. إعدا�
 phoenix-lost-more = اقرأ المزيد
 phoenix-lost-quick-toggles = مفاتيح التبديل السريع
 phoenix-lost-toolbox = صندوق أدوات PhoeCord
+
+# Profile: local time
+phoenix-profile-time = التوقيت المحلي
+
+# Plugin data updates
+plugin-update-title = PhoeCord
+plugin-update-done = تم تحديث الإضافة { $name } إلى الإصدار { $version }.
+plugin-update-data = تم تحديث بيانات الإضافات. يسري ذلك عند التشغيل التالي.
+phoenix-catalog-auto = تحديث الإضافات تلقائيًا
+phoenix-catalog-auto-note = عند التشغيل وكل بضع ساعات. عند الإيقاف: لا يُنزّل أي شيء ولا تُستخدم بيانات الإضافات المنزّلة.
+
+# Profiles: CLI
+cmd-profiles = ملفات التعريف: Discord Phoenix ثانٍ بحساب خاص به
+cmd-profiles-add = إنشاء ملف تعريف واختصاره؛ يبدأ من دون تسجيل دخول
+cmd-profiles-remove = حذف ملف تعريف، مع تسجيل دخوله وإعداداته
+cli-arg-profiles-add-name = اسم ملف التعريف الجديد
+cli-arg-profiles-remove-name = اسم ملف التعريف
+cli-arg-profiles-remove-yes = الحذف من دون سؤال
+cli-arg-profile = تشغيل Discord الخاص بملف التعريف هذا، إلى جانب الرئيسي
+cli-profile-none = لا توجد ملفات تعريف بعد. أنشئ واحدًا: phoecord profiles add <name>
+cli-profile-added = تم إنشاء ملف التعريف { $name }. يبدأ Discord الخاص به من دون تسجيل دخول: سجّل الدخول فيه بنفسك.
+cli-profile-shortcut = الاختصار: { $path }
+cli-profile-no-shortcut = تم إنشاء ملف التعريف { $name }، لكن تعذر إنشاء اختصاره
+cli-profile-bad-name = لا يصلح «{ $name }» اسمًا لملف تعريف: استخدم ما لا يزيد على 32 من الحروف والأرقام والمسافات و- و_
+cli-profile-exists = يوجد بالفعل ملف تعريف باسم { $name }
+cli-profile-missing = لا يوجد ملف تعريف باسم { $name }. أنشئه: phoecord profiles add <name>
+cli-profile-running = Discord الخاص بملف التعريف { $name } قيد التشغيل: أغلقه أولًا
+cli-profile-portable = ملفات التعريف غير متاحة في PhoeCord Portable
+cli-profile-phoenix-only = ملف التعريف هو Discord Phoenix: لا يمكن أن تكون قيمة --channel إلا phoenix
+cli-profile-confirm = هل تريد حذف ملف التعريف { $name }، مع تسجيل دخوله وإعداداته؟
+cli-profile-needs-yes = لا توجد طرفية لطرح السؤال فيها. شغّل الأمر مرة أخرى مع --yes.
+cli-profile-kept = لم يُحذف أي شيء.
+cli-profile-removed = تم حذف ملف التعريف { $name }.
+
+# Profiles: installer window
+gui-profiles = ملفات التعريف
+gui-profiles-hint = ‏Discord Phoenix ثانٍ بحساب خاص به، يعمل إلى جانب الأول. يبدأ ملف التعريف الجديد من دون تسجيل دخول.
+gui-profiles-name = اسم ملف التعريف
+gui-profiles-add = إضافة
+gui-profiles-open = فتح
+gui-profiles-shortcut = إنشاء اختصار
+gui-profiles-remove = إزالة
+gui-profiles-remove-confirm = هل تريد حذف { $name }؟ سيُحذف معه تسجيل دخوله وإعداداته.
+gui-profiles-remove-yes = حذف
+gui-profiles-cancel = إبقاء
+gui-profiles-added = { $name } جاهز. سجّل الدخول في نافذته.
+gui-profiles-removed = تم حذف { $name }.
+gui-profiles-shortcut-done = تم إنشاء الاختصار: Discord (PhoeCord, { $name }).
+gui-profiles-bad-name = استخدم ما لا يزيد على 32 من الحروف والأرقام والمسافات و- و_.
+gui-profiles-exists = يوجد بالفعل ملف تعريف بهذا الاسم.
+gui-profiles-running = ‏Discord الخاص به قيد التشغيل: أغلقه أولًا.

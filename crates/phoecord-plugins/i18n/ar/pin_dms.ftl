@@ -33,3 +33,11 @@ pin-dms-list-hint = اختر فئة لإعادة تسميتها أو تغيير 
 pin-dms-list-empty = لا توجد فئات بعد. استخدم «فئة جديدة» في قائمة المحادثة الخاصة.
 pin-dms-list-item = { $name } ({ $n })
 pin-dms-close = إغلاق
+
+# Order, moving a pinned DM and the muted section
+menu-pin-dm-move-up = تثبيت المحادثات › نقل إلى الأعلى
+menu-pin-dm-move-down = تثبيت المحادثات › نقل إلى الأسفل
+pin-dms-sort-manual = الترتيب: كما وضعتها
+pin-dms-sort-recent = الترتيب: الأحدث رسالةً أولًا
+pin-dms-muted-category = المكتومة
+setting-muted-category = المحادثات الخاصة والمجموعات المكتومة في قسم «المكتومة» المطوي في الأسفل (بعد إعادة التشغيل)

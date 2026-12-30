@@ -12,3 +12,8 @@ menu-view-role-icon = عرض أيقونة الرتبة
 # The window with a role's icon
 window-open = الفتح في المتصفح
 window-close = إغلاق
+
+# Role members
+menu-view-role-members = عرض أعضاء الرتبة
+window-members-seen = الأعضاء الذين رآهم هذا العميل: { $count }
+window-members-more = و{ $count } آخرون
