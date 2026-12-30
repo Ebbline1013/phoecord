@@ -54,7 +54,19 @@ pub fn gif_picker_start(ix: &Index<'_>) -> Found<GifPickerStart> {
     let render = ix
         .func(gif_picker::gif_picker(ix)?.render)
         .map_err(|e| format!("GIF picker render: {e}"))?;
-    let (mode, favorites) = mode_byte(&render)?;
+    // Canary 2.0.102293 tests the byte in another function loading the search input's id than the
+    // one the picker's search bar is read off.
+    let (mode, favorites) = mode_byte(&render).or_else(|why| {
+        let mut found = ix
+            .literal(b"gif-search")
+            .iter()
+            .filter(|func| func.start != render.start)
+            .filter_map(|func| mode_byte(func).ok())
+            .collect::<Vec<_>>();
+        found.sort_unstable();
+        found.dedup();
+        crate::only(found, "GIF picker mode byte").map_err(|other| format!("{why}; {other}"))
+    })?;
 
     let candidates = ix
         .source(SOURCE)
