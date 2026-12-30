@@ -224,19 +224,19 @@ mod win {
         visible: bool,
         ticking: Ticking,
         /// The original picture's copy the lens draws from, once made.
-        copy: Option<Copy>,
+        copy: Option<PictureCopy>,
     }
 
     /// A picture in a memory DC of the lens's thread: [`crate::lens_source::Picture::id`], the DC
     /// and the bitmap selected into it, and the one it replaced.
-    struct Copy {
+    struct PictureCopy {
         id: u64,
         dc: HDC,
         bitmap: HBITMAP,
         old: HGDIOBJ,
     }
 
-    impl Drop for Copy {
+    impl Drop for PictureCopy {
         fn drop(&mut self) {
             // SAFETY: this thread's DC and bitmap, made by `copy_of`.
             unsafe {
@@ -248,7 +248,7 @@ mod win {
     }
 
     /// The picture's copy in a memory DC: the DIB the system makes is filled with its rows.
-    fn copy_of(picture: &crate::lens_source::Picture) -> Option<Copy> {
+    fn copy_of(picture: &crate::lens_source::Picture) -> Option<PictureCopy> {
         let width = i32::try_from(picture.width).ok()?;
         let height = i32::try_from(picture.height).ok()?;
         let bytes = picture.bgra.len();
@@ -289,7 +289,7 @@ mod win {
             }
             std::ptr::copy_nonoverlapping(picture.bgra.as_ptr(), bits.cast::<u8>(), bytes);
             let old = SelectObject(dc, bitmap);
-            Some(Copy {
+            Some(PictureCopy {
                 id: picture.id,
                 dc,
                 bitmap,
