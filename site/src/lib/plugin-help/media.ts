@@ -99,9 +99,9 @@ export const MEDIA: Record<string, Help> = {
   },
   BetterGifAltText: {
     group: "media",
-    en: "A GIF file without a description gets one made from its file name, for screen readers. GIFs from Discord's GIF picker have none. There is nothing to set.",
-    ru: "GIF-файл без описания получает описание из имени файла, для программ чтения с экрана. У GIF из окна выбора Discord его нет. Настроек нет.",
-    tr: "Açıklaması olmayan GIF dosyası, ekran okuyucular için dosya adından bir açıklama alır. Discord'un GIF seçicisindeki GIF'lerde yoktur. Ayarı yok.",
+    en: "A GIF file without a description gets one made from its file name, for screen readers. A GIF from the GIF picker or a Tenor, GIPHY or Klipy link gets one made from the words in its address. There is nothing to set.",
+    ru: "GIF-файл без описания получает описание из имени файла, для программ чтения с экрана. GIF из окна выбора или по ссылке Tenor, GIPHY или Klipy получает описание из слов в адресе. Настроек нет.",
+    tr: "Açıklaması olmayan GIF dosyası, ekran okuyucular için dosya adından bir açıklama alır. GIF seçicisinden veya Tenor, GIPHY, Klipy bağlantısından gelen GIF, adresindeki sözcüklerden bir açıklama alır. Ayarı yok.",
   },
   AlwaysAnimate: {
     group: "media",

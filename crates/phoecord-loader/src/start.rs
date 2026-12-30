@@ -741,6 +741,7 @@ mod tests {
             let rows = Plugins {
                 voice: false,
                 latency: true,
+                platforms: false,
                 role_colors: false,
                 irc_colors: false,
                 edit_users: false,

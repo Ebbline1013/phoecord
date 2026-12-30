@@ -63,9 +63,9 @@ export const PEOPLE: Record<string, Help> = {
   },
   PlatformIndicators: {
     group: "people",
-    en: "Small icons on profiles and in the member list say where someone is signed in: desktop, phone, web, console or VR. `/phoecord platforms` prints it. There is nothing to set.",
-    ru: "Маленькие значки в профиле и списке участников говорят, откуда человек в сети: компьютер, телефон, браузер, консоль или VR. `/phoecord platforms` выводит это текстом. Настроек нет.",
-    tr: "Profillerdeki ve üye listesindeki küçük simgeler kişinin nereden bağlı olduğunu söyler: bilgisayar, telefon, web, konsol veya VR. `/phoecord platforms` bunu yazıyla verir. Ayarı yok.",
+    en: "Small icons on profiles and in the member list say where someone is signed in: desktop, phone, web, console or VR. `/phoecord platforms` prints it. **{:setting-platforms-messages}** also shows them after names in messages.",
+    ru: "Маленькие значки в профиле и списке участников говорят, откуда человек в сети: компьютер, телефон, браузер, консоль или VR. `/phoecord platforms` выводит это текстом. С настройкой **{:setting-platforms-messages}** значки видны и после имён в сообщениях.",
+    tr: "Profillerdeki ve üye listesindeki küçük simgeler kişinin nereden bağlı olduğunu söyler: bilgisayar, telefon, web, konsol veya VR. `/phoecord platforms` bunu yazıyla verir. **{:setting-platforms-messages}** açıkken mesajlarda adlardan sonra da görünür.",
   },
   ReviewDB: {
     group: "people",

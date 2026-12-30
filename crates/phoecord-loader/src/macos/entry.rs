@@ -1042,6 +1042,7 @@ fn prepare_name_colours(
     let plugins = row_ui::Plugins {
         voice: false,
         latency: false,
+        platforms: false,
         role_colors: false,
         irc_colors: true,
         edit_users: false,

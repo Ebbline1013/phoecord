@@ -815,6 +815,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-platforms-badges",
             ),
             SettingSpec::new(
+                "messages",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-platforms-messages",
+            ),
+            SettingSpec::new(
                 "colorMobileIndicator",
                 SettingKind::Bool,
                 Val::Bool(true),

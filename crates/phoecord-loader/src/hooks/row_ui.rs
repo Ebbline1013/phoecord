@@ -202,6 +202,8 @@ pub struct Plugins {
     pub latency: bool,
     /// `role_color_everywhere` is on with `colorChatMessages`.
     pub role_colors: bool,
+    /// `platform_indicators` is on with `messages`.
+    pub platforms: bool,
     /// `irc_colors` is on.
     pub irc_colors: bool,
     /// `edit_users` is on.
@@ -431,6 +433,41 @@ impl RowSource for Plugins {
             .into_iter()
             .flatten()
             .flatten()
+            .chain(self.platform_marks(id))
+            .collect()
+    }
+}
+
+impl Plugins {
+    /// PlatformIndicators' `messages`: one sign per platform of message `id`'s author, in the
+    /// status' colour.
+    fn platform_marks(&self, id: u64) -> Vec<HeaderMark> {
+        if !self.platforms {
+            return Vec::new();
+        }
+        let known = phoecord_plugins::names::shared_names();
+        let Some((guild, author)) = known.author_of(id) else {
+            return Vec::new();
+        };
+        let who = known.who(guild, author);
+        let names: Vec<String> = who
+            .map(|who| {
+                [who.nick, who.user.global_name, Some(who.user.username)]
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            })
+            .unwrap_or_default();
+        phoecord_plugins::platform_indicators::shared_presences()
+            .indicators(author)
+            .into_iter()
+            .map(|indicator| HeaderMark {
+                names: names.clone(),
+                mark: phoecord_plugins::header_marks::Mark {
+                    text: crate::hooks::member_row::platform_glyph(indicator.platform).to_owned(),
+                    color: crate::hooks::member_nodes::status_rgba(indicator.status) >> 8,
+                },
+            })
             .collect()
     }
 }
@@ -2978,6 +3015,7 @@ mod tests {
             let plugins = Plugins {
                 voice: false,
                 latency: false,
+                platforms: false,
                 role_colors: false,
                 irc_colors,
                 edit_users,
@@ -3021,6 +3059,7 @@ mod tests {
             let plugins = Plugins {
                 voice: false,
                 latency: false,
+                platforms: false,
                 role_colors: false,
                 irc_colors: false,
                 edit_users: false,

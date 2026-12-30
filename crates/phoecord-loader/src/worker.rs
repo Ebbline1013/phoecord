@@ -6705,12 +6705,14 @@ pub fn role_colors_on(config: &phoecord_transport::config::Config) -> bool {
 }
 
 /// Whether the header marks are on at start: (UserVoiceShow's speaker, the clocks of MessageLatency
-/// and TimezoneDB).
-pub fn header_marks_on(config: &phoecord_transport::config::Config) -> (bool, bool) {
+/// and TimezoneDB, PlatformIndicators' `messages`).
+pub fn header_marks_on(config: &phoecord_transport::config::Config) -> (bool, bool, bool) {
     (
         config.is_enabled("user_voice_show")
             && plugin_flag(config, "user_voice_show", "showInMessages", true),
         config.is_enabled("message_latency") || config.is_enabled("timezone_db"),
+        config.is_enabled("platform_indicators")
+            && plugin_flag(config, "platform_indicators", "messages", true),
     )
 }
 
@@ -6923,6 +6925,7 @@ pub fn row_ui_surface(
             row_ui::Plugins {
                 voice: crate::worker::header_marks_on(config).0,
                 latency: crate::worker::header_marks_on(config).1,
+                platforms: crate::worker::header_marks_on(config).2,
                 role_colors: role_colors_on(config),
                 irc_colors: config.is_enabled("irc_colors"),
                 edit_users: config.is_enabled("edit_users"),
@@ -7297,7 +7300,8 @@ fn header_frames_wanted(config: &phoecord_transport::config::Config) -> bool {
             || config.is_enabled("user_messages_pronouns")
             || config.is_enabled("staff_tags")
             || marks.0
-            || marks.1)
+            || marks.1
+            || marks.2)
         && !crate::hooks::skip::skipped("header_nodes")
 }
 
@@ -7433,6 +7437,7 @@ fn header_nodes_hook(
     let plugins = row_ui::Plugins {
         voice: header_marks_on(config).0,
         latency: header_marks_on(config).1,
+        platforms: header_marks_on(config).2,
         role_colors: false,
         irc_colors: config.is_enabled("irc_colors"),
         edit_users: config.is_enabled("edit_users"),
@@ -7441,7 +7446,12 @@ fn header_nodes_hook(
     let colours = plugins.irc_colors || plugins.edit_users;
     row_ui::start_edits(config);
     let pronouns = config.is_enabled("user_messages_pronouns");
-    if (!plugins.voice && !plugins.latency && !plugins.staff_tags && !colours && !pronouns)
+    if (!plugins.voice
+        && !plugins.latency
+        && !plugins.platforms
+        && !plugins.staff_tags
+        && !colours
+        && !pronouns)
         || crate::hooks::skip::skipped("header_nodes")
     {
         return false;
@@ -7496,7 +7506,7 @@ fn header_nodes_hook(
                 "message header: on ({calls} name call(s), {producers} colour producer(s); IrcColors {}, EditUsers {}, pronouns {pronouns}, marks {}, staff tags {}; {authors})",
                 plugins.irc_colors,
                 plugins.edit_users,
-                plugins.voice || plugins.latency,
+                plugins.voice || plugins.latency || plugins.platforms,
                 plugins.staff_tags,
             ));
             true
