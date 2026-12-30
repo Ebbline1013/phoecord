@@ -659,6 +659,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
     let headers = prepare_role_headers(log, &mut set, scan, base);
     let voices = prepare_voice_colours(log, &mut set, scan, base);
     let edit_last = prepare_edit_last(log, &mut set, base);
+    let badges = prepare_badge_play(log, &mut set, base);
     let trust = prepare_always_trust(log, &mut set, scan, base);
     let jump = prepare_jump_to_blocked(log, &mut set, scan, base);
     let format = prepare_format_bar(log, &mut set, scan, base);
@@ -688,6 +689,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
         && headers.is_none()
         && voices.is_none()
         && edit_last.is_none()
+        && badges.is_none()
         && trust.is_none()
         && jump.is_none()
         && format.is_none()
@@ -760,7 +762,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             }
             for on in [
                 quotes, split, search, viewer, emojis, gif_paste, codecs, column, headers, voices,
-                edit_last, trust, jump, format, organized,
+                edit_last, badges, trust, jump, format, organized,
             ]
             .into_iter()
             .flatten()
@@ -1740,6 +1742,37 @@ fn prepare_edit_last(log: &Logger, set: &mut crate::hook::HookSet, base: usize) 
     // SAFETY: the unique match of its locator in the client's image, which is at `base`.
     match unsafe { deleted_messages::prepare_edit_last(set, base, at) } {
         Ok(()) => Some(format!("{id}: edit-last patched (rva {:#x})", at.check)),
+        Err(e) => off(&e.to_string()),
+    }
+}
+
+/// GlobalBadges' animated pictures, if the plugin and its `otherMods` are on. What to log once the
+/// detour is installed. Out until a live test (`skip::not_run_on_mac`).
+fn prepare_badge_play(log: &Logger, set: &mut crate::hook::HookSet, base: usize) -> Option<String> {
+    use crate::hooks::{badge_play, skip};
+    use phoecord_plugins::global_badges::PLUGIN_ID as ID;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).ok()?;
+    if skip::skipped("patches") || skip::skipped("badge_play") || !badge_play::wanted(&config) {
+        return None;
+    }
+    let off = |why: &str| {
+        log.log(&format!("{ID}: animated badges stand still ({why})"));
+        None
+    };
+    if let Some(why) = skip::not_run_on_mac("badge_play") {
+        return off(&why);
+    }
+    let at = match crate::structural::layouts().map(|l| &l.media_picture) {
+        Some(Ok(at)) => *at,
+        Some(Err(e)) => return off(e),
+        None => return off("no structural locators on this build"),
+    };
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    // SAFETY: the unique match of its locator in the client's image, which is at `base`.
+    match unsafe { badge_play::prepare(set, base, at, hook_log) } {
+        Ok(()) => Some(format!("{ID}: animated badges play")),
         Err(e) => off(&e.to_string()),
     }
 }

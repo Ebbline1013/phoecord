@@ -32,13 +32,14 @@ pub fn skipped(part: &str) -> bool {
 /// stay out there until a live test, which names them in [`TRY`]; one that passed it leaves this
 /// list.
 #[cfg(any(target_os = "macos", test))]
-const NOT_RUN_ON_MAC: [&str; 52] = [
+const NOT_RUN_ON_MAC: [&str; 53] = [
     "account_profile",
     "account_toggles",
     "always_trust",
     "animate_hover",
     "avatar_viewer",
     "backdrop",
+    "badge_play",
     "call_timer_stack",
     "character_counter",
     "ctrl_enter_send",
@@ -205,6 +206,8 @@ mod tests {
         assert!(held_back("no_server_emojis", "no_server_emojis").is_none());
         assert!(held_back("no_unblock_to_jump", "").is_some());
         assert!(held_back("no_unblock_to_jump", "no_unblock_to_jump").is_none());
+        assert!(held_back("badge_play", "").is_some());
+        assert!(held_back("badge_play", "badge_play").is_none());
         assert!(held_back("edit_last", "").is_some());
         assert!(held_back("edit_last", "edit_last").is_none());
         assert!(held_back("menus", "").is_some());
