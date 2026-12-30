@@ -429,11 +429,7 @@ fn reads_through(ix: &Index<'_>, steps: &[Step], arg: Reg, callees: bool) -> (u1
 /// and color space as one word; and fades the background's solid color and
 /// the border color by the element's opacity, both alphas by one multiplier.
 /// Floats pass through the stack on x86. The parts must not overlap.
-fn quad_shape(
-    ix: &Index<'_>,
-    quad: &Func<'_>,
-    arg: Reg,
-) -> Found<(QuadShape, Option<usize>)> {
+fn quad_shape(ix: &Index<'_>, quad: &Func<'_>, arg: Reg) -> Found<(QuadShape, Option<usize>)> {
     /// An `Hsla`'s alpha, and the solid color's in a `Background`.
     const ALPHA: usize = 12;
     let mut held = Held::default();

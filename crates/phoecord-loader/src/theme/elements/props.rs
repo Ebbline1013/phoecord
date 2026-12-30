@@ -468,8 +468,8 @@ impl Edges {
 /// do anything. The loader leaves out the rest.
 pub(crate) const fn accepts(target: Target, block: Block, prop: &Prop) -> bool {
     use Prop::{
-        AxisGap, BackdropFilter, Background, BackgroundTint, BorderColor, Content, Edge, FontFamily, FontSize,
-        FontWeight, Gap, Hidden, LineHeight, Position, Size, TextColor,
+        AxisGap, BackdropFilter, Background, BackgroundTint, BorderColor, Content, Edge,
+        FontFamily, FontSize, FontWeight, Gap, Hidden, LineHeight, Position, Size, TextColor,
     };
     let rectangle = matches!(
         prop,
@@ -608,7 +608,11 @@ mod tests {
             ("padding-inline", "1px 2px 3px", "one or two for two"),
             ("backdrop-filter", "blur(-1px)", "not negative"),
             ("backdrop-filter", "blur(20%)", "length in px"),
-            ("backdrop-filter", "drop-shadow(1px 2px)", "blur(<length>) or none"),
+            (
+                "backdrop-filter",
+                "drop-shadow(1px 2px)",
+                "blur(<length>) or none",
+            ),
         ] {
             let err = declaration(name, text).expect_err(name);
             assert!(err.contains(why), "{name}: {text}: {err}");

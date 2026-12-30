@@ -33,10 +33,12 @@ pub const LAYER: usize = 0xb8;
 /// Locates [`Effects`].
 ///
 /// `paint_quad` reaches the scene through the window by one offset on every path that inserts a
-/// primitive, while each of the window's own fields is read once. The scene's paint of a layer is
-/// the function of `src/scene.rs` that calls into both `discord_render_effects.rs` and
-/// `discord_layer_transforms.rs`. Of the effect functions it calls, the push copies a whole
-/// [`LAYER`]-byte `EffectLayer`, and the pop takes the scene alone.
+/// primitive, while each of the window's own fields is read once. The push is the one function
+/// that can panic both in `discord_render_effects.rs` and in `discord_layer_transforms.rs` and
+/// copies a whole [`LAYER`]-byte `EffectLayer`. Whatever pushes a layer pops it again: the pop is
+/// the other function of `discord_render_effects.rs` that most of the push's callers call, at
+/// least half of them, and it takes the scene alone. (Up to Stable 2.0.102170 the scene's paint of
+/// a layer can panic in `src/scene.rs` too; since Canary 2.0.102280 it does not.)
 pub fn effects(ix: &Index<'_>, paints: &Paints) -> Found<Effects> {
     let quad = ix.func(paints.quad)?;
     let scene = scene_offset(ix, &quad)?;
@@ -48,37 +50,42 @@ pub fn effects(ix: &Index<'_>, paints: &Paints) -> Found<Effects> {
     };
     let render = starts("discord_render_effects.rs");
     let transforms = starts("discord_layer_transforms.rs");
-    let layers = ix
-        .source("src/scene.rs")
-        .iter()
+    let mut push = render
+        .intersection(&transforms)
         .copied()
-        .filter(|func| {
-            let calls = func.calls();
-            calls.iter().any(|call| render.contains(call))
-                && calls.iter().any(|call| transforms.contains(call))
+        .filter(|&start| ix.func(start).is_ok_and(|func| copies_layer(ix, &func)))
+        .collect::<Vec<_>>();
+    push.sort_unstable();
+    let push = one("the scene's effect layer push", &push)?;
+    let callers = ix.func(push)?.callers();
+    let mut called = HashMap::<usize, usize>::new();
+    for caller in callers.iter() {
+        let mut calls = caller.calls();
+        calls.sort_unstable();
+        calls.dedup();
+        for call in calls {
+            if call != push && render.contains(&call) {
+                *called.entry(call).or_default() += 1;
+            }
+        }
+    }
+    let most = called.values().copied().max().unwrap_or(0);
+    if most == 0 || 2 * most < callers.len() {
+        return Err(format!(
+            "no effect layer pop: {most} of the push's {} callers call one",
+            callers.len()
+        ));
+    }
+    let mut pop = called
+        .into_iter()
+        .filter(|&(_, count)| count == most)
+        .map(|(start, _)| start)
+        .filter(|&start| {
+            ix.func(start)
+                .is_ok_and(|func| crate::locate::paint::reads(ix, &func.steps(), 1) == (0, false))
         })
         .collect::<Vec<_>>();
-    let layer = one("the scene's paint of an effect layer", &layers)?;
-    let mut calls = layer.calls();
-    calls.sort_unstable();
-    calls.dedup();
-    let callees = calls
-        .into_iter()
-        .filter(|call| render.contains(call))
-        .filter_map(|call| ix.func(call).ok())
-        .collect::<Vec<_>>();
-    let push = callees
-        .iter()
-        .filter(|func| transforms.contains(&func.start) && copies_layer(ix, func))
-        .map(|func| func.start)
-        .collect::<Vec<_>>();
-    let push = one("the scene's effect layer push", &push)?;
-    let pop = callees
-        .iter()
-        .filter(|func| func.start != push)
-        .filter(|func| crate::locate::paint::reads(ix, &func.steps(), 1) == (0, false))
-        .map(|func| func.start)
-        .collect::<Vec<_>>();
+    pop.sort_unstable();
     let pop = one("the scene's effect layer pop", &pop)?;
     Ok(Effects { scene, push, pop })
 }
@@ -122,7 +129,12 @@ mod tests {
     fn the_scene_is_the_window_offset_paint_quad_adds_more_than_once() {
         let add = |rd: u32, rn: u32, imm: u32| 0x9100_0000 | (imm << 10) | (rn << 5) | rd;
         arm64(
-            &[add(1, 0, 0xdf8), add(2, 0, 0xdf8), add(3, 0, 4), 0xD65F_03C0],
+            &[
+                add(1, 0, 0xdf8),
+                add(2, 0, 0xdf8),
+                add(3, 0, 4),
+                0xD65F_03C0,
+            ],
             |ix| {
                 assert_eq!(scene_offset(ix, &ix.func(BASE).unwrap()), Ok(0xdf8));
             },

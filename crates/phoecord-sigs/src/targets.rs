@@ -2247,12 +2247,25 @@ impl Targets {
                             why.map(|why| format!("; no {part} ({why})"))
                                 .unwrap_or_default()
                         };
+                        let scale = e
+                            .paints
+                            .as_ref()
+                            .ok()
+                            .and_then(|paints| paints.scale)
+                            .map(|at| format!("; window scale +{at:#x}"))
+                            .unwrap_or_default();
+                        let scene = e
+                            .effects
+                            .as_ref()
+                            .map(|effects| format!("; scene +{:#x}", effects.scene))
+                            .unwrap_or_default();
                         format!(
-                            "{code}; styles {:x?}{}{}{}",
+                            "{code}; styles {:x?}{scale}{scene}{}{}{}{}",
                             e.styles,
                             miss("svg layout", e.svg.as_ref().err()),
                             miss("layout request", e.nodes.as_ref().err()),
                             miss("paints", e.paints.as_ref().err()),
+                            miss("effect layers", e.effects.as_ref().err()),
                         )
                     })
                     .map_err(Clone::clone),

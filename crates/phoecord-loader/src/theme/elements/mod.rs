@@ -368,7 +368,9 @@ impl Reader<'_> {
         let unnamed = written.iter().find(|(_, _, selector)| !selector.by_names());
         for (at, (_, said)) in &mut read {
             if let Some((text, _, _)) = unnamed
-                && said.iter().any(|prop| matches!(prop, Prop::BackdropFilter(_)))
+                && said
+                    .iter()
+                    .any(|prop| matches!(prop, Prop::BackdropFilter(_)))
             {
                 self.problem(
                     *at,

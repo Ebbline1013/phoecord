@@ -115,7 +115,12 @@ pub(super) unsafe fn open(x: &[usize; 8]) -> Option<Open> {
         return None;
     }
     // SAFETY: the window's field the quad's bounds are scaled by, and the window is live.
-    let scale = unsafe { (window as *const u8).add(scale_at).cast::<f32>().read_unaligned() };
+    let scale = unsafe {
+        (window as *const u8)
+            .add(scale_at)
+            .cast::<f32>()
+            .read_unaligned()
+    };
     if !scale.is_finite() || !SCALES.contains(&scale) {
         return None;
     }
@@ -195,7 +200,8 @@ fn blur_length(sheet: &Sheet, generation: u64, stack: Stack<'_>) -> Option<Len> 
                     .candidates(name)
                     .filter_map(|number| {
                         let rule = &sheet.rules[number as usize];
-                        let matches = present.contains(&rule.required) && rule.selector.matches(&path);
+                        let matches =
+                            present.contains(&rule.required) && rule.selector.matches(&path);
                         matches.then(|| {
                             rule.props.iter().rev().find_map(|prop| match prop {
                                 Prop::BackdropFilter(length) => Some(*length),
@@ -247,11 +253,7 @@ unsafe fn content_mask(offset: Option<usize>, window: usize, scale: f32) -> Opti
         return None;
     }
     // SAFETY: the last of the masks, 16 bytes each, in logical pixels.
-    let mask = unsafe {
-        (masks as *const [f32; 4])
-            .add(len - 1)
-            .read_unaligned()
-    };
+    let mask = unsafe { (masks as *const [f32; 4]).add(len - 1).read_unaligned() };
     let mask = mask.map(|value| value * scale);
     (mask.iter().all(|value| value.is_finite()) && mask[2] > 0.0 && mask[3] > 0.0).then_some(mask)
 }
@@ -294,7 +296,7 @@ mod tests {
              backdrop-filter: none; }",
         )
         .dark;
-        let length = |names: &[Option<&str>]| {
+        let length = |names: &[Option<&'static str>]| {
             let bytes = stack_bytes(names);
             blur_length(&sheet, 1, Stack::new(&bytes))
         };
