@@ -10,6 +10,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Website: the banner gallery at phoecord.dev/banners shows every picture of #banner-gallery with its number; a press opens its post in Discord. The footer links to it.
 - macOS: with `PHOECORD_MAC_TRY=message_alerts` PhoeCord lets message alerts (toast and sound) through on an account the client holds them back for, as on Windows and Linux. Your notification settings, mutes and Do Not Disturb stay as they are.
 
+### Changed
+
+- PhoeCord's banners and profile backgrounds show and go within a few minutes: it reads their list every 5 minutes, not once an hour, and the bot publishes it 10 seconds after a change.
+- USRBG: a Nitro banner of the person's own now comes before PhoeCord's banner too, with `nitroFirst` (on by default), as it did before a USRBG one: a banner set in Discord shows.
+
 ## [1.6.24] - 2026-12-30
 
 ### Added

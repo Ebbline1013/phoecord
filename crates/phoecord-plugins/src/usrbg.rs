@@ -4,7 +4,8 @@
 //! **PhoeCord's own banners** are those people gave themselves on our Discord server: they send a
 //! picture in #banners, somebody of the team looks at it, and the server's bot writes the list and
 //! the pictures into the repository `phoecord/phoecord-banners`. Someone on both lists gets this
-//! one, and it stands before a Nitro banner too: they asked for it.
+//! one. With `nitroFirst` (the default) a Nitro banner of their own stands before it, as before a
+//! USRBG one: a banner set by hand in Discord shows.
 //!
 //! Ported from Vencord `src/plugins/usrbg/index.tsx` (GPL-3.0-or-later, Copyright (c) 2023
 //! Vendicated and contributors; authors AutumnVN, katlyn, pylix, TheKodeToad). Vencord patches the
@@ -113,7 +114,9 @@ mod own {
     pub const PROFILES: &str =
         "https://raw.githubusercontent.com/phoecord/phoecord-banners/main/profiles.json";
     /// How often the list is downloaded again.
-    pub const REFRESH_MS: u64 = 60 * 60 * 1000;
+    /// Every 5 minutes: GitHub keeps the file 5 minutes in its cache, and the list is small, so a
+    /// banner the bot took or took down shows within a few minutes.
+    pub const REFRESH_MS: u64 = 5 * 60 * 1000;
     /// How long after a failed download it is tried again.
     pub const RETRY_MS: u64 = 5 * 60 * 1000;
 
@@ -228,6 +231,8 @@ struct State {
     profiles_pending: Option<Instant>,
     /// How many profile backgrounds the last list had (`None`: none came yet), for the log.
     profiles: Option<usize>,
+    /// The banner list's count last said in the log.
+    own_count: Option<usize>,
     list: Option<List>,
     /// When the scheduled download is due (cleared when it has finished).
     pending: Option<Instant>,
@@ -235,6 +240,9 @@ struct State {
     ours: HashSet<u64>,
     /// The users given the stand-in hash, which the client keeps until their next profile.
     stand_in: HashSet<u64>,
+    /// Users whose last profile had a banner of their own (Nitro): with `nitroFirst` it stands
+    /// before ours too, also when a new list comes before their next profile.
+    nitro: HashSet<u64>,
     /// How many times the plugin looked for the banner detour since `READY`, for each list.
     waits: u32,
     own_waits: u32,
@@ -279,7 +287,9 @@ impl State {
             let stand_in = self.stand_in.contains(&user);
             match self.pick(user, theirs) {
                 // Without the stand-in the user has a banner of their own.
-                Some((url, own)) if own || stand_in || !nitro_first => {
+                Some((url, own))
+                    if !nitro_first || stand_in || own && !self.nitro.contains(&user) =>
+                {
                     self.set(pictures, user, &url);
                 }
                 // The client still holds the stand-in: the old override stays until the profile.
@@ -451,7 +461,11 @@ impl Usrbg {
         };
         let after = match list {
             Ok(list) => {
-                host.log(&format!("PhoeCord's banner list: {} banners", list.0.len()));
+                let count = list.0.len();
+                let said = self.state.lock().own_count.replace(count);
+                if said != Some(count) {
+                    host.log(&format!("PhoeCord's banner list: {count} banners"));
+                }
                 let (theirs, nitro) = (theirs(host), flag(host, "nitroFirst", true));
                 let mut st = self.state.lock();
                 st.own = Some(list);
@@ -576,7 +590,7 @@ impl Usrbg {
             }
             picked
         };
-        let Some((url, own)) = picked else {
+        let Some((url, _)) = picked else {
             return false;
         };
         let has_own = own_banner(body.at(&["user_profile", "banner"]))
@@ -584,7 +598,13 @@ impl Usrbg {
             || own_banner(body.at(&["user", "banner"]));
         let nitro_first = flag(host, "nitroFirst", true);
         let mut st = self.state.lock();
-        if has_own && nitro_first && !own {
+        if has_own {
+            st.nitro.insert(user);
+        } else {
+            st.nitro.remove(&user);
+        }
+        // Someone who sets a Nitro banner by hand gets it shown, ours or USRBG's notwithstanding.
+        if has_own && nitro_first {
             st.remove(&self.pictures, user);
             return false;
         }
@@ -1037,7 +1057,7 @@ mod tests {
     }
 
     #[test]
-    fn ours_stands_before_nitro_and_usrbg_and_theirs_comes_back() {
+    fn ours_stands_before_usrbg_nitro_before_ours_and_theirs_comes_back() {
         let (p, mut h, pictures) = loaded();
         profile(&p, &mut h, "/users/5/profile", NO_BANNER);
         assert_eq!(pictures.banner(5).as_deref(), Some(URL5));
@@ -1050,10 +1070,21 @@ mod tests {
         let (v, b) = profile(&p, &mut h, "/users/5/profile", nitro);
         assert_eq!(v, Verdict::Pass);
         assert_eq!(b.str_at(&["user", "banner"]), Some("a_nitro"));
-        assert_eq!(pictures.banner(5), own_url(GIF));
-        // Off our list: theirs does not stand before Nitro, and is there without it.
-        h = own_arrives(&p, h, &[]);
+        // A Nitro banner of their own stands before ours (nitroFirst), also after the next list.
         assert_eq!(pictures.banner(5), None);
+        h = own_arrives(&p, h, &[(5, GIF)]);
+        assert_eq!(pictures.banner(5), None);
+        // nitroFirst off: ours again.
+        h.settings.insert("nitroFirst".into(), Val::Bool(false));
+        profile(&p, &mut h, "/users/5/profile", nitro);
+        assert_eq!(pictures.banner(5), own_url(GIF));
+        h.settings.remove("nitroFirst");
+        // The Nitro banner taken off: ours with the next profile.
+        profile(&p, &mut h, "/users/5/profile", NO_BANNER);
+        assert_eq!(pictures.banner(5), own_url(GIF));
+        // Off our list: USRBG's again, as the last profile had no Nitro banner.
+        h = own_arrives(&p, h, &[]);
+        assert_eq!(pictures.banner(5).as_deref(), Some(URL5));
         profile(&p, &mut h, "/users/5/profile", NO_BANNER);
         assert_eq!(pictures.banner(5).as_deref(), Some(URL5));
         // USRBG switched off: gone with the next profile.
