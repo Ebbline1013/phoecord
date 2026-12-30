@@ -174,10 +174,13 @@ pub mod browser;
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod shell;
 
+/// The package plugins' sprites over the client's window (`Host::sprite_show`).
+#[cfg(feature = "dll")]
+pub mod sprites;
+
 /// Starting the in-process transport in a launch that chose it: the engine from `config.toml`,
 /// the transport, the clock and the `send` detour (task 2.2.7).
 #[cfg(feature = "dll")]
-pub mod sprites;
 pub mod start;
 
 /// CustomSounds: the user's own files in place of the client's sounds.
