@@ -1,6 +1,12 @@
 import type { Help } from "./types.ts";
 
 export const TOOLS: Record<string, Help> = {
+  MoreAccounts: {
+    group: "tools", on: "YYN",
+    en: "Discord keeps at most five accounts in its account switcher. Set how many it keeps, 5 to 20, and restart Discord; then add accounts as usual. If you turn the plugin off, or a Discord update moves what it changes, Discord is back at five: at the next sign-in it keeps the first five accounts in its list and signs you out of the others, so you sign in to them again. PhoeCord never reads your sign-ins, only the limit changes.",
+    ru: "Discord держит в переключателе аккаунтов не больше пяти аккаунтов. Задайте, сколько держать, от 5 до 20, и перезапустите Discord; потом добавляйте аккаунты как обычно. Если выключить плагин или обновление Discord сдвинет то, что он меняет, Discord снова держит пять: при следующем входе он оставит первые пять аккаунтов списка, а из остальных выйдет, и в них придётся войти заново. PhoeCord не читает ваши входы, меняется только предел.",
+    tr: "Discord hesap değiştiricide en çok beş hesap tutar. Kaç tane tutacağını 5 ile 20 arasında ayarla ve Discord'u yeniden başlat; sonra hesapları her zamanki gibi ekle. Eklentiyi kapatırsan veya bir Discord güncellemesi değiştirdiği yeri kaydırırsa Discord yine beşe döner: sonraki girişte listedeki ilk beş hesabı tutar ve diğerlerinden çıkış yapar, onlara yeniden giriş yaparsın. PhoeCord girişlerini hiç okumaz, yalnızca sınır değişir.",
+  },
   OpenLinksWith: {
     group: "tools", on: "YNN",
     en: "Web links open in the browser you choose, not the system's default: the links you click in Discord and the ones PhoeCord's menus open. Pick an installed browser or write your own command in the settings. If the chosen browser is not installed, the link opens as usual. Restart Discord after turning it on.",
