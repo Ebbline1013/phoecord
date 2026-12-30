@@ -217,7 +217,7 @@ fn a64_imm12(word: u32) -> Option<(bool, u32, u32, u32)> {
 
 /// arm64: a `movz` as `(imm16, shift in halfwords)`.
 fn a64_movz(word: u32) -> Option<(u32, u32)> {
-    (word & 0x7F80_0000 == 0x5280_0000).then(|| ((word >> 5) & 0xFFFF, (word >> 21) & 3))
+    (word & 0x7F80_0000 == 0x5280_0000).then_some(((word >> 5) & 0xFFFF, (word >> 21) & 3))
 }
 
 /// arm64: `b.hi`.
