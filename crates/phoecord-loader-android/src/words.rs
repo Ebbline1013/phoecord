@@ -1,6 +1,7 @@
 //! The words of PhoeCord's page inside Discord's settings (5.4.1), in the language the desktop's
 //! own pages take: `language` of `config.toml`, else the phone's, else English. They stand in
 //! `phoecord-i18n` under `android-`; a plugin's labels stand in the plugin's own strings.
+//! The engine's words (menu entries, notifications, `/phoecord`) take the same language.
 
 use std::sync::OnceLock;
 
@@ -9,16 +10,20 @@ use phoecord_i18n::{Localizer, SUPPORTED};
 use phoecord_plugins::commands::PluginInfo;
 use phoecord_transport::config::Config;
 
-/// The language of the page for `config`.
+/// The language of the page for `config`. The engine picks the plugins' words the same way
+/// ([`phone`] is what it is given).
 pub fn language(config: &Config) -> &'static str {
-    let phone = phone();
-    let resolved =
-        phoecord_i18n::resolve_language(None, config.language.as_deref(), phone.as_deref());
+    language_on(config, phone().as_deref())
+}
+
+/// [`language`] on a phone set to `phone`.
+fn language_on(config: &Config, phone: Option<&str>) -> &'static str {
+    let resolved = phoecord_i18n::resolve_language(None, config.language.as_deref(), phone);
     of(&resolved.lang).0
 }
 
 /// The phone's language, asked once. Tests do not take it from the computer that runs them.
-fn phone() -> Option<String> {
+pub fn phone() -> Option<String> {
     static PHONE: OnceLock<Option<String>> = OnceLock::new();
     let ask = || (!cfg!(test)).then(phoecord_i18n::detect_os_language)?;
     PHONE.get_or_init(ask).clone()
@@ -78,7 +83,9 @@ mod tests {
     fn the_config_names_the_language_and_english_is_the_rest() {
         let mut config = Config::default();
         assert_eq!(language(&config), "en");
+        assert_eq!(language_on(&config, Some("ru")), "ru");
         config.language = Some("tr-TR".into());
+        assert_eq!(language_on(&config, Some("ru")), "tr");
         assert_eq!(language(&config), "tr");
         config.language = Some("de".into());
         assert_eq!(language(&config), "en");

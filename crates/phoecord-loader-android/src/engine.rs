@@ -242,8 +242,8 @@ pub fn new(
     shared.messages = late::saw_frame;
     shared.menu_needs_places = true;
     register_strings(&shared);
-    // Left unset, the engine asks the way a desktop is asked.
-    shared.set_os_language(Some("en".into()));
+    // The page's language: `language` in the config, else the phone's. None in tests.
+    shared.set_os_language(words::phone());
     let (mut plugins, own) = with_commands();
     let switches: Vec<PluginInfo> = plugins.iter().map(|p| listed(&**p)).collect();
     let ids: Vec<String> = switches.iter().map(|p| p.id.clone()).collect();
