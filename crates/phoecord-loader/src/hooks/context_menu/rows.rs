@@ -19,6 +19,7 @@
 
 use super::{Menu, STATE, State};
 use crate::hooks::ProcessMemory;
+#[cfg(windows)]
 use crate::hooks::abi::Memory;
 use crate::ui::context_menu::{self as layout, ITEM_MAX};
 use crate::ui::menu_rows::{self, MenuRules, Rules};
