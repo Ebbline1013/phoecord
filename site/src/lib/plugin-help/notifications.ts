@@ -21,9 +21,9 @@ export const NOTIFICATIONS: Record<string, Help> = {
   },
   KeywordNotify: {
     group: "notifications",
-    en: "Write words, one per line, or patterns as `/regex/flags`. When a message has one, you get a notification. The setting **which servers** picks your listed servers or all of them. `/phoecord keywords` shows the last 50 finds. Only messages your client receives while PhoeCord runs are checked.",
-    ru: "Впишите слова, по одному на строку, или шаблоны вида `/regex/flags`. Когда слово встречается в сообщении, приходит уведомление. В настройках выбирается, следить за перечисленными серверами или за всеми. `/phoecord keywords` показывает последние 50 находок. Проверяются только сообщения, которые клиент получает, пока работает PhoeCord.",
-    tr: "Her satıra bir kelime veya `/regex/flags` biçiminde kalıp yaz. Bir mesajda geçince bildirim alırsın. Yalnızca yazdığın sunucuların mı yoksa hepsinin mi izleneceğini ayarlardan seçersin. `/phoecord keywords` son 50 eşleşmeyi gösterir. Yalnızca PhoeCord çalışırken istemcine gelen mesajlar denetlenir.",
+    en: "Write words, one per line, or patterns as `/regex/flags`. When a message has one, you get a notification; on Windows a click on it opens the message. The setting **which servers** picks your listed servers or all of them. `/phoecord keywords` shows the last 50 finds. Only messages your client receives while PhoeCord runs are checked.",
+    ru: "Впишите слова, по одному на строку, или шаблоны вида `/regex/flags`. Когда слово встречается в сообщении, приходит уведомление; на Windows клик по нему открывает сообщение. В настройках выбирается, следить за перечисленными серверами или за всеми. `/phoecord keywords` показывает последние 50 находок. Проверяются только сообщения, которые клиент получает, пока работает PhoeCord.",
+    tr: "Her satıra bir kelime veya `/regex/flags` biçiminde kalıp yaz. Bir mesajda geçince bildirim alırsın; Windows'ta bildirime tıklayınca mesaj açılır. Yalnızca yazdığın sunucuların mı yoksa hepsinin mi izleneceğini ayarlardan seçersin. `/phoecord keywords` son 50 eşleşmeyi gösterir. Yalnızca PhoeCord çalışırken istemcine gelen mesajlar denetlenir.",
   },
   OnePingPerDM: {
     group: "notifications",
@@ -39,9 +39,9 @@ export const NOTIFICATIONS: Record<string, Help> = {
   },
   RelationshipNotifier: {
     group: "notifications",
-    en: "A notification says when someone removes you as a friend or takes back a request, and when you are removed from a server or a group. Each kind has a switch.",
-    ru: "Уведомление сообщает, что кто-то удалил вас из друзей или отозвал заявку, и что вас убрали с сервера или из группы. У каждого вида свой переключатель.",
-    tr: "Biri seni arkadaşlıktan çıkarınca veya isteğini geri çekince, bir sunucudan ya da gruptan çıkarılınca bildirim gelir. Her türün kendi anahtarı var.",
+    en: "A notification says when someone removes you as a friend or takes back a request, and when you are removed from a server or a group. On Windows a click on the one about a person opens their profile. Each kind has a switch.",
+    ru: "Уведомление сообщает, что кто-то удалил вас из друзей или отозвал заявку, и что вас убрали с сервера или из группы. На Windows клик по уведомлению о человеке открывает его профиль. У каждого вида свой переключатель.",
+    tr: "Biri seni arkadaşlıktan çıkarınca veya isteğini geri çekince, bir sunucudan ya da gruptan çıkarılınca bildirim gelir. Windows'ta bir kişiyle ilgili bildirime tıklayınca profili açılır. Her türün kendi anahtarı var.",
   },
   ReadReceipts: {
     group: "notifications",

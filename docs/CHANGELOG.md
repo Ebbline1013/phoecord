@@ -22,6 +22,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - FileUpload (new, off by default): a button in the chat bar uploads a file that is too large for Discord to a file host and puts its link in the message box. You pick the file, then a window asks before anything is sent; you choose the host in the settings: Litterbox (up to 1 GB, kept 1 to 72 hours) or Catbox (up to 200 MB). Anyone with the link can open the file. Not tried live.
 - Website: the banner gallery at phoecord.dev/banners shows every picture of #banner-gallery with its number; a press opens its post in Discord. The footer links to it.
 - Android: KeepBluetoothQuality (off by default): when Discord holds the phone in call mode while you are in no call, a Bluetooth headset drops to its mono call quality. With the plugin on, PhoeCord sets the audio back to normal after a few seconds; in a call nothing changes. Not tried on a phone yet.
+- Windows: a click on KeywordNotify's notification opens the message, and on RelationshipNotifier's about a person their profile, in the Discord it came from. For plugins: `Host::notify_with_link`, a notification with a channel, message or profile link. Linux and macOS show the same notification, a click does nothing there, as before. Not seen live yet.
 - macOS: with `PHOECORD_MAC_TRY=message_alerts` PhoeCord lets message alerts (toast and sound) through on an account the client holds them back for, as on Windows and Linux. Your notification settings, mutes and Do Not Disturb stay as they are.
 
 ### Fixed
