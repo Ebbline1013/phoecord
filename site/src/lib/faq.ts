@@ -392,6 +392,26 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "Nothing was installed, and that is by design: the download did not match `SHA256SUMS`, or `SHA256SUMS` was not signed with one of PhoeCord's release keys. **PhoeCord 0.10.3 and older** know only the first key and cannot verify releases since 1.0.0 (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): install the latest version once by hand from [phoecord.dev](/download), after that updates install by themselves. Otherwise run `phoecord upgrade` again; if it keeps failing, report it privately, with the release and file name.",
         },
         {
+          id: "green-stream",
+          q: "Streams I watch are green or striped on Linux.",
+          a: "With new Intel graphics (Xe2 and later) the driver keeps the frames of a stream compressed, and Discord reads them as plain ones: the picture turns green. It is Discord's own bug and happens without PhoeCord too. Quit Discord fully and start it with compression off for it: `INTEL_DEBUG=noccs phoecord launch`.",
+        },
+        {
+          id: "blank-emoji",
+          q: "Emoji are blank spaces on Windows.",
+          a: "Phoenix on Windows draws only colour emoji made of layered glyphs, as in Windows' own emoji font. If that font was replaced with another one, for example with Apple-style emoji, its emoji come out empty. A `seguiemj_0.ttf` beside `seguiemj.ttf` in `C:\\Windows\\Fonts` can be a sign of it. It is the client's own limit, and PhoeCord changes no fonts: remove the replacement font and restart Discord.",
+        },
+        {
+          id: "unknown-dock-icon",
+          q: "GNOME on Wayland shows an \"Unknown\" icon in the dock.",
+          a: "That is Discord's own window: on Wayland Discord hides it without closing it, and GNOME lists it without a name. It happens without PhoeCord too, so the fix has to come from Discord. Until then, quit Discord fully and start it without Wayland: `env -u WAYLAND_DISPLAY phoecord launch`.",
+        },
+        {
+          id: "second-account-online",
+          q: "My other account shows as online while I use this one.",
+          a: "That is how Discord Phoenix works: it keeps every signed-in account connected in the background, online and away. That is also why a call goes on when you switch accounts. PhoeCord does not change it. To hide that account, set its status to Invisible while you are on it.",
+        },
+        {
           id: "logs",
           q: "Where do I find the logs?",
           a: "Press **Collect logs** on the first tab of the PhoeCord window (Windows and Mac): a zip appears in Downloads, with tokens, cookies, e-mails and IDs hidden. On Linux you take the files by hand. Step by step: [collecting logs](/guides/collect-logs). What each log is: [files and logs](/wiki/files#logs).",
@@ -876,6 +896,26 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "Ничего не установлено, и так задумано: загрузка не совпала с `SHA256SUMS`, либо `SHA256SUMS` не подписан ни одним из ключей релизов PhoeCord. **PhoeCord 0.10.3 и старше** знают только первый ключ и не могут проверить релизы начиная с 1.0.0 (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): один раз поставьте последнюю версию вручную с [phoecord.dev](/ru/download), дальше обновления снова ставятся сами. Иначе выполните `phoecord upgrade` ещё раз; если снова отказ, сообщите приватно, указав релиз и имя файла.",
         },
         {
+          id: "green-stream",
+          q: "Чужие трансляции на Linux зелёные или в полосах.",
+          a: "С новой графикой Intel (Xe2 и новее) драйвер хранит кадры трансляции сжатыми, а Discord читает их как обычные: картинка становится зелёной. Это ошибка самого Discord, без PhoeCord она тоже есть. Полностью закройте Discord и запустите его с выключенным для него сжатием: `INTEL_DEBUG=noccs phoecord launch`.",
+        },
+        {
+          id: "blank-emoji",
+          q: "На Windows вместо эмодзи пустые места.",
+          a: "Phoenix на Windows рисует только цветные эмодзи из наложенных слоёв, как в родном шрифте эмодзи Windows. Если этот шрифт заменили другим, например эмодзи в стиле Apple, его эмодзи выходят пустыми. Признаком может быть `seguiemj_0.ttf` рядом с `seguiemj.ttf` в `C:\\Windows\\Fonts`. Это ограничение самого клиента, а PhoeCord шрифты не меняет: удалите шрифт-замену и перезапустите Discord.",
+        },
+        {
+          id: "unknown-dock-icon",
+          q: "GNOME на Wayland показывает в доке значок «Unknown».",
+          a: "Это собственное окно Discord: на Wayland Discord прячет его, не закрывая, и GNOME показывает его без имени. Без PhoeCord это тоже бывает, так что исправлять должен Discord. А пока полностью закройте Discord и запустите его без Wayland: `env -u WAYLAND_DISPLAY phoecord launch`.",
+        },
+        {
+          id: "second-account-online",
+          q: "Второй аккаунт виден в сети, пока я сижу в этом.",
+          a: "Так устроен сам Discord Phoenix: он держит все вошедшие аккаунты подключёнными в фоне, в сети и «отошёл». Поэтому и звонок не прерывается, когда вы переключаете аккаунт. PhoeCord этого не меняет. Чтобы скрыть тот аккаунт, поставьте ему статус «Невидимка», пока вы в нём.",
+        },
+        {
           id: "logs",
           q: "Где логи?",
           a: "Нажмите **Собрать логи** на первой вкладке окна PhoeCord (Windows и Mac): в загрузках появится zip, где скрыты токены, cookie, почта и ID. На Linux файлы берут вручную. По шагам: [как собрать логи](/ru/guides/collect-logs). Какой лог за что отвечает: [файлы и логи](/ru/wiki/files#logs).",
@@ -1358,6 +1398,26 @@ export const FAQ: Record<Lang, Category[]> = {
           id: "update-refused",
           q: "Bir güncelleme reddedildi.",
           a: "Hiçbir şey kurulmadı ve böyle olması gerekiyor: indirilen dosya `SHA256SUMS` ile eşleşmedi ya da `SHA256SUMS` PhoeCord'un sürüm anahtarlarından biriyle imzalanmamıştı. **PhoeCord 0.10.3 ve öncesi** yalnızca ilk anahtarı tanır ve 1.0.0'dan sonraki sürümleri doğrulayamaz (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): en son sürümü bir kez [phoecord.dev](/tr/download) üzerinden elle kur, ondan sonra güncellemeler kendiliğinden kurulur. Başka durumlarda `phoecord upgrade` komutunu yeniden çalıştır; yine olmazsa sürümü ve dosya adını yazarak özel olarak bildir.",
+        },
+        {
+          id: "green-stream",
+          q: "Linux'ta izlediğim yayınlar yeşil veya çizgili.",
+          a: "Yeni Intel grafiklerde (Xe2 ve sonrası) sürücü yayının karelerini sıkıştırılmış tutar, Discord ise onları düz kare gibi okur: görüntü yeşile döner. Bu Discord'un kendi hatasıdır, PhoeCord olmadan da olur. Discord'u tamamen kapat ve onun için sıkıştırmayı kapatarak başlat: `INTEL_DEBUG=noccs phoecord launch`.",
+        },
+        {
+          id: "blank-emoji",
+          q: "Windows'ta emojilerin yerinde boşluk var.",
+          a: "Windows'ta Phoenix yalnızca katmanlı şekillerden oluşan renkli emojileri çizer, Windows'un kendi emoji yazı tipindeki gibi. O yazı tipi başka biriyle değiştirildiyse, örneğin Apple tarzı emojilerle, onun emojileri boş çıkar. `C:\\Windows\\Fonts` içinde `seguiemj.ttf` yanında bir `seguiemj_0.ttf` bunun işareti olabilir. Bu istemcinin kendi sınırıdır ve PhoeCord yazı tiplerini değiştirmez: yerine konan yazı tipini kaldır ve Discord'u yeniden başlat.",
+        },
+        {
+          id: "unknown-dock-icon",
+          q: "Wayland'daki GNOME, dock'ta \"Unknown\" bir simge gösteriyor.",
+          a: "O, Discord'un kendi penceresidir: Wayland'da Discord onu kapatmadan gizler ve GNOME onu adsız gösterir. PhoeCord olmadan da olur, yani düzeltme Discord'dan gelmeli. O zamana kadar Discord'u tamamen kapat ve Wayland olmadan başlat: `env -u WAYLAND_DISPLAY phoecord launch`.",
+        },
+        {
+          id: "second-account-online",
+          q: "Bu hesaptayken diğer hesabım çevrimiçi görünüyor.",
+          a: "Discord Phoenix böyle çalışır: giriş yapılmış her hesabı arka planda bağlı, çevrimiçi ve uzakta tutar. Hesap değiştirince aramanın sürmesi de bundandır. PhoeCord bunu değiştirmez. O hesabı gizlemek için, o hesaptayken durumunu Görünmez yap.",
         },
         {
           id: "logs",
