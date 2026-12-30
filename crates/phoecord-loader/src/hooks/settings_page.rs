@@ -800,7 +800,8 @@ mod tests {
 
     #[test]
     fn a_selected_page_is_drawn_in_place_of_the_clients() {
-        for which in PhoeCordPage::ALL {
+        // A package's slot is empty here: it has no name to look for.
+        for which in PhoeCordPage::ALL.into_iter().filter(|p| p.slot().is_none()) {
             let selection = Selection::new();
             selection.select(Some(which));
             let (out, calls) = render(&selection, CARRIER);

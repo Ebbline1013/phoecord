@@ -9,8 +9,8 @@
 use crate::package::{EventFilter, PackageManifest};
 use crate::{StopKind, Stopped};
 use phoecord_core::{
-    Event, EventKind, FilePart, Host, HostResponse, Layer, Manifest, Plugin, Val, Verdict,
-    plugin::API_VERSION,
+    Event, EventKind, FilePart, Host, HostResponse, Layer, MAX_TEXT, Manifest, Plugin, Val,
+    Verdict, plugin::API_VERSION,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -1402,7 +1402,9 @@ impl WasmPlugin {
                     host.open_modal(modal)
                 }),
             ),
-            HostCall::CommandReply(text) => HostReply::Done(if from.command {
+            HostCall::CommandReply(text) => HostReply::Done(if text.chars().count() > MAX_TEXT {
+                Err(format!("an answer is at most {MAX_TEXT} characters"))
+            } else if from.command {
                 // The answer is shown as PhoeCord's message: it says whose words these are.
                 host.command_reply(&format!("{text}\n-# {}", self.manifest.name))
             } else {

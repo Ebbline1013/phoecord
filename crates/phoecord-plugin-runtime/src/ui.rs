@@ -9,7 +9,7 @@
 //!   more than [`OPENS_PER_WINDOW`] in [`OPEN_WINDOW`].
 
 use phoecord_core::plugin::fetch_host_matches;
-use phoecord_core::{ButtonTone, Manifest, MenuKind, Modal, ModalButton, ModalItem, Val};
+use phoecord_core::{ButtonTone, Manifest, Modal, ModalButton, ModalItem, Val};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -45,27 +45,21 @@ pub fn modal(tree: &Val, manifest: &Manifest, user_action: bool) -> Result<Modal
         &["id", "title", "card", "keep_typed", "body", "buttons"],
     )?;
     let id = top.text("id")?;
-    let mut out = Modal::new(id.clone(), top.text("title")?);
-    // The content of the package's own settings page is not a window over anything.
-    let page = manifest
-        .menu
-        .iter()
-        .any(|e| e.menu == MenuKind::SettingsPage && e.id == id);
+    let mut out = Modal::new(id, top.text("title")?);
     out.card = top.flag("card")?;
     out.keep_typed_on_redraw = top.flag("keep_typed")?;
-    if !out.card && !page && !user_action {
+    if !out.card && !user_action {
         return Err(
             "a window that covers Discord opens only from something the user did (a menu entry, \
              a button, a command); from other events open a card (card = true)"
                 .into(),
         );
     }
-    if !page {
-        out = out.with(ModalItem::Muted(format!(
-            "PhoeCord \u{b7} {}",
-            manifest.name
-        )));
-    }
+    // Also on the settings page: whether this window will be drawn there is the loader's to say.
+    out = out.with(ModalItem::Muted(format!(
+        "PhoeCord \u{b7} {}",
+        manifest.name
+    )));
     for one in top.list("body")? {
         out = out.with(item(one, &manifest.fetch)?);
     }
@@ -276,9 +270,6 @@ mod tests {
     fn manifest() -> Manifest {
         let mut m = Manifest::new("p", "My Plugin", "0.1.0", "");
         m.fetch = vec!["img.example.com".into()];
-        m.menu = vec![
-            phoecord_core::MenuEntry::new("page", "menu-page").in_menu(MenuKind::SettingsPage),
-        ];
         m
     }
 
@@ -331,14 +322,11 @@ mod tests {
     }
 
     #[test]
-    fn without_a_user_action_only_a_card_or_the_own_page_opens() {
+    fn without_a_user_action_only_a_card_opens() {
         let window = j(r#"{"id":"w","title":"T"}"#);
         assert!(modal(&window, &manifest(), false).is_err());
         let card = j(r#"{"id":"w","title":"T","card":true}"#);
         assert!(modal(&card, &manifest(), false).unwrap().card);
-        let page = j(r#"{"id":"page","title":"T"}"#);
-        let page = modal(&page, &manifest(), false).unwrap();
-        assert!(page.body.is_empty(), "a page has no attribution line");
     }
 
     #[test]

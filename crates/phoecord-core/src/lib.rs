@@ -24,8 +24,8 @@ pub mod verbose;
 pub use fonts::{FontFile, FontPack, FontUpdate};
 
 pub use modal::{
-    ButtonTone, CloseReason, MAX_IMAGE_SIDE, MAX_ROWS, Modal, ModalButton, ModalError, ModalItem,
-    ModalTile,
+    ButtonTone, CloseReason, MAX_IMAGE_SIDE, MAX_ROWS, MAX_TEXT, Modal, ModalButton, ModalError,
+    ModalItem, ModalTile,
 };
 pub use plugin::{
     ChainHost, CommandOptionSpec, CommandSpec, Event, EventKind, FilePart, FrameScript, HidePart,

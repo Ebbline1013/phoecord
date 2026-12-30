@@ -99,8 +99,6 @@ fn the_sdk_example_loads_and_logs_messages() {
     };
     ui(UiEvent::SettingsPageAction { entry: "page" }, &mut host);
     assert_eq!(host.modals.last().unwrap().id, "page", "{:?}", host.logs);
-    // The page is the package's own: no line saying whose window it is.
-    assert!(!text_of(host.modals.last().unwrap()).contains("PhoeCord"));
 
     let field = UiEvent::ModalField {
         modal: "page",

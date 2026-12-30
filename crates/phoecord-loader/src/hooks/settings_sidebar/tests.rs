@@ -40,6 +40,9 @@ fn sidebar() -> Sidebar {
     .expect("the stand-in vtable has the right shape")
 }
 
+/// The pages of PhoeCord's own, first in [`PhoeCordPage::ALL`]; the rest are packages'.
+const BUILT_IN: usize = 11;
+
 fn extend(list: &mut List, selected: Option<PhoeCordPage>) -> Result<(), SidebarError> {
     // SAFETY: the list is a stand-in one, extended once.
     unsafe {
@@ -47,7 +50,7 @@ fn extend(list: &mut List, selected: Option<PhoeCordPage>) -> Result<(), Sidebar
             &ProcessMemory,
             list.address(),
             &labels(),
-            &PhoeCordPage::ALL,
+            &PhoeCordPage::ALL[..BUILT_IN],
             selected,
         )
     }
@@ -249,7 +252,7 @@ fn a_click_sets_the_selection_and_then_runs_the_clients_click() {
         let calls = stand_in::take().clicks;
         assert_eq!(calls[0].data, client_row.word(0x50) as usize);
     }
-    for (index, page) in PhoeCordPage::ALL.into_iter().enumerate() {
+    for (index, page) in PhoeCordPage::ALL[..BUILT_IN].iter().copied().enumerate() {
         // SAFETY: as above.
         unsafe { stand_in::click(&items[7 + index], 2, 0, 0) };
         assert_eq!(SELECTION.current(), Some(page));
@@ -308,7 +311,7 @@ fn what_is_not_a_list_is_left_alone() {
                 &ProcessMemory,
                 header.as_ptr() as usize,
                 &labels(),
-                &PhoeCordPage::ALL,
+                &PhoeCordPage::ALL[..BUILT_IN],
                 None,
             )
         };
@@ -503,7 +506,7 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
                 &ProcessMemory,
                 list.address(),
                 &labels(),
-                &PhoeCordPage::ALL,
+                &PhoeCordPage::ALL[..BUILT_IN],
                 None,
             )
         };
@@ -553,7 +556,12 @@ fn the_carrier_is_16_unless_a_valid_override_names_another() {
 
 #[test]
 fn font_loader_page_matches_the_sidebar_and_wrapper_counts() {
-    assert_eq!(PhoeCordPage::ALL.len(), 11);
+    assert_eq!(
+        PhoeCordPage::ALL.len(),
+        BUILT_IN + crate::ui::plugin_pages::SLOTS
+    );
+    assert_eq!(PhoeCordPage::Package1.slot(), Some(0));
+    assert_eq!(PhoeCordPage::Banner.slot(), None);
     assert_eq!(PhoeCordPage::FontLoader.plugin(), Some("font_loader"));
     assert_eq!(sidebar().wrappers.len(), PhoeCordPage::ALL.len() + 1);
 }

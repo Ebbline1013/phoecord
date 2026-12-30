@@ -68,8 +68,8 @@ List `ui:modal_field`, `ui:modal_action` and `ui:modal_closed` (or `ui:*`) in `e
 
 ## Rules
 
-- A window that covers Discord opens only while you handle something the user did: a menu entry, a button, a chat bar or title bar button, the settings page, your command, a modal's button. From any other event (a message, a timer) open a card.
-- Every window and card but your settings page starts with the line `PhoeCord · <your plugin's name>`, so it can't pass for Discord's or PhoeCord's own.
+- A window that is not a card opens only while you handle something the user did: a menu entry, a button, a chat bar or title bar button, the settings page, your command, a modal's button. From any other event (a message, a timer) open a card; this also redraws your settings page from such an event.
+- Every window, card and settings page starts with the line `PhoeCord · <your plugin's name>`, so it can't pass for Discord's or PhoeCord's own.
 - At most 30 opens in 10 seconds, 3 windows open at once for one plugin and 8 in all. A window holds at most 32 items besides list lines, 256 list lines, and texts of up to 4000 characters.
 - Text is shown as text: no HTML, no Markdown, no links to click.
 
@@ -121,7 +121,7 @@ The user finds `/phoecord hello` in Discord's command list. Running it sends you
 {"command": "hello", "options": {"who": "there"}, "channel_id": "…", "guild_id": "…"}
 ```
 
-Option values are strings; an option the user left out is absent; `guild_id` is absent in DMs. `command-reply` shows its text to the user only, with your plugin's name under it. Nothing reaches Discord. Without a reply nothing is shown.
+Option values are strings; an option the user left out is absent; `guild_id` is absent in DMs. `command-reply` shows its text to the user only, with your plugin's name under it. Nothing reaches Discord. Without a reply nothing is shown. An answer is at most 4000 characters.
 
 - The commands appear while the `commands` plugin of PhoeCord is on, and Discord reads the list when it loads it: after installing, a restart of Discord may be needed.
 - A name a built-in subcommand has (`toggle`, `export` and others) is not yours: the package's command is left out. Of two packages with one name, the first by id gets it.

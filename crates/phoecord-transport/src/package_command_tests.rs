@@ -48,10 +48,12 @@ fn engine(name: &str) -> (Engine, Heard) {
     }
     let chain = Chain::new(vec![Box::new(Commands::new(Vec::new()))]);
     chain.replace_dynamic(vec![Arc::new(Package(m, heard.clone()))]);
-    (
-        Engine::new(chain, Shared::new(dir), Config::default()),
-        heard,
-    )
+    let engine = Engine::new(chain, Shared::new(dir), Config::default());
+    // Making the engine reads the (empty) config; switch both on after it.
+    engine
+        .chain
+        .set_enabled(["commands".to_string(), "pack".to_string()]);
+    (engine, heard)
 }
 
 fn run(engine: &Engine, sub: &str) -> (RequestOutcome, Vec<Val>) {
@@ -62,7 +64,7 @@ fn run(engine: &Engine, sub: &str) -> (RequestOutcome, Vec<Val>) {
         ]}
     })));
     let (outcome, effects) = engine.on_request_as(None, "POST", "/interactions", None, &mut body);
-    (outcome, effects.frames)
+    (outcome, effects.locals)
 }
 
 fn shown(frames: &[Val]) -> Vec<&str> {
