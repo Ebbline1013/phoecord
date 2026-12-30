@@ -27,9 +27,9 @@ export const MESSAGES: Record<string, Help> = {
   },
   AddAttachments: {
     group: "messages",
-    en: "Right-click your own message, press **{:menu-add-attachments}** and pick files. While you edit a message, a button left of the emoji button does the same. A message can hold up to 10 attachments, 25 MiB together. Voice messages cannot get files.",
-    ru: "Щёлкните своё сообщение правой кнопкой, нажмите **{:menu-add-attachments}** и выберите файлы. Во время правки то же делает кнопка слева от эмодзи. У сообщения может быть до 10 вложений, вместе до 25 МиБ. К голосовым сообщениям файлы не добавить.",
-    tr: "Kendi mesajına sağ tıkla, **{:menu-add-attachments}** seç ve dosyaları göster. Mesajı düzenlerken emoji düğmesinin solundaki düğme de aynısını yapar. Bir mesajda en çok 10 ek olabilir, toplam 25 MiB. Sesli mesajlara dosya eklenemez.",
+    en: "Right-click your own message, press **{:menu-add-attachments}** and pick files. While you edit a message, a button left of the emoji button does the same, and on Windows Ctrl+V of copied files or a screenshot adds them without a dialog. A message can hold up to 10 attachments, 25 MiB together. Voice messages cannot get files.",
+    ru: "Щёлкните своё сообщение правой кнопкой, нажмите **{:menu-add-attachments}** и выберите файлы. Во время правки то же делает кнопка слева от эмодзи, а в Windows Ctrl+V скопированных файлов или скриншота добавляет их без окна выбора. У сообщения может быть до 10 вложений, вместе до 25 МиБ. К голосовым сообщениям файлы не добавить.",
+    tr: "Kendi mesajına sağ tıkla, **{:menu-add-attachments}** seç ve dosyaları göster. Mesajı düzenlerken emoji düğmesinin solundaki düğme de aynısını yapar; Windows'ta kopyalanan dosyalar veya bir ekran görüntüsü Ctrl+V ile pencere açılmadan eklenir. Bir mesajda en çok 10 ek olabilir, toplam 25 MiB. Sesli mesajlara dosya eklenemez.",
   },
   HideMessages: {
     group: "messages",
