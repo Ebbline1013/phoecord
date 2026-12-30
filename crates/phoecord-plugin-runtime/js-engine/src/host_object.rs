@@ -218,6 +218,16 @@ const CALLS: &[(&str, usize, NativeFunctionPointer)] = &[
         host::cancel_schedule(&text(a, 0, c)?);
         Ok(JsValue::undefined())
     }),
+    // host.openModal({ id, title, card, body: [...], buttons: [...] })
+    ("openModal", 1, |_, a, c| {
+        done(host::open_modal(&to_tree(a.get_or_undefined(0), None, c)?))
+    }),
+    ("closeModal", 1, |_, a, c| {
+        done(host::close_modal(&text(a, 0, c)?))
+    }),
+    ("commandReply", 1, |_, a, c| {
+        done(host::command_reply(&text(a, 0, c)?))
+    }),
     ("requestQuery", 0, |_, _, _| {
         Ok(host::request_query().map_or(JsValue::undefined(), |q| js_string!(q.as_str()).into()))
     }),

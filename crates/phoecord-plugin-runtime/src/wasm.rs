@@ -271,6 +271,9 @@ enum HostCall {
     Schedule(u64, String),
     CancelSchedule(String),
     RequestQuery,
+    OpenModal(Val),
+    CloseModal(String),
+    CommandReply(String),
 }
 
 enum HostReply {
@@ -594,6 +597,18 @@ impl wit_host::Host for State {
             _ => None,
         }
     }
+    fn open_modal(&mut self, window: wit::Tree) -> Result<(), String> {
+        self.allow(Right::Ui)?;
+        self.call_done(HostCall::OpenModal(tree_to_val(&window)?))
+    }
+    fn close_modal(&mut self, id: String) -> Result<(), String> {
+        self.allow(Right::Ui)?;
+        self.call_done(HostCall::CloseModal(id))
+    }
+    fn command_reply(&mut self, text: String) -> Result<(), String> {
+        // No right needed: it answers a command the user just ran, for their eyes only.
+        self.call_done(HostCall::CommandReply(text))
+    }
     fn now_ms(&mut self) -> u64 {
         // No right needed: the time of day says nothing about the user. Answered here, so it also
         // works before there is a caller to ask.
@@ -784,6 +799,14 @@ fn serve(host: &mut dyn Host, call: HostCall) -> HostReply {
             HostReply::Unit
         }
         HostCall::RequestQuery => HostReply::MaybeText(host.request_query()),
+        HostCall::CloseModal(id) => {
+            host.close_modal(&id);
+            HostReply::Done(Ok(()))
+        }
+        // Both depend on the package and the event: `WasmPlugin::answer`.
+        HostCall::OpenModal(_) | HostCall::CommandReply(_) => {
+            HostReply::Done(Err("not available here".into()))
+        }
     }
 }
 
@@ -1020,6 +1043,8 @@ pub enum Right {
     Data,
     /// `pointer`, `sprite_image`, `sprite_show`, `sprite_hide`.
     Overlay,
+    /// `open_modal`, `close_modal`: windows and cards over Discord.
+    Ui,
 }
 
 impl Right {
@@ -1034,6 +1059,7 @@ impl Right {
         Right::Plugins,
         Right::Data,
         Right::Overlay,
+        Right::Ui,
     ];
 
     /// The name used in `plugin.toml`.
@@ -1049,6 +1075,7 @@ impl Right {
             Right::Plugins => "plugins",
             Right::Data => "data",
             Right::Overlay => "overlay",
+            Right::Ui => "ui",
         }
     }
 
@@ -1111,6 +1138,8 @@ pub struct WasmPlugin {
     limits: WasmLimits,
     /// When recent overruns happened.
     overruns: Mutex<VecDeque<Instant>>,
+    /// When it recently opened windows ([`crate::ui::may_open`]).
+    opened: Mutex<VecDeque<Instant>>,
     /// A `.js` plugin: how many events were too big for it.
     js_too_big: Option<AtomicU32>,
 }
@@ -1289,6 +1318,7 @@ impl WasmPlugin {
             stopped: OnceLock::new(),
             limits,
             overruns: Mutex::new(VecDeque::new()),
+            opened: Mutex::new(VecDeque::new()),
             js_too_big,
         })
     }
@@ -1341,6 +1371,7 @@ impl WasmPlugin {
 
     fn run_timed(&self, host: &mut dyn Host, job: Job) -> Result<(wit::Outcome, Duration), Fault> {
         let gone = |why: String| Fault::new(StopKind::Trap, why);
+        let from = Origin::of(&job.event);
         let worker = self
             .worker
             .lock()
@@ -1348,10 +1379,36 @@ impl WasmPlugin {
         worker.send(Down::Job(Box::new(job))).map_err(gone)?;
         loop {
             match worker.up.recv() {
-                Ok(Up::Host(call)) => worker.send(Down::Reply(serve(host, call))).map_err(gone)?,
+                Ok(Up::Host(call)) => {
+                    let reply = self.answer(host, from, call);
+                    worker.send(Down::Reply(reply)).map_err(gone)?;
+                }
                 Ok(Up::Done(result, took)) => return result.map(|o| (o, took)),
                 Err(_) => return Err(gone("the plugin worker is gone".into())),
             }
+        }
+    }
+
+    /// [`serve`] for the calls that depend on which package asks and about what.
+    fn answer(&self, host: &mut dyn Host, from: Origin, call: HostCall) -> HostReply {
+        match call {
+            HostCall::OpenModal(tree) => HostReply::Done(
+                crate::ui::modal(&tree, &self.manifest, from.user_action).and_then(|modal| {
+                    let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+                    if !crate::ui::may_open(&mut opened, Instant::now()) {
+                        return Err("too many windows in a short time".into());
+                    }
+                    drop(opened);
+                    host.open_modal(modal)
+                }),
+            ),
+            HostCall::CommandReply(text) => HostReply::Done(if from.command {
+                // The answer is shown as PhoeCord's message: it says whose words these are.
+                host.command_reply(&format!("{text}\n-# {}", self.manifest.name))
+            } else {
+                Err("there is no command to answer: only in a `slash_command` event".into())
+            }),
+            call => serve(host, call),
         }
     }
 
@@ -1361,6 +1418,28 @@ impl WasmPlugin {
             "plugin {} is disabled until restart: {}",
             self.manifest.id, fault.log
         ));
+    }
+}
+
+/// What a job is about, for the calls only some events may make.
+#[derive(Clone, Copy)]
+struct Origin {
+    /// Something the user did. Closing a window is not: reopening it from there would hold them.
+    user_action: bool,
+    /// A `/phoecord` command of this package.
+    command: bool,
+}
+
+impl Origin {
+    fn of(event: &wit::Event) -> Origin {
+        let name = match event {
+            wit::Event::Ui(ui) => Some(ui.name.as_str()),
+            _ => None,
+        };
+        Origin {
+            user_action: name.is_some_and(|n| n != "modal_closed"),
+            command: name == Some("slash_command"),
+        }
     }
 }
 

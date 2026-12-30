@@ -46,8 +46,9 @@ const LISTS: &[(&str, &str)] = &[
     ("hide", "hide"),
     ("layers", "layers"),
 ];
-/// Tags with one `key = { ... }` table: a `[[setting]]` or `[[menu]]` of `plugin.toml`.
-const TABLES: &[(&str, &str)] = &[("setting", "key"), ("menu", "id")];
+/// Tags with one `key = { ... }` table: a `[[setting]]`, `[[menu]]` or `[[command]]` of
+/// `plugin.toml`.
+const TABLES: &[(&str, &str)] = &[("setting", "key"), ("menu", "id"), ("command", "name")];
 
 fn is_known(tag: &str) -> bool {
     TEXT.contains(&tag)
