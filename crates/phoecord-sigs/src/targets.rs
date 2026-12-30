@@ -1659,6 +1659,7 @@ impl Targets {
                 reply: rva(p.reply),
                 edit: rva(p.edit),
                 selection_down: p.selection_down.map(rva),
+                start: p.start.map(rva),
                 ..p
             }),
             user_menu: crate::locate::menu::user_menu_builder(ix).map(rva),
@@ -2124,7 +2125,15 @@ impl Targets {
                 "pane_commands",
                 self.pane_commands
                     .as_ref()
-                    .map(|p| format!("reply {:#010x}, edit {:#010x}", p.reply, p.edit))
+                    .map(|p| {
+                        let start = p
+                            .start
+                            .map_or_else(|| "none".to_owned(), |s| format!("{s:#010x}"));
+                        format!(
+                            "reply {:#010x}, edit {:#010x}, start {start}",
+                            p.reply, p.edit
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (

@@ -24,6 +24,12 @@ pub struct PaneCommands {
     /// Optional selectable text mouse-down listener. A miss must not disable the commands.
     #[serde(default)]
     pub selection_down: Option<usize>,
+    /// What the menus' and buttons' callbacks call to run a command on the pane:
+    /// `fn(context, command: u8, message_id: u64, shift: bool)`, `command` 0 a reply, whose
+    /// ping switch starts off with `shift`. `None` where the reply's callback does not call it
+    /// itself. NoReplyMention detours it.
+    #[serde(default)]
+    pub start: Option<usize>,
     /// Offset in the `App` of the pointer to its entities' reference counts (an `Arc`), which
     /// every weak handle's `Weak` equals. Optional: a miss must not disable the commands.
     #[serde(default)]
@@ -108,6 +114,11 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
         }
     };
     let (reply, edit) = (callback(REPLY)?, callback(EDIT)?);
+    let start = reply
+        .flat_steps()
+        .iter()
+        .any(|step| matches!(step.op, Op::Call(to) | Op::Jump(to) if to == shim.start))
+        .then_some(shim.start);
     let pane_type = pane_type(ix, &edit)?;
     if pane_type != self::pane_type(ix, &reply)? {
         return Err("reply and edit check different pane types".to_owned());
@@ -127,6 +138,7 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
         edit,
         pane_type,
         selection_down: selection_down(ix),
+        start,
         ref_counts: ref_counts(ix, reply),
     })
 }
