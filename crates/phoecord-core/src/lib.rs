@@ -12,6 +12,7 @@ pub mod fonts;
 pub mod message_facts;
 pub mod modal;
 pub mod plugin;
+pub mod plugin_data;
 pub mod portable;
 pub mod route;
 pub mod stall;
