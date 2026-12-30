@@ -546,6 +546,7 @@ gui-right-fetch = Connect to the sites listed below
 gui-right-rest = Use the Discord API as you: send, edit and delete on your behalf
 gui-right-plugins = See and switch your other plugins
 gui-right-data = Save files in its own folder
+gui-right-overlay = Read where the mouse is over Discord and draw small pictures there
 gui-hide-gift = Hide the gift button at the message box
 gui-hide-gif = Hide the GIF button at the message box
 gui-hide-stickers = Hide the sticker button at the message box

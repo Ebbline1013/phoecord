@@ -189,6 +189,8 @@ impl Proxy {
         // Only Windows' clients were read for how they take a link.
         if cfg!(windows) {
             shared.client_links = modal_relay::shared();
+            // The plugins' sprites are drawn by the loader; the mouse is read from here.
+            shared.overlay = modal_relay::shared();
         }
         shared.messages = phoecord_plugins::late::saw_frame;
         // MessageClickActions' reply and edit go back to the loader that asked (`message.click`).

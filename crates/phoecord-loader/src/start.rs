@@ -168,6 +168,11 @@ pub fn engine_from(
     }));
     // The client's own streamer mode switch, for StreamerModeOnStream (P.73).
     shared.streamer_mode = Arc::new(crate::hooks::streamer_mode::SharedSink);
+    // The mouse over this client's window and the package plugins' sprites on it.
+    #[cfg(windows)]
+    {
+        shared.overlay = Arc::new(crate::sprites::Here);
+    }
     #[cfg(native_hooks)]
     {
         shared.fonts = Arc::new(crate::hooks::element_rules::fonts::LoaderFontSink::new(

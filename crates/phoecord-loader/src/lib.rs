@@ -76,6 +76,8 @@ pub mod names_fetch;
 pub mod next_build;
 /// oneko's cat window (P.79).
 pub mod oneko_window;
+#[cfg(windows)]
+pub mod overlay_window;
 /// A server's owner the gateway never told, asked of the proxy.
 #[cfg(feature = "dll")]
 pub mod owner_fetch;
@@ -175,6 +177,7 @@ pub mod shell;
 /// Starting the in-process transport in a launch that chose it: the engine from `config.toml`,
 /// the transport, the clock and the `send` detour (task 2.2.7).
 #[cfg(feature = "dll")]
+pub mod sprites;
 pub mod start;
 
 /// CustomSounds: the user's own files in place of the client's sounds.

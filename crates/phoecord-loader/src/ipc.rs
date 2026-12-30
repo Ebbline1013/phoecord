@@ -26,7 +26,7 @@
 //! | `avatars.push` | proxy → loader | `users`: pairs of user id and nullable avatar hash; empty for keep-alive |
 //! | `profile.get` | loader → proxy | `id`, `user` |
 //! | `profile.data` | proxy → loader | `id`, `url?`, `body?` (JSON text) |
-//! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed, a channel or message link to go to, or a toast) |
+//! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed, a channel or message link to go to, a toast, or a plugin's sprite) |
 //! | `timeout.get` | loader → proxy | `id`, `message` |
 //! | `timeout.value` | proxy → loader | `id`, `until_ms?`, `hover_only` |
 //! | `rickroll.get` | loader → proxy | `id`, `message` |
@@ -1603,6 +1603,13 @@ pub enum ModalOp {
         /// Whether another account is known beside it.
         several: bool,
     },
+    /// A plugin's sprite shown or moved (`Host::sprite_show`); no `sprite`: taken away.
+    Sprite {
+        plugin: String,
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sprite: Option<WireSprite>,
+    },
     /// A toast at the top of the window (`phoecord_plugins::outside::toast_or_notify`).
     Toast {
         kind: WireToast,
@@ -1610,6 +1617,41 @@ pub enum ModalOp {
         /// Of the desktop notification it becomes where it cannot be drawn.
         title: String,
     },
+}
+
+/// A [`phoecord_core::overlay::Sprite`] on the wire. Its picture is a file in the data folder
+/// (`phoecord_transport::sprites::image_path`), not in the line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WireSprite {
+    pub image: String,
+    pub x: f64,
+    pub y: f64,
+    pub cut: [u32; 4],
+    pub scale: f64,
+}
+
+impl From<phoecord_core::overlay::Sprite> for WireSprite {
+    fn from(s: phoecord_core::overlay::Sprite) -> WireSprite {
+        WireSprite {
+            image: s.image,
+            x: s.x,
+            y: s.y,
+            cut: s.cut,
+            scale: s.scale,
+        }
+    }
+}
+
+impl From<WireSprite> for phoecord_core::overlay::Sprite {
+    fn from(s: WireSprite) -> phoecord_core::overlay::Sprite {
+        phoecord_core::overlay::Sprite {
+            image: s.image,
+            x: s.x,
+            y: s.y,
+            cut: s.cut,
+            scale: s.scale,
+        }
+    }
 }
 
 /// `phoecord_plugins::outside::ToastKind` on the wire.

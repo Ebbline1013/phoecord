@@ -11,6 +11,7 @@ pub mod etf;
 pub mod fonts;
 pub mod message_facts;
 pub mod modal;
+pub mod overlay;
 pub mod plugin;
 pub mod plugin_data;
 pub mod portable;

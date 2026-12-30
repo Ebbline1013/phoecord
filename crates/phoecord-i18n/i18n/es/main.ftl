@@ -545,6 +545,7 @@ gui-right-fetch = Conectarse a los sitios indicados abajo
 gui-right-rest = Usar la API de Discord como tú: enviar, editar y eliminar en tu nombre
 gui-right-plugins = Ver y activar tus otros plugins
 gui-right-data = Guardar archivos en su propia carpeta
+gui-right-overlay = Ver dónde está el ratón sobre Discord y dibujar allí pequeñas imágenes
 gui-hide-gift = Ocultar el botón de regalo del cuadro de mensaje
 gui-hide-gif = Ocultar el botón de GIF del cuadro de mensaje
 gui-hide-stickers = Ocultar el botón de stickers del cuadro de mensaje

@@ -1178,6 +1178,26 @@ pub trait Host {
         let _ = on;
         Err("Host::set_streamer_mode is not supported by this host".into())
     }
+    /// The mouse over the client's window; `None` while it is elsewhere, or where this host
+    /// cannot tell. Added to v1 as an additive method.
+    fn pointer(&mut self) -> Option<crate::overlay::Pointer> {
+        None
+    }
+    /// Keeps a picture (PNG or GIF bytes) for [`Host::sprite_show`] under `name`.
+    fn sprite_image(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        let _ = (name, bytes);
+        Err("Host::sprite_image is not supported by this host".into())
+    }
+    /// Shows or moves the sprite `id` over the client's window. It goes away unless it is shown
+    /// again within [`crate::overlay::SPRITE_LIFE_SECONDS`].
+    fn sprite_show(&mut self, id: &str, sprite: crate::overlay::Sprite) -> Result<(), String> {
+        let _ = (id, sprite);
+        Err("Host::sprite_show is not supported by this host".into())
+    }
+    /// Takes the sprite `id` away.
+    fn sprite_hide(&mut self, id: &str) {
+        let _ = id;
+    }
     /// Append one line to `data/plugins/<id>/<file>` (JSON lines logs). `file` is a bare file name.
     fn append_data(&mut self, file: &str, line: &str) -> Result<(), String> {
         let _ = (file, line);

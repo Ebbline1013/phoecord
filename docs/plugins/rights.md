@@ -20,7 +20,7 @@ fetch = ["api.example.com"]     # hosts for the `fetch` right; see below
 
 ## The rights
 
-There are nine, in this order in `Right::ALL`:
+There are ten, in this order in `Right::ALL`:
 
 | Right | Host methods (WIT / Rust) | What it grants |
 |:---|:---|:---|
@@ -33,6 +33,7 @@ There are nine, in this order in `Right::ALL`:
 | `emit_dispatch` | `emit-dispatch` | Queue a **server → client** frame that only this client sees (a local answer to a slash command) |
 | `plugins` | `plugin-enabled`, `set-plugin-enabled` | See and switch the user's other plugins |
 | `data` | `append-data` | Append lines to a file in your own folder |
+| `overlay` | `pointer`, `sprite-image`, `sprite-show`, `sprite-hide` | Read where the mouse is over Discord's window and draw small pictures there |
 
 Always allowed, no right needed: `setting`, `self-id`, `log`, `t`, `schedule`, `cancel-schedule`, `request-query`, `now-ms`.
 
@@ -43,6 +44,19 @@ Always allowed, no right needed: `setting`, `self-id`, `log`, `t`, `schedule`, `
 `self-id` is the account the event belongs to when the client has several signed in; `kv`, settings and your plugin's own fields are shared by all of them, so keep what belongs to one account under its id.
 
 In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `host::emit_send`, `host::set_plugin_enabled` …); in TypeScript they are imports from `phoecord:plugin/host@1.0.0` in camelCase (`kvGet`, `emitSend` …).
+
+### `overlay`
+
+For pets and other small things that move over Discord (the built-in oneko is one). Windows only: elsewhere `pointer` gives `none` and `sprite-show` fails. These calls are newer than the v1 freeze: a plugin that uses them does not load in a PhoeCord from before them.
+
+- `pointer() -> result<option<tuple<x, y, width, height>>, string>`: the mouse over Discord's window and the window's size, in logical pixels from the top left. `none` while the mouse is elsewhere or the window is hidden. There is no event for it: ask on a [timer](events.md#phoecord_timer) (50 ms is the shortest).
+- `sprite-image(name, data: list<u8>)`: keep a PNG or GIF (at most 256 KiB, 1024 by 1024, the first frame of a GIF) under `name` (`a-z`, `0-9`, `_`, `-`); 8 per plugin. A sprite sheet is one picture.
+- `sprite-show(id, image, at: tuple<x, y>, cut: tuple<x, y, width, height>, scale)`: show the sprite `id`, or move it. `cut` is the piece of the picture (at most 256 by 256; a width or height of 0 takes the rest), `scale` is 0.25 to 4. 8 sprites per plugin. It takes no clicks.
+- `sprite-hide(id)`.
+- **A sprite that is not shown again within 10 seconds goes away**, so a plugin that was switched off or stopped leaves nothing behind.
+- With several Discord windows open the sprites are on the one that asked last.
+
+[`examples/pointer-pet-js`](../../examples/pointer-pet-js/plugin.js) is a whole pet in one file. In JavaScript: `host.pointer()` gives `{ x, y, width, height }` or `undefined`; `host.spriteImage(name, bytes)`, `host.spriteShow(id, image, { x, y, cut: [x, y, width, height], scale })`, `host.spriteHide(id)`.
 
 ### `kv`
 

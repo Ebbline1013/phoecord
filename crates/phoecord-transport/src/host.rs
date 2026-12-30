@@ -7,6 +7,7 @@ use crate::config::Config;
 use crate::fonts::{FontSink, NoFonts};
 use crate::message_command::{MessageCommandSink, NoMessageCommands};
 use crate::modal::{ModalSink, NoModals};
+use crate::sprites::{NoOverlay, OverlaySink};
 use crate::streamer_mode::{NoStreamerMode, StreamerModeSink};
 use crate::timers::Timers;
 use phoecord_core::client_link::{ClientLink, ClientPlace};
@@ -474,6 +475,9 @@ pub struct Shared {
     /// [`NoStreamerMode`] until a host inside the client puts its own here. The observer behind
     /// the proxy may have one too: the switch is the client's own state, not the wire's.
     pub streamer_mode: Arc<dyn StreamerModeSink>,
+    /// Where `Host::pointer` and the sprites go: [`NoOverlay`] until a host that reaches the
+    /// client's window puts its own here.
+    pub overlay: Arc<dyn OverlaySink>,
     /// Where `Host::font_cache_has` and `Host::apply_fonts` reach the cache and client font hook.
     pub fonts: Arc<dyn FontSink>,
     /// Raised by `Engine::apply` on every FontLoader toggle, carrying whether it
@@ -671,6 +675,7 @@ impl Shared {
             message_commands: Arc::new(NoMessageCommands),
             client_links: Arc::new(NoClientLinks),
             streamer_mode: Arc::new(NoStreamerMode),
+            overlay: Arc::new(NoOverlay),
             fonts: Arc::new(NoFonts),
             font_plugin_toggle: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             live_config: None,
@@ -1145,6 +1150,31 @@ impl Host for ProxyHost<'_> {
             .channel_guild
             .get(&channel_id)
             .copied()
+    }
+
+    fn pointer(&mut self) -> Option<phoecord_core::overlay::Pointer> {
+        self.shared.overlay.pointer()
+    }
+
+    fn sprite_image(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        if self.shared.read_only {
+            return Ok(());
+        }
+        crate::sprites::save_image(&self.shared.plugins_dir, &self.plugin, name, bytes)
+    }
+
+    fn sprite_show(
+        &mut self,
+        id: &str,
+        sprite: phoecord_core::overlay::Sprite,
+    ) -> Result<(), String> {
+        phoecord_core::overlay::check_name(id)?;
+        let sprite = sprite.checked()?;
+        self.shared.overlay.show(&self.plugin, id, sprite)
+    }
+
+    fn sprite_hide(&mut self, id: &str) {
+        self.shared.overlay.hide(&self.plugin, id);
     }
 
     fn append_data(&mut self, file: &str, line: &str) -> Result<(), String> {

@@ -4040,6 +4040,28 @@ pub fn relay_said(said: Vec<crate::ui::modal::Outgoing>) {
     }
 }
 
+/// A sprite of one of the proxy's plugins. The line is checked again: the pipe is not the plugin.
+fn draw_sprite(plugin: &str, id: &str, sprite: Option<phoecord_core::overlay::Sprite>) {
+    #[cfg(windows)]
+    {
+        use phoecord_core::overlay::check_name;
+        if check_name(plugin).is_err() || check_name(id).is_err() {
+            return;
+        }
+        match sprite.map(phoecord_core::overlay::Sprite::checked) {
+            Some(Ok(sprite)) => {
+                if let Err(e) = crate::sprites::show(plugin, id, sprite) {
+                    Logger::from_env().log(&format!("sprites: {plugin}: {e}"));
+                }
+            }
+            Some(Err(e)) => Logger::from_env().log(&format!("sprites: {plugin}: {e}")),
+            None => crate::sprites::hide(plugin, id),
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (plugin, id, sprite);
+}
+
 /// Takes the windows the proxy's plugins open and close (`modal.poll`) and gives them to the
 /// modal surface, and the links they go to. Ends when this process turns out to run the plugins itself. A proxy that came
 /// late or was started anew is told first who this client is ([`crate::report`]).
@@ -4094,6 +4116,10 @@ pub fn relay_windows() {
                             Logger::from_env().log(&format!("client link: {plugin}: {e}"));
                         }
                     }
+                    Ok(Msg::ModalOp {
+                        op: Some(crate::ipc::ModalOp::Sprite { plugin, id, sprite }),
+                        ..
+                    }) => draw_sprite(&plugin, &id, sprite.map(Into::into)),
                     Ok(Msg::ModalOp {
                         op: Some(crate::ipc::ModalOp::Toast { kind, text, title }),
                         ..

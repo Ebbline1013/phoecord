@@ -263,6 +263,10 @@ enum HostCall {
     PluginEnabled(String),
     SetPluginEnabled(String, bool),
     AppendData(String, String),
+    Pointer,
+    SpriteImage(String, Vec<u8>),
+    SpriteShow(String, phoecord_core::overlay::Sprite),
+    SpriteHide(String),
     T(String, Vec<(String, String)>),
     Schedule(u64, String),
     CancelSchedule(String),
@@ -270,6 +274,7 @@ enum HostCall {
 }
 
 enum HostReply {
+    Pointer(Option<phoecord_core::overlay::Pointer>),
     Val(Option<Val>),
     Unit,
     Id(Option<u64>),
@@ -596,6 +601,39 @@ impl wit_host::Host for State {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |t| t.as_millis() as u64)
     }
+    fn pointer(&mut self) -> Result<Option<(f64, f64, f64, f64)>, String> {
+        self.allow(Right::Overlay)?;
+        match self.call(HostCall::Pointer)? {
+            HostReply::Pointer(p) => Ok(p.map(|p| (p.x, p.y, p.width, p.height))),
+            _ => Err("unexpected host reply".into()),
+        }
+    }
+    fn sprite_image(&mut self, name: String, data: Vec<u8>) -> Result<(), String> {
+        self.allow(Right::Overlay)?;
+        self.call_done(HostCall::SpriteImage(name, data))
+    }
+    fn sprite_show(
+        &mut self,
+        id: String,
+        image: String,
+        at: (f64, f64),
+        cut: (u32, u32, u32, u32),
+        scale: f64,
+    ) -> Result<(), String> {
+        self.allow(Right::Overlay)?;
+        let sprite = phoecord_core::overlay::Sprite {
+            image,
+            x: at.0,
+            y: at.1,
+            cut: [cut.0, cut.1, cut.2, cut.3],
+            scale,
+        };
+        self.call_done(HostCall::SpriteShow(id, sprite))
+    }
+    fn sprite_hide(&mut self, id: String) -> Result<(), String> {
+        self.allow(Right::Overlay)?;
+        self.call_done(HostCall::SpriteHide(id))
+    }
     fn fetch_with(
         &mut self,
         method: String,
@@ -727,6 +765,13 @@ fn serve(host: &mut dyn Host, call: HostCall) -> HostReply {
         }
         HostCall::PluginEnabled(id) => HostReply::Flag(host.plugin_enabled(&id)),
         HostCall::SetPluginEnabled(id, on) => HostReply::Done(host.set_plugin_enabled(&id, on)),
+        HostCall::Pointer => HostReply::Pointer(host.pointer()),
+        HostCall::SpriteImage(name, data) => HostReply::Done(host.sprite_image(&name, &data)),
+        HostCall::SpriteShow(id, sprite) => HostReply::Done(host.sprite_show(&id, sprite)),
+        HostCall::SpriteHide(id) => {
+            host.sprite_hide(&id);
+            HostReply::Done(Ok(()))
+        }
         HostCall::AppendData(f, l) => HostReply::Done(host.append_data(&f, &l)),
         HostCall::T(key, args) => {
             let args: Vec<(&str, &str)> =
@@ -973,10 +1018,12 @@ pub enum Right {
     Plugins,
     /// `append_data`.
     Data,
+    /// `pointer`, `sprite_image`, `sprite_show`, `sprite_hide`.
+    Overlay,
 }
 
 impl Right {
-    pub const ALL: [Right; 9] = [
+    pub const ALL: [Right; 10] = [
         Right::Kv,
         Right::Notify,
         Right::EmitSend,
@@ -986,6 +1033,7 @@ impl Right {
         Right::EmitDispatch,
         Right::Plugins,
         Right::Data,
+        Right::Overlay,
     ];
 
     /// The name used in `plugin.toml`.
@@ -1000,6 +1048,7 @@ impl Right {
             Right::EmitDispatch => "emit_dispatch",
             Right::Plugins => "plugins",
             Right::Data => "data",
+            Right::Overlay => "overlay",
         }
     }
 

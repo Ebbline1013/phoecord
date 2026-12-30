@@ -545,6 +545,7 @@ gui-right-fetch = Terhubung ke situs yang tercantum di bawah
 gui-right-rest = Memakai API Discord atas namamu: kirim, edit, dan hapus pesan
 gui-right-plugins = Melihat dan mengatur plugin lain milikmu
 gui-right-data = Menyimpan file di foldernya sendiri
+gui-right-overlay = Membaca posisi mouse di atas Discord dan menggambar gambar kecil di sana
 gui-hide-gift = Menyembunyikan tombol hadiah di kotak pesan
 gui-hide-gif = Menyembunyikan tombol GIF di kotak pesan
 gui-hide-stickers = Menyembunyikan tombol sticker di kotak pesan

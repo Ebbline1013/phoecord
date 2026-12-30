@@ -186,6 +186,7 @@ export const PAGE: TPage = {
           ["`rest`", ["Call Discord's API as the user", "Вызывать API Discord от имени пользователя", "Discord API'sini kullanıcı adına çağırmak"]],
           ["`plugins`", ["See and switch the user's other plugins", "Видеть и переключать другие плагины пользователя", "Kullanıcının diğer eklentilerini görmek ve açıp kapatmak"]],
           ["`data`", ["Add lines to a file in its own folder", "Дописывать строки в файл в своей папке", "Kendi klasöründeki bir dosyaya satır eklemek"]],
+          ["`overlay`", ["Read where the mouse is over Discord and draw small pictures there (Windows)", "Видеть, где мышь над Discord, и рисовать там маленькие картинки (Windows)", "Farenin Discord üzerinde nerede olduğunu görmek ve oraya küçük resimler çizmek (Windows)"]],
         ] } },
         { p: [
           `Settings, timers, the log and translations need no right. More: [rights.md](${DOCS}/plugins/rights.md).`,
