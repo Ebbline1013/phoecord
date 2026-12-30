@@ -77,6 +77,8 @@ Read from the code of each plugin on 26.12.2026. The tests cover made-up frames 
 | VoiceRejoin | gw, out | `emit_send`, timers, `kv`, settings | needs `emit_send` and `out` | |
 | GameActivityToggle | out | nothing | makes no sense | It takes "Playing" out of the presence this client sends. The desktop client finds running games, the phone has nothing to hide; what a PC sends is hidden on the PC. That a phone sends no game is my understanding, not read in the code |
 
+KeepBluetoothQuality is for Android alone (1.6.25): it follows your voice state in the gateway, and `bluetooth.rs` in the loader sets the phone's audio back from `MODE_IN_COMMUNICATION` while none of your accounts is in a voice channel or a call. Tested on a desktop only; on a phone, `adb logcat -s PhoeCord` says `bluetooth: call mode while in no call, set back to normal` each time it does so.
+
 MessageLogger and the command plugin are not network plugins by that table; both run here since 5.2. Neither is GlobalBadges, which is on from the start and works here without its drawn part: [`android-badges.md`](android-badges.md). Two more are counted elsewhere since they have a button on the desktop, but do their work in requests:
 
 | Plugin | Sees | Here | Note |

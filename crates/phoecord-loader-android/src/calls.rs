@@ -174,6 +174,7 @@ pub trait Plugins: Send + Sync {
     /// A section was drawn for `user`: their reviews are wanted.
     fn ask_reviews(&self, _user: u64) {}
     /// Whether the plugin `id` is switched on. By default none is.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     fn is_on(&self, _id: &str) -> bool {
         false
     }
@@ -417,6 +418,7 @@ impl Calls {
     }
 
     /// Whether the plugin `id` is switched on now. Takes no lock of ours.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub fn plugin_on(&self, id: &str) -> bool {
         self.plugins.is_on(id)
     }

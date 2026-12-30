@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS: the account panel's quick toggles (`[plugins.quick_toggles]`) can be tried with `PHOECORD_MAC_TRY=account_toggles`: the switches for the listed plugins in a card above the account panel (#1657). A click does what the same switch on PhoeCord's settings page does: it writes `config.toml`, which the proxy reloads. Without the variable they stay off on a Mac, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: AlwaysAnimate can play the banner in a DM's profile panel without the pointer on it, to try with `PHOECORD_MAC_TRY=animate_hover` (#1657). Without the variable that banner moves only on hover, as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - Website: the banner gallery at phoecord.dev/banners shows every picture of #banner-gallery with its number; a press opens its post in Discord. The footer links to it.
+- Android: KeepBluetoothQuality (off by default): when Discord holds the phone in call mode while you are in no call, a Bluetooth headset drops to its mono call quality. With the plugin on, PhoeCord sets the audio back to normal after a few seconds; in a call nothing changes. Not tried on a phone yet.
 - macOS: with `PHOECORD_MAC_TRY=message_alerts` PhoeCord lets message alerts (toast and sound) through on an account the client holds them back for, as on Windows and Linux. Your notification settings, mutes and Do Not Disturb stay as they are.
 
 ### Changed

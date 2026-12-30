@@ -20,10 +20,6 @@ pub const MODE_IN_COMMUNICATION: i32 = 3;
 /// `AudioManager.MODE_NORMAL`.
 pub const MODE_NORMAL: i32 = 0;
 
-/// How often the mode is asked while the plugin is on.
-pub const EVERY: Duration = Duration::from_secs(3);
-/// How often the switch is looked at while the plugin is off.
-pub const OFF_EVERY: Duration = Duration::from_secs(10);
 /// How long after the last call ended call mode is left to Discord: it may still be leaving, or
 /// joining the next one before the gateway says so.
 const GRACE: Duration = Duration::from_secs(6);
@@ -95,12 +91,17 @@ mod android {
     use jni_sys::{JNIEnv, jmethodID, jobject, jvalue};
     use phoecord_plugins::keep_bluetooth_quality::{PLUGIN_ID, voice_state};
     use std::ptr;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
-    use super::{Act, EVERY, MODE_NORMAL, OFF_EVERY, Watcher};
+    use super::{Act, MODE_NORMAL, Watcher};
     use crate::calls::Calls;
     use crate::env::{self, checked, clear_exception, jni};
     use crate::log;
+
+    /// How often the mode is asked while the plugin is on.
+    const EVERY: Duration = Duration::from_secs(3);
+    /// How often the switch is looked at while the plugin is off.
+    const OFF_EVERY: Duration = Duration::from_secs(10);
 
     struct Audio {
         manager: jobject,
@@ -215,7 +216,7 @@ mod android {
                 ptr::null()
             );
             clear_exception(env);
-            let off = [jvalue { z: 0 }];
+            let off = [jvalue { z: false }];
             jni!(
                 env,
                 CallVoidMethodA,
