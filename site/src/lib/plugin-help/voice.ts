@@ -127,6 +127,12 @@ export const VOICE: Record<string, Help> = {
     ru: "Для HDR-мониторов: зрители вашей демонстрации экрана видят настоящие цвета, а не выцветшую картинку. Discord захватывает экран в HDR и переводит в SDR на видеокарте. После включения перезапустите Discord.",
     tr: "HDR monitörler için: ekran paylaşımını izleyenler soluk bir görüntü yerine gerçek renkleri görür. Discord ekranı HDR olarak yakalar ve ekran kartında SDR'ye dönüştürür. Açtıktan sonra Discord'u yeniden başlat.",
   },
+  SoftwareVideoDecode: {
+    group: "voice", on: "YNN",
+    en: "For streams and cameras that look green or flash: they are decoded by your processor instead of the graphics card's video decoder. The processor works harder with big streams. Restart Discord after switching it on.",
+    ru: "Для трансляций и камер, которые зеленеют или мигают: их декодирует процессор, а не видеодекодер видеокарты. С большими трансляциями процессор нагружается сильнее. После включения перезапустите Discord.",
+    tr: "Yeşil görünen veya titreyen yayınlar ve kameralar için: onları ekran kartının video çözücüsü yerine işlemcin çözer. Büyük yayınlarda işlemci daha çok çalışır. Açtıktan sonra Discord'u yeniden başlat.",
+  },
   StreamCodecSelector: {
     group: "voice", on: "YYN",
     en: "Choose the video and audio codecs your stream offers and a second choice for video. Only codecs your Discord already has can be used. If viewers see nothing, go back to `auto`.",
