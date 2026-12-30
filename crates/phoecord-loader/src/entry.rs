@@ -4551,17 +4551,11 @@ fn install_badge_play(log: &Logger) -> bool {
     {
         use crate::hooks::badge_play;
         use phoecord_plugins::global_badges::PLUGIN_ID as ID;
-        use phoecord_transport::config::{Config, Paths, same_setting};
+        use phoecord_transport::config::{Config, Paths};
         let paths = Paths::resolve();
-        let others = |cfg: &Config| {
-            cfg.plugins.get(ID).is_some_and(|table| {
-                let mut set = table.iter();
-                set.any(|(key, v)| same_setting(key, "otherMods") && v.as_bool() == Some(true))
-            })
-        };
         // An unreadable config is already reported by the patches before this one.
         if !paths.config.is_file()
-            || !Config::load(&paths.config).is_ok_and(|cfg| cfg.is_enabled(ID) && others(&cfg))
+            || !Config::load(&paths.config).is_ok_and(|cfg| badge_play::wanted(&cfg))
         {
             return false;
         }

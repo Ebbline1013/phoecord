@@ -96,7 +96,11 @@ pub mod avatar_viewer;
 /// The theme's background picture behind the client, on the view-render wrap (task 3.1.4).
 pub mod background;
 /// GlobalBadges' animated pictures play.
-#[cfg(any(all(windows, target_arch = "x86_64"), test))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64"),
+    test
+))]
 pub mod badge_play;
 /// ViewIcons' click on a profile's banner, on `BaseUserProfileBanner`'s render closures (P.1).
 pub mod banner;
