@@ -12,7 +12,7 @@ import type { T, TPage, TSection } from "./types.ts";
 export const CLI: { id: string; title: T; rows: [use: string, key: string][] }[] = [
   { id: "cli-setup", title: ["Set up and start", "Установка и запуск", "Kurma ve başlatma"], rows: [
     ["setup", "cmd-setup"], ["launch", "cmd-launch"], ["run", "cmd-run"], ["stop", "cmd-stop"], ["uninstall", "cmd-uninstall"],
-    ["upgrade", "cmd-upgrade"], ["autostart discord on|off", "cmd-autostart-discord"], ["safe-mode on|off", "cmd-safe-mode"],
+    ["upgrade", "cmd-upgrade"], ["autostart discord on|off", "cmd-autostart-discord"], ["shortcuts discord on|off", "cmd-shortcuts-discord"], ["safe-mode on|off", "cmd-safe-mode"],
     ["trust", "cmd-trust"], ["untrust", "cmd-untrust"], ["paths", "cmd-paths"], ["selftest", "cmd-selftest"], ["phoenix install", "cmd-phoenix-install"],
   ] },
   { id: "cli-plugins", title: ["Plugins", "Плагины", "Eklentiler"], rows: [
@@ -48,10 +48,10 @@ export const OPTIONS: [use: string, key: string][] = [
 ];
 
 /** Texts of the app that explain nothing to a user: the parents of commands and what PhoeCord runs itself. */
-export const NOT_SHOWN = ["cmd-about", "cmd-dev", "cmd-signatures", "cmd-theme", "cmd-theme-icons", "cmd-phoenix", "cmd-phoenix-update", "cmd-resume-launch", "cmd-warm-client", "cmd-autostart", "cmd-source",
+export const NOT_SHOWN = ["cmd-about", "cmd-dev", "cmd-signatures", "cmd-theme", "cmd-theme-icons", "cmd-phoenix", "cmd-phoenix-update", "cmd-resume-launch", "cmd-warm-client", "cmd-autostart", "cmd-shortcuts", "cmd-source",
   // What a command is given: `<file>`, `<id>` and the like stand in its own row.
   "cli-arg-install-target", "cli-arg-update-id", "cli-arg-remove-id", "cli-arg-check-exe", "cli-arg-signatures-install-source", "cli-arg-theme-import-css", "cli-arg-source-add-link", "cli-arg-source-remove-which",
-  "cli-arg-theme-install-url", "cli-arg-theme-icons-install-from", "cli-arg-theme-icons-use-id", "cli-arg-theme-icons-remove-id", "cli-arg-theme-elements-action", "cli-arg-autostart-discord-state",
+  "cli-arg-theme-install-url", "cli-arg-theme-icons-install-from", "cli-arg-theme-icons-use-id", "cli-arg-theme-icons-remove-id", "cli-arg-theme-elements-action", "cli-arg-autostart-discord-state", "cli-arg-shortcuts-discord-state",
   // For PhoeCord's own developers.
   "cli-arg-check-signatures", "cli-arg-check-no-addresses", "cli-arg-dev-watch-source", "cli-arg-dev-watch-plugins_dir", "cli-arg-dev-inspect-pe-file", "cli-arg-dev-inspect-pe-functions",
   "cli-arg-dev-record-fixtures-out", "cli-arg-dev-record-fixtures-channel", "cli-arg-dev-record-fixtures-command",
