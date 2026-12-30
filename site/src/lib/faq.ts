@@ -412,6 +412,21 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "That is Discord's own window: on Wayland Discord hides it without closing it, and GNOME lists it without a name. It happens without PhoeCord too, so the fix has to come from Discord. Until then, quit Discord fully and start it without Wayland: `env -u WAYLAND_DISPLAY phoecord launch`.",
         },
         {
+          id: "rtl-names",
+          q: "An Arabic or Hebrew name runs over the server tag and the time.",
+          a: "That is Discord's own bug in how Phoenix draws right-to-left names in a message's header, and it happens without PhoeCord too, so the fix has to come from Discord. Until then, in servers you can give that person a name in Latin letters that only you see: turn on the EditUsers plugin, right-click them and choose **Edit User**. In direct messages, use Discord's own friend nickname.",
+        },
+        {
+          id: "ime-stream-preview",
+          q: "Korean or other IME typing breaks while a stream preview plays in a DM.",
+          a: "PhoeCord does not handle input method composition, so this looks like Discord's own. To check, quit Discord and start it once without plugins: `phoecord launch --channel phoenix --gate-only`. If typing still breaks there, write the text in another program and paste it, or type after the preview has stopped. If it breaks only with your plugins on, please report it with your logs.",
+        },
+        {
+          id: "amd-stream-flash",
+          q: "A stream I watch flashes on an AMD RX 560 or RX 580.",
+          a: "Drawing a stream is the work of Discord and the graphics driver, so this looks like a problem between those two. Install the latest driver for your card from amd.com and restart the PC. To check that your plugins and animated background are not involved, start Discord once without plugins: `phoecord launch --channel phoenix --gate-only`. If it flashes there too, report it to Discord, with your card and driver version.",
+        },
+        {
           id: "second-account-online",
           q: "My other account shows as online while I use this one.",
           a: "That is how Discord Phoenix works: it keeps every signed-in account connected in the background, online and away. That is also why a call goes on when you switch accounts. PhoeCord does not change it. To hide that account, set its status to Invisible while you are on it.",
@@ -921,6 +936,21 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "Это собственное окно Discord: на Wayland Discord прячет его, не закрывая, и GNOME показывает его без имени. Без PhoeCord это тоже бывает, так что исправлять должен Discord. А пока полностью закройте Discord и запустите его без Wayland: `env -u WAYLAND_DISPLAY phoecord launch`.",
         },
         {
+          id: "rtl-names",
+          q: "Имя на арабском или иврите наезжает на тег сервера и время.",
+          a: "Это собственный баг Discord в том, как Phoenix рисует имена справа налево в заголовке сообщения. Без PhoeCord он тоже есть, так что исправлять должен Discord. А пока на серверах можно дать этому человеку имя латиницей, которое видите только вы: включите плагин EditUsers, нажмите на человека правой кнопкой и выберите **Изменить пользователя**. В личных сообщениях используйте ник для друга из самого Discord.",
+        },
+        {
+          id: "ime-stream-preview",
+          q: "Корейский или другой IME-ввод ломается, пока в ЛС играет превью стрима.",
+          a: "PhoeCord не трогает набор через метод ввода (IME), так что похоже на баг самого Discord. Проверить: закройте Discord и запустите его один раз без плагинов: `phoecord launch --channel phoenix --gate-only`. Если ввод ломается и так, напишите текст в другой программе и вставьте его или печатайте после того, как превью остановится. Если ломается только с вашими плагинами, сообщите нам и приложите логи.",
+        },
+        {
+          id: "amd-stream-flash",
+          q: "Чужой стрим мигает на AMD RX 560 или RX 580.",
+          a: "Рисуют стрим Discord и драйвер видеокарты, так что похоже на проблему между ними. Поставьте свежий драйвер для своей карты с amd.com и перезагрузите ПК. Чтобы проверить, что дело не в плагинах и анимированном фоне, запустите Discord один раз без плагинов: `phoecord launch --channel phoenix --gate-only`. Если мигает и так, сообщите в Discord и укажите карту и версию драйвера.",
+        },
+        {
           id: "second-account-online",
           q: "Второй аккаунт виден в сети, пока я сижу в этом.",
           a: "Так устроен сам Discord Phoenix: он держит все вошедшие аккаунты подключёнными в фоне, в сети и «отошёл». Поэтому и звонок не прерывается, когда вы переключаете аккаунт. PhoeCord этого не меняет. Чтобы скрыть тот аккаунт, поставьте ему статус «Невидимка», пока вы в нём.",
@@ -1428,6 +1458,21 @@ export const FAQ: Record<Lang, Category[]> = {
           id: "unknown-dock-icon",
           q: "Wayland'daki GNOME, dock'ta \"Unknown\" bir simge gösteriyor.",
           a: "O, Discord'un kendi penceresidir: Wayland'da Discord onu kapatmadan gizler ve GNOME onu adsız gösterir. PhoeCord olmadan da olur, yani düzeltme Discord'dan gelmeli. O zamana kadar Discord'u tamamen kapat ve Wayland olmadan başlat: `env -u WAYLAND_DISPLAY phoecord launch`.",
+        },
+        {
+          id: "rtl-names",
+          q: "Arapça veya İbranice bir ad, sunucu etiketinin ve saatin üstüne biniyor.",
+          a: "Bu, Phoenix'in mesaj başlığındaki sağdan sola adları çizme biçiminde Discord'un kendi hatasıdır ve PhoeCord olmadan da olur, yani düzeltme Discord'dan gelmeli. O zamana kadar sunucularda o kişiye yalnızca senin gördüğün Latin harfli bir ad verebilirsin: EditUsers eklentisini aç, kişiye sağ tıkla ve **Kullanıcıyı düzenle**'yi seç. Direkt mesajlarda Discord'un kendi arkadaş takma adını kullan.",
+        },
+        {
+          id: "ime-stream-preview",
+          q: "Bir DM'de yayın önizlemesi oynarken Korece veya başka bir IME yazımı bozuluyor.",
+          a: "PhoeCord giriş yöntemi (IME) yazımına dokunmaz, bu yüzden Discord'un kendi sorunu gibi görünüyor. Denemek için Discord'u kapat ve bir kez eklentisiz başlat: `phoecord launch --channel phoenix --gate-only`. Yazım orada da bozuluyorsa metni başka bir programda yazıp yapıştır ya da önizleme durduktan sonra yaz. Yalnızca eklentilerin açıkken bozuluyorsa lütfen günlüklerinle birlikte bildir.",
+        },
+        {
+          id: "amd-stream-flash",
+          q: "İzlediğim yayın AMD RX 560 veya RX 580'de yanıp sönüyor.",
+          a: "Yayını çizmek Discord'un ve ekran kartı sürücüsünün işidir, yani sorun ikisinin arasında gibi görünüyor. Kartın için en yeni sürücüyü amd.com'dan kur ve bilgisayarı yeniden başlat. Eklentilerin ve hareketli arka planın karışmadığını görmek için Discord'u bir kez eklentisiz başlat: `phoecord launch --channel phoenix --gate-only`. Orada da yanıp sönüyorsa kartını ve sürücü sürümünü yazarak Discord'a bildir.",
         },
         {
           id: "second-account-online",
