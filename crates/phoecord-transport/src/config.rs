@@ -88,6 +88,10 @@ pub struct Catalog {
     /// cannot be removed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<CatalogSource>,
+    /// `false` stops automatic plugin updates and leaves downloaded plugin data unused
+    /// (docs/plugin-updates.md). On when the key is absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_update: Option<bool>,
     /// Keys a newer PhoeCord wrote are kept.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -102,6 +106,13 @@ pub struct CatalogSource {
     /// What the user calls it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+}
+
+impl Catalog {
+    /// Whether plugins update on their own.
+    pub fn auto_updates(&self) -> bool {
+        self.auto_update.unwrap_or(true)
+    }
 }
 
 fn is_empty_catalog(c: &Catalog) -> bool {
