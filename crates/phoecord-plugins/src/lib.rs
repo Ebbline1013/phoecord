@@ -5175,7 +5175,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(message_latency),
         Box::new(timezone_db),
         Box::new(show_hidden_things),
-        // Before Experiments: a variant picked there wins.
         Box::new(hdr_streams::HdrStreams::new()),
         Box::new(experiments),
         Box::new(expression_manager::ExpressionManager::new()),
