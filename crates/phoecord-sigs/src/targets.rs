@@ -712,6 +712,11 @@ pub struct Tweaks {
     /// The count is set from config, so the loader rewrites these bytes rather than sigs building a
     /// finished patch.
     pub quick_reactions: Found<(usize, [u8; 4])>,
+    /// MoreAccounts: every immediate that keeps the account switcher to five accounts
+    /// (`locate::more_accounts`), the split of the saved list first. Like `quick_reactions`, the
+    /// count comes from config, so the loader rewrites these for it; all of them or none.
+    #[serde(default = "more_accounts_not_run")]
+    pub more_accounts: Found<Vec<crate::locate::more_accounts::Limit>>,
     /// SendAndForget: the entry of the function the forward dialog calls to open the one
     /// destination's channel, made to return at once.
     pub stay_after_forward: Found<Patch>,
@@ -882,11 +887,16 @@ fn img_not_run() -> Found<crate::locate::image::ImgBuilders> {
     Err("not run on this cached result".into())
 }
 
+fn more_accounts_not_run() -> Found<Vec<crate::locate::more_accounts::Limit>> {
+    Err("not run on this cached result".into())
+}
+
 /// The names [`Tweaks::report`] prints, in its order.
 pub const TWEAK_NAMES: &[&str] = &[
     "spotify_auto_pause",
     "spotify_idle_activity",
     "quick_reactions",
+    "more_accounts",
     "stay_after_forward",
     "composer_gift",
     "expand_roles",
@@ -933,6 +943,7 @@ impl Tweaks {
             spotify_auto_pause: Err(why.to_owned()),
             spotify_idle_activity: Err(why.to_owned()),
             quick_reactions: Err(why.to_owned()),
+            more_accounts: Err(why.to_owned()),
             stay_after_forward: Err(why.to_owned()),
             composer_gift: Err(why.to_owned()),
             expand_roles: Err(why.to_owned()),
@@ -991,6 +1002,14 @@ impl Tweaks {
                     .and_then(|b| b.try_into().ok())
                     .ok_or_else(|| format!("quick reaction count at {site:#x} unreadable"))?;
                 Ok((rva(site), code))
+            }),
+            more_accounts: crate::locate::more_accounts::limits(ix).map(|all| {
+                all.into_iter()
+                    .map(|l| crate::locate::more_accounts::Limit {
+                        site: rva(l.site),
+                        ..l
+                    })
+                    .collect()
             }),
             stay_after_forward: forward::stay_after_forward(ix).map(|p| Patch::of(p, rva)),
             composer_gift: composer::composer_gift(ix).map(|p| Patch::of(p, rva)),
@@ -1106,6 +1125,18 @@ impl Tweaks {
                 self.quick_reactions
                     .as_ref()
                     .map(|(site, code)| format!("{site:#010x} {code:02x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "more_accounts",
+                self.more_accounts
+                    .as_ref()
+                    .map(|all| {
+                        all.iter()
+                            .map(|l| format!("{:#010x} {:02x?}", l.site, &l.shipped[..l.len()]))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    })
                     .map_err(Clone::clone),
             ),
             ("stay_after_forward", patch(&self.stay_after_forward)),

@@ -113,6 +113,8 @@ pub mod middle_paste;
 #[cfg(desktop_locators)]
 pub mod modal;
 #[cfg(desktop_locators)]
+pub mod more_accounts;
+#[cfg(desktop_locators)]
 pub mod mosaic;
 #[cfg(desktop_locators)]
 pub mod muted_media;
@@ -891,6 +893,19 @@ pub const LOCATORS: &[Locator] = &[
         name: "stay after forward",
         families: DESKTOP,
         run: |ix| forward::stay_after_forward(ix).map(|patch| format!("{patch:x?}")),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "account limit",
+        families: DESKTOP,
+        run: |ix| {
+            more_accounts::limits(ix).map(|all| {
+                all.iter()
+                    .map(|l| format!("{:#x}", l.site))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+        },
     },
     #[cfg(desktop_locators)]
     Locator {
