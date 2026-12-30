@@ -1046,6 +1046,55 @@ mod tests {
     }
 
     #[test]
+    fn generic_code_is_a_views_own_by_its_name_and_its_one_caller() {
+        const RENDER: usize = 0x20;
+        const NAME: usize = 0x800;
+        let view = ARM64_GENERIC[0].as_bytes();
+        let own = |second_call: u32, asked: &[u8]| {
+            let mut words = vec![
+                0x9400_0008, // bl render
+                0xD65F_03C0, // ret
+                0xD503_201F,
+                0xD503_201F,
+                second_call,
+                0xD65F_03C0,
+            ];
+            words.resize(RENDER / 4, 0xD503_201F);
+            words.extend([
+                0x9000_0000, // adrp x0, the page
+                0x9120_0000, // add x0, x0, the name in it
+                0xD65F_03C0,
+            ]);
+            let bytes = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+            let mut img = image(Format::MachO, bytes);
+            img.function_starts = Some(FunctionStarts::new(BASE + 0x400, 3, BASE - 1));
+            img.segments.push(Segment {
+                addr: BASE + 0x400,
+                bytes: Cow::Owned(vec![1, 0x10, 0x10]),
+                executable: false,
+                writable: false,
+            });
+            img.segments.push(Segment {
+                addr: BASE + NAME,
+                bytes: Cow::Owned(view.to_vec()),
+                executable: false,
+                writable: false,
+            });
+            made_for(&Index::new(&img, Isa::Aarch64), BASE + RENDER, asked)
+        };
+        assert!(own(0xD503_201F, view));
+        // Another view's name, and a second caller.
+        assert!(!own(
+            0xD503_201F,
+            b"discord_desktop_chat::chat::typing::TypingIndicator"
+        ));
+        assert!(!own(0x9400_0004, view));
+        for generic in ARM64_GENERIC {
+            assert!(ARM64_READ.contains(generic), "{generic}");
+        }
+    }
+
+    #[test]
     fn every_moved_view_is_one_of_the_view_types() {
         for (old, new) in RENAMED {
             assert!(VIEW_TYPES.iter().any(|(_, name)| name == old), "{old}");
