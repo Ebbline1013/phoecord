@@ -179,6 +179,7 @@ pub const AT_START: &[&str] = &[
     phoecord_plugins::hdr_streams::PLUGIN_ID,
     // SoftwareVideoDecode changes the media engine as it loads (`hooks::video_decode`).
     phoecord_plugins::software_video_decode::PLUGIN_ID,
+    phoecord_plugins::more_accounts::PLUGIN_ID,
     // Other mods' animated badges (`hooks::badge_play`); the badges themselves are live.
     phoecord_plugins::global_badges::PLUGIN_ID,
 ];
