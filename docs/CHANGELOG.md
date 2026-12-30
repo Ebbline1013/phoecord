@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- macOS: MessageLogger's part of the Up arrow can be tried with `PHOECORD_MAC_TRY=edit_last`: it edits your last message that is still there, not one MessageLogger keeps after its deletion. Read in the client's files on Stable 2.0.102170 and Canary 2.0.102275. Not tried live.
 - macOS: AlwaysTrust's `file` and `protocol` can be tried with `PHOECORD_MAC_TRY=always_trust`: no question before a suspicious download or an app link (#1657). Without the variable Discord asks as before. `domain` has no search on 2.0.x builds yet, on any system. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - macOS: NoUnblockToJump can be tried with `PHOECORD_MAC_TRY=no_unblock_to_jump`: a jump to a message works without unblocking its author (#1657). Without the variable Discord asks as before. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 - USRBG: a **PhoeCord banner** page in PhoeCord's section of Discord's settings, with **Set my banner**, **Set my profile background** and the two **Remove** buttons. The picture you pick goes from your account in a direct message to PhoeCord's bot, into the same review queue as the panel in #banners; nothing shows before the team says yes. You need to be on PhoeCord's Discord server with its direct messages allowed. Needs the bot's side deployed; not tried live yet.
