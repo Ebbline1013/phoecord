@@ -270,6 +270,18 @@ jobs:
             awk '$1 == "LOAD" { print "  " $NF; n++; if ($NF != "0x4000") bad = 1 } END { exit !n || bad }'
       # Small APKs signed by our code with a new key and with keytool's; the image's own apksigner
       # and zipalign have to take them.
+      # PhoeCord for rooted phones: the Zygisk module and both files around it, from the debug
+      # libraries (Java, the SDK and zip are the runner image's).
+      - name: build the root module
+        if: steps.needs.outputs.code == 'true'
+        run: |
+          cargo clippy -p phoecord-root-module --all-targets --target aarch64-linux-android -- -D warnings
+          cargo build -p phoecord-root-module --target aarch64-linux-android
+          debug=target/aarch64-linux-android/debug
+          android/root-module/build.sh "$debug/libpcl.so" "$debug/libphoecord_zygisk.so" 0.0.0 target/root-module
+          unzip -l target/root-module/phoecord-zygisk-0.0.0.zip
+          unzip -l target/root-module/phoecord-lsposed-0.0.0.apk
+          readelf --dyn-syms -W "$debug/libphoecord_zygisk.so" | grep -w zygisk_module_entry
       - name: sign test APKs, check them with apksigner
         if: steps.needs.outputs.code == 'true'
         run: cargo test -p phoecord-android-patcher -- --ignored --nocapture apksigner_accepts_the_results sdk_accepts_the_one_apk

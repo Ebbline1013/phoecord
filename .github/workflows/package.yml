@@ -21,6 +21,8 @@ on:
       - "scripts/package/**"
       - "!scripts/package/README.md"
       - "scripts/android-clang.sh"
+      - "android/root-module/**"
+      - "crates/phoecord-root-module/**"
       - "scripts/sign-rpm.sh"
       - "scripts/test-sign-rpm.sh"
       - "packaging/phoecord-rpm.asc"
@@ -89,6 +91,19 @@ jobs:
           path: target/aarch64-linux-android/release/libpcl.so
           if-no-files-found: error
           retention-days: 1
+      - name: Build the module for rooted phones
+        run: |
+          cargo build --release --locked -p phoecord-root-module --target aarch64-linux-android
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          release=target/aarch64-linux-android/release
+          android/root-module/build.sh "$release/libpcl.so" "$release/libphoecord_zygisk.so" "$version" target/root-module
+      # Named `phoecord-*`: release.yml publishes both files.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phoecord-android-root
+          path: target/root-module/*
+          if-no-files-found: error
+          retention-days: 14
 
   # The engine that runs plugins written as one .js file: a WASM component, the same for every
   # system, so it is built once and put into each program by crates/phoecord-plugin-runtime/build.rs.
