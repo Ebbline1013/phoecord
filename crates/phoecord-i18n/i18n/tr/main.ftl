@@ -547,6 +547,7 @@ gui-right-rest = Discord API'sini senin adına kullanmak: göndermek, düzenleme
 gui-right-plugins = Diğer eklentilerini görmek, açmak ve kapatmak
 gui-right-data = Kendi klasörüne dosya kaydetmek
 gui-right-overlay = Farenin Discord üzerinde nerede olduğunu görmek ve oraya küçük resimler çizmek
+gui-right-ui = Discord'da pencere, kart ve ayar sayfası göstermek
 gui-hide-gift = Mesaj kutusundaki hediye düğmesini gizlemek
 gui-hide-gif = Mesaj kutusundaki GIF düğmesini gizlemek
 gui-hide-stickers = Mesaj kutusundaki çıkartma düğmesini gizlemek
