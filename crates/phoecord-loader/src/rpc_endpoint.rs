@@ -182,12 +182,12 @@ fn accept(
             continue;
         };
         busy.fetch_add(1, Ordering::Relaxed);
-        let (serve, busy) = (serve.clone(), busy.clone());
+        let (serve, done) = (serve.clone(), busy.clone());
         let started = std::thread::Builder::new()
             .name("phoecord-rpc-app".into())
             .spawn(move || {
                 serve(conn);
-                busy.fetch_sub(1, Ordering::Relaxed);
+                done.fetch_sub(1, Ordering::Relaxed);
             });
         if started.is_err() {
             busy.fetch_sub(1, Ordering::Relaxed);

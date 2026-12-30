@@ -84,7 +84,7 @@ impl Frames {
 
     /// The next whole frame, `Ok(None)` until it has all come; `Err` for a frame over
     /// [`MAX_FRAME`].
-    pub fn next(&mut self) -> Result<Option<(u32, Vec<u8>)>, String> {
+    pub fn pop(&mut self) -> Result<Option<(u32, Vec<u8>)>, String> {
         if self.buf.len() < 8 {
             return Ok(None);
         }
@@ -209,14 +209,16 @@ pub trait Conn {
 /// How long an app may take to say hello.
 const HANDSHAKE_WITHIN: Duration = Duration::from_secs(10);
 
-/// Waits for one whole frame from `c` (`None` on close, error or after `within`).
-fn first_frame(c: &mut dyn Conn, within: Duration) -> Option<(u32, Vec<u8>)> {
+/// Waits for one whole frame from `c` (`None` on close, error or after `within`). What came after
+/// it stays in `frames`.
+fn first_frame(c: &mut dyn Conn, frames: &mut Frames, within: Duration) -> Option<(u32, Vec<u8>)> {
     let until = Instant::now() + within;
-    let mut frames = Frames::default();
     let mut buf = [0u8; 4096];
     loop {
-        if let Ok(Some(f)) = frames.next() {
-            return Some(f);
+        match frames.pop() {
+            Ok(Some(f)) => return Some(f),
+            Ok(None) => {}
+            Err(_) => return None,
         }
         match c.read_now(&mut buf) {
             Ok(Some(0)) | Err(_) => return None,
@@ -257,7 +259,7 @@ struct Relay {
 
 impl Relay {
     /// A frame from the app, on its way to the client. Returns the bytes to pass on.
-    fn from_app(&mut self, op: u32, body: Vec<u8>, wanted: bool) -> Vec<u8> {
+    fn upstream(&mut self, op: u32, body: Vec<u8>, wanted: bool) -> Vec<u8> {
         if op == OP_FRAME
             && let Ok(v) = serde_json::from_slice::<Value>(&body)
             && v.get("cmd").and_then(Value::as_str) == Some("SET_ACTIVITY")
@@ -278,7 +280,7 @@ impl Relay {
     }
 
     /// A frame from the client, on its way to the app. Returns the bytes to pass on.
-    fn from_client(&mut self, op: u32, body: Vec<u8>, wanted: bool) -> Vec<u8> {
+    fn downstream(&mut self, op: u32, body: Vec<u8>, wanted: bool) -> Vec<u8> {
         if op != OP_FRAME {
             return encode(op, &body);
         }
@@ -318,7 +320,8 @@ pub fn serve<A: Conn, C: Conn>(
     connect_client: impl FnOnce() -> Option<C>,
     wanted: &dyn Fn() -> bool,
 ) {
-    let Some((OP_HANDSHAKE, hello)) = first_frame(&mut app, HANDSHAKE_WITHIN) else {
+    let mut up = Frames::default();
+    let Some((OP_HANDSHAKE, hello)) = first_frame(&mut app, &mut up, HANDSHAKE_WITHIN) else {
         let _ = app.write_all(&close_frame(4000, "expected a handshake"));
         return;
     };
@@ -339,12 +342,18 @@ pub fn serve<A: Conn, C: Conn>(
         app: app_id,
         pending: HashMap::new(),
     };
-    pump(&mut app, &mut client, &mut relay, wanted);
+    pump(&mut app, &mut client, up, &mut relay, wanted);
     forget(conn);
 }
 
-fn pump(app: &mut dyn Conn, client: &mut dyn Conn, relay: &mut Relay, wanted: &dyn Fn() -> bool) {
-    let (mut up, mut down) = (Frames::default(), Frames::default());
+fn pump(
+    app: &mut dyn Conn,
+    client: &mut dyn Conn,
+    mut up: Frames,
+    relay: &mut Relay,
+    wanted: &dyn Fn() -> bool,
+) {
+    let mut down = Frames::default();
     let mut buf = vec![0u8; 64 * 1024];
     let mut idle = 0u32;
     loop {
@@ -358,10 +367,10 @@ fn pump(app: &mut dyn Conn, client: &mut dyn Conn, relay: &mut Relay, wanted: &d
             Ok(None) => {}
         }
         loop {
-            match up.next() {
+            match up.pop() {
                 Ok(Some((op, body))) => {
                     let close = op == OP_CLOSE;
-                    let out = relay.from_app(op, body, wanted());
+                    let out = relay.upstream(op, body, wanted());
                     if client.write_all(&out).is_err() || close {
                         return;
                     }
@@ -379,9 +388,9 @@ fn pump(app: &mut dyn Conn, client: &mut dyn Conn, relay: &mut Relay, wanted: &d
             Ok(None) => {}
         }
         loop {
-            match down.next() {
+            match down.pop() {
                 Ok(Some((op, body))) => {
-                    let out = relay.from_client(op, body, wanted());
+                    let out = relay.downstream(op, body, wanted());
                     if app.write_all(&out).is_err() {
                         return;
                     }

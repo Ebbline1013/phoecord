@@ -70,7 +70,7 @@ fn frame(op: u32, v: Value) -> Vec<u8> {
 
 /// Reads one frame from `c`, waiting up to 2 s.
 fn read(c: &mut End) -> Option<(u32, Value)> {
-    let (op, body) = first_frame(c, Duration::from_secs(2))?;
+    let (op, body) = first_frame(c, &mut Frames::default(), Duration::from_secs(2))?;
     Some((op, serde_json::from_slice(&body).unwrap_or(Value::Null)))
 }
 
@@ -88,14 +88,14 @@ fn frames_are_cut_where_their_header_says() {
     let mut bytes = encode(OP_FRAME, b"{\"a\":1}");
     bytes.extend(encode(OP_PING, b"{}"));
     f.push(&bytes[..5]);
-    assert_eq!(f.next(), Ok(None));
+    assert_eq!(f.pop(), Ok(None));
     f.push(&bytes[5..]);
-    assert_eq!(f.next(), Ok(Some((OP_FRAME, b"{\"a\":1}".to_vec()))));
-    assert_eq!(f.next(), Ok(Some((OP_PING, b"{}".to_vec()))));
-    assert_eq!(f.next(), Ok(None));
+    assert_eq!(f.pop(), Ok(Some((OP_FRAME, b"{\"a\":1}".to_vec()))));
+    assert_eq!(f.pop(), Ok(Some((OP_PING, b"{}".to_vec()))));
+    assert_eq!(f.pop(), Ok(None));
     let mut big = Frames::default();
     big.push(&[1, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f]);
-    assert!(big.next().is_err());
+    assert!(big.pop().is_err());
 }
 
 #[test]
@@ -154,6 +154,28 @@ fn an_app_is_relayed_and_its_activity_noted_until_it_goes() {
     drop(app);
     worker.join().unwrap();
     assert!(shown().1.is_empty(), "gone with the app");
+}
+
+#[test]
+fn a_command_right_behind_the_handshake_is_not_lost() {
+    let _t = turn();
+    let (mut app, app_side) = pair();
+    let (client_side, mut client) = pair();
+    let worker = std::thread::spawn(move || serve(app_side, || Some(client_side), &|| true));
+    let mut both = frame(OP_HANDSHAKE, json!({"v": 1, "client_id": "81"}));
+    both.extend(frame(OP_FRAME, activity_set()));
+    app.write_all(&both).unwrap();
+    let mut from_client = Frames::default();
+    let hello = first_frame(&mut client, &mut from_client, Duration::from_secs(2));
+    assert_eq!(hello.map(|f| f.0), Some(OP_HANDSHAKE));
+    let (op, body) = first_frame(&mut client, &mut from_client, Duration::from_secs(2)).unwrap();
+    assert_eq!(op, OP_FRAME);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        activity_set()
+    );
+    drop(app);
+    worker.join().unwrap();
 }
 
 #[test]
