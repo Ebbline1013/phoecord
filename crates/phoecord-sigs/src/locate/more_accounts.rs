@@ -346,8 +346,10 @@ fn split(ix: &Index<'_>, func: &crate::index::Func<'_>) -> Option<Vec<Limit>> {
         .filter_map(|(_, c)| {
             // `mov r32, imm32`, or `mov qword ptr [rsp + d8], imm32` (Win64's fifth argument).
             imm32(c).or_else(|| {
-                matches!(**c, [0x48, 0xC7, 0x44, 0x24, _, ..])
-                    .then(|| u32::from_le_bytes(c.get(c.len() - 4..)?.try_into().ok()?))
+                if !matches!(**c, [0x48, 0xC7, 0x44, 0x24, _, ..]) {
+                    return None;
+                }
+                Some(u32::from_le_bytes(c.get(c.len() - 4..)?.try_into().ok()?))
             })
         })
         .filter(|&s| s > 8)
