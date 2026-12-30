@@ -702,7 +702,6 @@ pub fn prepare_linux_views(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_chat_and_menus(log, set, scan, base);
     message_click_surface(&mut hooks, scan, base, log);
-    prepare_reply_ping(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if crate::hooks::message_command::shared().is_configured()
         && !crate::hooks::skip::skipped("message_selection")
@@ -4253,34 +4252,25 @@ pub fn message_row_surface(
     }
 }
 
-/// NoReplyMention's detour on what starts a reply ([`crate::hooks::reply_ping`]), when the
-/// plugin is on at start. Without it the plugin decides on the send.
-#[cfg(target_arch = "x86_64")]
-fn prepare_reply_ping(log: &Logger, set: &mut crate::hook::HookSet, base: usize) {
+/// Linux: NoReplyMention's detour on what starts a reply ([`crate::hooks::reply_ping`]), when
+/// the plugin is on at start. Whether it is prepared; without it the plugin decides on the send.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) fn prepare_linux_reply_ping(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    base: usize,
+) -> bool {
     use crate::hooks::reply_ping;
-    use phoecord_transport::config::{Config, Paths};
-    let part = reply_ping::PART;
-    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !config.is_enabled(reply_ping::ID) {
-        return;
-    }
-    if crate::hooks::skip::skipped(part) {
-        return log.log(&format!("{part}: off (PHOECORD_SKIP)"));
-    }
-    let found = match crate::structural::current().map(|s| &s.targets.pane_commands) {
-        Some(Ok(found)) => found.start,
-        Some(Err(e)) => return log.log(&format!("{part}: off ({e})")),
-        None => None,
-    };
-    let Some(rva) = found else {
-        return log.log(&format!(
-            "{part}: off (what starts a reply is not found on this build)"
-        ));
+    let Some(rva) = reply_ping::wanted_at(|line| log.log(line)) else {
+        return false;
     };
     // SAFETY: the target is the client's function the locator found in this image.
     match unsafe { reply_ping::prepare(set, base + rva) } {
-        Ok(()) => log.log(&format!("{part}: prepared (rva {rva:#x})")),
-        Err(e) => log.log(&format!("{part}: off ({e})")),
+        Ok(()) => true,
+        Err(e) => {
+            log.log(&format!("{}: off ({e})", reply_ping::PART));
+            false
+        }
     }
 }
 

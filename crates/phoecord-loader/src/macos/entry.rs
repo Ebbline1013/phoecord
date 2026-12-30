@@ -1418,12 +1418,13 @@ fn prepare_search_menu(
 /// Whether it is prepared. Out until a live test (`skip::not_run_on_mac`).
 fn prepare_reply_ping(log: &Logger, set: &mut crate::hook::HookSet, base: usize) -> bool {
     use crate::hooks::{reply_ping, skip};
-    use phoecord_transport::config::{Config, Paths};
     let part = reply_ping::PART;
-    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if skip::skipped("patches") || skip::skipped(part) || !config.is_enabled(reply_ping::ID) {
+    if skip::skipped("patches") {
         return false;
     }
+    let Some(rva) = reply_ping::wanted_at(|line| log.log(line)) else {
+        return false;
+    };
     let off = |why: &str| {
         log.log(&format!("{part}: off ({why})"));
         false
@@ -1431,11 +1432,6 @@ fn prepare_reply_ping(log: &Logger, set: &mut crate::hook::HookSet, base: usize)
     if let Some(why) = skip::not_run_on_mac(part) {
         return off(&why);
     }
-    let Some(rva) =
-        crate::structural::current().and_then(|s| s.targets.pane_commands.as_ref().ok()?.start)
-    else {
-        return off("what starts a reply is not found on this build");
-    };
     // SAFETY: the target is the client's function the locator found in this image.
     match unsafe { reply_ping::prepare(set, base + rva) } {
         Ok(()) => {

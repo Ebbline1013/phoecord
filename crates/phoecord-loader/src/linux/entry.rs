@@ -448,6 +448,10 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
     }
     views.extend(voice_colours(log, &mut set, base));
     let voice = voice_join(log, &mut set, scan, base);
+    #[cfg(target_arch = "x86_64")]
+    if crate::worker::prepare_linux_reply_ping(log, &mut set, base) {
+        views.push(crate::hooks::reply_ping::PART);
+    }
     let theme = if crate::hooks::skip::skipped("theme") {
         None
     } else {

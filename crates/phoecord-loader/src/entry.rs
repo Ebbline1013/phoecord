@@ -547,6 +547,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_accidental_calls(log);
             patched |= install_voice_join(log);
             patched |= install_ptt_mouse(log);
+            patched |= install_reply_ping(log);
             patched |= install_message_whole(log);
             patched |= install_gif_paste(log);
             patched |= install_super_reaction(log);
@@ -3338,6 +3339,45 @@ fn install_voice_join(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// NoReplyMention's detour on what starts a reply (`hooks::reply_ping`), when the plugin is on
+/// at start. Returns whether it is in place; without it the plugin decides on the send.
+fn install_reply_ping(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::reply_ping;
+        let part = reply_ping::PART;
+        let Some(rva) = reply_ping::wanted_at(|line| log.log(line)) else {
+            return false;
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the client's function the locator found in this image.
+            Ok(mut set) => set.install_new(|set| unsafe { reply_ping::prepare(set, base + rva) }),
+            Err(_) => {
+                log.log(&format!("{part}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!("{part}: installed (rva {rva:#x})"));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{part}: not installed ({e})"));
                 false
             }
         }

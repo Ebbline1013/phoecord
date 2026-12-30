@@ -40,6 +40,29 @@ pub fn shift_for(
     }
 }
 
+/// The function to hook (its RVA), when the plugin is on at start, `PHOECORD_SKIP` does not
+/// name [`PART`] and this build has it; else `log` says why not (nothing while the plugin is
+/// off).
+pub fn wanted_at(log: impl Fn(&str)) -> Option<usize> {
+    if !enabled() {
+        return None;
+    }
+    if crate::hooks::skip::skipped(PART) {
+        log(&format!("{PART}: off (PHOECORD_SKIP)"));
+        return None;
+    }
+    let why = match crate::structural::current().map(|s| &s.targets.pane_commands) {
+        Some(Ok(found)) => match found.start {
+            Some(rva) => return Some(rva),
+            None => "what starts a reply is not found on this build".to_owned(),
+        },
+        Some(Err(e)) => e.clone(),
+        None => "no structural locators on this build".to_owned(),
+    };
+    log(&format!("reply_ping: off ({why})"));
+    None
+}
+
 /// Whether the plugin is on now: it can be switched off while the client runs.
 fn enabled() -> bool {
     Config::load(&Paths::resolve().config).is_ok_and(|config| config.is_enabled(ID))

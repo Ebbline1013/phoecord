@@ -245,6 +245,7 @@ const SURFACES: &[(&str, &[&str])] = &[
     ("profile surface", crate::ui::profile::PLUGINS),
     ("quest card", &["hide_nitro_clutter"]),
     ("radial status", &["radial_status"]),
+    ("reply_ping", &["no_reply_mention"]),
     ("role dots", &["better_role_dot"]),
     ("role pills button", &["permissions_viewer"]),
     ("role_color_header", &["role_color_everywhere"]),
