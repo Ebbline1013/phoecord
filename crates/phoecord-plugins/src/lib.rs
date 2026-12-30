@@ -5509,6 +5509,7 @@ mod tests {
         use phoecord_core::MenuKind;
         const CLIENT_ICONS: &[&str] = &[
             "AngleBrackets",
+            "ArrowLargeDown",
             "ArrowLargeUp",
             "Bell",
             "BellSlash",

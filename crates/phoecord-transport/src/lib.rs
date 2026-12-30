@@ -886,6 +886,15 @@ impl Engine {
         let read_all = cfg.is_enabled("read_all_notifications_button");
         let dms =
             (cfg.is_enabled("pin_dms") || read_all) && full_ready::ask_private_channels(payload);
+        // PinDMs' "Muted" section needs every notification setting, not only what changed.
+        if (cfg.plugins.get("pin_dms"))
+            .and_then(|p| p.get("mutedCategory"))
+            .and_then(toml::Value::as_bool)
+            == Some(true)
+            && cfg.is_enabled("pin_dms")
+        {
+            full_ready::ask_full_guild_settings(payload);
+        }
         let reads = read_all && full_ready::ask_full_read_state(payload);
         if reads {
             tracing::info!("IDENTIFY: asked for every read state (ReadAllNotificationsButton)");

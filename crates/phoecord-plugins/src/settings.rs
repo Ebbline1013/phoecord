@@ -1118,12 +1118,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ),
         ],
         // Read by the loader at start: whether the DM list draws the categories' headers.
-        "pin_dms" => vec![SettingSpec::new(
-            crate::pin_dms::SETTING_HEADERS,
-            SettingKind::Bool,
-            Val::Bool(true),
-            "setting-category-headers",
-        )],
+        "pin_dms" => vec![
+            SettingSpec::new(
+                crate::pin_dms::SETTING_HEADERS,
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-category-headers",
+            ),
+            SettingSpec::new(
+                crate::pin_dms::SETTING_MUTED,
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-muted-category",
+            ),
+        ],
         "call_timer" => vec![SettingSpec::choice(
             "format",
             vec![Val::Int(0), Val::Int(1)],

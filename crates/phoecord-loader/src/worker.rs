@@ -7649,6 +7649,10 @@ pub fn seed_pins(log: &Logger) {
         Some(phoecord_core::Val::from_json(serde_json::to_value(v).ok()?))
     });
     let pins = shared_pins();
+    pins.refresh_muted(
+        store.get(PLUGIN_ID, phoecord_plugins::pin_dms::KV_MUTED),
+        store.get(PLUGIN_ID, phoecord_plugins::pin_dms::KV_MUTED_OPEN),
+    );
     if pins.load_saved(categories, kv, setting) {
         log.log(&format!(
             "pin_dms: {} saved pin(s) read in {} categor(y/ies)",
@@ -7681,6 +7685,10 @@ pub fn watch_pins() {
                     store.get(PLUGIN_ID, KV_PINNED),
                 );
                 note_pins_read(read);
+                shared_pins().refresh_muted(
+                    store.get(PLUGIN_ID, phoecord_plugins::pin_dms::KV_MUTED),
+                    store.get(PLUGIN_ID, phoecord_plugins::pin_dms::KV_MUTED_OPEN),
+                );
                 shared_pins().refresh_dms(store.get(PLUGIN_ID, phoecord_plugins::pin_dms::KV_DMS));
             }
         });

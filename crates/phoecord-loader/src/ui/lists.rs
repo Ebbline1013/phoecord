@@ -17,6 +17,7 @@
 use crate::theme::Theme;
 use crate::ui::kit::{LIST_LINE, Node, Press, Size, Surface, Tone};
 use phoecord_plugins::pin_dms::Header;
+use phoecord_plugins::pin_dms::categories::Category;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The most DMs reordered; a longer list is left as it is.
@@ -45,7 +46,7 @@ pub const HEADER_KEYS: usize = 2;
 
 /// The header of the category at `index`, Vencord's section header: its name in its colour with
 /// the chevron (a click collapses or opens it), then an edit mark (a click opens the category's
-/// dialog, Vencord's "Edit Category").
+/// dialog, Vencord's "Edit Category"; the "Muted" section has none).
 pub fn dm_header(index: usize, header: &Header) -> Node {
     header_node(index, header, &header.name).fill()
 }
@@ -115,22 +116,21 @@ fn header_node(index: usize, header: &Header, name: &str) -> Node {
         id: format!("phoecord-dm-head-{index}-edit"),
         key: index * HEADER_KEYS + KEY_EDIT,
     };
-    Node::row(
-        6.0,
-        vec![
-            Node::stack(
-                crate::ui::kit::Axis::Row,
-                4.0,
-                vec![
-                    Node::text(name, Tone::Rgb(header.color), Size::Caption),
-                    Node::text(chevron, Tone::Muted, Size::Caption),
-                ],
-            )
-            .press(toggle),
-            Node::text("\u{270e}", Tone::Muted, Size::Caption).press(edit),
-        ],
-    )
-    .surface(Surface::Inset)
+    let mut parts = vec![
+        Node::stack(
+            crate::ui::kit::Axis::Row,
+            4.0,
+            vec![
+                Node::text(name, Tone::Rgb(header.color), Size::Caption),
+                Node::text(chevron, Tone::Muted, Size::Caption),
+            ],
+        )
+        .press(toggle),
+    ];
+    if !header.fixed {
+        parts.push(Node::text("\u{270e}", Tone::Muted, Size::Caption).press(edit));
+    }
+    Node::row(6.0, parts).surface(Surface::Inset)
 }
 
 /// The category index and action of a header click's key (less the headers' base).
@@ -138,26 +138,23 @@ pub fn header_click(key: usize) -> (usize, usize) {
     (key / HEADER_KEYS, key % HEADER_KEYS)
 }
 
-/// The DM list's ids in PinDMs' order; `None` when it is off or nothing moves.
-pub fn dm_order(ids: &[u64], pinned: &[u64], on: On) -> Option<Vec<u64>> {
+/// The DM list's ids in PinDMs' order with no headers drawn; `None` when it is off or nothing
+/// moves.
+pub fn dm_order(ids: &[u64], sections: &[Category], on: On) -> Option<Vec<u64>> {
     if !on.pin_dms || ids.len() > MAX_ENTRIES {
         return None;
     }
-    phoecord_plugins::pin_dms::order(ids, pinned)
+    phoecord_plugins::pin_dms::arrange(ids, sections, false)
 }
 
 /// The DM list's ids in PinDMs' order with its sections drawn ([`dm_header`]): a collapsed
-/// category's rows, but its header's, moved to the end ([`phoecord_plugins::pin_dms::section_order`]).
+/// category's rows, but its header's, moved to the end ([`phoecord_plugins::pin_dms::arrange`]).
 /// `None` when it is off or nothing moves.
-pub fn dm_section_order(
-    ids: &[u64],
-    cats: &[phoecord_plugins::pin_dms::categories::Category],
-    on: On,
-) -> Option<Vec<u64>> {
+pub fn dm_section_order(ids: &[u64], sections: &[Category], on: On) -> Option<Vec<u64>> {
     if !on.pin_dms || ids.len() > MAX_ENTRIES {
         return None;
     }
-    phoecord_plugins::pin_dms::section_order(ids, cats)
+    phoecord_plugins::pin_dms::arrange(ids, sections, true)
 }
 
 /// The mark drawn after a DM's name: a pin for a pinned DM.
@@ -434,9 +431,12 @@ mod tests {
 
     const BOTH: On = On { pin_dms: true };
 
+    fn pins(ids: &[u64]) -> Vec<Category> {
+        phoecord_plugins::pin_dms::categories::migrate(ids.to_vec())
+    }
+
     #[test]
     fn a_collapsed_categorys_rows_go_to_the_end_and_the_length_stays() {
-        use phoecord_plugins::pin_dms::categories::Category;
         let mut cat = Category::new("1", "A");
         cat.channels = vec![10, 11, 12];
         cat.collapsed = true;
@@ -466,7 +466,7 @@ mod tests {
         let mut cache = DmCache::default();
         let pinned = [3];
         let old = cache
-            .answer(&ids, 1, |ids| dm_order(ids, &pinned, BOTH))
+            .answer(&ids, 1, |ids| dm_order(ids, &pins(&pinned), BOTH))
             .unwrap()
             .as_ptr();
         assert_eq!(cache.answer(&ids, 2, |ids| dm_order(ids, &[], BOTH)), None);
@@ -474,7 +474,7 @@ mod tests {
             cache.out.iter().any(|b| b.as_ptr() == old),
             "a caller may still be reading it"
         );
-        let again = cache.answer(&ids, 3, |ids| dm_order(ids, &pinned, BOTH));
+        let again = cache.answer(&ids, 3, |ids| dm_order(ids, &pins(&pinned), BOTH));
         assert_eq!(again, Some(&[3, 1, 2][..]));
     }
 
@@ -484,6 +484,7 @@ mod tests {
             name: "Work".into(),
             color: 0x5865F2,
             collapsed: false,
+            fixed: false,
         };
         let node = dm_header(3, &header);
         assert_eq!(node.texts(), ["Work", "\u{25be}", "\u{270e}"]);
@@ -512,6 +513,7 @@ mod tests {
             name: "A very long category name".into(),
             color: 0x5865F2,
             collapsed: false,
+            fixed: false,
         };
         let chip = dm_chip(1, &header);
         assert_eq!(chip.texts()[0].chars().count(), CHIP_NAME);
@@ -531,6 +533,7 @@ mod tests {
             name: "Work".into(),
             color: 0x5865F2,
             collapsed: false,
+            fixed: false,
         };
         let surface = |node: Node| node.boxed().unwrap().surface;
         assert!(matches!(
@@ -551,8 +554,8 @@ mod tests {
 
     #[test]
     fn pinned_dms_go_first_and_get_a_pin() {
-        assert_eq!(dm_order(&[1, 2, 3], &[3], BOTH), Some(vec![3, 1, 2]));
-        assert_eq!(dm_order(&[1, 2, 3], &[3], On::default()), None);
+        assert_eq!(dm_order(&[1, 2, 3], &pins(&[3]), BOTH), Some(vec![3, 1, 2]));
+        assert_eq!(dm_order(&[1, 2, 3], &pins(&[3]), On::default()), None);
         assert_eq!(dm_mark(3, &[3], BOTH), Some("📌"));
         assert_eq!(dm_mark(2, &[3], BOTH), None);
         assert_eq!(dm_mark(3, &[3], On::default()), None);
@@ -567,7 +570,7 @@ mod tests {
             cache
                 .answer(ids, v, |ids| {
                     calls += 1;
-                    dm_order(ids, &[2], BOTH)
+                    dm_order(ids, &pins(&[2]), BOTH)
                 })
                 .map(<[u64]>::to_vec)
         };

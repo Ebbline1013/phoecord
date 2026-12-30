@@ -67,7 +67,7 @@ use crate::ui::lists::{
     DM_ROW_CHANNEL, DM_ROW_STATE, KEY_EDIT, KEY_TOGGLE, Lines, On, dm_chip, dm_header, dm_line,
     dm_mark, header_click,
 };
-use phoecord_plugins::pin_dms::{MENU_COLLAPSE, MENU_EDIT, MENU_EXPAND, Pins};
+use phoecord_plugins::pin_dms::{MENU_COLLAPSE, MENU_EDIT, MENU_EXPAND, MUTED_ID, Pins};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -524,14 +524,14 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for DmPinHook<M> {
                 remember_row(entity);
             }
         }
-        let pinned = self.pins.pinned();
-        let Some(channel) = pinned_row(&self.memory, call.state, &pinned) else {
+        let placed = self.pins.placed();
+        let Some(channel) = pinned_row(&self.memory, call.state, &placed) else {
             return;
         };
         if self.headers && self.on.pin_dms {
             return self.section(call, channel);
         }
-        let Some(glyph) = dm_mark(channel, &pinned, self.on) else {
+        let Some(glyph) = dm_mark(channel, &self.pins.pinned(), self.on) else {
             return;
         };
         let kit = KitDraw {
@@ -591,11 +591,12 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
 pub fn header_action(pins: &Pins, key: usize) -> Option<(&'static str, u64)> {
     let (index, action) = header_click(key);
     let channel = pins.header_channel(index)?;
-    let collapsed = pins.categories().get(index)?.collapsed;
+    let section = pins.sections().into_iter().nth(index)?;
+    let collapsed = section.collapsed;
     match action {
         KEY_TOGGLE if collapsed => Some((MENU_EXPAND, channel)),
         KEY_TOGGLE => Some((MENU_COLLAPSE, channel)),
-        KEY_EDIT => Some((MENU_EDIT, channel)),
+        KEY_EDIT if section.id != MUTED_ID => Some((MENU_EDIT, channel)),
         _ => None,
     }
 }
@@ -709,16 +710,15 @@ mod order {
             let pins = shared_pins();
             let mut cache = DM_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
             let cache = cache.get_or_insert_with(DmCache::default);
-            let pinned = pins.pinned();
             let sections = super::SECTIONS.load(Ordering::Acquire);
             super::note_asked();
             let reorder = |ids: &[u64]| {
                 // Which pinned DMs the list holds: a category's header goes above the first.
                 pins.note_listed(ids);
                 if !sections {
-                    return dm_order(ids, &pinned, on);
+                    return dm_order(ids, &pins.sections(), on);
                 }
-                let out = dm_section_order(ids, &pins.categories(), on);
+                let out = dm_section_order(ids, &pins.sections(), on);
                 log_moved(ids, out.as_deref(), &pins);
                 out
             };
