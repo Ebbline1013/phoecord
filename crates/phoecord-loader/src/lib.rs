@@ -29,6 +29,9 @@
 //! this crate.
 
 pub mod aob;
+/// What another process plays (VoiceTimeMachine), for the proxy.
+#[cfg(any(all(target_os = "linux", feature = "dll"), test))]
+mod app_audio;
 /// What moves behind the client: effects and animated pictures.
 #[cfg(feature = "dll")]
 pub mod backdrop;
@@ -57,7 +60,6 @@ mod kept;
 pub mod linux;
 pub mod locators;
 pub mod log;
-/// What another process plays (VoiceTimeMachine), for the proxy.
 #[cfg(windows)]
 pub mod loopback;
 /// The card after a Discord update: the plugins whose hooks were not found.

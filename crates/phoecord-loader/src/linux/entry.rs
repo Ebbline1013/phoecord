@@ -463,6 +463,13 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
     } else {
         crate::worker::prepare_unix_menus(log, &mut set, scan, base)
     };
+    // WebScreenShare's sound.
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: the structural locators ran on this running ELF image, loaded at `base`.
+    let stream_sound =
+        unsafe { crate::hooks::web_screen_share::prepare_linux(log, &mut set, base) };
+    #[cfg(not(target_arch = "x86_64"))]
+    let stream_sound = None::<String>;
     // SAFETY: `scan` and `base` come from this process's running ELF image.
     let mentions =
         unsafe { crate::hooks::mention_avatars::prepare_configured(log, &mut set, scan, base) };
@@ -472,6 +479,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
         && menus.is_none()
         && mentions.is_none()
         && voice.is_none()
+        && stream_sound.is_none()
     {
         // The panel stack's hooks may be prepared: none is live, so this cannot fail.
         let _ = set.roll_back(before);
@@ -499,6 +507,9 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             crate::worker::linux_panel_stack_installed(log, true);
             if let Some(m) = mentions {
                 crate::hooks::mention_avatars::installed(log, m);
+            }
+            if let Some(on) = stream_sound {
+                log.log(&on);
             }
             if let Some((joins, switch)) = voice {
                 log.log(&format!(
