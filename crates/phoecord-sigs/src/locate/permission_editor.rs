@@ -13,6 +13,9 @@
 //!   check);
 //! - Canary 2.0.102280, Windows and Linux: `cmp target, server; jne` (not @everyone: no check).
 //!
+//! macOS arm64 (Stable 2.0.102170) has the same shape: `bics xzr, bit, kept; b.ne`, then
+//! `cbz` on the onboarding lookup. There the `b.ne` becomes a `nop` and the branch a `b`.
+//!
 //! Both checks are the client's only: Discord's API takes the overwrite either way. The patches:
 //! the lockout test's `jne` (`0F 85`) becomes `jo` (`0F 80`), one byte, which never jumps after a
 //! `test` (it clears the overflow flag), so the change is saved; the onboarding branch becomes a
@@ -22,8 +25,9 @@ use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, Mnemonic, OpKi
 
 use crate::{
     Found,
+    arm64::{self, Insn},
     index::{Func, Index, Isa},
-    locate::CodePatch,
+    locate::{CodePatch, arm64_b},
 };
 
 /// The dialogs' file. `Index::source` matches `/` against either path separator.
@@ -33,6 +37,12 @@ const SOURCE: &str = "channel_permission_dialogs.rs";
 const DIALOG_REACH: usize = 0x100;
 /// The second opcode byte of `jo rel32`, which a `jne rel32`'s `0F 85` becomes.
 const JO: u8 = 0x80;
+/// `bics xzr, xn, xm` (64-bit, no shift): `ANDS` of the shifted-register form with `N`, `Rd` 31.
+const BICS_XZR: u32 = 0xEA20_001F;
+/// The bits [`BICS_XZR`] fixes: all but `Rm` and `Rn`.
+const BICS_MASK: u32 = 0xFFE0_FC1F;
+/// arm64 `nop`, which the lockout `b.ne` becomes.
+const NOP: u32 = 0xD503_201F;
 
 /// Where the two warnings are skipped, in the order to write them.
 #[derive(Clone, Copy, Debug)]
@@ -45,10 +55,12 @@ pub struct Warnings {
 
 /// Both of Discord's checks in its own channel permission editor skipped.
 pub fn warnings(ix: &Index<'_>) -> Found<Warnings> {
-    if !matches!(ix.isa, Isa::X86_64 { .. }) {
-        return Err("the permission editor's warnings are only located on x86-64".into());
-    }
     let dialogs: Vec<usize> = ix.source(SOURCE).iter().map(|func| func.start).collect();
+    let arm64 = match ix.isa {
+        Isa::X86_64 { .. } => false,
+        Isa::Aarch64 => true,
+        Isa::Thumb2 => return Err("Desktop Phoenix has no Thumb-2 build".into()),
+    };
     if dialogs.is_empty() {
         return Err(format!("no function panics in {SOURCE}"));
     }
@@ -68,9 +80,23 @@ pub fn warnings(ix: &Index<'_>) -> Found<Warnings> {
     let found: Vec<(usize, usize)> = editors
         .into_iter()
         .filter_map(|start| ix.func(start).ok())
-        .filter_map(|editor| sites(ix, &editor, &dialogs))
+        .filter_map(|editor| {
+            if arm64 {
+                arm64_sites(ix, &editor, &dialogs)
+            } else {
+                sites(ix, &editor, &dialogs)
+            }
+        })
         .collect();
     let (lockout, onboarding) = crate::one("the permission editor's lockout test", &found)?;
+    if arm64 {
+        let target = arm64_target(arm64_at(ix, onboarding))
+            .ok_or_else(|| format!("the onboarding branch at {onboarding:#x} is not one"))?;
+        return Ok(Warnings {
+            lockout: CodePatch::at(ix, lockout, &NOP.to_le_bytes())?,
+            onboarding: CodePatch::at(ix, onboarding, &arm64_b(onboarding, target)?.to_le_bytes())?,
+        });
+    }
     Ok(Warnings {
         lockout: CodePatch::at(ix, lockout, &[JO])?,
         onboarding: CodePatch::at(ix, onboarding, &jump_of(ix, onboarding)?)?,
@@ -124,6 +150,67 @@ fn sites(ix: &Index<'_>, editor: &Func<'_>, dialogs: &[usize]) -> Option<(usize,
         [only] => Some(*only),
         _ => None,
     }
+}
+
+/// [`sites`] on arm64 (macOS): `bics xzr, bit, kept; b.ne`, the `b.ne`'s address, and the first
+/// conditional branch after it that jumps past the dialog's block.
+fn arm64_sites(ix: &Index<'_>, editor: &Func<'_>, dialogs: &[usize]) -> Option<(usize, usize)> {
+    let code = ix.image.read(editor.start, editor.size())?;
+    let insns: Vec<(usize, Insn)> = arm64::decode_all(code, editor.start).collect();
+    let calls_dialog = |from: usize| {
+        insns.iter().any(|&(at, insn)| {
+            (from..from + DIALOG_REACH).contains(&at)
+                && matches!(insn, Insn::Bl { target } if dialogs.contains(&target))
+        })
+    };
+    let mut found = Vec::new();
+    for (at, window) in insns.windows(2).enumerate() {
+        let [
+            (_, Insn::Other(word)),
+            (
+                site,
+                Insn::BCond {
+                    cond,
+                    target: dialog,
+                },
+            ),
+        ] = *window
+        else {
+            continue;
+        };
+        if word & BICS_MASK != BICS_XZR || cond != arm64::cond::NE || !calls_dialog(dialog) {
+            continue;
+        }
+        let onboarding = insns[at + 2..]
+            .iter()
+            .take_while(|&&(at, _)| at < dialog)
+            .find(|&&(_, insn)| arm64_target(insn).is_some_and(|to| to > dialog))?;
+        found.push((site, onboarding.0));
+    }
+    match found.as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    }
+}
+
+/// Where a conditional branch goes: `b.cond`, `cbz`/`cbnz` or `tbz`/`tbnz`.
+fn arm64_target(insn: Insn) -> Option<usize> {
+    match insn {
+        Insn::BCond { target, .. } | Insn::Cbz { target, .. } | Insn::Tbz { target, .. } => {
+            Some(target)
+        }
+        _ => None,
+    }
+}
+
+/// The instruction at `site`.
+fn arm64_at(ix: &Index<'_>, site: usize) -> Insn {
+    ix.image
+        .read(site, 4)
+        .and_then(|b| b.try_into().ok())
+        .map_or(Insn::Other(0), |word| {
+            arm64::decode(u32::from_le_bytes(word), site)
+        })
 }
 
 /// `not r64; test r64, r64; jne rel32`, with the `not`'s register tested.
@@ -211,6 +298,31 @@ mod tests {
         let insns = decode(&[0x48, 0x85, 0xD8, 0x0F, JO, 0x8C, 0, 0, 0], 0x1000);
         assert_eq!(insns[1].mnemonic(), Mnemonic::Jo);
         assert_eq!(insns[1].len(), 6);
+    }
+
+    #[test]
+    fn the_mac_lockout_test_is_a_bics_into_xzr() {
+        // macOS Stable 2.0.102170 at 0x101b2085c: `bics xzr, x22, x0; b.ne 0x101b208d8`.
+        assert_eq!(0xEA20_02DF & BICS_MASK, BICS_XZR);
+        // `bics x0, x1, x2` keeps its result and `tst x22, x0` has no `N`: neither is it.
+        assert_ne!(0xEA22_0020 & BICS_MASK, BICS_XZR);
+        assert_ne!(0xEA00_02DF & BICS_MASK, BICS_XZR);
+        let at = 0x1_01b2_0860;
+        assert!(matches!(
+            arm64::decode(0x5400_03C1, at),
+            Insn::BCond {
+                cond: arm64::cond::NE,
+                target: 0x1_01b2_08d8
+            }
+        ));
+    }
+
+    #[test]
+    fn a_mac_cbz_made_a_b_keeps_its_target() {
+        // macOS Stable 2.0.102170 at 0x101b208c0: `cbz x0, 0x101b20918`.
+        let (site, target) = (0x1_01b2_08c0, 0x1_01b2_0918);
+        let b = arm64_b(site, target).unwrap();
+        assert!(matches!(arm64::decode(b, site), Insn::B { target: t } if t == target));
     }
 
     #[test]

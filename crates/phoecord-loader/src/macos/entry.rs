@@ -319,8 +319,9 @@ fn patch_const(
 ///
 /// AlwaysAnimate's three getters and hover gate, NoAnimations' two message-fade call sites (a `bl` that becomes
 /// `mov w0, #1`), ShowAllRoles' read and `csel`, NoOnboardingDelay's two durations,
-/// ShowAllMessageButtons' `bic`, MutedServersActivityBadge's branch and MediaPlaybackSpeed's two
-/// controls are located on arm64 so far;
+/// ShowAllMessageButtons' `bic`, MutedServersActivityBadge's branch, MediaPlaybackSpeed's two
+/// controls and PermissionFreeWill's two branches in Discord's permission editor are located on
+/// arm64 so far;
 /// any other switch's patches are `Err` on this build and it is logged off and skipped, so porting a
 /// locator later turns its switch on here with no change. Every site of a switch is checked for
 /// its shipped bytes before any is written, so a switch whose sites have moved is left whole.
@@ -350,6 +351,7 @@ fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
             tweaks::Switch::VideoSpeed => "video_speed",
             tweaks::Switch::VoiceSpeed => "voice_speed",
             tweaks::Switch::MoreAccounts(_) => "more_accounts",
+            tweaks::Switch::PfwLockout | tweaks::Switch::PfwOnboarding => "permission_editor",
             _ => "",
         };
         if let Some(why) = crate::hooks::skip::not_run_on_mac(part) {
