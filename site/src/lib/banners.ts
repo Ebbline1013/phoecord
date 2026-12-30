@@ -23,7 +23,7 @@ export const banners: Record<Lang, Copy> = {
   en: {
     title: "Banners",
     head: "Profile banners without Nitro",
-    lead: "Press a picture, then Use this banner or Use this background in Discord, or write its number in Set my banner. PhoeCord users see it.",
+    lead: "Press a picture, then **Use this banner** or **Use this background** in Discord, or write its number in **Set my banner**. PhoeCord users see it.",
     button: "Open our Discord server",
     kinds: "Kind of picture",
     banners: "Banners",
@@ -37,7 +37,7 @@ export const banners: Record<Lang, Copy> = {
   ru: {
     title: "Баннеры",
     head: "Баннеры профиля без Nitro",
-    lead: "Нажмите на картинку, потом Use this banner или Use this background в Discord, или впишите её номер в Set my banner. Её видят пользователи PhoeCord.",
+    lead: "Нажмите на картинку, потом **Use this banner** или **Use this background** в Discord, или впишите её номер в **Set my banner**. Её видят пользователи PhoeCord.",
     button: "Открыть наш сервер Discord",
     kinds: "Вид картинки",
     banners: "Баннеры",
@@ -51,7 +51,7 @@ export const banners: Record<Lang, Copy> = {
   tr: {
     title: "Afişler",
     head: "Nitro olmadan profil afişleri",
-    lead: "Bir resme bas, sonra Discord'da Use this banner ya da Use this background düğmesine bas veya numarasını Set my banner formuna yaz. Onu PhoeCord kullanıcıları görür.",
+    lead: "Bir resme bas, sonra Discord'da **Use this banner** ya da **Use this background** düğmesine bas veya numarasını **Set my banner** formuna yaz. Onu PhoeCord kullanıcıları görür.",
     button: "Discord sunucumuzu aç",
     kinds: "Resim türü",
     banners: "Afişler",

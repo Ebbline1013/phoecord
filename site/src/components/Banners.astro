@@ -4,6 +4,7 @@
 import { DISCORD, type Lang } from "../i18n";
 import { banners } from "../lib/banners";
 import { gallery, type GalleryItem } from "../lib/gallery";
+import { inline } from "../lib/richtext";
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
@@ -20,21 +21,22 @@ const open = of("banner").length || !of("profile").length ? "banner" : "profile"
 <section class="page-head gal-head">
   <div class="wrap">
     <h1>{b.title}</h1>
-    <p>{b.lead}</p>
-    <a class="btn btn-primary" href={DISCORD} rel="noopener">{b.button}</a>
+    <p set:html={inline(b.lead)} />
   </div>
 </section>
 
 <div class="wrap gal" data-gallery={JSON.stringify(items)}>
-  <fieldset class="gal-switch" hidden={!of("banner").length || !of("profile").length}>
-    <legend class="sr-only">{b.kinds}</legend>
-    {kinds.map((k) => (
-      <label>
-        <input type="radio" name="gal-kind" value={k.kind} checked={k.kind === open} autocomplete="off" />
-        <span>{k.tab}</span>
-      </label>
-    ))}
-  </fieldset>
+  <div class="gal-bar">
+    <a class="btn btn-primary" href={DISCORD} rel="noopener">{b.button}</a>
+    <div class="gal-switch" role="radiogroup" aria-label={b.kinds} hidden={!of("banner").length || !of("profile").length}>
+      {kinds.map((k) => (
+        <label>
+          <input type="radio" name="gal-kind" value={k.kind} checked={k.kind === open} autocomplete="off" />
+          <span>{k.tab}</span>
+        </label>
+      ))}
+    </div>
+  </div>
 
   {kinds.map((k) => (
     <ul class="gal-grid" data-kind={k.kind}>
