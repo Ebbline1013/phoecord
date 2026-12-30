@@ -225,6 +225,8 @@ const NOT_DISCORD: &[&str] = &[
     "neither TypingTweaks",
     // Pictures that stay glyphs: the plugin works.
     "icons off",
+    // Entries that stay, only not grouped.
+    "submenus off",
     "glyphs only,",
 ];
 
@@ -257,12 +259,14 @@ fn keys(line: &str, skips: bool) -> Vec<String> {
     let Some((head, rest)) = line.split_once(": ") else {
         return Vec::new();
     };
-    let off = rest == "off"
-        || rest.starts_with("off ")
-        || rest.starts_with("off,")
-        || rest.ends_with(" off")
-        || rest.contains(" off (")
-        || rest.contains(" off, ");
+    // Only what stands before a bracket says what happened: `patched (taskbar badge off)` is a
+    // success.
+    let status = rest.split(" (").next().unwrap_or(rest);
+    let off = status == "off"
+        || status.starts_with("off ")
+        || status.starts_with("off,")
+        || status.ends_with(" off")
+        || status.contains(" off, ");
     let skip = skips && (rest.contains("PHOECORD_SKIP") || rest.contains("skipped"));
     if !off || (!skip && NOT_DISCORD.iter().any(|w| line.contains(w))) {
         return Vec::new();
@@ -520,6 +524,8 @@ mod tests {
             "no_server_emojis: off (shownEmojis = all keeps every emoji)",
             "restart: off (not started by phoecord launch)",
             "theme: installed: 273 colours painted",
+            "no_system_badge: patched (taskbar badge off, tray picture state 1 drawn as 0)",
+            "context menu: plugin submenus off, grouped entries stay flat (x)",
         ] {
             assert!(keys(line, false).is_empty(), "{line}");
         }
