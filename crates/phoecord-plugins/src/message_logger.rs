@@ -1963,9 +1963,8 @@ impl MessageLogger {
             // The oldest text left was written when the last dropped one was replaced.
             first_at = changes
                 .drain(..drop)
-                .filter(|c| !c.removed)
+                .rfind(|c| !c.removed)
                 .map(|c| c.at)
-                .last()
                 .or(first_at);
         }
         if changes.len() == known && !st.logged.contains_key(&id) {
