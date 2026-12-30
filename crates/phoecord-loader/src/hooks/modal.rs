@@ -1369,10 +1369,26 @@ pub fn escape_down() -> bool {
     in_front() && unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE)) as u16 } & 0x8000 != 0
 }
 
-/// The height of the client's window in logical pixels (its client area over the DPI scale),
-/// while the window in front is this process's.
+/// The height of the client's window in logical pixels (its client area over the DPI scale), as
+/// last measured while the window in front was this process's: one behind another window keeps
+/// the height it had, so a short window's dialog still fits there.
 #[cfg(windows)]
 pub fn client_height() -> Option<f32> {
+    use std::sync::atomic::AtomicU32;
+    /// The last height measured (`f32` bits); 0 before the first.
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    match front_height() {
+        Some(height) => {
+            LAST.store(height.to_bits(), Ordering::Relaxed);
+            Some(height)
+        }
+        None => Some(f32::from_bits(LAST.load(Ordering::Relaxed))).filter(|&h| h > 0.0),
+    }
+}
+
+/// The height of the window in front in logical pixels, when it is this process's.
+#[cfg(windows)]
+fn front_height() -> Option<f32> {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;

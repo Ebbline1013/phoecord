@@ -156,8 +156,10 @@ fn filter_popup(toggle: &Press) -> Option<&'static str> {
 
 /// How far above its place the filter's list starts.
 const LIST_DROP: f32 = 8.0;
-/// The panel's most height when the window cannot be asked, and its least on a small one.
-const MODAL_HEIGHT: f32 = 520.0;
+/// The panel's most height when the window cannot be asked (macOS and Linux, or Windows before
+/// its window was measured), and its least on a small one. It fits a window 550 pixels high with
+/// the title bar and the shade's padding; a longer body scrolls.
+const MODAL_HEIGHT: f32 = 420.0;
 const MODAL_LEAST: f32 = 260.0;
 
 /// The most height of the modal's panel in a window `viewport` logical pixels high: what does
@@ -1921,6 +1923,16 @@ mod tests {
         // The area that closes on a click reaches past the tallest panel, in any window.
         for viewport in [None, Some(300.0), Some(900.0)] {
             assert!(shade_min_height(viewport) > modal_max_height(viewport));
+        }
+        // A window 550 pixels high, under its 32 pixels of title bar, holds the whole shade, so the
+        // panel's buttons stay in sight and its body scrolls, measured or not.
+        const SHORT: f32 = 550.0;
+        const TITLE_BAR: f32 = 32.0;
+        for viewport in [None, Some(SHORT)] {
+            assert!(
+                shade_min_height(viewport) + TITLE_BAR <= SHORT,
+                "{viewport:?}"
+            );
         }
     }
 
