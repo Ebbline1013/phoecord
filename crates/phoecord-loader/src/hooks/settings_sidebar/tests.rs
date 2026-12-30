@@ -65,7 +65,10 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
     stand_in::take();
     assert_eq!(extend(&mut list, None), Ok(()));
     let kinds: Vec<u32> = list.items().iter().map(|i| i.kind()).collect();
-    assert_eq!(kinds, [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        kinds,
+        [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    );
     assert_eq!(list.items()[6].text_at(8), "PhoeCord");
 
     let built = stand_in::take();
@@ -82,7 +85,8 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
             "phoecord-sidebar-sessions",
             "phoecord-sidebar-implicit",
             "phoecord-sidebar-quests",
-            "phoecord-sidebar-font-loader"
+            "phoecord-sidebar-font-loader",
+            "phoecord-sidebar-banner",
         ]
     );
     let names: Vec<&str> = built.rows.iter().map(|r| r.label.as_str()).collect();
@@ -128,14 +132,14 @@ fn every_page_row_gets_a_wrapper_with_the_clients_drop_size_and_align() {
         .filter(|i| i.kind() == 0)
         .map(|i| i.word(0x58) as usize)
         .collect();
-    assert_eq!(tables.len(), 13);
+    assert_eq!(tables.len(), 14);
     assert!(tables.iter().all(|t| *t != client));
-    // The three client rows share one; PhoeCord's ten each have their own.
+    // The three client rows share one; PhoeCord's eleven each have their own.
     assert!(tables[..3].iter().all(|t| *t == tables[0]));
     let mut own = tables[2..].to_vec();
     own.sort_unstable();
     own.dedup();
-    assert_eq!(own.len(), 11);
+    assert_eq!(own.len(), 12);
     for table in tables {
         // SAFETY: a vtable of at least six words.
         let (theirs, ours) = unsafe {
@@ -157,7 +161,7 @@ fn a_selected_page_is_highlighted_and_no_client_row_is() {
     assert_eq!(
         selected,
         [
-            false, false, false, true, false, false, false, false, false, false
+            false, false, false, true, false, false, false, false, false, false, false
         ]
     );
     let client: Vec<u8> = [1, 2, 4].map(|i| list.items()[i].byte(0xa2)).to_vec();
@@ -500,7 +504,7 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
         let kinds: Vec<u32> = items.iter().map(|i| i.kind()).collect();
         assert_eq!(
             kinds,
-            [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             "full: {full}"
         );
         assert_eq!(items[0].0, before[0].0, "full: {full}");
