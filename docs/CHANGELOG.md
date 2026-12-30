@@ -18,6 +18,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - PhoeCord's banners and profile backgrounds show and go within a few minutes: it reads their list every 5 minutes, not once an hour, and the bot publishes it 10 seconds after a change.
 - USRBG: a Nitro banner of the person's own now comes before PhoeCord's banner too, with `nitroFirst` (on by default), as it did before a USRBG one: a banner set in Discord shows.
 
+### Fixed
+
+- USRBG: a profile background covers the whole card now, from its top edge to the bottom with the message box, with the card's rounded corners, under a lighter veil that gets a bit darker towards the bottom; the full profile gets it in its left column too. Before it was a dark patch over the middle of the card. Windows Stable only; Canary keeps the old place. Found in the files of Stable 2.0.102170, not tried live.
+
 ## [1.6.24] - 2026-12-30
 
 ### Added

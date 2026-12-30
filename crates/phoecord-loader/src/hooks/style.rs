@@ -1317,7 +1317,7 @@ mod tests {
             "second stop's alpha"
         );
         assert_eq!(float(&style, BACKGROUND_ANGLE + 40), 1.0, "at the end");
-        assert!(BACKGROUND_ANGLE + 44 <= BACKGROUND + BACKGROUND_LEN);
+        const { assert!(BACKGROUND_ANGLE + 44 <= BACKGROUND + BACKGROUND_LEN) };
         assert_eq!(background_alpha_in(&style.0), Some(1.0));
     }
 

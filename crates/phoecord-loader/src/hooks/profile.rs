@@ -25,6 +25,14 @@
 //!   and the sections go in before the footer. Found by [`footer_call`]: the child push right
 //!   before the call to the preview's body, told by what the pushing function does
 //!   ([`child_push`]), since its bytes differ from one client build to the next.
+//! * **The card's frame (profile backgrounds, Windows):** every frame's name is passed to one
+//!   builder (`lea r8, [name]`, then the call: [`frame_builder`]) that lays the banner, the
+//!   content and its overlays in the card's rounded `div` and makes it an element with one call
+//!   to `into_any` ([`single_into_any`]). That call is redirected ([`card_root`]) so a profile
+//!   background goes first into that `div`. Stable 2.0.102170: the builder `0x11db8d3`, called for
+//!   the panel, the popout, the preview and the full profile's `modal-frame`, its call `0x11dbf3b`;
+//!   Canary 2.0.102280 builds the frame through a slot builder (`frame-back`, `card`,
+//!   `frame-front`) with no `Div` there, so the builder is not found and the body is used.
 //! * **Linux (3.4.4):** the client calls through GOT slots (`call [rip + slot]`), so the frames'
 //!   calls are found by the slots that hold `into_any_element`, and redirected by pointing the
 //!   call at a slot of ours. The footer is pushed into the body by a call found by following the
