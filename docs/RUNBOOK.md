@@ -359,6 +359,23 @@ In beta since 1.6.2. It needs Discord Phoenix on the phone, and so Nitro for now
 
 Logs: `adb logcat -s PhoeCord`. `alive` and `engine ready, on the bridge` mean that the loader runs; without `alive` it is the old client. The same lines are in `phoecord_loader.log` in the app's private files, which only root can read.
 
+## 3m. Publishing plugin data or a hotfix without a release
+
+What it can carry and how installed copies check it: [plugin-updates.md](plugin-updates.md). Everything goes through a PR on `main`; installed copies read `main`.
+
+**Data bundle** (lists, texts, a signature table):
+
+1. Put the files into `plugin-data/` and list them in `plugin-data/data.json` (start with `{"schema":1,"serial":0,"files":[],"hotfixes":[]}`). Signature tables and hotfixes need `max_app`, the last release they are for.
+2. `powershell -File scripts/sign-data.ps1`: fills the hashes, raises `serial`, signs.
+3. Check it on one PC before the merge: serve the folder (`python -m http.server -d plugin-data 8000`), start PhoeCord with `PHOECORD_DATA_URL=http://127.0.0.1:8000/data.json`, wait a minute, restart. `loader.log` or `phoecord.log` says `plugin data <serial> in use`.
+4. Commit `data.json`, `data.json.minisig` and the files together, and merge.
+
+To take something back, publish a higher serial without it.
+
+**Hotfix of a built-in plugin:** build the package with the built-in's id and a version higher than the built-in's, zip `plugin.toml` + `plugin.wasm` (or `plugin.js`) and `i18n/`, put the zip into `plugin-data/`, list it under `hotfixes` with `id`, `version`, `path`, `max_app`, and sign as above. It must keep the built-in's setting keys. The log says `hotfix <id> <version> replaces the built-in`, or why it did not.
+
+**Official plugin list:** after every change of `plugins.json` in `phoecord/phoecord-plugins`, `powershell -File scripts/sign-data.ps1 -Catalog <path to plugins.json>` and commit `plugins.json.minisig` with it. The list is checked out there with LF line endings (`* -text` or `eol=lf`), or the signature does not match what GitHub serves. Without a signature updates are only offered, never installed on their own.
+
 ## 4. Removing everything
 
 ```bash
