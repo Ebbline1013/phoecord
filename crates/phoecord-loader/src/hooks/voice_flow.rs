@@ -99,6 +99,33 @@ pub fn note_pings() {
     PING.store(true, Ordering::Relaxed);
 }
 
+/// VoicePing's `others` is on: the headers of the voice packets that come in are noted.
+static OTHERS: AtomicBool = AtomicBool::new(false);
+
+/// Starts noting the voice packets that come in (VoicePing's `others`).
+pub fn note_voices() {
+    OTHERS.store(true, Ordering::Relaxed);
+}
+
+/// A packet of `len` bytes came in: its RTP header, when it is a voice packet and `others` is on.
+///
+/// # Safety
+/// `packet` is null or readable for `len` bytes.
+#[inline]
+unsafe fn note_voice(packet: *const u8, len: usize) {
+    if len < 12 || packet.is_null() || !OTHERS.load(Ordering::Relaxed) {
+        return;
+    }
+    // SAFETY: 12 readable bytes (caller's contract); no alignment is asked of them.
+    let head = unsafe { packet.cast::<[u8; 12]>().read_unaligned() };
+    if let Some(rtp) = crate::voice_quality::rtp(&head) {
+        let now = crate::voice_quality::clock_us();
+        crate::voice_quality::shared()
+            .get_or_insert_with(Default::default)
+            .packet(rtp, now);
+    }
+}
+
 /// The keepalive in a packet of eight bytes, when VoicePing is on.
 ///
 /// # Safety
@@ -219,6 +246,9 @@ unsafe extern "system" fn recv_from(
             && let Some((voice_ping::Kind::Answer, number)) = keepalive(buf, got as usize)
         {
             voice_ping::shared().answered(socket, number, voice_ping::clock());
+        }
+        if got > 0 {
+            note_voice(buf, got as usize);
         }
         if let Some(ssrc) = head(buf, got as usize).and_then(answer_ssrc) {
             EVENTS.push(Event {

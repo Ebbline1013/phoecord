@@ -3,8 +3,9 @@
 //! OS: the packet, the samples of each connection, what is shown and when a warning is due.
 //!
 //! The packet is eight bytes: `13 37`, `ca fe` in a request or `f0 0d` in its answer, and a
-//! number that the answer repeats. Only your own connection is measured: the voice server tells a
-//! client nothing about anyone else's.
+//! number that the answer repeats. This is your own round trip: the voice server tells a client
+//! nobody else's. With `others`, how each member's voice reaches you (lost packets and jitter of
+//! their stream, not their ping) is shown over their row ([`crate::voice_quality`]).
 //!
 //! ```toml
 //! [plugins.voice_ping]
@@ -12,6 +13,7 @@
 //! warnMs = 150     # from this many milliseconds the ping is shown as poor
 //! showGraph = true
 //! notify = true    # one notification when the connection turns bad
+//! others = false   # over a call member's row: how their voice reaches you
 //! ```
 
 use phoecord_transport::config::Config;
@@ -235,6 +237,8 @@ pub struct Options {
     pub warn_ms: u32,
     pub graph: bool,
     pub notify: bool,
+    /// How each member's voice reaches you, over their row.
+    pub others: bool,
 }
 
 /// The options of `config`; `None` unless the table is enabled.
@@ -251,6 +255,7 @@ pub fn wanted(config: &Config) -> Option<Options> {
         warn_ms: u32::try_from(warn).unwrap_or(150),
         graph: get("showGraph").and_then(|v| v.as_bool()).unwrap_or(true),
         notify: get("notify").and_then(|v| v.as_bool()).unwrap_or(true),
+        others: get("others").and_then(|v| v.as_bool()).unwrap_or(false),
     })
 }
 
@@ -300,6 +305,7 @@ mod tests {
         warn_ms: 100,
         graph: true,
         notify: true,
+        others: false,
     };
 
     #[test]

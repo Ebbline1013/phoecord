@@ -1,9 +1,12 @@
 //! VoicePing (Vencord's idea of showing call members' pings, for what can be known here): your own
-//! ping to the voice server, with a graph and a warning when it is bad.
+//! ping to the voice server, with a graph and a warning when it is bad, and with `others` (off by
+//! default) how each call member's voice reaches you: the share of their packets lost and their
+//! jitter, on a card over their voice row.
 //!
 //! The switch and the settings only: the measuring and the drawing are the loader's
-//! (`phoecord-loader`'s `voice_ping`), which reads `config.toml` itself. Other people's pings are
-//! not shown, as the voice server does not tell a client about them. Windows only.
+//! (`phoecord-loader`'s `voice_ping` and `voice_quality`), which reads `config.toml` itself. Other
+//! people's pings cannot be shown: a client talks only to the voice server, which tells it nobody
+//! else's round trip. Windows only.
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 

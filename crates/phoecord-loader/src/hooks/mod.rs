@@ -214,6 +214,9 @@ pub mod toolbar;
 /// The bypass's light step for voice: the socket calls of the voice engine (`docs/BYPASS.md`).
 #[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
 pub mod voice_flow;
+/// VoicePing's `others`: who sends which audio stream, from the voice gateway.
+#[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
+pub mod voice_gateway;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
 pub mod voice_join;
 /// The same in Discord's new channel list, whose voice names have a render of their own (P.97).

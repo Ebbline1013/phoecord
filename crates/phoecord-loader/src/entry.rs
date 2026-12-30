@@ -5018,15 +5018,18 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
     // Discord's new channel list draws its rows elsewhere: each list has its own hook.
     // SAFETY: as above.
     let card = unsafe { voice_user_card::Card::new(builders, format, false, out) };
-    log.log(&match voice_row_over(base, card) {
+    log.log(&match voice_row_over(base, Box::new(card)) {
         Ok(()) => "call timer: hover card in the new channel list on".to_owned(),
         Err(why) => format!("call timer: no hover card in the new channel list ({why})"),
     });
 }
 
-/// Places `card` on the layer over the voice rows of Discord's new channel list.
+/// Places `layer` on the layer over the voice rows of Discord's new channel list.
 #[cfg(target_arch = "x86_64")]
-fn voice_row_over(base: usize, card: crate::hooks::voice_user_card::Card) -> Result<(), String> {
+fn voice_row_over(
+    base: usize,
+    layer: Box<dyn crate::hooks::voice_row_over::Layer>,
+) -> Result<(), String> {
     let over = match crate::structural::layouts().map(|l| &l.voice_row_over) {
         Some(Ok(over)) => *over,
         Some(Err(why)) => return Err(why.clone()),
@@ -5037,9 +5040,101 @@ fn voice_row_over(base: usize, card: crate::hooks::voice_user_card::Card) -> Res
         .map_err(|_| "hook set poisoned".to_owned())?;
     // SAFETY: the render is the unique match of its locator in this image, which read where it
     // keeps the user there.
-    unsafe { crate::hooks::voice_row_over::prepare(&mut set, base + over.render, over.user, card) }
+    unsafe {
+        crate::hooks::voice_row_over::prepare(&mut set, base + over.render, over.user, layer)
+    }
         .and_then(|()| set.install_all())
         .map_err(|e| e.to_string())
+}
+
+/// VoicePing's `others`: how each call member's voice reaches you, on a card over their voice
+/// row. Placed only when `[plugins.voice_ping]` and its `others` are on at start, the voice
+/// gateway's decoder is found (who sends which stream) and the row's hooks and the functions the
+/// card is drawn with are.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn voice_ping_members_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
+    use crate::hooks::{element, voice_ping};
+    use phoecord_transport::config::{Config, Paths};
+    if crate::hooks::skip::skipped("voice_ping_others") {
+        return;
+    }
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !crate::voice_ping::wanted(&config).is_some_and(|o| o.others) {
+        return;
+    }
+    let off = |why: &str| log.log(&format!("voice ping: no members' cards ({why})"));
+    let decoder = match scan.structural.map(|s| &s.targets.tweaks.voice_gateway) {
+        Some(Ok(rva)) => base + rva,
+        Some(Err(e)) => return off(e),
+        None => return off("no structural targets"),
+    };
+    let found = scan.element_layout().and_then(|_| {
+        Ok((
+            scan.element_builders()?,
+            scan.element_text()?,
+            scan.element_styling()?,
+        ))
+    });
+    let (builders, text, styling) = match found {
+        Ok(found) => found,
+        Err(e) => return off(&e.to_string()),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and
+    // the style's layout was located in it.
+    let builders = unsafe {
+        element::Builders::at(
+            base + builders.rva as usize,
+            base + builders.target.push_child_rva as usize,
+            base + builders.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let placed = match crate::hook::global().lock() {
+        // SAFETY: `decoder` is the unique match of its locator in this image.
+        Ok(mut set) => unsafe { crate::hooks::voice_gateway::prepare(&mut set, decoder) }
+            .and_then(|()| set.install_all())
+            .map_err(|e| e.to_string()),
+        Err(_) => Err("hook set poisoned".to_owned()),
+    };
+    if let Err(why) = placed {
+        return off(&format!("the voice gateway cannot be read: {why}"));
+    }
+    let tr = phoecord_i18n::Localizer::new(&crate::ui::settings::language(&config));
+    let word = |key: &str| element::intern(&tr.t(key)).unwrap_or("");
+    let words = crate::voice_quality::Words {
+        lost: word("voice-ping-lost"),
+        jitter: word("voice-ping-jitter"),
+    };
+    let beside_timer = crate::ui::call_timer::wanted(&config).is_some();
+    let card = || {
+        let enabled: voice_ping::Enabled = Box::new(|| {
+            crate::start::engine()
+                .map(|e| e.cfg().is_enabled(crate::voice_ping::ID))
+                .unwrap_or(true)
+        });
+        let out: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+        // SAFETY: the builders are the client's own.
+        unsafe { voice_ping::MemberCard::new(builders, words, enabled, beside_timer, out) }
+    };
+    match scan.voice_user_row() {
+        Ok(row) => match voice_row_part(base + row.rva as usize, Box::new(card())) {
+            Ok(()) => log.log("voice ping: members' cards on the voice rows"),
+            Err(e) => off(&e.to_string()),
+        },
+        Err(e) => off(&e.to_string()),
+    }
+    log.log(&match voice_row_over(base, Box::new(voice_ping::MemberLayer(card()))) {
+        Ok(()) => "voice ping: members' cards in the new channel list".to_owned(),
+        Err(why) => format!("voice ping: no members' cards in the new channel list ({why})"),
+    });
 }
 
 /// FakeDeafen's marks on your own voice row (P.98): placed wherever the row builder and the flags
@@ -6240,6 +6335,7 @@ fn install_view_wraps(
         // Not a view: its own inline hook.
         voice_user_card_surface(&scan, base, log);
         voice_mark_surface(&scan, base, log);
+        voice_ping_members_surface(&scan, base, log);
         let rail_wanted = crate::worker::rail_wanted();
         let open_server = open_server_target(log);
         if hooks.is_empty() && !rail_wanted && open_server.is_none() {

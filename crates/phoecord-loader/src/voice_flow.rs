@@ -338,6 +338,13 @@ pub fn start(log: &crate::log::Logger, in_process: bool) {
         }
         if ping {
             crate::hooks::voice_flow::note_pings();
+            if Config::load(&paths.config)
+                .ok()
+                .and_then(|c| crate::voice_ping::wanted(&c))
+                .is_some_and(|o| o.others)
+            {
+                crate::hooks::voice_flow::note_voices();
+            }
         }
         let fakes = bypass && !in_process;
         if fakes || ping {

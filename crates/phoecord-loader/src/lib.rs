@@ -99,6 +99,7 @@ pub mod version;
 #[cfg(feature = "dll")]
 pub mod voice_flow;
 pub mod voice_ping;
+pub mod voice_quality;
 
 #[cfg(windows)]
 pub mod pipe;

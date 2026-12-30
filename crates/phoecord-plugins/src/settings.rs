@@ -2625,6 +2625,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(true),
                 "setting-voice-ping-notify",
             ),
+            SettingSpec::new(
+                "others",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-voice-ping-others",
+            ),
         ],
         "voice_chat_double_click" => vec![
             SettingSpec::new(

@@ -179,3 +179,129 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for VoicePingHook<M> {
         }
     }
 }
+
+/// The hover group of the members' cards, apart from CallTimer's.
+pub const MEMBER_GROUP: &str = "phoecord-ping-card";
+
+/// Where a member's card sits in their row: at its right edge, or left of CallTimer's card when
+/// that one is on too.
+fn member_at(beside_timer: bool) -> Placement {
+    Placement {
+        top: 4.0,
+        right: if beside_timer { 88.0 } else { 8.0 },
+        from_bottom: false,
+        from_left: false,
+    }
+}
+
+fn member_style(grade: crate::voice_quality::Grade) -> Style {
+    use crate::voice_quality::Grade;
+    let color = match grade {
+        Grade::Good => 0x3b_a5_5d,
+        Grade::Poor => 0xf0b232,
+        Grade::Bad => 0xf2_3f_43,
+    };
+    Style {
+        flex: Some(Direction::Row),
+        align: Some(Align::Center),
+        height: Some(Length::Px(20.0)),
+        padding: Some(Edges::xy(6.0, 0.0)),
+        background: Some(Hsla::rgb(0x11_12_14, 1.0)),
+        radius: Some(4.0),
+        text_size: Some(12.0),
+        text_color: Some(Hsla::rgb(color, 1.0)),
+        ..Style::default()
+    }
+}
+
+/// VoicePing's `others`: over a call member's row, while the pointer is on it, how their voice
+/// reaches you ([`crate::voice_quality`]): the share of their packets lost and the jitter. A
+/// member not heard yet gets no card.
+pub struct MemberCard {
+    builders: Builders,
+    words: crate::voice_quality::Words,
+    enabled: Enabled,
+    /// Whether CallTimer's card is on the same rows.
+    beside_timer: bool,
+    log: LogFn,
+    drawn: AtomicBool,
+}
+
+impl MemberCard {
+    /// # Safety
+    /// `builders` (with text, styling and layout) must be the client's own functions.
+    pub unsafe fn new(
+        builders: Builders,
+        words: crate::voice_quality::Words,
+        enabled: Enabled,
+        beside_timer: bool,
+        log: LogFn,
+    ) -> MemberCard {
+        MemberCard {
+            builders,
+            words,
+            enabled,
+            beside_timer,
+            log,
+            drawn: AtomicBool::new(false),
+        }
+    }
+
+    /// Draws the card over the row of `user` at `out`; `fill` for the new channel list's layer.
+    ///
+    /// # Safety
+    /// `out` is the element the client has just written for the row, on this thread.
+    pub unsafe fn draw(&self, user: Option<u64>, out: usize, fill: bool) {
+        let Some(user) = user else {
+            return;
+        };
+        if !(self.enabled)() {
+            return;
+        }
+        let now = crate::voice_quality::clock_us() / 1_000;
+        let member = crate::voice_quality::shared()
+            .as_mut()
+            .and_then(|calls| calls.member(user, now));
+        let Some(member) = member else {
+            return;
+        };
+        let children: Vec<Child> = crate::voice_quality::pieces(member, self.words)
+            .into_iter()
+            .map(Child::Text)
+            .collect();
+        let card = crate::hooks::hover_card::Card {
+            group: MEMBER_GROUP,
+            style: member_style(member.grade()),
+            children: &children,
+            at: member_at(self.beside_timer),
+            fill,
+        };
+        let memory = crate::hooks::ProcessMemory;
+        // SAFETY: `new`'s contract and the caller's: the client's own builders, the row's element
+        // just written, on this thread.
+        let shown = unsafe { crate::hooks::hover_card::show(&self.builders, &memory, out, &card) };
+        if matches!(shown, Ok(true)) && !self.drawn.swap(true, Ordering::Relaxed) {
+            (self.log)("voice ping: a member's card is on their voice row");
+        }
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl crate::hooks::voice_user_row::Part for MemberCard {
+    unsafe fn after(&self, row: &crate::hooks::voice_user_row::Row, out: usize) {
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.draw(row.user, out, false) }
+    }
+}
+
+/// The same card in Discord's new channel list, over the layer on each row.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub struct MemberLayer(pub MemberCard);
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl crate::hooks::voice_row_over::Layer for MemberLayer {
+    unsafe fn draw(&self, user: Option<u64>, out: usize) {
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.0.draw(user, out, true) }
+    }
+}
