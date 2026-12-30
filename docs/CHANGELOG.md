@@ -16,6 +16,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Updates: a PhoeCord put in by hand while an older download waited says its own version. "PhoeCord updated from 1.6.3 to 1.6.14" stood there with 1.6.21 running, and the link went to the notes of 1.6.14.
 - Android page: while the phone is being opened for an update, the page says so and that the phone may ask to allow USB debugging. "Copying Discord from the phone: 0 of 0 MB" stood there, although an update copies nothing from the phone.
 
+### Fixed
+
+- Canary 2.0.102278: HorizontalServerList opens the servers' name tooltips away from the row again, instead of over the next servers (Windows and Linux). Discord now builds the tooltip inside the list's own code, so PhoeCord changes its side at the call that makes it. Found in the files, not tried live.
+- Canary 2.0.102278 on Windows: PlatformIndicators' `colorMobileIndicator` shows the phone in every status again. Discord now picks the mark in two avatar parts, and both are patched. Found in the files, not tried live.
+
 ## [1.6.22] - 2026-12-30
 
 ### Added
