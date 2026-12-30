@@ -433,6 +433,7 @@ impl Calls {
             if self.watch.started() {
                 menus.tell();
             }
+            menus.set_near(entries::near);
             menus.set_names(names)
         };
         // The page does without.
