@@ -60,7 +60,7 @@ pub unsafe fn prepare_linux(log: &Logger, set: &mut HookSet, base: usize) -> Opt
         log.log(&format!("{ID}: not installed ({e})"));
         return None;
     }
-    crate::app_audio::at_start(true);
+    crate::app_audio::at_start();
     Some(format!(
         "{ID}: on for the sound (streams rva {:#x} and {:#x}, {:?}, app {:?})",
         found.start,

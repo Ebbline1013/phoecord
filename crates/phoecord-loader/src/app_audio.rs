@@ -407,9 +407,9 @@ mod run {
         std::path::Path::new(&format!("/proc/{pid}")).exists()
     }
 
-    /// Unloads what a dead client left and, with the plugin on, keeps the picker's apps fresh.
-    pub fn at_start(enabled: bool) {
-        let work = move || {
+    /// Unloads what a dead client left and keeps the picker's apps fresh, on a thread of its own.
+    pub fn at_start() {
+        let work = || {
             match pactl(&["list", "short", "modules"]) {
                 Ok(modules) => {
                     for id in stale_modules(&modules, &runs) {
@@ -421,7 +421,7 @@ mod run {
                 }
                 Err(e) => say(&format!("off ({e}); it needs pactl")),
             }
-            while enabled {
+            loop {
                 if let Ok(text) = pactl(&["list", "sink-inputs"]) {
                     phoecord_plugins::web_screen_share::set_apps(apps(&sink_inputs(&text), &own));
                 }
