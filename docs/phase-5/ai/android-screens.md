@@ -79,7 +79,7 @@ I looked at the two candidates.
 
 ## The menu of a message: built
 
-`phoecord-android-ui/src/menu.rs`, after the recorder's answers for 359.24. **None of it has run in the app**: the tests use batches made by hand in the form the recorder described. What 359.24 showed:
+`phoecord-android-ui/src/menu.rs`, after the recorder's answers for 359.24. It ran in an emulator: about 50 menus, no entry on a wrong message; after scrolling far up the entries can be missing until a new message or a restart ([ledger](ledger.md), 5.4.3). The tests use batches made by hand in the form the recorder described. What 359.24 showed:
 
 | | |
 |:--|:--|

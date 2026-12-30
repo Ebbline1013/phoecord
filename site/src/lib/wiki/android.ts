@@ -36,9 +36,9 @@ export const PAGE: TPage = {
           "Önce PhoeCord'u telefonun kendisinde ya da bilgisayardan kur: [rehber](/guides/phoecord-android). Sonra telefonda Discord'un ayarlarını aç. **PhoeCord** satırı üstte, arama kutusunun altındadır.",
         ] },
         { p: [
-          "Its page lists the plugins with a switch for each. A switch takes effect at once and is kept after a restart. NoTrack, MessageLogger, PhoeCord's badges (GlobalBadges) and, since 1.6.13, FixCodeblockGap and ValidReply are on from the start. The page is in English.",
-          "На её странице список плагинов, у каждого свой переключатель. Переключатель действует сразу и запоминается после перезапуска. NoTrack, MessageLogger, значки PhoeCord (GlobalBadges) и, с 1.6.13, FixCodeblockGap и ValidReply включены с самого начала. Страница на английском.",
-          "Sayfasında eklentiler listelenir, her birinin bir anahtarı vardır. Anahtar hemen etki eder ve yeniden başlatmadan sonra da öyle kalır. NoTrack, MessageLogger, PhoeCord rozetleri (GlobalBadges) ve 1.6.13'ten beri FixCodeblockGap ile ValidReply baştan açıktır. Sayfa İngilizcedir.",
+          "Its page lists the plugins with a switch for each. A switch takes effect at once and is kept after a restart. NoTrack, MessageLogger, PhoeCord's badges (GlobalBadges) and, since 1.6.13, FixCodeblockGap and ValidReply are on from the start. The page follows the phone's language: English, Russian, Polish, Spanish, Turkish or Indonesian, else English. `language` in `config.toml` wins over it.",
+          "На её странице список плагинов, у каждого свой переключатель. Переключатель действует сразу и запоминается после перезапуска. NoTrack, MessageLogger, значки PhoeCord (GlobalBadges) и, с 1.6.13, FixCodeblockGap и ValidReply включены с самого начала. Страница на языке телефона: английский, русский, польский, испанский, турецкий или индонезийский, иначе английский. `language` в `config.toml` важнее.",
+          "Sayfasında eklentiler listelenir, her birinin bir anahtarı vardır. Anahtar hemen etki eder ve yeniden başlatmadan sonra da öyle kalır. NoTrack, MessageLogger, PhoeCord rozetleri (GlobalBadges) ve 1.6.13'ten beri FixCodeblockGap ile ValidReply baştan açıktır. Sayfa telefonun dilindedir: İngilizce, Rusça, Lehçe, İspanyolca, Türkçe veya Endonezce, yoksa İngilizce. `config.toml` içindeki `language` bundan önce gelir.",
         ] },
         { p: [
           "If the row is missing, the chat commands below still work.",

@@ -45,6 +45,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - VoiceChatDoubleClick works on Linux too.
+- Android: PhoeCord's page in Discord's settings is no longer English only. It follows the phone's language (English, Russian, Polish, Spanish, Turkish, Indonesian), or `language` in `config.toml`: the list, what each plugin does, the settings and their options, and the restart note.
 - PhoeCord's banners and profile backgrounds show and go within a few minutes: it reads their list every 5 minutes, not once an hour, and the bot publishes it 10 seconds after a change.
 - USRBG: a Nitro banner of the person's own now comes before PhoeCord's banner too, with `nitroFirst` (on by default), as it did before a USRBG one: a banner set in Discord shows.
 
