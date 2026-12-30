@@ -342,9 +342,14 @@ const MACOS_ONLY: &[&str] = &[
     "composer_draft",
     "edit_last",
 ];
-/// Plugin targets of Linux only (NoMiddleClickPaste's primary selection): elsewhere, and on a
+/// Targets of Linux only (NoMiddleClickPaste's primary selection, WebScreenShare's stream): elsewhere, and on a
 /// System V image that is not an ELF, their misses are listed apart.
-const LINUX_ONLY: &[&str] = &["read_from_primary", "middle_press"];
+const LINUX_ONLY: &[&str] = &[
+    "read_from_primary",
+    "middle_press",
+    // WebScreenShare's sound of one app; on Windows it is part of `stream policy`.
+    "linux stream sound",
+];
 
 /// What the loader needs at runtime beyond the locators [`desktop`] reports: every plugin
 /// target ([`Targets::tweaks`] and the others apart from [`Targets::report`]), the

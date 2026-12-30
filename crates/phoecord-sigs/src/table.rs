@@ -526,6 +526,10 @@ pub struct Layouts {
     /// server (`locate::stream_policy`, `hooks::stream_policy`, WebScreenShare), as RVAs.
     #[serde(default = "not_decoded")]
     pub stream_policy: Found<locate::stream_policy::StreamPolicy>,
+    /// The start and change of a stream on Linux x86-64, for the sound of one app
+    /// (`hooks::web_screen_share_linux`, WebScreenShare), as RVAs.
+    #[serde(default = "not_decoded")]
+    pub linux_stream_sound: Found<locate::stream_policy::LinuxStreamSound>,
     /// The DM list's name call and the recipient in the row's frame, for the marks after a DM's
     /// name (`hooks::dm_name`, UserVoiceShow's badge) on 2.0.x Windows; the call as an RVA.
     #[serde(default = "not_decoded")]
@@ -660,6 +664,7 @@ impl Layouts {
             attach_button: Err(why.to_owned()),
             codec_list: Err(why.to_owned()),
             stream_policy: Err(why.to_owned()),
+            linux_stream_sound: Err(why.to_owned()),
             dm_name: Err(why.to_owned()),
             voice_row: Err(why.to_owned()),
             voice_menu: Err(why.to_owned()),
@@ -786,6 +791,7 @@ impl Layouts {
                 ..c
             }),
             stream_policy: locate::stream_policy::stream_policy(ix).map(|p| p.map(rva)),
+            linux_stream_sound: locate::stream_policy::linux_stream_sound(ix).map(|p| p.map(rva)),
             dm_name: views::dm_name(ix, rva),
             voice_menu: voice::voice_menu(ix),
             voice_menu_channel: voice::voice_menu_channel(ix),
@@ -1035,6 +1041,13 @@ impl Layouts {
             (
                 "stream policy",
                 self.stream_policy
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "linux stream sound",
+                self.linux_stream_sound
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
