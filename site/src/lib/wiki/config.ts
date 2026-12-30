@@ -62,6 +62,7 @@ export const PAGE: TPage = {
           ["`transport`", "`\"auto\"`", ["`auto`, `proxy` or `in-process`", "`auto`, `proxy` или `in-process`", "`auto`, `proxy` veya `in-process`"]],
           ["`also_inject`", "`[]`", ["DLLs of other mods to load after PhoeCord's (Windows)", "DLL других модов, которые загрузятся после PhoeCord (Windows)", "PhoeCord'unkinden sonra yüklenecek başka modların DLL dosyaları (Windows)"]],
           ["`no_expiry`", "`false`", ["Keeps using a build Discord has let expire", "Продолжает работать со сборкой, срок которой истёк", "Discord'un süresini doldurduğu sürümü kullanmaya devam eder"]],
+          ["`no_tray`", "`false`", ["Starts Discord Phoenix without its own tray icon (`--no-tray`); a closed window then goes to the taskbar", "Запускает Discord Phoenix без собственного значка в трее (`--no-tray`); закрытое окно тогда уходит на панель задач", "Discord Phoenix'i kendi tepsi simgesi olmadan başlatır (`--no-tray`); kapatılan pencere o zaman görev çubuğuna gider"]],
           ["`share_data`", "`false`", ["Lets builds kept beside the installed one use its data folder", "Разрешает сборкам, которые лежат рядом с установленной, пользоваться её папкой данных", "Kurulu olanın yanında duran sürümlerin onun veri klasörünü kullanmasına izin verir"]],
         ] } },
         { p: ["What these do in practice: [Starting Discord](/wiki/launch).", "Что это значит на деле: [Запуск Discord](/wiki/launch).", "Bunlar pratikte ne yapar: [Discord'u başlatmak](/wiki/launch)."] },

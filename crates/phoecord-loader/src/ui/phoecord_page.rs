@@ -149,6 +149,8 @@ pub enum Setting {
     SafeMode,
     /// `[phoenix] no_expiry`.
     NoExpiry,
+    /// `[phoenix] no_tray`, shown the other way round: on means Discord's icon shows.
+    DiscordTray,
     /// NoTrack on or off: Vencord's "Block Discord Analytics".
     Analytics,
     /// `[update] auto`, as the installer window's switch.
@@ -336,6 +338,16 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
             restart_note: Some(ui("phoenix-pc-needs-restart")),
             warning: None,
         },
+        Field {
+            setting: Setting::DiscordTray,
+            label: ui("phoenix-pc-discord-tray"),
+            hint: Some(ui("phoenix-pc-discord-tray-hint")),
+            input: Input::Switch {
+                on: !config.phoenix.no_tray,
+            },
+            restart_note: Some(ui("phoenix-pc-needs-restart")),
+            warning: None,
+        },
     ];
     Page {
         title: ui("phoenix-pc-title"),
@@ -356,6 +368,8 @@ pub enum Edit {
     Upstream(String),
     FullReady(bool),
     NoExpiry(bool),
+    /// Discord's own tray icon shows.
+    DiscordTray(bool),
     SafeMode(bool),
     Analytics(bool),
     AutoUpdate(bool),
@@ -413,6 +427,7 @@ pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
         }
         Edit::FullReady(on) => config.phoenix.full_ready = *on,
         Edit::NoExpiry(on) => config.phoenix.no_expiry = *on,
+        Edit::DiscordTray(on) => config.phoenix.no_tray = !*on,
         Edit::SafeMode(on) => config.phoenix.safe_mode = *on,
         Edit::Analytics(on) => config
             .set_enabled("no_track", *on)

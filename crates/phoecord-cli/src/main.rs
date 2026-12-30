@@ -1728,14 +1728,21 @@ fn portable_env(
     vars
 }
 
-/// The client's own switches a Phoenix start gets from this launch.
-fn phoenix_args(l: &Launch) -> Vec<String> {
+/// The client's own switches a Phoenix start gets from this launch and the config.
+fn phoenix_args(l: &Launch, cfg: &Config) -> Vec<String> {
     let mut args = Vec::new();
     if l.minimized {
         args.push(phoecord_installer::discord_autostart::START_MINIMIZED.to_string());
     }
+    // `[phoenix] no_tray`: Discord's own tray icon stays away (the client's `--no-tray`).
+    if cfg.phoenix.no_tray {
+        args.push(NO_TRAY.to_string());
+    }
     args
 }
+
+/// The client's switch that starts it without its tray icon.
+const NO_TRAY: &str = "--no-tray";
 
 /// Adds `args` to the client's own arguments (a Phoenix start: a plain command ends with them, as
 /// `open --args` on macOS wants).
@@ -1822,7 +1829,7 @@ fn client_start_for(
     };
     if is_early_access(&client) {
         let start = early_access_start(l, cfg, &client, listen, paths, l10n)?;
-        return Ok(keep_picked(start, l, &client.root));
+        return Ok(keep_picked(start, l, cfg, &client.root));
     }
     if apply_staged_build(&paths.data, &client.root, l10n) {
         // The executable may have a new name or version: find it again.
@@ -1837,13 +1844,13 @@ fn client_start_for(
     let asked = l.gate_only.or(picked.gate_only.then_some(true));
     let start = phoenix_start(l, asked, cfg, &client, listen, paths, l10n)?;
     let start = with_build_env(start, &picked.build, cfg, &installed, &client);
-    Ok(keep_picked(start, l, &installed.root))
+    Ok(keep_picked(start, l, cfg, &installed.root))
 }
 
 /// Tells a client picked by its folder which folder that was ([`ENV_CLIENT`]), so its restart
 /// starts it again.
-fn keep_picked(mut start: ClientStart, l: &Launch, root: &Path) -> ClientStart {
-    add_args(&mut start, &phoenix_args(l));
+fn keep_picked(mut start: ClientStart, l: &Launch, cfg: &Config, root: &Path) -> ClientStart {
+    add_args(&mut start, &phoenix_args(l, cfg));
     if l.client.is_some() || l.restart_client.is_some() {
         let var = (ENV_CLIENT.to_string(), root.display().to_string());
         add_env(&mut start, vec![var]);
@@ -3286,6 +3293,43 @@ mod tests {
         assert_eq!(parsed(&["phoecord", "launch"]).unwrap(), None);
         assert!(parsed(&["phoecord", "launch", "--transport", "fast"]).is_err());
         assert!(parsed(&["phoecord", "launch", "--transport", "proxy", "C:\\x.exe"]).is_err());
+    }
+
+    #[test]
+    fn a_phoenix_start_gets_minimized_and_no_tray_when_asked() {
+        let mut launch = Launch {
+            command: Vec::new(),
+            channel: Some(phoecord_installer::Channel::Phoenix),
+            transport: None,
+            also_inject: Vec::new(),
+            gate_only: None,
+            safe: false,
+            start: Default::default(),
+            build: None,
+            release: None,
+            client: None,
+            restart_client: None,
+            dry_run: false,
+            minimized: false,
+        };
+        let mut cfg = Config::default();
+        assert!(phoenix_args(&launch, &cfg).is_empty(), "nothing by default");
+        launch.minimized = true;
+        assert_eq!(phoenix_args(&launch, &cfg), ["--start-minimized"]);
+        cfg.phoenix.no_tray = true;
+        assert_eq!(
+            phoenix_args(&launch, &cfg),
+            ["--start-minimized", "--no-tray"]
+        );
+        let cli =
+            Cli::try_parse_from(["phoecord", "launch", "--channel", "phoenix", "--minimized"]);
+        assert!(matches!(
+            cli.map(|c| c.cmd),
+            Ok(Some(Cmd::Launch {
+                minimized: true,
+                ..
+            }))
+        ));
     }
 
     #[test]

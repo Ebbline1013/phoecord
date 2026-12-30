@@ -409,6 +409,8 @@ pub enum Press {
     Language(Option<String>),
     FullReady,
     NoExpiry,
+    /// Discord's own tray icon on or off.
+    DiscordTray,
     /// Safe mode on or off.
     SafeMode,
     /// A button of a safe start's card.
@@ -925,6 +927,7 @@ impl State {
             }
             Press::FullReady => Effect::Own(phoecord_page::Edit::FullReady(on)),
             Press::NoExpiry => Effect::Own(phoecord_page::Edit::NoExpiry(on)),
+            Press::DiscordTray => Effect::Own(phoecord_page::Edit::DiscordTray(on)),
             Press::SafeMode => Effect::Own(phoecord_page::Edit::SafeMode(on)),
             Press::Safe(choice) => {
                 self.safe = None;
@@ -1521,6 +1524,7 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
                 on,
                 press: match field.setting {
                     phoecord_page::Setting::NoExpiry => Press::NoExpiry,
+                    phoecord_page::Setting::DiscordTray => Press::DiscordTray,
                     phoecord_page::Setting::SafeMode => Press::SafeMode,
                     phoecord_page::Setting::Analytics => Press::Analytics,
                     phoecord_page::Setting::AutoUpdate => Press::AutoUpdate,

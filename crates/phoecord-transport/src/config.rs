@@ -221,6 +221,12 @@ pub struct Phoenix {
     /// default; written only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_expiry: bool,
+    /// Hide Discord's own tray icon: `phoecord launch` starts Phoenix with `--no-tray`, which the
+    /// client takes on Windows, Linux and macOS. Counts from the next start. Off by default (the
+    /// icon shows); written only when on. Without the icon a closed window goes to the taskbar
+    /// (Windows) or to the background (Linux), and opening Discord again brings it back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_tray: bool,
 }
 
 /// `[phoenix] release`: the Phoenix releases PhoeCord supports.
@@ -264,6 +270,7 @@ impl Default for Phoenix {
             release: PhoenixRelease::Stable,
             share_data: false,
             no_expiry: false,
+            no_tray: false,
         }
     }
 }
@@ -966,6 +973,12 @@ mod tests {
             assert_eq!(c.phoenix.transport, want);
             assert_eq!(want.name(), value);
         }
+        let c: Config = toml::from_str("[phoenix]\nno_tray = true\n").unwrap();
+        assert!(c.phoenix.no_tray);
+        assert!(
+            !Config::default().phoenix.no_tray,
+            "the icon shows by default"
+        );
         let c: Config =
             toml::from_str("[phoenix]\nalso_inject = ['C:\\OtherMod\\phoenix.dll']\n").unwrap();
         assert_eq!(
