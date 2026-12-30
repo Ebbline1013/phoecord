@@ -385,12 +385,16 @@ mod tests {
     }
 
     fn click(p: &AddAttachments, h: &mut Rec) {
+        click_on(p, h, MSG);
+    }
+
+    fn click_on(p: &AddAttachments, h: &mut Rec, message_id: u64) {
         p.on_event(
             h,
             Event::Ui(UiEvent::MenuAction {
                 entry: MENU_ADD,
                 channel_id: CH,
-                message_id: MSG,
+                message_id,
             }),
         );
     }
@@ -409,18 +413,39 @@ mod tests {
 
     #[test]
     fn pasted_files_go_up_without_a_dialog() {
+        // Pasted files are kept for the whole process, and every click in these tests looks for
+        // those of its message: an id of its own, or a test beside this one takes them.
+        const PASTED_MSG: u64 = MSG + 1;
         let p = AddAttachments::new();
         let mut h = host_with(message(ME, ""));
+        let mut page = HostResponse::new(200);
+        let mut mine = message(ME, "");
+        mine.set(
+            "id",
+            Val::from_json(serde_json::json!(PASTED_MSG.to_string())),
+        );
+        page.body = Some(Val::List(vec![mine]));
+        h.rest_answers.clear();
+        h.rest_answers.insert(
+            format!("GET /channels/{CH}/messages?limit=1&around={PASTED_MSG}"),
+            page,
+        );
         let mut done = HostResponse::new(200);
         done.body = Some(j("{}"));
         h.rest_answers
-            .insert(format!("PATCH /channels/{CH}/messages/{MSG}"), done);
-        outside::put_pasted(MSG, Pick::Files(vec![("image.png".into(), vec![1, 2])]));
-        click(&p, &mut h);
+            .insert(format!("PATCH /channels/{CH}/messages/{PASTED_MSG}"), done);
+        outside::put_pasted(
+            PASTED_MSG,
+            Pick::Files(vec![("image.png".into(), vec![1, 2])]),
+        );
+        click_on(&p, &mut h, PASTED_MSG);
         assert_eq!(h.uploads.len(), 1, "no dialog, no timer");
         assert!(h.scheduled.is_empty());
         let (route, payload, files) = &h.uploads[0];
-        assert_eq!(route, &format!("PATCH /channels/{CH}/messages/{MSG}"));
+        assert_eq!(
+            route,
+            &format!("PATCH /channels/{CH}/messages/{PASTED_MSG}")
+        );
         assert_eq!(files[0].filename, "image.png");
         assert_eq!(files[0].content_type, "image/png");
         let kept = payload.as_ref().unwrap().to_json().to_string();
