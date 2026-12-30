@@ -48,6 +48,44 @@ export const PAGE: TPage = {
       ],
     },
     {
+      id: "android-root",
+      title: ["On a rooted phone", "На телефоне с root", "Root'lu telefonda"],
+      blocks: [
+        { note: [
+          "**New and not tried on a phone yet.** If Discord does not start with it, turn the module off in your root manager and restart the phone.",
+          "**Новое и на телефоне ещё не проверено.** Если Discord с ним не запускается, выключите модуль в менеджере root и перезагрузите телефон.",
+          "**Yeni ve henüz bir telefonda denenmedi.** Discord onunla açılmazsa modülü root yöneticinde kapat ve telefonu yeniden başlat.",
+        ] },
+        { p: [
+          "On a rooted phone PhoeCord needs no patched APK. A module loads it into Discord as Discord starts, so the app from the Play Store stays, with your sign-in and notifications. The module does nothing in any other app. Like the patched app, it works only where Discord's new client, Phoenix, runs.",
+          "На телефоне с root патченый APK не нужен. Модуль подгружает PhoeCord в Discord при запуске, так что приложение из Play Store остаётся как было, со входом и уведомлениями. В других приложениях модуль ничего не делает. Как и патченое приложение, он работает только там, где запускается новый клиент Discord, Phoenix.",
+          "Root'lu telefonda yamalı APK gerekmez. Bir modül PhoeCord'u Discord açılırken içine yükler; Play Store'daki uygulama, girişin ve bildirimlerinle birlikte olduğu gibi kalır. Modül başka hiçbir uygulamada bir şey yapmaz. Yamalı uygulama gibi yalnızca Discord'un yeni istemcisi Phoenix'in çalıştığı yerde işe yarar.",
+        ] },
+        { p: [
+          "Take one of the two files from the [latest release](https://github.com/Nanda070/phoecord/releases/latest), not both. Do not use it together with the patched Discord installed in place of the normal one.",
+          "Возьмите один из двух файлов из [последнего релиза](https://github.com/Nanda070/phoecord/releases/latest), не оба. Не ставьте вместе с патченым Discord, установленным вместо обычного.",
+          "[Son sürümden](https://github.com/Nanda070/phoecord/releases/latest) iki dosyadan birini al, ikisini birden değil. Normal Discord'un yerine kurulmuş yamalı Discord ile birlikte kullanma.",
+        ] },
+        { ol: [
+          [
+            "Magisk, KernelSU or APatch: in the manager open Modules, choose to install from storage and pick `phoecord-zygisk-<version>.zip`. Magisk needs Zygisk on in its settings; KernelSU and APatch need a Zygisk module such as ZygiskNext first. If Magisk's DenyList is on, Discord must not be in it.",
+            "Magisk, KernelSU или APatch: в менеджере откройте «Модули», выберите установку из файла и укажите `phoecord-zygisk-<version>.zip`. В Magisk включите Zygisk в настройках; KernelSU и APatch сначала нужен модуль Zygisk, например ZygiskNext. Если в Magisk включён DenyList, Discord в нём быть не должно.",
+            "Magisk, KernelSU veya APatch: yöneticide Modüller'i aç, depolamadan kurmayı seç ve `phoecord-zygisk-<version>.zip` dosyasını seç. Magisk'te ayarlardan Zygisk açık olmalı; KernelSU ve APatch için önce ZygiskNext gibi bir Zygisk modülü gerekir. Magisk'in DenyList'i açıksa Discord listede olmamalı.",
+          ],
+          [
+            "Or LSPosed: install `phoecord-lsposed-<version>.apk` as an app, enable the module in LSPosed and tick Discord. To update it, uninstall the old one first: each build is signed with its own key.",
+            "Или LSPosed: установите `phoecord-lsposed-<version>.apk` как приложение, включите модуль в LSPosed и отметьте Discord. Чтобы обновить, сначала удалите старый: каждая сборка подписана своим ключом.",
+            "Ya da LSPosed: `phoecord-lsposed-<version>.apk` dosyasını uygulama olarak kur, modülü LSPosed'da etkinleştir ve Discord'u işaretle. Güncellemek için önce eskisini kaldır: her derleme kendi anahtarıyla imzalanır.",
+          ],
+          [
+            "Restart the phone and open Discord. A **PhoeCord** row appears in Discord's settings.",
+            "Перезагрузите телефон и откройте Discord. В настройках Discord появится строка **PhoeCord**.",
+            "Telefonu yeniden başlat ve Discord'u aç. Discord ayarlarında **PhoeCord** satırı görünür.",
+          ],
+        ] },
+      ],
+    },
+    {
       id: "android-plugin-page",
       title: ["A plugin's own page", "Страница плагина", "Eklentinin kendi sayfası"],
       blocks: [

@@ -91,6 +91,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `phoecord-android-check` | `crates/phoecord-android-check/` | lib, bin `phoecord-android-check` | android-bridge, android-patcher, android-ui |
 | `phoecord-android-install` | `crates/phoecord-android-install/` | lib | android-check, android-patcher |
 | `phoecord-android-web` | `crates/phoecord-android-web/` | cdylib (`wasm32-unknown-unknown` only) | android-patcher |
+| `phoecord-root-module` | `crates/phoecord-root-module/` | cdylib (`libphoecord_zygisk.so`, `aarch64-linux-android` only) | none of ours |
 
 ## 3. Files by crate
 
@@ -1235,6 +1236,15 @@ Phase 5, 5.4.1: the "PhoeCord" row in Discord's settings on Android, the page wi
 | `src/menu.rs`, `src/menu_tests.rs` | 5.4.3: `Menus`: follows the lists of the chat to know which message was held (`on_dispatch`), puts a group of plugin entries, copied from a group of Discord's, at the end of its menu (`on_ops`), and turns a press on one into the `dismiss` of the sheet (`take_chosen` tells which) | No known message, no entries. A place is `index - first` and counts only with the same `epoch`; after a batch that cannot be read all is forgotten. Numbers of messages never reach the log |
 | `src/words.rs` | The words of Discord's own ids the recorder may write; everything else becomes `?` or `#` | The list is sorted, and grows by hand |
 | `src/tests.rs` | The page against a small Java that checks every number and list | What Discord really draws is not in it |
+
+### `phoecord-root-module`
+
+PhoeCord for a rooted phone, without changing Discord's APK: a Zygisk module (Magisk, KernelSU, APatch) that loads `libpcl.so` into `com.discord`'s main process only. The files around it are in `android/root-module/`: `magisk/` (`module.prop`, `customize.sh`), `lsposed/` (the same for LSPosed: a small Xposed module in Java with compile-only stubs of the framework's classes) and `build.sh`, which makes `phoecord-zygisk-<version>.zip` and `phoecord-lsposed-<version>.apk`. Phone test plan: `docs/phase-5/ai/android-root.md`.
+
+| File | What | Easy to break |
+|:---|:---|:---|
+| `src/lib.rs` | Which process is the target (`is_target`: process name and data folder both say `com.discord`) | No other app may ever be touched |
+| `src/zygisk.rs` | Zygisk's API version 4 written out: reads `lib/libpcl.so` from the module's folder before specialization, loads it from a `memfd` after it, and asks to be unloaded in every process | Nothing may panic: it runs in Zygote's children. The layout of the structs is Zygisk's |
 
 ### `phoecord-android-patcher`
 
