@@ -330,7 +330,12 @@ const WINDOWS_ONLY: &[&str] = &[
     "dm_list_scroll_to",
     "window_view_stack",
 ];
-const MACOS_ONLY: &[&str] = &["access_gate", "access_enforced", "row owners"];
+const MACOS_ONLY: &[&str] = &[
+    "access_gate",
+    "access_enforced",
+    "row owners",
+    "composer_draft",
+];
 /// Plugin targets of Linux only (NoMiddleClickPaste's primary selection): elsewhere, and on a
 /// System V image that is not an ELF, their misses are listed apart.
 const LINUX_ONLY: &[&str] = &["read_from_primary", "middle_press"];
