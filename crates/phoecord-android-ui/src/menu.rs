@@ -345,15 +345,8 @@ impl Menus {
         };
         g.keep(&ops, &mut splice);
         if active && memmem::find(batch, ROW.as_bytes()).is_some() {
-            g.open(
-                names,
-                &ops,
-                now,
-                self.near,
-                offers,
-                &mut splice,
-                &mut self.log,
-            );
+            g.resolve(self.near);
+            g.open(names, &ops, now, offers, &mut splice, &mut self.log);
         }
         splice.finish()
     }
@@ -691,13 +684,26 @@ impl Guest {
         }
     }
 
+    /// The message of a long press on a row without ids, asked only when a menu may open: it may
+    /// have come with the batch that drew its row.
+    fn resolve(&mut self, near: Option<Near>) {
+        if let Some((pick @ Ok(Pick::Near { .. }), _)) = &mut self.pressed {
+            let Ok(Pick::Near { anchor, offset }) = *pick else {
+                return;
+            };
+            let found = near.and_then(|near| near(anchor, offset));
+            *pick = found
+                .map(Pick::Message)
+                .ok_or_else(|| "the row has no ids, and its message is not certain".to_string());
+        }
+    }
+
     /// Puts a group of ours into the menu this batch draws, if it draws one.
     fn open(
         &mut self,
         names: &Names,
         ops: &[Ranged<'_>],
         now: Instant,
-        near: Option<Near>,
         offers: impl FnOnce(Opened) -> Vec<Offer>,
         splice: &mut Splice<'_>,
         log: &mut Log,
@@ -719,15 +725,6 @@ impl Guest {
                 if now.saturating_duration_since(at) <= SCENE =>
             {
                 message
-            }
-            // Asked only now: the message may have come with the batch that drew its row.
-            Some((Ok(Pick::Near { anchor, offset }), at))
-                if now.saturating_duration_since(at) <= SCENE =>
-            {
-                match near.and_then(|near| near(anchor, offset)) {
-                    Some(message) => message,
-                    None => return no("the row has no ids, and its message is not certain"),
-                }
             }
             Some((Err(why), _)) => return no(&format!("the message is not known, {why}")),
             Some(_) => return no("it came too long after the press"),
