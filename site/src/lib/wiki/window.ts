@@ -82,9 +82,9 @@ export const PAGE: TPage = {
             "PhoeCord'un yerleşik eklentileri (**{gui-turn-on}** ve **{gui-turn-off}** ile) ve başkalarının PhoeCord kataloğunda yayımladığı eklentiler; her birinde ekibin kodunu okuyup okumadığı yazar. Arama, **{gui-catalog-update-all}** düğmesi ve kurmadan önceki olağan soru da burada. Aynı sayfa Discord içindeki PhoeCord ayarlarında da vardır.",
           ],
           [
-            "**{gui-source-title}**, at the bottom of this tab: add the link of a list of your own, which PhoeCord does not check.",
-            "**{gui-source-title}**, внизу этой вкладки: здесь можно добавить ссылку на свой список, его PhoeCord не проверяет.",
-            "**{gui-source-title}**, bu sekmenin altında: kendi listenin bağlantısını ekleyebilirsin; PhoeCord onu denetlemez.",
+            "**{phoenix-sources-manage}**, at the top of this tab: add the link of a list of your own, which PhoeCord does not check.",
+            "**{phoenix-sources-manage}**, вверху этой вкладки: здесь можно добавить ссылку на свой список, его PhoeCord не проверяет.",
+            "**{phoenix-sources-manage}**, bu sekmenin üstünde: kendi listenin bağlantısını ekleyebilirsin; PhoeCord onu denetlemez.",
           ],
         ] },
       ],

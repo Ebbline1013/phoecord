@@ -1,6 +1,7 @@
 //! The Catalog tab: community plugins from the official list and from the user's own sources, install and update through the same staging and rights dialog as a file or
 //! a link. The download is checked against the hash in its list (`phoecord-catalog`) before it is
-//! even unpacked. The sources are managed at the bottom of the tab.
+//! even unpacked. "Manage sources" at the top shows the user's lists; the built-in plugins follow
+//! the community's.
 
 use crate::app::{App, Dialog, Tab};
 use crate::packages::{self, Installed};
@@ -41,6 +42,8 @@ pub struct State {
     auto_checked: bool,
     link: String,
     name: String,
+    /// "Manage sources" is open.
+    show_sources: bool,
     error: Option<String>,
 }
 
@@ -316,8 +319,21 @@ impl App {
                     .f("gui-catalog-updates", &[("count", &updates.to_string())]);
                 widgets::pill(ui, egui::Id::new("catalog-updates"), &text, Tone::Warn);
             }
+            let manage = self.tr.t("phoenix-sources-manage");
+            if Button::new(&manage, Kind::Secondary)
+                .icon(icon::LINK)
+                .show(ui)
+                .clicked()
+            {
+                self.catalog.show_sources = !self.catalog.show_sources;
+            }
         });
         ui.add_space(theme::S3);
+        // A source that failed to be added or removed says so here, whether open or not.
+        if self.catalog.show_sources || self.catalog.error.is_some() {
+            self.sources_section(ui, &mut act);
+            ui.add_space(theme::S5);
+        }
 
         let hint = format!(
             "{}  {}",
@@ -381,8 +397,6 @@ impl App {
                 self.go(&ctx, Tab::Plugins);
             }
         }
-        ui.add_space(theme::S5);
-        self.sources_section(ui, &mut act);
 
         let ctx = ui.ctx().clone();
         match act {
