@@ -1706,23 +1706,25 @@ impl crate::hooks::panel_buttons::Toggles for Arc<Host> {
         text
     }
 
-    fn enabled(&self, plugin: &str) -> Option<bool> {
-        Host::items(self).iter().find_map(|item| match item {
-            Item::Switch {
-                on,
-                action: Action::Enable { plugin: p },
-                ..
-            } if p == plugin => Some(*on),
-            _ => None,
-        })
+    fn enabled(&self, plugin: &str) -> bool {
+        // The proxy's list of plugins and their settings: a click's edit is checked against it.
+        self.ask_the_proxy();
+        self.drawn_config().is_enabled(plugin)
     }
 
-    fn set_enabled(&self, plugin: &str, on: bool) {
+    fn switched(&self, plugin: &str, key: &str) -> Option<bool> {
+        let config = self.drawn_config();
+        let set = config.plugins.get(plugin).and_then(|t| t.get(key));
+        Some(set.and_then(toml::Value::as_bool).unwrap_or(true))
+    }
+
+    fn switch(&self, plugin: &str, key: &str, on: bool) {
         // The settings page's own switch: the same edit, written the same way, so the proxy
         // (or the engine) applies it as it applies a switch there.
-        self.save(Ok(Some(settings::Edit::Enable {
+        self.save(Ok(Some(settings::Edit::Set {
             plugin: plugin.to_owned(),
-            on,
+            key: key.to_owned(),
+            value: phoecord_core::Val::Bool(on),
         })));
         lock(&self.cache).items_version += 1;
     }
@@ -1854,8 +1856,6 @@ fn window_page(state: &State, page: PhoeCordPage, ui: crate::ui::packages::Ui<'_
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::panel_buttons::Toggles as _;
-
     fn proxy_host(dir: &std::path::Path) -> Arc<Host> {
         let paths = Paths {
             config: dir.join("config.toml"),
@@ -1954,10 +1954,15 @@ mod tests {
                 },
             }]),
         });
-        assert_eq!(host.enabled("game_activity_toggle"), Some(false));
+        let shown = || {
+            host.items().iter().find_map(|item| match item {
+                Item::Switch { on, .. } => Some(*on),
+                _ => None,
+            })
+        };
+        assert_eq!(shown(), Some(false));
         host.show_enabled("game_activity_toggle", true);
-        assert_eq!(host.enabled("game_activity_toggle"), Some(true));
-        assert_eq!(host.enabled("clear_urls"), None);
+        assert_eq!(shown(), Some(true));
         assert!(lock(&host.cache).items_version > version, "built again");
     }
 
