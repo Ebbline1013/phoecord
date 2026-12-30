@@ -3,7 +3,8 @@
 //!
 //! Every way of starting a reply (the message menu, the row's hover button, the keys) ends in
 //! one function of the chat pane (`phoecord_sigs::locate::chat::pane_commands`, `start`):
-//! `fn(context, command: u8, message_id: u64, shift: bool)`, `command` 0 for a reply. The client
+//! `fn(context, command: u8, message_id: u64, shift: bool)` (Canary 102280 has a fifth argument,
+//! which is passed on untouched), `command` 0 for a reply. The client
 //! starts the switch on unless Shift is held (or the message is the user's own). The detour
 //! turns `shift` around when the rule says "do not ping", so the switch starts off, is drawn so,
 //! and the send carries what it shows. Shift held still turns the start around, as in Vencord.
@@ -55,8 +56,9 @@ fn ask(message: u64) -> Option<bool> {
     crate::worker::reply_ping_waiting(message)
 }
 
-/// `start` with the arguments it is called with: the small ones ride in whole registers.
-pub type StartFn = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
+/// `start` with the arguments it is called with: the small ones ride in whole registers. The
+/// fifth is Canary's; where the client's function takes four, what is passed on is unread.
+pub type StartFn = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize) -> usize;
 
 static ORIGINAL: std::sync::OnceLock<StartFn> = std::sync::OnceLock::new();
 
@@ -65,6 +67,7 @@ unsafe extern "C-unwind" fn start(
     command: usize,
     message: usize,
     shift: usize,
+    fifth: usize,
 ) -> usize {
     let Some(&original) = ORIGINAL.get() else {
         return 0;
@@ -81,7 +84,7 @@ unsafe extern "C-unwind" fn start(
     };
     // SAFETY: the client's own function with the arguments it was called with, but `shift`, a
     // `bool` it takes as 0 or 1.
-    unsafe { original(context, command, message, shift) }
+    unsafe { original(context, command, message, shift, fifth) }
 }
 
 /// Prepares the detour over the client's function at `target`.
@@ -94,12 +97,7 @@ pub unsafe fn prepare(
 ) -> Result<(), crate::hook::HookError> {
     // SAFETY: forwarded from the caller's contract; `start` has the signature of the function it
     // replaces.
-    let hook = unsafe {
-        set.add(
-            target as *const (),
-            start as StartFn as *const (),
-        )
-    }?;
+    let hook = unsafe { set.add(target as *const (), start as StartFn as *const ()) }?;
     // SAFETY: the trampoline runs the original with its signature.
     let original = unsafe { std::mem::transmute::<usize, StartFn>(hook.original() as usize) };
     // A second `prepare` keeps the first: the hook set holds one detour per target.
