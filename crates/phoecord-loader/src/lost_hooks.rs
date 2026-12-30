@@ -880,6 +880,8 @@ mod tests {
         "warning: Discord build ",
         "view wrap: off (no surface on this build)",
         "UI hooks: off (hook set poisoned)",
+        // The animated background on macOS (`backdrop/mac.rs`): a theme part, not a plugin.
+        "off: a panic",
         // The REST and Gateway hooks of a launch without the proxy: the next launch takes it.
         "http_poll: ",
         "in-process transport off for this launch",
