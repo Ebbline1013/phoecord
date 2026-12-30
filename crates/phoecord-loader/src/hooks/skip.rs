@@ -78,6 +78,7 @@ const NOT_RUN_ON_MAC: [&str; 54] = [
     "settings_menu",
     "shown_account",
     "stream_codecs",
+    "streamer_mode",
     "text_fields",
     "typing_tweaks",
     "user_voice_show",
@@ -161,6 +162,8 @@ mod tests {
         assert!(held_back("account_toggles", "account_toggles").is_none());
         assert!(held_back("pin_dms", "").is_some());
         assert!(held_back("pin_dms", "pin_dms").is_none());
+        assert!(held_back("streamer_mode", "").is_some());
+        assert!(held_back("streamer_mode", "streamer_mode").is_none());
         assert!(held_back("preview_message", "").is_some());
         assert!(held_back("preview_message", "preview_message").is_none());
         assert!(held_back("text_fields", "").is_some());
