@@ -72,9 +72,10 @@ const OVERFLOW_HIDDEN: u8 = 2;
 const OVERFLOW_SCROLL: u8 = 3;
 /// `Length`'s tag for pixels, in the low word of an `Option<Length>`.
 const PIXELS: u64 = 0;
-/// GPUI's `Placement::Top` and `Placement::Bottom`.
+/// GPUI's `Placement::Top`, `Placement::Bottom` and `Placement::Right`.
 const ABOVE: usize = 0;
 const BELOW: usize = 1;
+const RIGHT: u8 = 3;
 
 /// An `AnyElement`'s words.
 pub type Element = [usize; ANY_ELEMENT_WORDS];
@@ -167,6 +168,9 @@ struct Live {
     bottom: bool,
     /// Which argument each hooked tooltip function takes its side in.
     placements: Vec<usize>,
+    /// Where in the settings that argument points at the side is, for a call of the tooltip's
+    /// builder.
+    fields: Vec<Option<usize>>,
 }
 
 static LIVE: OnceLock<Live> = OnceLock::new();
@@ -318,6 +322,7 @@ pub unsafe fn prepare(
         boxes: found.width.boxes,
         bottom,
         placements: tooltips.iter().map(|t| t.placement).collect(),
+        fields: tooltips.iter().map(|t| t.field).collect(),
     };
     if found.area_node && !has_style_mut() {
         return Err("an open folder is a node on this build, and its style is not found".into());
@@ -345,7 +350,9 @@ pub unsafe fn prepare(
     ];
     let detours: [TooltipFn; 4] = [tooltip::<0>, tooltip::<1>, tooltip::<2>, tooltip::<3>];
     for ((tip, detour), original) in tooltips.iter().zip(detours).zip(&TOOLTIPS) {
-        hooks.push((tip.entry, detour as *const () as usize, original));
+        if tip.field.is_none() {
+            hooks.push((tip.entry, detour as *const () as usize, original));
+        }
     }
     for (target, detour, original) in hooks {
         // SAFETY: forwarded from the caller's contract; each detour has its target's signature
@@ -355,7 +362,60 @@ pub unsafe fn prepare(
         // Before the set is installed, so a detour never runs without it.
         original.store(hook.original() as usize, Ordering::Release);
     }
+    // Calls of the tooltip's builder, pointed at their detours at once: those pass every call on
+    // unchanged until the set is installed. Last, so nothing after them can fail.
+    let calls: [TooltipFn; 4] = [
+        tooltip_settings::<0>,
+        tooltip_settings::<1>,
+        tooltip_settings::<2>,
+        tooltip_settings::<3>,
+    ];
+    for ((tip, detour), original) in tooltips.iter().zip(calls).zip(&TOOLTIPS) {
+        if tip.field.is_none() {
+            continue;
+        }
+        // SAFETY: `tip.entry` is the locator's call of the builder in this image.
+        let target = unsafe { call_target(tip.entry) }
+            .ok_or_else(|| format!("{:#x} is not a call", tip.entry))?;
+        original.store(target, Ordering::Release);
+        // SAFETY: a call of the builder, and a detour that takes and passes on its arguments.
+        let old = unsafe { redirect(tip.entry, detour as *const () as usize) }?;
+        original.store(old, Ordering::Release);
+    }
     Ok(())
+}
+
+/// Where the call at `site` goes: `call rel32`, or `call [rip + slot]`.
+///
+/// # Safety
+/// `site` must be readable code of the client's.
+unsafe fn call_target(site: usize) -> Option<usize> {
+    // SAFETY: as the caller promises; a call is at most six bytes.
+    let code = unsafe { std::slice::from_raw_parts(site as *const u8, 6) };
+    let rel = |at: usize| i32::from_le_bytes([code[at], code[at + 1], code[at + 2], code[at + 3]]);
+    match code {
+        [0xE8, ..] => Some(site.wrapping_add_signed(5 + rel(1) as isize)),
+        [0xFF, 0x15, ..] => {
+            let slot = site.wrapping_add_signed(6 + rel(2) as isize);
+            // SAFETY: the slot a call through memory reads, in the client's image.
+            Some(unsafe { (slot as *const usize).read_unaligned() })
+        }
+        _ => None,
+    }
+}
+
+/// Points the call at `site` to `to`; returns the function it went to.
+///
+/// # Safety
+/// `site` must be a call in the client's code, and `to` a function with the callee's signature.
+unsafe fn redirect(site: usize, to: usize) -> Result<usize, String> {
+    // SAFETY: forwarded from the caller's contract.
+    #[cfg(target_os = "linux")]
+    let done = unsafe { crate::linux::detour::redirect_call(site, to) };
+    // SAFETY: forwarded from the caller's contract.
+    #[cfg(not(target_os = "linux"))]
+    let done = unsafe { crate::hooks::context_menu::redirect_call(site, to) };
+    done.map_err(|e| format!("{site:#x}: {e}"))
 }
 
 /// Said when [`prepare`] failed and its hooks were taken back.
@@ -745,6 +805,44 @@ unsafe extern "C-unwind" fn tooltip<const N: usize>(
     }
     let [a0, a1, a2, a3, a4, a5, a6, a7] = args;
     // SAFETY: the caller's own arguments, and a side GPUI knows.
+    unsafe {
+        std::mem::transmute::<usize, TooltipFn>(TOOLTIPS[N].load(Ordering::Acquire))(
+            out, a0, a1, a2, a3, a4, a5, a6, a7,
+        )
+    }
+}
+
+/// [`tooltip`] for a call of the tooltip's builder: the side is a byte in the settings an
+/// argument points at, set to `Placement::Right` by the server list.
+unsafe extern "C-unwind" fn tooltip_settings<const N: usize>(
+    out: usize,
+    a0: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
+    a7: usize,
+) -> usize {
+    let args = [a0, a1, a2, a3, a4, a5, a6, a7];
+    if active()
+        && let Some(live) = LIVE.get()
+        && let Some(&Some(field)) = live.fields.get(N)
+        && let Some(&settings) = live.placements.get(N).and_then(|&at| args.get(at))
+        && settings != 0
+    {
+        let side = settings.wrapping_add(field) as *mut u8;
+        let to = if live.bottom { ABOVE } else { BELOW };
+        // SAFETY: the locator found the caller handing the builder its settings in this argument,
+        // their side a byte at `field`; only the side the list asked for is changed.
+        unsafe {
+            if side.read() == RIGHT {
+                side.write(to as u8);
+            }
+        }
+    }
+    // SAFETY: the caller's own arguments, to the builder they were for.
     unsafe {
         std::mem::transmute::<usize, TooltipFn>(TOOLTIPS[N].load(Ordering::Acquire))(
             out, a0, a1, a2, a3, a4, a5, a6, a7,
