@@ -59,11 +59,18 @@ pub struct Folders {
 
 /// `fn(out: &mut Stateful<Div>, div, name, .., placement: u8, ..) -> out`,
 /// which gives an entry the tooltip with its name.
+///
+/// With `field`, `entry` is instead the `call rel32` of the tooltip's builder,
+/// `fn(out, div, name, settings: &TooltipSettings) -> out`, where the drawer's helper
+/// builds the settings itself (Canary 2.0.102278): `placement` is the argument pointing at
+/// them and `field` where in them the placement is, a byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Tooltip {
     pub entry: usize,
     /// Which argument `placement` is, past the return slot.
     pub placement: usize,
+    #[serde(default)]
+    pub field: Option<usize>,
 }
 
 /// What gives the server list's entries their tooltips.
@@ -84,6 +91,22 @@ pub fn tooltips(ix: &Index<'_>) -> Found<Vec<Tooltip>> {
             found.extend(named_right(ix, helper)?);
         }
     }
+    if found.is_empty() {
+        // Canary 2.0.102278 has that helper build the tooltip's settings itself.
+        for helper in &helpers {
+            found.extend(settings_right(ix, helper));
+        }
+        if found.iter().any(|tip| tip.field != found[0].field) {
+            return Err("the tooltips keep their placement in different fields".into());
+        }
+        // The placement of a server's own, with who is in voice there, is not found this way.
+        return match found.len() {
+            1..=MOST_TOOLTIPS => Ok(found),
+            n => Err(format!(
+                "{n} functions give the server list's entries tooltips"
+            )),
+        };
+    }
     // A server has one of its own, with who is in voice there, given in the drawer of the tiles.
     let mut parts = Vec::new();
     for tooltip in &found {
@@ -100,7 +123,11 @@ pub fn tooltips(ix: &Index<'_>) -> Found<Vec<Tooltip>> {
                 });
                 if alike && at_the_right(ix, entry, placement)? {
                     entry_hookable(ix, entry)?;
-                    found.push(Tooltip { entry, placement });
+                    found.push(Tooltip {
+                        entry,
+                        placement,
+                        field: None,
+                    });
                 }
             }
         }
@@ -131,11 +158,103 @@ fn named_right(ix: &Index<'_>, func: &Func<'_>) -> Found<Vec<Tooltip>> {
         for entry in placed_right(ix, func, placement) {
             if at_the_right(ix, entry, placement)? {
                 entry_hookable(ix, entry)?;
-                found.push(Tooltip { entry, placement });
+                found.push(Tooltip {
+                    entry,
+                    placement,
+                    field: None,
+                });
             }
         }
     }
     Ok(found)
+}
+
+/// How many bytes of the settings the tooltip's builder takes.
+const SETTINGS: isize = 0x140;
+/// The most bytes a copy of the settings moves at once, as the helper copies them on.
+const COPY_MOST: u64 = 0x200;
+
+/// The calls of the tooltip's builder in `func` whose settings, in `func`'s frame, have the
+/// placement `RIGHT`: `func` stores it into a byte of its frame and copies that on with
+/// `memcpy(dst, src, len)` until a call takes a pointer into the last copy.
+fn settings_right(ix: &Index<'_>, func: &Func<'_>) -> Vec<Tooltip> {
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Vec::new();
+    }
+    let arg = |regs: &flow::Regs, at: usize| {
+        let reg = ix.isa.arg(at)?;
+        match regs[usize::from(reg)] {
+            Val::Stack(at) => Some(at),
+            _ => None,
+        }
+    };
+    // Where in the frame `RIGHT` was stored or copied to, the latest last.
+    let mut right: Vec<isize> = Vec::new();
+    let mut found = Vec::new();
+    flow::walk(ix.isa, &framed_steps(func), |_, step, regs| match step.op {
+        Op::Store {
+            value,
+            base,
+            offset,
+            size,
+        } => {
+            let Val::Stack(at) = regs[usize::from(base)] else {
+                return;
+            };
+            let at = at + offset;
+            right.retain(|&kept| !(at..at + isize::from(size)).contains(&kept));
+            if size == 1 && flow::imm_of(value, regs) == Some(RIGHT) {
+                right.push(at);
+            }
+        }
+        _ if flow::calls(step) => {
+            let len = ix
+                .isa
+                .arg(2)
+                .map(|reg| regs[usize::from(reg)])
+                .and_then(|len| match len {
+                    Val::Imm(len) if len <= COPY_MOST => isize::try_from(len).ok(),
+                    _ => None,
+                });
+            if let (Some(dst), Some(src), Some(len)) = (arg(regs, 0), arg(regs, 1), len) {
+                right.retain(|&kept| !(dst..dst + len).contains(&kept));
+                let copied: Vec<isize> = right
+                    .iter()
+                    .filter(|&&kept| (src..src + len).contains(&kept))
+                    .map(|&kept| dst + kept - src)
+                    .collect();
+                right.extend(copied);
+                return;
+            }
+            // The latest copy, in the argument nearest below it: the out slot is not one.
+            let Some(&last) = right.last() else {
+                return;
+            };
+            let settings = (1..=3)
+                .filter_map(|at| Some((at, arg(regs, at)?)))
+                .filter(|&(_, start)| start <= last && last < start + SETTINGS)
+                .max_by_key(|&(_, start)| start);
+            // A call the loader can point elsewhere: `call rel32`, or on Linux also
+            // `call [rip + slot]`.
+            let call = match (step.op, ix.image.read(step.at, 2)) {
+                (Op::Call(target), Some([0xE8, _])) => ix.func(target).is_ok(),
+                (_, Some([0xFF, 0x15])) => ix.isa == Isa::X86_64 { win64: false },
+                _ => false,
+            };
+            if let Some((at, start)) = settings
+                && call
+            {
+                found.push(Tooltip {
+                    entry: step.at,
+                    placement: at - 1,
+                    field: usize::try_from(last - start).ok(),
+                });
+                right.clear();
+            }
+        }
+        _ => {}
+    });
+    found
 }
 
 /// Whether every caller of `entry` has it put the tooltip at the right.
@@ -1433,6 +1552,51 @@ mod tests {
             &Index::new(&image, isa),
             &op::decode(&image, isa, BASE, end),
         )
+    }
+
+    /// Canary 2.0.102278's helper, cut short: the side stored into the settings, copied on, and
+    /// the builder called with a pointer to the copy (Linux, `call rel32`).
+    fn settings_helper(side: u8) -> Vec<Tooltip> {
+        use crate::index::test_image::{call, x86_functions};
+        const COPY: usize = 0x200;
+        const BUILDER: usize = 0x300;
+        let mut code = vec![0x48, 0x81, 0xEC, 0x00, 0x04, 0x00, 0x00]; // sub rsp, 0x400
+        code.extend([0xC6, 0x84, 0x24, 0x92, 0x01, 0x00, 0x00, side]); // mov byte [rsp+0x192], side
+        code.extend([0x48, 0x8D, 0xBC, 0x24, 0x00, 0x02, 0x00, 0x00]); // lea rdi, [rsp+0x200]
+        code.extend([0x48, 0x8D, 0xB4, 0x24, 0xE8, 0x00, 0x00, 0x00]); // lea rsi, [rsp+0xe8]
+        code.extend([0xBA, 0xB0, 0x00, 0x00, 0x00]); // mov edx, 0xb0
+        let at = BASE + code.len();
+        code.extend(call(at, BASE + COPY));
+        code.extend([0x48, 0x8D, 0xBC, 0x24, 0xE8, 0x00, 0x00, 0x00]); // lea rdi, [rsp+0xe8]
+        code.extend([0x48, 0x8D, 0x74, 0x24, 0x10]); // lea rsi, [rsp+0x10]
+        code.extend([0x48, 0x8D, 0x54, 0x24, 0x20]); // lea rdx, [rsp+0x20]
+        code.extend([0x48, 0x8D, 0x8C, 0x24, 0x00, 0x02, 0x00, 0x00]); // lea rcx, [rsp+0x200]
+        let site = BASE + code.len();
+        code.extend(call(site, BASE + BUILDER));
+        code.extend([0x48, 0x81, 0xC4, 0x00, 0x04, 0x00, 0x00, 0xC3]); // add rsp, 0x400; ret
+        let found = x86_functions(
+            &[(0, code), (COPY, vec![0xC3]), (BUILDER, vec![0xC3])],
+            &[],
+            |ix| settings_right(ix, &ix.func(BASE).unwrap()),
+        );
+        for tip in &found {
+            assert_eq!(tip.entry, site);
+        }
+        found
+    }
+
+    #[test]
+    fn the_side_is_followed_into_the_settings_the_builder_takes() {
+        assert_eq!(
+            settings_helper(3),
+            [Tooltip {
+                entry: settings_helper(3)[0].entry,
+                placement: 2,
+                field: Some(0xAA),
+            }]
+        );
+        // Another side: not the list's.
+        assert!(settings_helper(1).is_empty());
     }
 
     #[test]

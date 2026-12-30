@@ -1684,12 +1684,17 @@ pub const LOCATORS: &[Locator] = &[
         run: |ix| {
             let found = server_row::tooltips(ix)?
                 .into_iter()
-                .map(|t| {
-                    Ok(format!(
+                .map(|t| match t.field {
+                    None => Ok(format!(
                         "{} (side at arg {})",
                         hookable(ix, t.entry)?,
                         t.placement
-                    ))
+                    )),
+                    // A call of the tooltip's builder, redirected rather than hooked.
+                    Some(field) => Ok(format!(
+                        "call {:#x} (side at arg {} +{field:#x})",
+                        t.entry, t.placement
+                    )),
                 })
                 .collect::<Found<Vec<_>>>()?;
             Ok(found.join(", "))
