@@ -2570,6 +2570,9 @@ mod tests {
                 0x9400_0000 | (MADE - 11),
             ];
             words.resize(MADE as usize, 0xD503_201F);
+            // The callee is longer than an outlined stub, so its call counts when the image keeps
+            // its function starts (the `file` feature).
+            words.extend([0xD503_201F; 7]);
             words.push(0xD65F_03C0);
             arm64_functions(&words, &[0, MADE as usize], |ix| sets_a_byte(ix, BASE))
         };
