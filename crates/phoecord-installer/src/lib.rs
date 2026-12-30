@@ -32,6 +32,7 @@ pub mod autostart;
 pub mod ca;
 pub mod discord_autostart;
 pub mod discord_build;
+pub mod discord_shortcuts;
 pub mod discover;
 pub mod early_access;
 pub mod flow;

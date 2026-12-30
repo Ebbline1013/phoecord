@@ -112,6 +112,14 @@ fn undo(env: &Env, step: &Step, entries: &[Entry], sys: &dyn System) -> Result<O
         Step::DiscordOpenOnStartup { path } => {
             crate::discord_autostart::restore_setting(path).map(|()| Outcome::Removed)
         }
+        Step::DiscordShortcutRouted { path, .. } => {
+            let was = crate::discord_shortcuts::link_of(step).map(|(_, l)| l);
+            match was {
+                Some(was) => crate::discord_shortcuts::restore_one(env, sys, path, &was)
+                    .map(|()| Outcome::Removed),
+                None => Ok(Outcome::Removed),
+            }
+        }
         Step::LaunchAgent { plist, .. } => {
             // Unloading a plist that is already gone fails; that is not worth failing the step.
             if plist.exists() {
@@ -338,6 +346,7 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         phoecord_core::verbose::MARKER,
         "onboarded",
         crate::discord_autostart::OPT_OUT_FILE,
+        crate::discord_shortcuts::ON_FILE,
         // `phoecord-cli`: what a start without a window and `phoenix-update` print.
         "phoecord.log",
         "phoenix-update.log",

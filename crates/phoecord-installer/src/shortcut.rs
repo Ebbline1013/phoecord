@@ -496,6 +496,132 @@ public static class PcLnk {
 }
 "#;
 
+/// C# that reads and writes an existing `.lnk` through `IShellLinkW`, loaded and saved in place, so
+/// whatever else it holds (its AppUserModel ID, which a taskbar pin groups by) stays. `Read`
+/// prints the program, the arguments, the icon (`path,index`, empty when none) and the show
+/// command, one per line, as UTF-8.
+const LNK_IO_CSHARP: &str = r#"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class PcLnkIo {
+  [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {}
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+  interface IShellLinkW {
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int c, IntPtr fd, uint fl);
+    void GetIDList(out IntPtr p);
+    void SetIDList(IntPtr p);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int c);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int c);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string s);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int c);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string s);
+    void GetHotkey(out short h);
+    void SetHotkey(short h);
+    void GetShowCmd(out int c);
+    void SetShowCmd(int c);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int c, out int i);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string f, int i);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string f, uint r);
+    void Resolve(IntPtr w, uint f);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string f);
+  }
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0000010B-0000-0000-C000-000000000046")]
+  interface IPersistFile {
+    void GetClassID(out Guid g);
+    [PreserveSig] int IsDirty();
+    void Load([MarshalAs(UnmanagedType.LPWStr)] string f, uint m);
+    void Save([MarshalAs(UnmanagedType.LPWStr)] string f, [MarshalAs(UnmanagedType.Bool)] bool r);
+    void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string f);
+    void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string f);
+  }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern void SHChangeNotify(int e, uint f, string p, IntPtr q);
+  public static string Read(string lnk) {
+    object o = new ShellLink();
+    ((IPersistFile)o).Load(lnk, 0);
+    IShellLinkW l = (IShellLinkW)o;
+    StringBuilder t = new StringBuilder(1024);
+    l.GetPath(t, t.Capacity, IntPtr.Zero, 0);
+    StringBuilder a = new StringBuilder(8192);
+    l.GetArguments(a, a.Capacity);
+    StringBuilder i = new StringBuilder(1024);
+    int at = 0;
+    l.GetIconLocation(i, i.Capacity, out at);
+    int show = 1;
+    l.GetShowCmd(out show);
+    string icon = i.Length > 0 ? i.ToString() + "," + at : "";
+    return t.ToString() + "\n" + a.ToString() + "\n" + icon + "\n" + show;
+  }
+  public static void Write(string lnk, string target, string args, string icon, int at, int show) {
+    object o = new ShellLink();
+    ((IPersistFile)o).Load(lnk, 2);
+    IShellLinkW l = (IShellLinkW)o;
+    l.SetPath(target);
+    l.SetArguments(args);
+    l.SetIconLocation(icon, at);
+    l.SetShowCmd(show);
+    ((IPersistFile)o).Save(lnk, true);
+    SHChangeNotify(0x2000, 5, lnk, IntPtr.Zero);
+  }
+}
+"#;
+
+/// The PowerShell that prints what `lnk` runs ([`LNK_IO_CSHARP`]'s `Read`), as UTF-8.
+pub fn read_script(lnk: &Path) -> String {
+    format!(
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -TypeDefinition @'{LNK_IO_CSHARP}'@; \
+         [Console]::Out.Write([PcLnkIo]::Read({}))",
+        powershell_quoted(&lnk.display().to_string()),
+    )
+}
+
+/// `path,index` split at its last comma; a bare path is index 0.
+fn icon_parts(icon: &str) -> (String, i32) {
+    match icon.rsplit_once(',') {
+        Some((path, at)) if at.trim().parse::<i32>().is_ok() => {
+            (path.to_string(), at.trim().parse().unwrap_or(0))
+        }
+        _ => (icon.to_string(), 0),
+    }
+}
+
+/// The PowerShell that makes `lnk` run `link` ([`LNK_IO_CSHARP`]'s `Write`). Every value is a
+/// single-quoted PowerShell string.
+pub fn write_script(lnk: &Path, link: &crate::discord_shortcuts::Link) -> String {
+    let q = powershell_quoted;
+    let (icon, at) = icon_parts(&link.icon);
+    format!(
+        "Add-Type -TypeDefinition @'{LNK_IO_CSHARP}'@; [PcLnkIo]::Write({}, {}, {}, {}, {at}, {})",
+        q(&lnk.display().to_string()),
+        q(&link.target.display().to_string()),
+        q(&link.args),
+        q(&icon),
+        link.show,
+    )
+}
+
+/// What [`read_script`] printed, as a [`crate::discord_shortcuts::Link`]; `None` when it is not
+/// four lines with a number last.
+pub fn parse_read(text: &str) -> Option<crate::discord_shortcuts::Link> {
+    let text = text.trim_end_matches(['\r', '\n']);
+    let mut lines = text.split('\n').map(|l| l.trim_end_matches('\r'));
+    let target = lines.next()?;
+    let args = lines.next()?;
+    let icon = lines.next()?;
+    let show = lines.next()?.trim().parse().ok()?;
+    if target.is_empty() || lines.next().is_some() {
+        return None;
+    }
+    Some(crate::discord_shortcuts::Link {
+        target: PathBuf::from(target),
+        args: args.to_string(),
+        icon: icon.to_string(),
+        show,
+    })
+}
+
 /// The PowerShell that gives `lnk` the icon (index 0 of `icon`, when there is one) and the
 /// AppUserModel ID `app_id`. Every value is a single-quoted PowerShell string.
 pub fn brand_script(lnk: &Path, icon: Option<&Path>, app_id: &str) -> String {
@@ -632,6 +758,35 @@ pub(crate) mod tests {
     use crate::install::install_with;
     use crate::system::fake::{FakeSystem, env};
     use crate::uninstall::uninstall_all;
+
+    #[test]
+    fn what_the_shell_says_about_a_shortcut_reads_back() {
+        let text = "C:\\Users\\u\\AppData\\Local\\Discord\\Discord.exe\r\n--processStart Discord.exe\r\nC:\\Users\\u\\AppData\\Local\\Discord\\app.ico,0\r\n1";
+        let l = parse_read(text).unwrap();
+        assert_eq!(
+            l.target,
+            Path::new(r"C:\Users\u\AppData\Local\Discord\Discord.exe")
+        );
+        assert_eq!(l.args, "--processStart Discord.exe");
+        assert_eq!(l.icon, r"C:\Users\u\AppData\Local\Discord\app.ico,0");
+        assert_eq!(l.show, 1);
+        // No icon of its own, no arguments.
+        let bare = parse_read("C:\\x.exe\n\n\n7").unwrap();
+        assert_eq!(
+            (bare.args.as_str(), bare.icon.as_str(), bare.show),
+            ("", "", 7)
+        );
+        assert_eq!(parse_read("C:\\x.exe\nargs"), None);
+        assert_eq!(parse_read("\n\n\n1"), None, "no program");
+        assert_eq!(
+            icon_parts(r"C:\a,b\app.ico,3"),
+            (r"C:\a,b\app.ico".into(), 3)
+        );
+        assert_eq!(icon_parts(r"C:\app.ico"), (r"C:\app.ico".into(), 0));
+        let w = write_script(Path::new(r"C:\O’Brien\x.lnk"), &l);
+        assert!(w.contains("'C:\\O’’Brien\\x.lnk'"), "{w}");
+        assert!(w.contains("'--processStart Discord.exe', 'C:\\Users\\u\\AppData\\Local\\Discord\\app.ico', 0, 1)"), "{w}");
+    }
 
     #[test]
     fn names_follow_the_channel() {
