@@ -32,6 +32,9 @@ pub mod aob;
 /// What moves behind the client: effects and animated pictures.
 #[cfg(feature = "dll")]
 pub mod backdrop;
+/// OnePicker's chat bar format in the client's own preferences, at start.
+#[cfg(feature = "dll")]
+pub mod chat_bar;
 pub mod check;
 pub mod choice;
 pub mod div_layout;

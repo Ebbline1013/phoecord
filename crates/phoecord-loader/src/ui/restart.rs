@@ -91,6 +91,8 @@ pub const AT_START: &[&str] = &[
     cdn::PLUGINS[1],
     crate::hooks::sticker_server_icons::ID,
     crate::hooks::emoji_set::ID,
+    // The chat bar's format in the client's preferences, written at start (`chat_bar`).
+    crate::chat_bar::ID,
     // Surfaces drawn into the client's views, registered at start.
     super::call_timer::ID,
     super::spotify_player::ID,

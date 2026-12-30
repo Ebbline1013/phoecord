@@ -129,6 +129,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
         );
     }
     crate::ui::safe_mode::start(&log);
+    crate::chat_bar::apply(&log);
     crate::voice_flow::start(&log, false);
     if let Some(r) = analyze(&log, launched.as_ref()) {
         report_to_proxy(&log, &r);

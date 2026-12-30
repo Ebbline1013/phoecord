@@ -250,6 +250,7 @@ fn run() {
         return;
     }
     crate::ui::safe_mode::start(&log);
+    crate::chat_bar::apply(&log);
     #[cfg(target_arch = "x86_64")]
     start_soundboard_to_voice(&log);
     crate::voice_flow::start(&log, launched_in_process());
