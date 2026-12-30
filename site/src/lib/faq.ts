@@ -398,8 +398,8 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           id: "green-stream",
-          q: "Streams I watch are green or striped on Linux.",
-          a: "With new Intel graphics (Xe2 and later) the driver keeps the frames of a stream compressed, and Discord reads them as plain ones: the picture turns green. It is Discord's own bug and happens without PhoeCord too. Quit Discord fully and start it with compression off for it: `INTEL_DEBUG=noccs phoecord launch`.",
+          q: "Streams I watch are green or striped.",
+          a: "**Linux:** with new Intel graphics (Xe2 and later) the driver keeps the frames of a stream compressed, and Discord reads them as plain ones: the picture turns green. It is Discord's own bug and happens without PhoeCord too. Quit Discord fully and start it with compression off for it: `INTEL_DEBUG=noccs phoecord launch`. **Windows:** people with AMD cards have reported it too, and I do not know the cause yet. Update the graphics driver from AMD's site and restart Discord. If it stays, quit Discord fully, start it with Discord's own shortcut (that is without PhoeCord) and watch a stream again, then tell me what you saw, your card, its driver version and the stream's video codec (in the stream's info).",
         },
         {
           id: "blank-emoji",
@@ -922,8 +922,8 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           id: "green-stream",
-          q: "Чужие трансляции на Linux зелёные или в полосах.",
-          a: "С новой графикой Intel (Xe2 и новее) драйвер хранит кадры трансляции сжатыми, а Discord читает их как обычные: картинка становится зелёной. Это ошибка самого Discord, без PhoeCord она тоже есть. Полностью закройте Discord и запустите его с выключенным для него сжатием: `INTEL_DEBUG=noccs phoecord launch`.",
+          q: "Чужие трансляции зелёные или в полосах.",
+          a: "**Linux:** с новой графикой Intel (Xe2 и новее) драйвер хранит кадры трансляции сжатыми, а Discord читает их как обычные: картинка становится зелёной. Это ошибка самого Discord, без PhoeCord она тоже есть. Полностью закройте Discord и запустите его с выключенным для него сжатием: `INTEL_DEBUG=noccs phoecord launch`. **Windows:** такое писали и про карты AMD, причину я пока не знаю. Обновите драйвер видеокарты с сайта AMD и перезапустите Discord. Если не помогло, полностью закройте Discord, запустите его родным ярлыком Discord (то есть без PhoeCord), откройте трансляцию снова и напишите мне, что увидели, какая у вас карта, версия драйвера и видеокодек трансляции (есть в сведениях о трансляции).",
         },
         {
           id: "blank-emoji",
@@ -1446,8 +1446,8 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           id: "green-stream",
-          q: "Linux'ta izlediğim yayınlar yeşil veya çizgili.",
-          a: "Yeni Intel grafiklerde (Xe2 ve sonrası) sürücü yayının karelerini sıkıştırılmış tutar, Discord ise onları düz kare gibi okur: görüntü yeşile döner. Bu Discord'un kendi hatasıdır, PhoeCord olmadan da olur. Discord'u tamamen kapat ve onun için sıkıştırmayı kapatarak başlat: `INTEL_DEBUG=noccs phoecord launch`.",
+          q: "İzlediğim yayınlar yeşil veya çizgili.",
+          a: "**Linux:** yeni Intel grafiklerde (Xe2 ve sonrası) sürücü yayının karelerini sıkıştırılmış tutar, Discord ise onları düz kare gibi okur: görüntü yeşile döner. Bu Discord'un kendi hatasıdır, PhoeCord olmadan da olur. Discord'u tamamen kapat ve onun için sıkıştırmayı kapatarak başlat: `INTEL_DEBUG=noccs phoecord launch`. **Windows:** AMD kartlarda da bildirildi, nedenini henüz bilmiyorum. AMD'nin sitesinden ekran kartı sürücünü güncelle ve Discord'u yeniden başlat. Düzelmezse Discord'u tamamen kapat, Discord'un kendi kısayoluyla (yani PhoeCord olmadan) başlat, yayını tekrar izle ve ne gördüğünü, kartını, sürücü sürümünü ve yayının video codec'ini (yayın bilgisinde yazar) bana yaz.",
         },
         {
           id: "blank-emoji",
