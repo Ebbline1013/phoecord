@@ -2960,9 +2960,10 @@ fn install_friends_page(log: &Logger) -> bool {
     }
 }
 
-/// CtrlEnterSend (P.87), ComposerSelect (P.88) and NoMaskedUrlPaste (P.37), if the user switched
-/// any on, from the structural `ctrl_enter` targets: all four hooks or none, shared by all three.
-/// ComposerSelect and NoMaskedUrlPaste also need the `text_selection` layout and the client's
+/// CtrlEnterSend (P.87), ComposerSelect (P.88), NoMaskedUrlPaste (P.37) and AddAttachments' paste
+/// into the edit box (P.26), if the user switched any on, from the structural `ctrl_enter`
+/// targets: all four hooks or none, shared by all of them. ComposerSelect, NoMaskedUrlPaste and
+/// the paste also need the `text_selection` layout and the client's
 /// allocator, to read the selection and send keys; without them they stay off and CtrlEnterSend
 /// is installed alone. Returns whether the hooks are in place.
 fn install_ctrl_enter_send(
@@ -2975,6 +2976,7 @@ fn install_ctrl_enter_send(
     {
         use crate::hooks::{ctrl_enter, line_select, no_masked_url_paste};
         use phoecord_transport::config::{Config, Paths};
+        const PASTE_ID: &str = "add_attachments";
         let Ok(cfg) = Config::load(&Paths::resolve().config) else {
             return false;
         };
@@ -2982,7 +2984,9 @@ fn install_ctrl_enter_send(
         let select_on = cfg.is_enabled(line_select::ID);
         let unmask_on = cfg.is_enabled(no_masked_url_paste::ID);
         let preview_on = ctrl_enter::preview_key_wanted(&cfg);
-        if !enter && !select_on && !unmask_on && !preview_on {
+        // AddAttachments takes files pasted into an edit box through the same key dispatch.
+        let paste_on = cfg.is_enabled(PASTE_ID);
+        if !enter && !select_on && !unmask_on && !preview_on && !paste_on {
             return false;
         }
         let ids = [
@@ -2990,6 +2994,7 @@ fn install_ctrl_enter_send(
             (select_on, line_select::ID),
             (unmask_on, no_masked_url_paste::ID),
             (preview_on, phoecord_plugins::preview_message::PLUGIN_ID),
+            (paste_on, PASTE_ID),
         ]
         .into_iter()
         .filter_map(|(on, id)| on.then_some(id))
@@ -3019,11 +3024,13 @@ fn install_ctrl_enter_send(
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        let select = if select_on || unmask_on {
-            // The key sender's setup, shared by ComposerSelect and NoMaskedUrlPaste.
+        let select = if select_on || unmask_on || paste_on {
+            // The key sender's setup, shared by ComposerSelect, NoMaskedUrlPaste and
+            // AddAttachments' paste.
             let id = [
                 (select_on, line_select::ID),
                 (unmask_on, no_masked_url_paste::ID),
+                (paste_on, PASTE_ID),
             ]
             .into_iter()
             .filter_map(|(on, id)| on.then_some(id))
@@ -3069,6 +3076,7 @@ fn install_ctrl_enter_send(
                     Some(line_select::Setup {
                         select: select_on,
                         unmask: unmask_on,
+                        paste: paste_on,
                         layout,
                         whole: cfg
                             .plugins
@@ -3108,6 +3116,7 @@ fn install_ctrl_enter_send(
         };
         let selects = select.is_some() && select_on;
         let unmasks = select.is_some() && unmask_on;
+        let pastes = select.is_some() && paste_on;
         if !enter && select.is_none() && !preview_on {
             return false;
         }
@@ -3147,6 +3156,11 @@ fn install_ctrl_enter_send(
                     log.log(&format!(
                         "{}: a link pasted over selected text in the message box goes in plain",
                         no_masked_url_paste::ID
+                    ));
+                }
+                if pastes {
+                    log.log(&format!(
+                        "{PASTE_ID}: files and pictures pasted into the box a message is edited in are added to it"
                     ));
                 }
                 true

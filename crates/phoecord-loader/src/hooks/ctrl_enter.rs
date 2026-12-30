@@ -153,6 +153,17 @@ fn boxes() -> std::sync::MutexGuard<'static, Boxes> {
     BOXES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The editors the focus observer saw that no chat bar drew: the ones an edit box may hold
+/// (AddAttachments' paste, P.26, [`crate::hooks::edit_box`]).
+pub fn other_editors() -> Vec<u64> {
+    let b = boxes();
+    b.editors
+        .iter()
+        .map(|&(_, entity)| entity)
+        .filter(|entity| !b.boxes.iter().any(|(drawn, _)| drawn == entity))
+        .collect()
+}
+
 /// What a key-down event's modifiers say about Enter: the byte to write and its new value, or
 /// `None` where the key is not Enter or has a modifier other than a lone Ctrl.
 ///
@@ -420,6 +431,13 @@ mod install {
         let key_down: &KeyDown = &state.found.key_down;
         #[cfg(windows)]
         if let Some(live) = state.select.as_ref()
+            && live.pastes()
+            && let Some(done) = paste(live, state, window, event)
+        {
+            return done;
+        }
+        #[cfg(windows)]
+        if let Some(live) = state.select.as_ref()
             && live.selects()
             && let Some(done) = select(live, state, window, event, app)
         {
@@ -553,6 +571,54 @@ mod install {
                 entity,
             )
         }
+    }
+
+    /// AddAttachments' part of a key-down (P.26): the paste key in the box a message is edited
+    /// in, while the clipboard holds files or a picture and no text, is taken, and the files go
+    /// to the plugin ([`crate::hooks::edit_box::paste`]). `Some` with the answer when it took the
+    /// key. Anything else (text on the clipboard, another editor) leaves the key to the client.
+    #[cfg(windows)]
+    fn paste(
+        live: &line_select::Live,
+        state: &State,
+        window: *mut c_void,
+        event: *mut u8,
+    ) -> Option<(bool, bool)> {
+        use crate::hooks::no_masked_url_paste::is_paste_key;
+        const ID: &str = "add_attachments";
+        let key_down = &state.found.key_down;
+        // SAFETY: the dispatcher's live key-down, laid out as the locator verified.
+        let key = std::panic::catch_unwind(|| unsafe { read_key(event, key_down) })
+            .ok()
+            .flatten()
+            .filter(is_paste_key)?;
+        let id = focused(window, state.found.focused).filter(|id| id[0] != 0)?;
+        let entity = boxes().editor_of(id)?;
+        let message = crate::hooks::edit_box::edited_by(entity)?;
+        if !crate::ui::clipboard::holds_files_only() {
+            live.note_for(ID, "text", || {
+                format!(
+                    "{} in the edit box of message {message}: the clipboard holds text or nothing to attach; left to the client",
+                    key.describe()
+                )
+            });
+            return None;
+        }
+        if !crate::hooks::edit_box::paste(message, live.log()) {
+            live.note_for(ID, "unsent", || {
+                format!("{}: the paste could not be handed over (no sink or channel); left to the client", key.describe())
+            });
+            return None;
+        }
+        live.note_for(ID, "paste", || {
+            format!(
+                "{}: files pasted into the edit box of message {message}",
+                key.describe()
+            )
+        });
+        // SAFETY: the dispatcher owns `event` and would have dropped it; it is not passed on.
+        unsafe { live.swallow(event) };
+        Some((true, true))
     }
 
     /// NoMaskedUrlPaste's part of a key-down (P.37): at a paste key in a focused message box,

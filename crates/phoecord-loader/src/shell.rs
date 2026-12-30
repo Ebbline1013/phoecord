@@ -90,6 +90,32 @@ pub fn read_picked(paths: &[std::path::PathBuf], max: u64) -> phoecord_plugins::
     }
 }
 
+/// The files or the picture on the clipboard as AddAttachments takes them (P.26, a paste into
+/// the box a message is edited in): copied files are read as the dialog's are, a picture is
+/// `image.png`. `None` when the clipboard holds neither, or text too.
+pub fn pasted_files(max: u64) -> Option<phoecord_plugins::outside::Pick> {
+    use crate::ui::clipboard::{Clip, files};
+    use phoecord_plugins::outside::{Pick, dib_to_png};
+    let name = || "image.png".to_string();
+    let picture = |png: Vec<u8>| {
+        if png.len() as u64 > max {
+            Pick::TooLarge { name: name() }
+        } else {
+            Pick::Files(vec![(name(), png)])
+        }
+    };
+    // A bitmap is larger than its PNG: read up to four times the limit.
+    let most = usize::try_from(max.saturating_mul(4)).unwrap_or(usize::MAX);
+    Some(match files(most)? {
+        Clip::Paths(paths) => read_picked(&paths, max),
+        Clip::Png(png) => picture(png),
+        Clip::Dib(dib) => match dib_to_png(&dib) {
+            Some(png) => picture(png),
+            None => Pick::Unreadable { name: name() },
+        },
+    })
+}
+
 /// Shows the file at `path` in the system's file manager, selected where that is possible; on a
 /// thread of its own. `false` when there is no such file.
 pub fn reveal(path: &str) -> bool {
