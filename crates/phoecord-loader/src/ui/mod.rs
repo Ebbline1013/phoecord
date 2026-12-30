@@ -51,9 +51,9 @@ pub mod collapsible_ui;
 pub mod context_menu;
 #[cfg(feature = "dll")]
 pub mod contrast;
-#[cfg(all(any(feature = "dll", feature = "player"), windows))]
 #[cfg(test)]
 mod element_paths_tests;
+#[cfg(all(any(feature = "dll", feature = "player"), windows))]
 pub mod file_dialog;
 /// The settings section's dialogs on Linux (3.4.4): `zenity` or `kdialog`.
 #[cfg(all(any(feature = "dll", feature = "player"), target_os = "linux"))]
