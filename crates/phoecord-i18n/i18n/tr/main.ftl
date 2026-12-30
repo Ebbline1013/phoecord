@@ -167,6 +167,7 @@ plugin-desc-picture_in_picture = Mesajdaki videoyu diğer pencerelerin üstünde
 plugin-desc-image_filename = Mesajdaki görsellerin dosya adlarını gösterir
 plugin-desc-hide_media = Mesajın eklerini ve gömülü içeriklerini menüsünden gizler
 plugin-desc-mute_mass_mentions = @everyone, @here ve rol bahsetmelerini seçtiklerin dışında tüm sunucularda tek seferde susturur
+plugin-desc-hide_messages = Tek tek mesajları menülerinden yalnızca senin için gizler, ayarlardan geri getirilir
 plugin-desc-reveal_all_spoilers = Bir mesajdaki veya kanalın son mesajlarındaki tüm spoiler'ları menülerinden açar
 plugin-desc-copy_emoji_markdown = Mesajdaki özel emojileri menüsünden markdown olarak kopyalar
 plugin-desc-copy_file_contents = Mesajdaki metin dosyasının içeriğini menüsünden kopyalar

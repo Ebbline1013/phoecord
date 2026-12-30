@@ -168,6 +168,7 @@ plugin-desc-picture_in_picture = Reproduce el vídeo de un mensaje en una ventan
 plugin-desc-image_filename = Muestra los nombres de archivo de las imágenes de un mensaje
 plugin-desc-hide_media = Oculta los archivos adjuntos e inserciones de un mensaje desde su menú
 plugin-desc-mute_mass_mentions = Silencia @everyone, @here y las menciones de roles en todos los servidores a la vez, salvo los que elijas
+plugin-desc-hide_messages = Oculta mensajes sueltos solo para ti desde su menú y los recupera desde los ajustes
 plugin-desc-reveal_all_spoilers = Revela todos los spoilers de un mensaje o de los últimos mensajes de un canal desde su menú
 plugin-desc-copy_emoji_markdown = Copia los emojis personalizados de un mensaje como markdown desde su menú
 plugin-desc-copy_file_contents = Copia el texto del archivo de texto de un mensaje desde su menú

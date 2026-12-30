@@ -172,6 +172,7 @@ plugin-desc-picture_in_picture = Воспроизводит видео из со
 plugin-desc-image_filename = Показ имён файлов изображений из сообщения
 plugin-desc-hide_media = Скрытие вложений и встраиваний сообщения из его меню
 plugin-desc-mute_mass_mentions = Глушит @everyone, @here и упоминания ролей сразу во всех серверах, кроме выбранных
+plugin-desc-hide_messages = Скрывает отдельные сообщения только для вас из их меню, вернуть их можно в настройках
 plugin-desc-reveal_all_spoilers = Раскрытие всех спойлеров сообщения или последних сообщений канала из их меню
 plugin-desc-copy_emoji_markdown = Копирование своих эмодзи сообщения в виде разметки из его меню
 plugin-desc-copy_file_contents = Копирование текста текстового файла из сообщения через его меню

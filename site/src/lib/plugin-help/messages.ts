@@ -31,6 +31,12 @@ export const MESSAGES: Record<string, Help> = {
     ru: "Щёлкните своё сообщение правой кнопкой, нажмите **{:menu-add-attachments}** и выберите файлы. Во время правки то же делает кнопка слева от эмодзи. У сообщения может быть до 10 вложений, вместе до 25 МиБ. К голосовым сообщениям файлы не добавить.",
     tr: "Kendi mesajına sağ tıkla, **{:menu-add-attachments}** seç ve dosyaları göster. Mesajı düzenlerken emoji düğmesinin solundaki düğme de aynısını yapar. Bir mesajda en çok 10 ek olabilir, toplam 25 MiB. Sesli mesajlara dosya eklenemez.",
   },
+  HideMessages: {
+    group: "messages",
+    en: "**{:menu-hide-message}** in a message's menu takes that one message off your screen, for you alone, and it stays hidden after a restart. Nobody else sees a change and nothing is sent to Discord. The **{:hide-messages-page}** page in PhoeCord's settings lists what you hid; a click brings a message back the next time Discord loads its channel, at the latest after a restart.",
+    ru: "**{:menu-hide-message}** в меню сообщения убирает это сообщение с вашего экрана, только для вас, и оно остаётся скрытым после перезапуска. Другие ничего не замечают, в Discord ничего не уходит. Страница **{:hide-messages-page}** в настройках PhoeCord показывает скрытое; по нажатию сообщение вернётся, когда Discord снова загрузит его канал, самое позднее после перезапуска.",
+    tr: "Mesaj menüsündeki **{:menu-hide-message}** o tek mesajı yalnızca senin ekranından kaldırır ve yeniden başlatmadan sonra da gizli kalır. Başka kimse bir değişiklik görmez, Discord'a hiçbir şey gitmez. PhoeCord ayarlarındaki **{:hide-messages-page}** sayfası gizlediklerini listeler; tıklayınca mesaj, Discord kanalını bir sonraki yüklediğinde, en geç yeniden başlatınca geri gelir.",
+  },
   HideMedia: {
     group: "messages",
     en: "**{:menu-hide-media}** in a message's menu takes its attachments, embeds, stickers and components away for you, and the same entry brings them back. PhoeCord remembers up to 1000 such messages, also after a restart.",

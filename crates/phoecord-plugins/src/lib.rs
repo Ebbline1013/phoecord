@@ -84,6 +84,7 @@ pub mod greet_sticker_picker;
 pub mod header_marks;
 pub mod hide_composer_buttons;
 pub mod hide_media;
+pub mod hide_messages;
 pub mod hide_nitro_clutter;
 pub mod history;
 pub mod horizontal_server_list;
@@ -1477,6 +1478,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "mute_mass_mentions",
         "id",
         include_str!("../i18n/id/mute_mass_mentions.ftl"),
+    ),
+    (
+        "hide_messages",
+        "en",
+        include_str!("../i18n/en/hide_messages.ftl"),
+    ),
+    (
+        "hide_messages",
+        "ru",
+        include_str!("../i18n/ru/hide_messages.ftl"),
+    ),
+    (
+        "hide_messages",
+        "pl",
+        include_str!("../i18n/pl/hide_messages.ftl"),
+    ),
+    (
+        "hide_messages",
+        "es",
+        include_str!("../i18n/es/hide_messages.ftl"),
+    ),
+    (
+        "hide_messages",
+        "tr",
+        include_str!("../i18n/tr/hide_messages.ftl"),
+    ),
+    (
+        "hide_messages",
+        "id",
+        include_str!("../i18n/id/hide_messages.ftl"),
     ),
     (
         "replace_google_search",
@@ -5070,6 +5101,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
         Box::new(mute_mass_mentions::MuteMassMentions::new()),
+        Box::new(hide_messages::HideMessages::new()),
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),
