@@ -2578,6 +2578,63 @@ impl Builders {
         Ok(true)
     }
 
+    /// Wraps the finished element at `slot` (its `AnyElement` words) as
+    /// [`Builders::wrap_with_backdrop`] wraps a child: a new `div` named `id` that holds the
+    /// picture and then the element, written back over `slot`. `Ok(false)`, with the slot as it
+    /// was, without styling, the click functions or the name.
+    ///
+    /// # Safety
+    /// As [`Builders::wrap_with_backdrop`]; `slot` holds an element of this draw that nothing
+    /// else holds now.
+    pub unsafe fn wrap_element_with_backdrop(
+        &self,
+        mem: &dyn Memory,
+        slot: usize,
+        picture: Child,
+        veil: style::Gradient,
+        corners: Option<style::Corners>,
+        id: &str,
+    ) -> Result<bool, ElementError> {
+        let (Some(styling), Some(clicks), Some(id)) = (self.styling, self.clicks, intern(id))
+        else {
+            return Ok(false);
+        };
+        let mut original = [0usize; 4];
+        for (i, word) in original.iter_mut().enumerate() {
+            *word = mem.word(slot + 8 * i).ok_or(ElementError::Unreadable)?;
+        }
+        let [arena, data, vtable, zero] = original;
+        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+            return Err(ElementError::NotAnElement);
+        }
+        let location = (&raw const LOCATION) as usize;
+        let mut root = DivSlot([0; DIV_ROOM]);
+        // SAFETY: forwarded from the caller's contract; the `Div` has just been made, with no id.
+        let styled = unsafe {
+            (self.div)(address(&mut root), location);
+            styling.fill_column(address(&mut root))
+        };
+        if !styled {
+            return Ok(false);
+        }
+        // SAFETY: forwarded.
+        let Some(element) = (unsafe { self.backdrop_element(picture, veil, corners) })? else {
+            return Ok(false);
+        };
+        // SAFETY: as in `wrap_with_backdrop`: each value is moved once, the element's words from
+        // the slot into the root, and the root's element is written over the slot.
+        unsafe {
+            clicks.name(address(&mut root), id);
+            let mut element = element;
+            let mut child = AnySlot(original);
+            let list = address(&mut root) + CHILDREN;
+            (self.push_child)(list, address(&mut element));
+            (self.push_child)(list, address(&mut child));
+            (self.into_any)(slot, address(&mut root));
+        }
+        Ok(true)
+    }
+
     /// [`Builders::cover`] or, `behind`, [`Builders::underlay`].
     unsafe fn layer(
         &self,

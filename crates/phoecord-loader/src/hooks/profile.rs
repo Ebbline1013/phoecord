@@ -190,6 +190,10 @@ pub enum Backdrop {
     /// The card's body when the picture goes into the frame: only its own background is made
     /// clear, so the picture under it shows.
     UnderCard,
+    /// The card's content, a finished element not yet given to the frame's builder
+    /// ([`card_content`]): the full profile, and every card where the frame's calls are not
+    /// found (Canary 2.0.102280).
+    Content,
 }
 
 /// What draws a profile background, given the render, a `Div` of the card and where it is.
@@ -210,13 +214,16 @@ thread_local! {
 /// Whether the call that appends the card's footer is redirected ([`install_card`]): only then
 /// can a profile background be drawn.
 pub fn body_redirected() -> bool {
-    BODY.get().is_some() || ROOT.load(Ordering::Acquire)
+    BODY.get().is_some() || root_redirected()
 }
 
 /// Whether profile backgrounds go into the card's frame (else into its body).
 pub fn root_redirected() -> bool {
-    ROOT.load(Ordering::Acquire)
+    ROOT.load(Ordering::Acquire) || CONTENT.load(Ordering::Acquire)
 }
+
+/// Whether calls to the frame's builder are redirected ([`card_content`]).
+static CONTENT: AtomicBool = AtomicBool::new(false);
 
 /// Draws `draw` into every card from now on; `false` when one is set already.
 pub fn set_backdrop(draw: BodyDraw) -> bool {
@@ -262,11 +269,12 @@ fn reached(kind: usize, what: &str) {
 /// card gets one picture.
 #[cfg_attr(not(native_hooks), allow(dead_code))]
 fn draw_backdrop(div: usize, place: Backdrop) {
-    if place == Backdrop::Card && DRAWN.get() {
+    let whole = matches!(place, Backdrop::Card | Backdrop::Content);
+    if whole && DRAWN.get() {
         return;
     }
     if let (Some(draw), Some(call)) = (BACKDROP.get(), PROFILE.get()) {
-        if place == Backdrop::Card {
+        if whole {
             DRAWN.set(true);
         }
         // A panic must not unwind into the client's render.
@@ -903,6 +911,173 @@ unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
     unsafe { (card.into_any)(out, div) }
 }
 
+/// The frame's builder: `(out, view, name, len, content, frame, flag, flag, .., cx)`, six of
+/// them on the stack, `content` the card's finished element (Stable 2.0.102170: `0x11db8d3`,
+/// Canary 2.0.102280: `0x11b3593`).
+#[cfg(all(windows, target_arch = "x86_64"))]
+type FrameBuild = unsafe extern "C-unwind" fn(
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+) -> usize;
+
+/// The client's frame builder, once a call to it is redirected.
+#[cfg(all(windows, target_arch = "x86_64"))]
+static FRAME_BUILD: OnceLock<FrameBuild> = OnceLock::new();
+
+/// What a redirected call to the frame's builder runs: the card's content gets the background
+/// put under it, then the client builds its frame around it.
+///
+/// # Safety
+/// Called only from a call [`install_content`] redirected, with that call's arguments.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C-unwind" fn card_content(
+    out: usize,
+    view: usize,
+    name: usize,
+    len: usize,
+    content: usize,
+    frame: usize,
+    a: usize,
+    b: usize,
+    c: usize,
+    cx: usize,
+) -> usize {
+    let Some(&build) = FRAME_BUILD.get() else {
+        // Not reached: it is set before the first call is redirected.
+        return out;
+    };
+    reached(3, "the frame builder's call");
+    if !body_only() {
+        draw_backdrop(content, Backdrop::Content);
+    }
+    // SAFETY: the client's own call, with its arguments.
+    unsafe { build(out, view, name, len, content, frame, a, b, c, cx) }
+}
+
+/// The calls that give a card's frame builder its content, per frame name: each a direct call
+/// right after a `lea r8, [name]`.
+#[cfg(all(windows, target_arch = "x86_64"))]
+struct BuilderCalls {
+    builder: usize,
+    /// The full profile's (`modal-frame`).
+    modal: Vec<usize>,
+    /// The popout's and the panel's.
+    frames: Vec<usize>,
+}
+
+/// [`BuilderCalls`] in `code` (at address `at`): the builder is the one function that both the
+/// `panel-frame` and the `modal-frame` names are given to. `None` without one.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn builder_calls(
+    code: &[u8],
+    at: usize,
+    named: &dyn Fn(usize, &[u8]) -> bool,
+) -> Option<BuilderCalls> {
+    use iced_x86::{Decoder, DecoderOptions, FlowControl, OpKind};
+    const NAMES: [&[u8]; 3] = [b"modal-frame", b"panel-frame", b"popout-frame"];
+    let mut calls: [Vec<(usize, usize)>; 3] = Default::default();
+    for i in 0..code.len().saturating_sub(7) {
+        // `lea r8, [rip + rel32]`
+        if code[i] != 0x4C || code[i + 1] != 0x8D || code[i + 2] != 0x05 {
+            continue;
+        }
+        let after = at + i + 7;
+        let target = relative(after, &code[i + 3..i + 7]);
+        let Some(name) = NAMES.iter().position(|name| named(target, name)) else {
+            continue;
+        };
+        let window = &code[i + 7..(i + 7 + NAME_TO_CALL).min(code.len())];
+        let call = Decoder::with_ip(64, window, after as u64, DecoderOptions::NONE)
+            .into_iter()
+            .find(|ins| ins.flow_control() != FlowControl::Next)
+            .filter(|ins| {
+                ins.flow_control() == FlowControl::Call && ins.op0_kind() == OpKind::NearBranch64
+            });
+        if let Some(ins) = call {
+            calls[name].push((ins.ip() as usize, ins.near_branch_target() as usize));
+        }
+    }
+    let [modal, panel, popout] = calls;
+    let mut builders: Vec<usize> = modal
+        .iter()
+        .map(|&(_, f)| f)
+        .filter(|f| panel.iter().any(|(_, g)| g == f))
+        .collect();
+    builders.sort_unstable();
+    builders.dedup();
+    let [builder] = builders[..] else {
+        return None;
+    };
+    let to = |list: &[(usize, usize)]| {
+        list.iter()
+            .filter(|&&(_, f)| f == builder)
+            .map(|&(site, _)| site)
+            .collect::<Vec<_>>()
+    };
+    let mut frames = to(&panel);
+    frames.extend(to(&popout));
+    Some(BuilderCalls {
+        builder,
+        modal: to(&modal),
+        frames,
+    })
+}
+
+/// Redirects the frame builder's calls to [`card_content`]: the full profile's, and with
+/// `all` the popout's and the panel's too (where their frames' calls are not reached).
+///
+/// # Safety
+/// `code` must be the client's code at address `at`.
+#[cfg(all(windows, target_arch = "x86_64"))]
+unsafe fn install_content(
+    code: &[u8],
+    at: usize,
+    all: bool,
+    named: &dyn Fn(usize, &[u8]) -> bool,
+    log: &LogFn,
+) {
+    let Some(found) = builder_calls(code, at, named) else {
+        log("profile backgrounds: the card's frame builder is not found for the full profile");
+        return;
+    };
+    let mut sites = found.modal;
+    if all {
+        sites.extend(found.frames);
+    }
+    if sites.len() > MOST_SITES + 1 || FRAME_BUILD.get().is_some() {
+        log(&format!(
+            "profile backgrounds: {} calls to the frame builder are not the cards'",
+            sites.len()
+        ));
+        return;
+    }
+    // SAFETY: the caller's contract: this is the client's frame builder, which takes these
+    // arguments (checked by what it is called with).
+    let build: FrameBuild = unsafe { std::mem::transmute(found.builder) };
+    let _ = FRAME_BUILD.set(build);
+    let mut redirected = 0;
+    for site in sites {
+        // SAFETY: `site` is a direct call to the builder, and `card_content` has its signature.
+        match unsafe { redirect_call(site, card_content as *const () as usize) } {
+            Ok(_) => redirected += 1,
+            Err(e) => log(&format!("profile backgrounds: a frame is left ({e})")),
+        }
+    }
+    CONTENT.store(redirected > 0, Ordering::Release);
+    log(&format!(
+        "profile backgrounds: the card's content gets them at {redirected} calls to the frame builder"
+    ));
+}
+
 /// What the redirected body call runs: the body gets the sections, then its footer. The frame
 /// call that follows finds no mark and adds nothing.
 ///
@@ -983,7 +1158,22 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
             "profile surface: sections go after the view ({} calls look like a profile's frame)",
             sites.len()
         ));
+        // The backgrounds need no frame call: they go in with the card's content.
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if client.kit.is_some() {
+            // SAFETY: the caller's contract: `code` is the client's code at `at`.
+            unsafe { install_content(code, at, true, &named, &log) };
+        }
         crate::ui::profile::register(hooks, client);
+        if CONTENT.load(Ordering::Acquire) {
+            hooks.add(
+                View::Profile,
+                CardMark {
+                    none_said: AtomicBool::new(true),
+                    log,
+                },
+            );
+        }
         return;
     }
     // SAFETY: the caller's contract: this is the client's function.
@@ -1052,6 +1242,12 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
         None => {
             log("profile backgrounds: the card's frame builder is not found; drawn into its body")
         }
+    }
+    // The full profile's frame is made by the builder alone: its content gets the picture.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    // SAFETY: the caller's contract: `code` is the client's code at `at`.
+    unsafe {
+        install_content(code, at, false, &named, &log);
     }
     hooks.add(
         View::Profile,
