@@ -98,7 +98,8 @@ impl Host for TestHost {
         sprite: phoecord_core::overlay::Sprite,
     ) -> Result<(), String> {
         let sprite = sprite.checked()?;
-        self.calls.push(format!("show {id} {} {}", sprite.x, sprite.y));
+        self.calls
+            .push(format!("show {id} {} {}", sprite.x, sprite.y));
         Ok(())
     }
     fn schedule(&mut self, after_ms: u64, tag: &str) -> Result<(), String> {

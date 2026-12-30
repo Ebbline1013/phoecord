@@ -94,7 +94,7 @@ mod win {
     use phoecord_core::overlay::{MAX_CUT, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, Sprite};
     use phoecord_transport::sprites::image_path;
     use std::collections::HashMap;
-    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    use std::sync::{Mutex, OnceLock, PoisonError};
     use std::time::{Duration, Instant, SystemTime};
 
     fn board() -> &'static Mutex<Board> {

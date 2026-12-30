@@ -67,6 +67,8 @@ pub struct Area {
 }
 
 /// The area of `main`, while it shows.
+// A window handle is not a pointer to read: Windows checks it and the call fails.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn area(main: HWND) -> Option<Area> {
     let mut rect = RECT::default();
     let mut origin = POINT { x: 0, y: 0 };
@@ -225,6 +227,8 @@ pub struct Layered {
 }
 
 impl Layered {
+    // As `area`: the handle is only handed to Windows.
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
     pub fn new(main: HWND) -> Option<Layered> {
         let class = wide("PhoeCordOverlay");
         // SAFETY: a window class of this module (registering it again only fails) and a window of
