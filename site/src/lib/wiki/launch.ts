@@ -10,9 +10,9 @@ export const PAGE: TPage = {
     "PhoeCord Discord'u nasıl başlatır, hangi Phoenix'i başlatır ve bir sorun olduğunda hangi modlar vardır: güvenli mod ve gate-only.",
   ],
   description: [
-    "Starting Discord through PhoeCord: the shortcut, Phoenix Stable and Canary builds, opening at sign-in, safe mode and gate-only start.",
-    "Запуск Discord через PhoeCord: ярлык, сборки Phoenix Stable и Canary, открытие при входе в систему, безопасный режим и запуск только с обходом.",
-    "Discord'u PhoeCord üzerinden başlatmak: kısayol, Phoenix Stable ve Canary sürümleri, oturum açınca açılma, güvenli mod ve gate-only başlatma.",
+    "Starting Discord through PhoeCord: the shortcut, Phoenix Stable and Canary builds, opening at startup, safe mode and gate-only start.",
+    "Запуск Discord через PhoeCord: ярлык, сборки Phoenix Stable и Canary, открытие при запуске системы, безопасный режим и запуск только с обходом.",
+    "Discord'u PhoeCord üzerinden başlatmak: kısayol, Phoenix Stable ve Canary sürümleri, sistem açılışında açılma, güvenli mod ve gate-only başlatma.",
   ],
   sections: [
     {
@@ -80,9 +80,9 @@ export const PAGE: TPage = {
       title: ["When the computer starts", "При включении компьютера", "Bilgisayar açılınca"],
       blocks: [
         { p: [
-          "On Windows PhoeCord takes the place of Discord's own start-up entry, so Discord opens through PhoeCord when you sign in. Switch it on the window's **{gui-tab-settings}** tab or with `phoecord autostart discord on|off`. Switched off, or after uninstalling, Discord's own entry is put back as it was. On every system PhoeCord's small local proxy starts at sign-in.",
-          "На Windows PhoeCord встаёт на место записи автозапуска самого Discord, поэтому при входе в систему Discord открывается через PhoeCord. Переключается на вкладке **{gui-tab-settings}** в окне или командой `phoecord autostart discord on|off`. После выключения или удаления запись Discord возвращается такой, какой была. На любой системе при входе запускается маленький локальный прокси PhoeCord.",
-          "Windows'ta PhoeCord, Discord'un kendi başlangıç girdisinin yerine geçer; oturum açınca Discord PhoeCord üzerinden açılır. Penceredeki **{gui-tab-settings}** sekmesinden veya `phoecord autostart discord on|off` ile değiştir. Kapatınca veya PhoeCord'u kaldırınca Discord'un girdisi eski haline döner. Her sistemde PhoeCord'un küçük yerel proxy'si oturum açılınca başlar.",
+          "On Windows PhoeCord takes the place of Discord's own start-up entry, so Discord opens through PhoeCord at startup. Switch it on the window's **{gui-tab-settings}** tab or with `phoecord autostart discord on|off`. Switched off, or after uninstalling, Discord's own entry is put back as it was. On every system PhoeCord's small local proxy starts at startup.",
+          "На Windows PhoeCord встаёт на место записи автозапуска самого Discord, поэтому при запуске Windows Discord открывается через PhoeCord. Переключается на вкладке **{gui-tab-settings}** в окне или командой `phoecord autostart discord on|off`. После выключения или удаления запись Discord возвращается такой, какой была. На любой системе вместе с системой запускается маленький локальный прокси PhoeCord.",
+          "Windows'ta PhoeCord, Discord'un kendi başlangıç girdisinin yerine geçer; Windows açılışında Discord PhoeCord üzerinden açılır. Penceredeki **{gui-tab-settings}** sekmesinden veya `phoecord autostart discord on|off` ile değiştir. Kapatınca veya PhoeCord'u kaldırınca Discord'un girdisi eski haline döner. Her sistemde PhoeCord'un küçük yerel proxy'si sistem açılışında başlar.",
         ] },
       ],
     },

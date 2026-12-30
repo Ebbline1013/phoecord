@@ -52,6 +52,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- The autostart texts say "at startup" instead of "at sign-in", in the app, the command line and the site, and the "Open Discord with PhoeCord at startup" setting says to keep Discord's own "Open Discord" turned off, so the two do not race.
 - VoiceChatDoubleClick works on Linux too.
 - Android: PhoeCord's page in Discord's settings is no longer English only. It follows the phone's language (English, Russian, Polish, Spanish, Turkish, Indonesian), or `language` in `config.toml`: the list, what each plugin does, the settings and their options, and the restart note. The plugins' message menu entries, notifications and `/phoecord` answers take the same language, and so do the lines MessageLogger writes under a message ("Deleted", "edited").
 - PhoeCord's banners and profile backgrounds show and go within a few minutes: it reads their list every 5 minutes, not once an hour, and the bot publishes it 10 seconds after a change.

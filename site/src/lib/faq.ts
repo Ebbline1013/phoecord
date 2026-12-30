@@ -202,8 +202,8 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           id: "sign-in",
-          q: "Discord opens without PhoeCord after I sign in to Windows.",
-          a: "Since 1.0 PhoeCord replaces Discord's own autostart with \"Open Discord with PhoeCord at sign-in\" (on by default; a switch in the PhoeCord app's Settings, or `phoecord autostart discord on|off`). If Discord's own \"Open Discord\" setting puts its entry back, PhoeCord removes it again the next time it starts.",
+          q: "Discord opens without PhoeCord after Windows starts.",
+          a: "Since 1.0 PhoeCord replaces Discord's own autostart with \"Open Discord with PhoeCord at startup\" (on by default; a switch in the PhoeCord app's Settings, or `phoecord autostart discord on|off`). If Discord's own \"Open Discord\" setting puts its entry back, PhoeCord removes it again the next time it starts. Keep \"Open Discord\" turned off in Discord's own settings, so the two do not race.",
         },
         {
           id: "which-plugins",
@@ -711,8 +711,8 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           id: "sign-in",
-          q: "После входа в Windows Discord открывается без PhoeCord.",
-          a: "С версии 1.0 PhoeCord заменяет автозапуск Discord своим «Открывать Discord с PhoeCord при входе» (включено по умолчанию; переключатель в настройках приложения PhoeCord или `phoecord autostart discord on|off`). Если собственная настройка Discord «Open Discord» вернёт его запись, PhoeCord уберёт её при следующем запуске.",
+          q: "После запуска Windows Discord открывается без PhoeCord.",
+          a: "С версии 1.0 PhoeCord заменяет автозапуск Discord своим «Открывать Discord с PhoeCord при запуске Windows» (включено по умолчанию; переключатель в настройках приложения PhoeCord или `phoecord autostart discord on|off`). Если собственная настройка Discord «Open Discord» вернёт его запись, PhoeCord уберёт её при следующем запуске. Держите «Open Discord» в настройках самого Discord выключенной, чтобы они не запускались наперегонки.",
         },
         {
           id: "which-plugins",
@@ -1220,8 +1220,8 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           id: "sign-in",
-          q: "Windows'ta oturum açınca Discord PhoeCord olmadan açılıyor.",
-          a: "PhoeCord, 1.0'dan beri Discord'un kendi otomatik başlatmasının yerine \"Oturum açınca Discord'u PhoeCord ile aç\" seçeneğini koyar (varsayılan olarak açık; PhoeCord uygulamasının Ayarlar'ında bir anahtar veya `phoecord autostart discord on|off`). Discord'un kendi \"Open Discord\" ayarı girdisini geri koyarsa PhoeCord bir sonraki başlayışında onu yine kaldırır.",
+          q: "Windows açılışında Discord PhoeCord olmadan açılıyor.",
+          a: "PhoeCord, 1.0'dan beri Discord'un kendi otomatik başlatmasının yerine \"Windows açılışında Discord'u PhoeCord ile aç\" seçeneğini koyar (varsayılan olarak açık; PhoeCord uygulamasının Ayarlar'ında bir anahtar veya `phoecord autostart discord on|off`). Discord'un kendi \"Open Discord\" ayarı girdisini geri koyarsa PhoeCord bir sonraki başlayışında onu yine kaldırır. İkisi yarışmasın diye Discord'un kendi ayarlarında \"Open Discord\" kapalı kalsın.",
         },
         {
           id: "which-plugins",
