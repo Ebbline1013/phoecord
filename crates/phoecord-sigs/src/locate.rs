@@ -127,6 +127,8 @@ pub mod panel_height;
 #[cfg(desktop_locators)]
 pub mod pending;
 #[cfg(desktop_locators)]
+pub mod permission_editor;
+#[cfg(desktop_locators)]
 pub mod phone_mark;
 #[cfg(desktop_locators)]
 pub mod playback_speed;
@@ -887,6 +889,12 @@ pub const LOCATORS: &[Locator] = &[
         name: "gif picker",
         families: DESKTOP,
         run: |ix| gif_picker::gif_picker(ix).map(|found| format!("{found:x?}")),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "permission editor warnings",
+        families: DESKTOP,
+        run: |ix| permission_editor::warnings(ix).map(|found| format!("{found:x?}")),
     },
     #[cfg(desktop_locators)]
     Locator {

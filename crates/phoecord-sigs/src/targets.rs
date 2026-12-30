@@ -536,6 +536,10 @@ fn stream_hd_not_run() -> Found<Patch> {
     Err("not run on this cached result".into())
 }
 
+fn pfw_not_run() -> Found<Patch> {
+    Err("not run on this cached result".into())
+}
+
 fn animate_not_run() -> Found<Patch> {
     Err("not run on this cached result".into())
 }
@@ -835,6 +839,14 @@ pub struct Tweaks {
     /// 3 (`locate::playback_speed::voice`).
     #[serde(default = "playback_speed_not_run")]
     pub voice_speed: Found<Vec<Patch>>,
+    /// PermissionFreeWill `lockout`: the lockout test of Discord's own channel permission editor
+    /// made to find no permission taken away (`locate::permission_editor`).
+    #[serde(default = "pfw_not_run")]
+    pub pfw_lockout: Found<Patch>,
+    /// PermissionFreeWill `onboarding`: the same editor's branch into the onboarding check made
+    /// to always skip it (`locate::permission_editor`).
+    #[serde(default = "pfw_not_run")]
+    pub pfw_onboarding: Found<Patch>,
     /// The `Svg` element builders, as RVAs: what draws PhoeCord's icon buttons with the client's
     /// bundled icons (`locate::svg`). Not a patch; here so a miss is no failed build check.
     pub svg: Found<crate::locate::svg::SvgBuilders>,
@@ -928,6 +940,8 @@ pub const TWEAK_NAMES: &[&str] = &[
     "settings_fade",
     "video_speed",
     "voice_speed",
+    "pfw_lockout",
+    "pfw_onboarding",
     "svg",
     "img",
     "nav_nitro",
@@ -975,6 +989,8 @@ impl Tweaks {
             settings_fade: Err(why.to_owned()),
             video_speed: Err(why.to_owned()),
             voice_speed: Err(why.to_owned()),
+            pfw_lockout: Err(why.to_owned()),
+            pfw_onboarding: Err(why.to_owned()),
             svg: Err(why.to_owned()),
             img: Err(why.to_owned()),
             nav_nitro: Err(why.to_owned()),
@@ -992,6 +1008,7 @@ impl Tweaks {
             reactions, relative_time, settings_fade, spotify, streamer_mode,
         };
         let go_live = crate::locate::go_live::go_live(ix);
+        let pfw = crate::locate::permission_editor::warnings(ix);
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
             spotify_idle_activity: spotify::idle_activity(ix).map(|p| Patch::of(p, rva)),
@@ -1052,6 +1069,8 @@ impl Tweaks {
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             voice_speed: playback_speed::voice(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
+            pfw_lockout: pfw.clone().map(|w| Patch::of(w.lockout, rva)),
+            pfw_onboarding: pfw.map(|w| Patch::of(w.onboarding, rva)),
             svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
                 path: rva(s.path),
@@ -1318,6 +1337,8 @@ impl Tweaks {
             ),
             ("video_speed", sites(&self.video_speed)),
             ("voice_speed", sites(&self.voice_speed)),
+            ("pfw_lockout", patch(&self.pfw_lockout)),
+            ("pfw_onboarding", patch(&self.pfw_onboarding)),
             (
                 "svg",
                 self.svg
