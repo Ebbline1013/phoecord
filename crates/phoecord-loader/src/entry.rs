@@ -70,6 +70,9 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                 // so no read of the real store can come before it.
                 #[cfg(target_arch = "x86_64")]
                 crate::hooks::portable::early_install();
+                // A minimized start shows no empty frame (Discord's own bug, `start_minimized`).
+                #[cfg(target_arch = "x86_64")]
+                crate::hooks::start_minimized::early_install();
                 // 2.2.4: every outgoing frame, `IDENTIFY` too, in an in-process launch.
                 #[cfg(target_arch = "x86_64")]
                 if !gate_only {
@@ -220,6 +223,8 @@ fn run() {
     }
     #[cfg(target_arch = "x86_64")]
     crate::hooks::portable::report(&log);
+    #[cfg(target_arch = "x86_64")]
+    crate::hooks::start_minimized::report(&log);
     #[cfg(target_arch = "x86_64")]
     configure_restart(&log);
     #[cfg(target_arch = "x86_64")]
