@@ -64,6 +64,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - FAQ: the answer about green or striped streams now covers Windows too: AMD users report it, the cause is not known yet, and it says what to try and what to send.
+- Every built-in plugin now has a test of what it does, and the checks fail for a new one without.
 - FAQ: what to do about three problems that look like Discord's own: an Arabic or Hebrew name running over the server tag and the time, IME typing breaking while a stream preview plays in a DM, and a watched stream flashing on AMD RX 560 and RX 580.
 - The autostart texts say "at startup" instead of "at sign-in", in the app, the command line and the site, and the "Open Discord with PhoeCord at startup" setting says to keep Discord's own "Open Discord" turned off, so the two do not race.
 - VoiceChatDoubleClick works on Linux too.
