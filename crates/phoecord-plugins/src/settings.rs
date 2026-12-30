@@ -2638,6 +2638,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             .iter()
             .map(|b| SettingSpec::new(b.key, SettingKind::Bool, Val::Bool(true), b.label))
             .collect(),
+        "preview_message" => vec![SettingSpec::new(
+            crate::preview_message::SETTING_KEY,
+            SettingKind::Bool,
+            Val::Bool(false),
+            "setting-preview-message-key",
+        )],
         "split_large_messages" => vec![
             SettingSpec::new(
                 crate::split_large_messages::SETTING_MAX,

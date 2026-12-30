@@ -63,9 +63,9 @@ export const WRITING: Record<string, Help> = {
   },
   PreviewMessage: {
     group: "writing", on: "YPP",
-    en: "The eye button beside the message box shows your draft in the channel as a message only you see. Nothing is sent. Reading the draft works on Windows; elsewhere, or when the box is empty, a window opens to type in. Files are not previewed, and other plugins have not changed the text yet.",
-    ru: "Кнопка с глазом у поля сообщения показывает черновик в канале сообщением, видимым только вам. Ничего не отправляется. Черновик читается на Windows; на других системах или при пустом поле открывается окно для ввода. Файлы не показываются, а изменения других плагинов ещё не применены.",
-    tr: "Mesaj kutusunun yanındaki göz düğmesi taslağını kanalda yalnızca senin gördüğün bir mesaj olarak gösterir. Hiçbir şey gönderilmez. Taslağı okumak Windows'ta çalışır; diğer sistemlerde veya kutu boşken yazman için bir pencere açılır. Dosyalar önizlenmez ve diğer eklentilerin değişiklikleri henüz uygulanmamıştır.",
+    en: "The eye button beside the message box shows your draft in the channel as a message only you see. Nothing is sent. Reading the draft works on Windows; elsewhere, or when the box is empty, a window opens to type in. Files are not previewed, and other plugins have not changed the text yet. On Windows you can turn on a key in the settings: Ctrl+Shift+Enter in the message box then shows the preview instead of starting a new line (after a restart of Discord).",
+    ru: "Кнопка с глазом у поля сообщения показывает черновик в канале сообщением, видимым только вам. Ничего не отправляется. Черновик читается на Windows; на других системах или при пустом поле открывается окно для ввода. Файлы не показываются, а изменения других плагинов ещё не применены. На Windows в настройках можно включить клавишу: тогда Ctrl+Shift+Enter в поле сообщения показывает предпросмотр вместо новой строки (после перезапуска Discord).",
+    tr: "Mesaj kutusunun yanındaki göz düğmesi taslağını kanalda yalnızca senin gördüğün bir mesaj olarak gösterir. Hiçbir şey gönderilmez. Taslağı okumak Windows'ta çalışır; diğer sistemlerde veya kutu boşken yazman için bir pencere açılır. Dosyalar önizlenmez ve diğer eklentilerin değişiklikleri henüz uygulanmamıştır. Windows'ta ayarlardan bir tuş açabilirsin: o zaman mesaj kutusunda Ctrl+Shift+Enter yeni satır yerine önizlemeyi gösterir (Discord yeniden başladıktan sonra).",
   },
   QuickMention: {
     group: "writing",

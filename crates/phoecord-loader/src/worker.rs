@@ -5189,6 +5189,14 @@ pub fn draft_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logge
     log.log("preview message: on, the draft is read from memory only");
 }
 
+/// PreviewMessage's Ctrl+Shift+Enter in a message box: as a click on its button with something in
+/// the box. `false` when there was nothing to hand over. On the client's UI thread.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn preview_by_key() -> bool {
+    use phoecord_plugins::preview_message as preview;
+    preview_draft(preview::PLUGIN_ID, preview::BUTTON)
+}
+
 /// A click on PreviewMessage's button with something in the message box: the plugin is handed the
 /// draft, wherever it runs, instead of being asked to open its window. `false`: no draft, or it
 /// could not be handed over, so the click goes on as any other.

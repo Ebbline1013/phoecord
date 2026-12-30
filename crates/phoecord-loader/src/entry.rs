@@ -2972,13 +2972,15 @@ fn install_ctrl_enter_send(
         let enter = cfg.is_enabled(ctrl_enter::ID);
         let select_on = cfg.is_enabled(line_select::ID);
         let unmask_on = cfg.is_enabled(no_masked_url_paste::ID);
-        if !enter && !select_on && !unmask_on {
+        let preview_on = ctrl_enter::preview_key_wanted(&cfg);
+        if !enter && !select_on && !unmask_on && !preview_on {
             return false;
         }
         let ids = [
             (enter, ctrl_enter::ID),
             (select_on, line_select::ID),
             (unmask_on, no_masked_url_paste::ID),
+            (preview_on, phoecord_plugins::preview_message::PLUGIN_ID),
         ]
         .into_iter()
         .filter_map(|(on, id)| on.then_some(id))
@@ -3097,14 +3099,15 @@ fn install_ctrl_enter_send(
         };
         let selects = select.is_some() && select_on;
         let unmasks = select.is_some() && unmask_on;
-        if !enter && select.is_none() {
+        if !enter && select.is_none() && !preview_on {
             return false;
         }
+        let preview = preview_on.then_some(base + found.drop_event);
         let installed = match crate::hook::global().lock() {
             // SAFETY: the targets are the unique matches of their locators in this image; the
             // allocator shim and the key-down destructor are the client's own.
             Ok(mut set) => set.install_new(|set| unsafe {
-                ctrl_enter::prepare(set, base, &found, enter, select)
+                ctrl_enter::prepare(set, base, &found, enter, select, preview)
             }),
             Err(_) => {
                 log.log(&format!("{ids}: off (hook set poisoned)"));
@@ -3123,6 +3126,12 @@ fn install_ctrl_enter_send(
                     log.log(&format!(
                         "{}: Ctrl+Shift+Up/Down extend the selection and Ctrl+Up/Down move the caret by paragraph in the message box",
                         line_select::ID
+                    ));
+                }
+                if preview_on {
+                    log.log(&format!(
+                        "{}: Ctrl+Shift+Enter in the message box shows the preview",
+                        phoecord_plugins::preview_message::PLUGIN_ID
                     ));
                 }
                 if unmasks {

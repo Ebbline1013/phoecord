@@ -25,6 +25,11 @@
 //! at all. `[plugins.ctrl_enter_send]`, read once when the loader starts; off with its reason
 //! in `loader.log` when a locator misses. Not run on Phoenix yet (live check in 2.5.1).
 //!
+//! PreviewMessage's `previewKey` (Windows): Ctrl+Shift+Enter in a message box, which Discord
+//! makes a new line, shows the preview instead when there is a draft to show; the key-down is
+//! then dropped with the client's own destructor and not passed on. With an empty box the key
+//! goes on as before. The same four hooks, installed for it alone too.
+//!
 //! macOS (arm64, #1657): the same four hooks. The render and `Div::id` return through `x8`, so
 //! they go through the stubs of `macos::call`; the dispatcher and the observer return nothing
 //! large. Out until a live test, `PHOECORD_MAC_TRY=ctrl_enter_send` lets it in
@@ -37,6 +42,18 @@ use std::sync::{Mutex, PoisonError};
 
 /// The plugin's table in `config.toml`.
 pub const ID: &str = "ctrl_enter_send";
+
+/// Whether PreviewMessage is on with its key (`previewKey`), read when the loader starts.
+pub fn preview_key_wanted(cfg: &phoecord_transport::config::Config) -> bool {
+    use phoecord_plugins::preview_message::{PLUGIN_ID, SETTING_KEY};
+    cfg.is_enabled(PLUGIN_ID)
+        && cfg
+            .plugins
+            .get(PLUGIN_ID)
+            .and_then(|t| t.get(SETTING_KEY))
+            .and_then(|v| v.as_bool())
+            == Some(true)
+}
 
 /// GPUI's `FocusId`, a slot key's two halves.
 pub type FocusId = [u32; 2];
@@ -216,6 +233,11 @@ impl KeyRead {
         Some((dir, mode))
     }
 
+    /// PreviewMessage's key: Ctrl+Shift+Enter, nothing else held.
+    pub fn is_preview_key(&self) -> bool {
+        self.name == b"enter" && (self.control, self.alt, self.shift, self.platform) == (1, 0, 1, 0)
+    }
+
     /// For the log: `ctrl+shift+up`.
     pub fn describe(&self) -> String {
         let mut s = String::new();
@@ -351,6 +373,13 @@ mod install {
     /// The dispatcher: window, owned key-down, app; whether it took the key, and whether it
     /// handled it.
     type Dispatch = unsafe fn(*mut c_void, *mut u8, *mut c_void) -> (bool, bool);
+    /// The key-down's destructor, for a key that is not passed on.
+    #[cfg(windows)]
+    type DropEvent = unsafe extern "C" fn(*mut u8);
+    /// What the dispatcher answers for a key that was used: GPUI's `DispatchEventResult` with
+    /// `propagate` off and `default_prevented` on, so the window does no more with it.
+    #[cfg(windows)]
+    const USED: (bool, bool) = (false, true);
     type Observer = unsafe extern "C" fn(*const u8, *const u8, *mut c_void, *mut c_void);
     /// The message box's render: its result slot, pane, channel, one more, Window, Context.
     type Render = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
@@ -364,6 +393,9 @@ mod install {
         /// ComposerSelect's and NoMaskedUrlPaste's key sender, when either is on. Windows only.
         #[cfg(windows)]
         select: Option<line_select::Live>,
+        /// PreviewMessage's Ctrl+Shift+Enter is on, with the key-down's destructor. Windows only.
+        #[cfg(windows)]
+        preview: Option<DropEvent>,
         dispatch: Dispatch,
         observer: Observer,
         render: Render,
@@ -400,6 +432,14 @@ mod install {
             // The paste key goes on to the client below whatever this did.
             unmask(live, state, window, event, app);
         }
+        #[cfg(windows)]
+        if let Some(drop_event) = state.preview
+            && preview(state, window, event)
+        {
+            // SAFETY: the dispatcher owns `event` and would have dropped it; it is not passed on.
+            unsafe { drop_event(event) };
+            return USED;
+        }
         // SAFETY: the dispatcher's live key-down, laid out as the locator verified.
         let swap = std::panic::catch_unwind(|| unsafe { enter_swap(event, key_down) })
             .ok()
@@ -413,6 +453,28 @@ mod install {
         }
         // SAFETY: forwards the host's live window, owned event and app.
         unsafe { (state.dispatch)(window, event, app) }
+    }
+
+    /// PreviewMessage's part of a key-down: at Ctrl+Shift+Enter in a focused message box the
+    /// plugin is handed the draft; `true` when it was, and the key is then not passed on. With
+    /// nothing to show the key goes on to the client, which makes it a new line.
+    #[cfg(windows)]
+    fn preview(state: &State, window: *mut c_void, event: *mut u8) -> bool {
+        let key_down = &state.found.key_down;
+        // SAFETY: the dispatcher's live key-down, laid out as the locator verified.
+        let key = std::panic::catch_unwind(|| unsafe { super::read_key(event, key_down) })
+            .ok()
+            .flatten();
+        if !key.is_some_and(|k| k.is_preview_key()) {
+            return false;
+        }
+        let in_box = focused(window, state.found.focused)
+            .filter(|id| id[0] != 0)
+            .is_some_and(|id| boxes().message_box(id).is_some());
+        in_box
+            && std::panic::catch_unwind(crate::worker::preview_by_key)
+                .ok()
+                .unwrap_or(false)
     }
 
     /// ComposerSelect's part of a key-down: `Some` with the dispatcher's answer when it took
@@ -652,7 +714,8 @@ mod install {
     /// Prepares the four detours (not active until the set is installed). `base` is the image
     /// base the locator's RVAs are relative to. On an error the set is left as it was found.
     /// `enter` switches CtrlEnterSend's swap on; `select` is ComposerSelect's setup when it is
-    /// on (Windows only).
+    /// on, `preview` PreviewMessage's key with the client's key-down destructor (both Windows
+    /// only).
     ///
     /// # Safety
     /// `found` is what the structural locators found in this image, `base` its load address;
@@ -663,6 +726,7 @@ mod install {
         found: &CtrlEnter,
         enter: bool,
         #[cfg(windows)] select: Option<line_select::Setup>,
+        #[cfg(windows)] preview: Option<usize>,
     ) -> Result<(), HookError> {
         let before = set.len();
         let result = (|| {
@@ -698,6 +762,9 @@ mod install {
                     // SAFETY: the caller's contract for `select`'s addresses.
                     #[cfg(windows)]
                     select: select.map(|setup| line_select::Live::new(setup)),
+                    // SAFETY: the caller's contract: the client's own key-down destructor.
+                    #[cfg(windows)]
+                    preview: preview.map(|at| std::mem::transmute::<usize, DropEvent>(at)),
                     dispatch: std::mem::transmute::<*const (), Dispatch>(dispatch.original()),
                     observer: std::mem::transmute::<*const (), Observer>(observer.original()),
                     render: std::mem::transmute::<*const (), Render>(render),
@@ -854,6 +921,23 @@ mod tests {
         assert_eq!(b.message_box(message), Some(100));
         assert_eq!(b.message_box(search), None, "an editor no chat bar drew");
         assert_eq!(b.message_box([0, 0]), None);
+    }
+
+    #[test]
+    fn ctrl_shift_enter_alone_is_the_preview_key() {
+        let key = |name: &[u8], control, alt, shift, platform| KeyRead {
+            name: name.to_vec(),
+            control,
+            alt,
+            shift,
+            platform,
+        };
+        assert!(key(b"enter", 1, 0, 1, 0).is_preview_key());
+        assert!(!key(b"enter", 1, 0, 0, 0).is_preview_key(), "Ctrl+Enter");
+        assert!(!key(b"enter", 0, 0, 1, 0).is_preview_key(), "Shift+Enter");
+        assert!(!key(b"enter", 1, 1, 1, 0).is_preview_key(), "with Alt");
+        assert!(!key(b"enter", 1, 0, 1, 1).is_preview_key(), "with Win");
+        assert!(!key(b"up", 1, 0, 1, 0).is_preview_key());
     }
 
     #[test]
