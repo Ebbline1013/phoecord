@@ -79,6 +79,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("file_upload", "1.6.25"),
     ("emoji_set", "1.6.25"),
     ("one_picker", "1.6.25"),
+    ("menu_rows", "1.6.25"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

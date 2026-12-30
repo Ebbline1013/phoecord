@@ -277,6 +277,7 @@ plugin-desc-send_and_forget = Остаётесь в текущем канале 
 plugin-desc-color_sighted = Рисует все значки статуса круглыми, как «в сети», с их собственным цветом (Phoenix)
 plugin-desc-muted_servers_activity_badge = Значок активности (голос, стримы, трибуны, активности) остаётся и на заглушённых серверах (Phoenix)
 plugin-desc-no_onboarding_delay = Убирает 3-секундные ожидания в онбординге сервера (Phoenix)
+plugin-desc-menu_rows = Скрывает пункты контекстных меню клиента или ставит нужные первыми (Phoenix)
 plugin-desc-no_middle_click_paste = Средняя кнопка мыши не вставляет текст в Linux
 plugin-desc-dont_round_my_timestamps = Округляет относительное время вниз: 7,6 года показывается как 7 (Phoenix)
 plugin-desc-better_activities = Иконки активностей в списке участников и все активности в профиле (Phoenix)

@@ -69,6 +69,7 @@ pub mod kit;
 pub mod labels;
 #[cfg(feature = "dll")]
 pub mod lists;
+pub mod menu_rows;
 pub mod message_logger;
 #[cfg(feature = "dll")]
 pub mod modal;

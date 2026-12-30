@@ -272,6 +272,7 @@ plugin-desc-send_and_forget = Mesajı tek bir kanala ilettikten sonra bulunduğu
 plugin-desc-color_sighted = Her durum işaretini çevrim içi işareti gibi yuvarlak, kendi renginde çizer (Phoenix)
 plugin-desc-muted_servers_activity_badge = Sessize alınmış sunucularda etkinlik rozetini (ses, yayın, sahne, etkinlik) korur (Phoenix)
 plugin-desc-no_onboarding_delay = Sunucu oryantasyonundaki 3 saniyelik beklemeleri atlar (Phoenix)
+plugin-desc-menu_rows = İstemcinin kendi sağ tık menüsü satırlarını gizler ya da bazılarını başa alır (Phoenix)
 plugin-desc-no_middle_click_paste = Linux'ta orta tıklamanın yapıştırmasını engeller
 plugin-desc-dont_round_my_timestamps = Göreli zamanları aşağı yuvarlar; 7,6 yıl 7 olarak görünür (Phoenix)
 plugin-desc-better_activities = Üye listesinde etkinlik simgeleri ve profilde tüm etkinlikler (Phoenix)

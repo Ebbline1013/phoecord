@@ -91,6 +91,12 @@ export const TOOLS: Record<string, Help> = {
     ru: "Удаляет ваши сообщения пачкой. **{:menu-rmcord-delete}** в меню канала сначала спрашивает, потом проходит по каналу; в строке заголовка видно, сколько сделано, там же пауза и остановка. `/phoecord rmcord` принимает фильтры и расписание. Работает намеренно медленно, потому что Discord ограничивает такие запросы, и в конце говорит, что осталось и почему. Удалённые сообщения не вернуть.",
     tr: "Kendi mesajlarını toplu siler. Kanal menüsündeki **{:menu-rmcord-delete}** önce sorar, sonra kanalı baştan sona işler; başlık çubuğunda ne kadar ilerlediği, duraklatma ve durdurma vardır. `/phoecord rmcord` filtre ve zamanlama alır. Discord bu istekleri sınırladığı için bilerek yavaş çalışır ve sonunda neyin neden kaldığını söyler. Silinen mesajlar geri getirilemez.",
   },
+  MenuRows: {
+    group: "tools",
+    en: "Hides rows of Discord's own right-click menus (messages, people, channels, servers) or puts the ones you use first in their group. Name the rows by their ids, like `copy-link`, `reply` or `user-profile`; PhoeCord's log lists the ids of each menu. A row you did not name stays where it was.",
+    ru: "Скрывает пункты собственных меню Discord по правому клику (сообщения, люди, каналы, серверы) или ставит нужные первыми в своей группе. Пункты задаются по id, например `copy-link`, `reply` или `user-profile`; id каждого меню есть в логе PhoeCord. Пункт, который вы не назвали, остаётся на месте.",
+    tr: "Discord'un kendi sağ tık menülerindeki (mesajlar, kişiler, kanallar, sunucular) satırları gizler ya da kullandıklarını kendi gruplarında başa alır. Satırları `copy-link`, `reply` veya `user-profile` gibi id'leriyle yazarsın; her menünün id'leri PhoeCord'un günlüğünde yazar. Adını yazmadığın satır yerinde kalır.",
+  },
   QuestMaster: {
     group: "tools",
     en: "Runs Discord's Quests for you. Open its window with the title bar button, the **{phoenix-sidebar-quests}** page in PhoeCord's settings or `/phoecord quests open`, pick quests and press **START**. It does game, stream and video quests, asks before achievement ones and skips activity ones. Up to 4 games and 8 videos at once.",

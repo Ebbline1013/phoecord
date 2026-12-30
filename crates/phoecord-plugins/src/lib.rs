@@ -105,6 +105,7 @@ pub mod media_playback_speed;
 pub mod member_count;
 pub mod mention_avatars;
 pub mod menu_gate;
+pub mod menu_rows;
 pub mod message_click_actions;
 pub mod message_latency;
 pub mod message_link_embeds;
@@ -4531,6 +4532,9 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("no_mosaic", "es", include_str!("../i18n/es/no_mosaic.ftl")),
     ("no_mosaic", "tr", include_str!("../i18n/tr/no_mosaic.ftl")),
     ("no_mosaic", "id", include_str!("../i18n/id/no_mosaic.ftl")),
+    ("menu_rows", "en", include_str!("../i18n/en/menu_rows.ftl")),
+    ("menu_rows", "ru", include_str!("../i18n/ru/menu_rows.ftl")),
+    ("menu_rows", "tr", include_str!("../i18n/tr/menu_rows.ftl")),
     (
         "hide_composer_buttons",
         "en",
@@ -5116,6 +5120,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(no_onboarding_delay::NoOnboardingDelay::new()),
+        Box::new(menu_rows::MenuRows::new()),
         Box::new(no_middle_click_paste::NoMiddleClickPaste::new()),
         Box::new(color_sighted::ColorSighted::new()),
         Box::new(muted_servers_activity_badge::MutedServersActivityBadge::new()),

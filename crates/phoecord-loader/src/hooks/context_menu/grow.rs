@@ -643,26 +643,40 @@ extern "C" fn on_rows(index: usize, vec: usize) {
                         .map_or("?".to_owned(), |l| l.to_string())
                 ));
             }
-            // A DM row's menu (2.0.101989) gets the user menu's entries at whichever pass it
-            // reaches.
-            if insert_dm(state, index, vec) {
-                return;
-            }
-            // A user menu, at any pass and on every rebuild of the open menu.
-            if insert_user(state, index, vec) {
-                return;
-            }
-            for menu in &state.menus {
-                if menu.grow.as_ref().and_then(|g| g.pass) != Some(index) {
-                    continue;
-                }
-                match insert_finished(state, menu, vec) {
-                    Ok(()) => return,
-                    Err(why) => say_skip(state, menu, vec, why),
-                }
+            let kind = insert_rows(state, index, vec);
+            // MenuRows, after PhoeCord's entries went in: the menu of that kind, with its shape.
+            if let Some(kind) = kind
+                && let Some(menu) = state.menus.iter().find(|m| m.kind == kind)
+            {
+                super::rows::apply(state, menu, kind, vec);
             }
         },
     );
+}
+
+/// PhoeCord's entries into the Vec at `vec` that rows pass `index` was entered with; the menu it
+/// is (a DM row's is a user menu), `None` when it is not told as one of the pass's menus.
+fn insert_rows(state: &State, index: usize, vec: usize) -> Option<phoecord_core::MenuKind> {
+    use phoecord_core::MenuKind;
+    // A DM row's menu (2.0.101989) gets the user menu's entries at whichever pass it reaches.
+    if insert_dm(state, index, vec) {
+        return Some(MenuKind::User);
+    }
+    // A user menu, at any pass and on every rebuild of the open menu.
+    if insert_user(state, index, vec) {
+        return Some(MenuKind::User);
+    }
+    for menu in &state.menus {
+        if menu.grow.as_ref().and_then(|g| g.pass) != Some(index) {
+            continue;
+        }
+        match insert_finished(state, menu, vec) {
+            Ok(()) => return Some(menu.kind),
+            Err(why) => say_skip(state, menu, vec, why),
+        }
+    }
+    // Not told as one of the pass's menus: its rows are left alone.
+    None
 }
 
 /// The distinct places the message menu's builder returned to (its callers), logged once each.
@@ -700,9 +714,12 @@ extern "C" fn on_built(out: usize, ret: usize) {
             if let Some(menu) = state.menus.iter().find(|m| {
                 m.kind == phoecord_core::MenuKind::Message
                     && m.grow.as_ref().is_some_and(|g| g.pass.is_none())
-            }) && let Err(why) = insert_finished(state, menu, out)
-            {
-                say_skip(state, menu, out, why);
+            }) {
+                if let Err(why) = insert_finished(state, menu, out) {
+                    say_skip(state, menu, out, why);
+                }
+                // MenuRows, after PhoeCord's entries went in.
+                super::rows::apply(state, menu, menu.kind, out);
             }
         },
     );

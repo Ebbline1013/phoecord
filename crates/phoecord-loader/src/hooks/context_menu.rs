@@ -83,6 +83,7 @@ macro_rules! sysv_saved {
 
 mod grow;
 mod place;
+mod rows;
 
 /// Where a menu's ids come from.
 pub enum IdSource {
@@ -971,6 +972,7 @@ pub unsafe fn prepare(
         .spawn(|| {
             loop {
                 refresh();
+                rows::refresh();
                 std::thread::sleep(REFRESH);
             }
         });
@@ -1605,9 +1607,17 @@ unsafe extern "C" fn records_entry() {}
 extern "C" fn on_records(vec: usize) {
     count_call(CALL_RECORDS);
     let Some(state) = STATE.get() else { return };
-    state
-        .breaker
-        .guard(&state.log, || (), || insert_record(state, vec));
+    state.breaker.guard(
+        &state.log,
+        || (),
+        || {
+            insert_record(state, vec);
+            // MenuRows, after PhoeCord's record went in.
+            if let Some(menu) = state.menus.iter().find(|m| m.dispatched && m.append == 0) {
+                rows::apply(state, menu, menu.kind, vec);
+            }
+        },
+    );
 }
 
 /// Puts the "PhoeCord" record (a copy of "Mark As Read" that opens PhoeCord's submenu) into the
