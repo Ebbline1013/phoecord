@@ -3997,8 +3997,8 @@ pub fn relay_windows() {
 /// Goes to the place a plugin in the proxy asked for.
 fn open_link(plugin: &str, url: &str, account: u64, several: bool) -> Result<(), String> {
     use phoecord_transport::client_link::{Asked, ClientLinkSink};
-    let link = phoecord_core::client_link::ClientLink::parse(url)
-        .ok_or("not a link to a Discord channel or message")?;
+    let link = phoecord_core::client_link::ClientPlace::parse(url)
+        .ok_or("not a link to a Discord channel, message or profile")?;
     let asked = Asked {
         link,
         account,

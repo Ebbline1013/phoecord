@@ -156,6 +156,16 @@ pub fn engine_from(
     shared.message_commands = Arc::new(crate::hooks::message_command::SharedSink);
     // A plugin's channel or message link goes to the client this runs in.
     shared.client_links = Arc::new(crate::client_link::Here);
+    // A notification with a link: the overlay's toast as for any, and a desktop one whose click
+    // opens the place through `client_links`.
+    let overlay = crate::hooks::overlay::shared();
+    shared.click_notifier = Some(Box::new(move |title, body, click| {
+        overlay
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .toast(title, body);
+        phoecord_transport::host::desktop_notify_clickable(title, body, click);
+    }));
     // The client's own streamer mode switch, for StreamerModeOnStream (P.73).
     shared.streamer_mode = Arc::new(crate::hooks::streamer_mode::SharedSink);
     #[cfg(native_hooks)]

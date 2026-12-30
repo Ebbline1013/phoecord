@@ -10,10 +10,12 @@
 //! A client that would not take it ([`blocked`]) is never started a second time: that start would
 //! come up as a Discord of its own, without PhoeCord.
 //!
+//! A profile (`discord://-/users/<id>`, from a click on a plugin's notification) goes the same way.
+//!
 //! Windows only: Linux and macOS hand links over in other ways, which were not read.
 //! Seen live on Windows Stable 2.0.102170 (UserVoiceShow's badge, 2026-12-29).
 
-use phoecord_core::client_link::ClientLink;
+use phoecord_core::client_link::{ClientLink, ClientPlace};
 use phoecord_transport::client_link::{Asked, ClientLinkSink, on_screen};
 use std::path::Path;
 
@@ -50,7 +52,7 @@ pub fn blocked<S: AsRef<str>>(
 }
 
 /// The arguments of the start that hands `link` over: what Discord registers for `discord://`.
-pub fn arguments(link: &ClientLink) -> [String; 3] {
+pub fn arguments(link: &ClientPlace) -> [String; 3] {
     ["--url".into(), "--".into(), link.app_url()]
 }
 
@@ -77,7 +79,7 @@ impl ClientLinkSink for Here {
 /// screen, whichever that is.
 pub fn open(plugin: &str, link: ClientLink) -> Result<(), String> {
     let asked = Asked {
-        link,
+        link: link.into(),
         account: 0,
         several: false,
     };
@@ -89,7 +91,7 @@ const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Starts the client's exe with `link` on a thread of its own and says in the log how it ended.
 /// The link itself is not logged.
-fn start(plugin: &str, link: &ClientLink) -> Result<(), String> {
+fn start(plugin: &str, link: &ClientPlace) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("the client's exe: {e}"))?;
     let mut command = std::process::Command::new(&exe);
     command.args(arguments(link));
@@ -139,9 +141,11 @@ mod tests {
     fn a_link_is_handed_over_as_windows_does_it() {
         let link = ClientLink::parse("https://discord.com/channels/@me/2/3").unwrap();
         assert_eq!(
-            arguments(&link),
+            arguments(&link.into()),
             ["--url", "--", "discord://-/channels/@me/2/3"]
         );
+        let profile = ClientPlace::Profile(42);
+        assert_eq!(arguments(&profile), ["--url", "--", "discord://-/users/42"]);
     }
 
     #[test]

@@ -1078,6 +1078,17 @@ pub trait Host {
     }
     /// Desktop notification (rate-limited by the host).
     fn notify(&mut self, title: &str, body: &str);
+    /// [`Host::notify`] whose click opens `link` in the client: a channel or a message
+    /// (`https://discord.com/channels/<server or @me>/<channel>[/<message>]`) or a user's profile
+    /// (`https://discord.com/users/<id>`), as [`crate::client_link::ClientPlace::parse`] reads
+    /// them. It goes to the account the event came from. Same rate limit as `notify`; a link the
+    /// host does not take, or a host whose notifications cannot be clicked (Windows only for
+    /// now), shows the plain notification. Added to v1 as an additive method; not in the WIT;
+    /// the default is [`Host::notify`] without the link.
+    fn notify_with_link(&mut self, title: &str, body: &str, link: &str) {
+        let _ = link;
+        self.notify(title, body);
+    }
     fn log(&mut self, message: &str);
     /// Queue a client → server gateway payload (for example a re-sent presence). The proxy sends
     /// the queue after the frame being handled, through the plugin chain's `Send` event; from a

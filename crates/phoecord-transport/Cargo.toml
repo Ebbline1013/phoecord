@@ -24,6 +24,10 @@ tracing.workspace = true
 tokio = { version = "1", features = ["sync"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 
+# The toast with a click handler (`desktop_notify_clickable`); the version `notify-rust` brings.
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.7"
+
 [dev-dependencies]
 phoecord-plugins.workspace = true
 

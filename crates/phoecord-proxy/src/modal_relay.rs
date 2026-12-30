@@ -388,7 +388,7 @@ mod tests {
         let url = "https://discord.com/channels/1/2/3";
         let link = phoecord_core::client_link::ClientLink::parse(url).unwrap();
         let asked = Asked {
-            link,
+            link: link.into(),
             account,
             several: true,
         };

@@ -4404,6 +4404,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tauri-winrt-notification",
  "tokio",
  "toml",
  "tracing",
