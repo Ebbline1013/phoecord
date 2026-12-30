@@ -174,7 +174,7 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
     {
         log.log(&line);
     }
-    crate::lost_hooks::start(Some(&build), &log);
+    crate::lost_hooks::start(Some(&build), log);
     let s = crate::structural::Structural { targets };
     for line in s.report() {
         log.log(&line);
