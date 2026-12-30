@@ -360,6 +360,10 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
             report.removed.push(Step::File { path });
         }
     }
+    // The copy's own keychain off the search list and closed before its folder goes (macOS).
+    if env.os == crate::system::Os::MacOs {
+        crate::mac_sign::forget(&env.data_dir.join(crate::mac_copy::COPY_DIR));
+    }
     // Whole folders only PhoeCord writes to: downloads and unpacked builds of Discord waiting to be
     // installed, check results, and the re-signed copy of Discord on macOS (its account data is in
     // Discord's own folder).
