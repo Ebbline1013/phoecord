@@ -138,15 +138,24 @@ unsafe extern "C" fn parse_detour(out: *mut u8, event: *const u8) -> *mut u8 {
     if event.is_null() || out.is_null() {
         return run(event);
     }
-    // SAFETY: the handler's event opens with its name and data, borrowed text live for the call.
-    let data = unsafe {
-        let ptr = event.add(0x10).cast::<*const u8>().read_unaligned();
-        let len = event.add(0x18).cast::<usize>().read_unaligned();
-        if ptr.is_null() || len > 16 << 20 {
-            return run(event);
-        }
-        std::slice::from_raw_parts(ptr, len)
+    // The handler's event opens with its name and data, borrowed text live for the call. Both are
+    // read through the checked reader: a caller of the parse that passes something else costs
+    // a failed read, never a fault.
+    let memory = crate::hooks::ProcessMemory;
+    let (Some(ptr), Some(len)) = (
+        memory.word(event as usize + 0x10),
+        memory.word(event as usize + 0x18),
+    ) else {
+        return run(event);
     };
+    if ptr == 0 || len == 0 || len > 1 << 20 {
+        return run(event);
+    }
+    let mut data = vec![0u8; len];
+    if !memory.read(ptr, &mut data) {
+        return run(event);
+    }
+    let data = data.as_slice();
     let Some(marked) = std::panic::catch_unwind(|| marked(data)).ok().flatten() else {
         return run(event);
     };
