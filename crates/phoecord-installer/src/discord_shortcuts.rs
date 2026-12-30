@@ -356,6 +356,8 @@ mod tests {
         }
     }
 
+    // Windows paths: `Path` splits them only on Windows.
+    #[cfg(windows)]
     #[test]
     fn only_discords_own_stub_shortcuts_are_taken() {
         let stub = Path::new(r"C:\Users\u\AppData\Local\Discord\Discord.exe");

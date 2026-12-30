@@ -484,10 +484,10 @@ mod tests {
         );
     }
 
-    /// The real thing on a small bundle: copied, signed ad hoc without the runtime, reused.
+    /// The real thing on a small bundle: copied, signed without the runtime, reused.
     #[cfg(target_os = "macos")]
     #[test]
-    fn ensure_makes_an_ad_hoc_copy_and_reuses_it() {
+    fn ensure_makes_a_signed_copy_and_reuses_it() {
         let t = tempfile::tempdir().unwrap();
         let app = t.path().join("src/Discord.app");
         let exe = app.join("Contents/MacOS/Discord");
@@ -509,7 +509,11 @@ mod tests {
             .output()
             .unwrap();
         let info = String::from_utf8_lossy(&out.stderr);
-        assert!(info.contains("Signature=adhoc"), "{info}");
+        // Signed with the local identity, or ad hoc when that could not be made here.
+        assert!(
+            info.contains("Signature=adhoc") || info.contains("Authority=PhoeCord Local"),
+            "{info}"
+        );
         assert!(!info.contains("runtime"), "{info}");
         // Unchanged source: the same copy, not made again.
         let marker = copy.with_file_name("marker");
