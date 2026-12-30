@@ -146,6 +146,7 @@ plugin-desc-status_presets = Simpan status kustom dan pasang kembali dengan seka
 plugin-desc-edit_users = Nama, warna, avatar, dan banner buatanmu sendiri untuk seorang pengguna; hanya kamu yang melihatnya
 plugin-desc-export_messages = Simpan pesan, channel, atau DM ke file: HTML, teks, atau JSON
 plugin-desc-pdf_preview = Buka lampiran PDF di jendela tanpa mengunduhnya (Windows)
+plugin-desc-file_upload = Unggah berkas yang terlalu besar untuk Discord ke layanan berkas dan taruh tautannya di kotak pesan
 plugin-desc-super_reaction_tweaks = Picker reaksi terbuka dengan Super Reaction aktif
 plugin-desc-no_server_emojis = Emoji server dikecualikan dari pelengkapan otomatis emoji
 plugin-desc-quick_switcher_filter = Server, channel, DM, dan teman tampil di atas orang lain pada quick switcher (Ctrl+K, Phoenix)

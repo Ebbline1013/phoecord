@@ -146,6 +146,7 @@ plugin-desc-status_presets = Keep your custom statuses and set one again with a 
 plugin-desc-edit_users = Your own name, colour, avatar and banner for a user; only you see them
 plugin-desc-export_messages = Save a message, a channel or a DM to a file: HTML, text or JSON
 plugin-desc-pdf_preview = Open a PDF attachment in a window without downloading it (Windows)
+plugin-desc-file_upload = Upload a file too large for Discord to a file host and put its link in the message box
 plugin-desc-super_reaction_tweaks = The reaction picker opens with Super Reaction on
 plugin-desc-no_server_emojis = Server emoji are left out of the emoji autocomplete
 plugin-desc-quick_switcher_filter = Servers, channels, DMs and friends stand above other people in the quick switcher (Ctrl+K, Phoenix)

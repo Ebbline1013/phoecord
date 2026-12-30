@@ -63,6 +63,7 @@ mod fake_nitro_theme;
 pub mod fake_nitro_view;
 pub mod fake_profile_themes;
 pub mod favorite_emoji_first;
+pub mod file_upload;
 pub mod fix_codeblock_gap;
 pub mod fix_embeds;
 pub mod fix_images_quality;
@@ -1058,6 +1059,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "export_messages",
         "id",
         include_str!("../i18n/id/export_messages.ftl"),
+    ),
+    (
+        "file_upload",
+        "en",
+        include_str!("../i18n/en/file_upload.ftl"),
+    ),
+    (
+        "file_upload",
+        "ru",
+        include_str!("../i18n/ru/file_upload.ftl"),
+    ),
+    (
+        "file_upload",
+        "pl",
+        include_str!("../i18n/pl/file_upload.ftl"),
+    ),
+    (
+        "file_upload",
+        "es",
+        include_str!("../i18n/es/file_upload.ftl"),
+    ),
+    (
+        "file_upload",
+        "tr",
+        include_str!("../i18n/tr/file_upload.ftl"),
+    ),
+    (
+        "file_upload",
+        "id",
+        include_str!("../i18n/id/file_upload.ftl"),
     ),
     (
         "pdf_preview",
@@ -4999,6 +5030,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),
         Box::new(pdf_preview::PdfPreview::new()),
+        Box::new(file_upload::FileUpload::new()),
         Box::new(quick_mention::QuickMention::new()),
         Box::new(radial_status::RadialStatus::new()),
         Box::new(add_attachments::AddAttachments::new()),

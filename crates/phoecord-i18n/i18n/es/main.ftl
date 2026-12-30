@@ -147,6 +147,7 @@ plugin-desc-status_presets = Guarda tus estados personalizados para volver a pon
 plugin-desc-edit_users = Tu propio nombre, color, avatar y banner para un usuario; solo los ves tú
 plugin-desc-export_messages = Guarda un mensaje, un canal o un MD en un archivo: HTML, texto o JSON
 plugin-desc-pdf_preview = Abre un PDF adjunto en una ventana sin descargarlo (Windows)
+plugin-desc-file_upload = Sube un archivo demasiado grande para Discord a un alojamiento de archivos y pon su enlace en el cuadro de mensaje
 plugin-desc-super_reaction_tweaks = El selector de reacciones se abre con Súper reacción activada
 plugin-desc-no_server_emojis = Los emojis de servidor no aparecen en el autocompletado de emojis
 plugin-desc-quick_switcher_filter = Los servidores, canales, MD y amigos aparecen por encima de las demás personas en el cambiador rápido (Ctrl+K, Phoenix)

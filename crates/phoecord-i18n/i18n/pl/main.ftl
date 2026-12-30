@@ -153,6 +153,7 @@ plugin-desc-status_presets = Zapisuje twoje statusy, by ustawić wybrany jednym 
 plugin-desc-edit_users = Własna nazwa, kolor, awatar i baner użytkownika; widzisz je tylko ty
 plugin-desc-export_messages = Zapisuje wiadomość, kanał lub czat prywatny do pliku: HTML, tekst lub JSON
 plugin-desc-pdf_preview = Otwiera załącznik PDF w oknie bez pobierania (Windows)
+plugin-desc-file_upload = Wyślij plik za duży dla Discorda na hosting plików i wstaw link do pola wiadomości
 plugin-desc-super_reaction_tweaks = Selektor reakcji otwiera się z włączoną superreakcją
 plugin-desc-no_server_emojis = Emoji serwerów są pomijane w autouzupełnianiu emoji
 plugin-desc-gif_provider_switcher = Szukaj GIF-ów w Tenor lub Giphy zamiast Klipy

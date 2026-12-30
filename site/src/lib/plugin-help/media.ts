@@ -61,6 +61,12 @@ export const MEDIA: Record<string, Help> = {
     ru: "**{:menu-download-attachments}** в меню сообщения сохраняет все вложения в папку «Загрузки» под их именами и никогда не затирает существующий файл. Если задан вышестоящий прокси, ссылки вместо этого открываются в браузере.",
     tr: "Mesaj menüsündeki **{:menu-download-attachments}** tüm ekleri kendi adlarıyla İndirilenler klasörüne kaydeder, var olan bir dosyanın üzerine yazmaz. Üst proxy ayarlıysa bağlantılar bunun yerine tarayıcıda açılır.",
   },
+  FileUpload: {
+    group: "media", on: "YYS",
+    en: "Press the cloud button in the chat bar and pick a file. A window shows its name, size and the host, and nothing is sent until you press **{:file-upload-yes}**. The link then goes into the message box, and you send it as any message. Pick the host in the settings: Litterbox takes up to 1 GB and keeps a file for 1 to 72 hours, Catbox takes up to 200 MB and keeps it. Anyone with the link can open the file, and it is not encrypted. Discord's own refusal of a large file does not start it yet.",
+    ru: "Нажмите кнопку с облаком в панели чата и выберите файл. Окно покажет имя, размер и сервис, и ничего не уйдёт, пока вы не нажмёте **{:file-upload-yes}**. Ссылка попадёт в поле сообщения, и вы отправите её как обычное сообщение. Сервис выбирается в настройках: Litterbox принимает до 1 ГБ и хранит файл от 1 до 72 часов, Catbox принимает до 200 МБ и хранит его. Открыть файл может любой, у кого есть ссылка, и он не шифруется. Сам отказ Discord принять большой файл загрузку пока не запускает.",
+    tr: "Sohbet çubuğundaki bulut düğmesine bas ve bir dosya seç. Bir pencere adını, boyutunu ve hizmeti gösterir; **{:file-upload-yes}** düğmesine basana kadar hiçbir şey gönderilmez. Bağlantı mesaj kutusuna gelir ve onu her mesaj gibi gönderirsin. Hizmeti ayarlardan seç: Litterbox 1 GB'a kadar alır ve dosyayı 1 ile 72 saat saklar, Catbox 200 MB'a kadar alır ve saklar. Bağlantıya sahip herkes dosyayı açabilir ve dosya şifrelenmez. Discord'un büyük dosyayı reddetmesi bunu henüz kendiliğinden başlatmaz.",
+  },
   PdfPreview: {
     group: "media", on: "YNN",
     en: "**{:menu-pdf-preview}** in the menu of a message with a PDF opens it in a window with zoom, search and print. Up to 16 MB; nothing is saved to disk, scripts and links in the file are blocked. Without Microsoft's WebView2 the link opens in the browser.",

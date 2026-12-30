@@ -146,6 +146,7 @@ plugin-desc-status_presets = Özel durumlarını saklar ve birini tek tıkla yen
 plugin-desc-edit_users = Bir kullanıcı için kendi seçtiğin ad, renk, avatar ve banner; bunları yalnızca sen görürsün
 plugin-desc-export_messages = Bir mesajı, kanalı veya DM'yi dosyaya kaydeder: HTML, metin veya JSON
 plugin-desc-pdf_preview = PDF ekini indirmeden bir pencerede açar (Windows)
+plugin-desc-file_upload = Discord için fazla büyük bir dosyayı dosya barındırıcısına yükler ve bağlantısını mesaj kutusuna koyar
 plugin-desc-super_reaction_tweaks = Tepki seçici, Süper Tepki açık olarak açılır
 plugin-desc-no_server_emojis = Sunucu emojilerini emoji otomatik tamamlamasından çıkarır
 plugin-desc-quick_switcher_filter = Hızlı geçişte sunucular, kanallar, DM'ler ve arkadaşlar diğer kişilerin üstünde yer alır (Ctrl+K, Phoenix)

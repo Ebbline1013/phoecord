@@ -151,6 +151,7 @@ plugin-desc-status_presets = Сохраняет ваши статусы, что�
 plugin-desc-edit_users = Своё имя, цвет, аватар и баннер для любого пользователя, видно только вам
 plugin-desc-export_messages = Сохраняет сообщение, канал или личный чат в файл: HTML, текст или JSON
 plugin-desc-pdf_preview = Открывает PDF из сообщения в отдельном окне без скачивания (Windows)
+plugin-desc-file_upload = Загрузить слишком большой для Discord файл на файлообменник и вставить ссылку в поле сообщения
 plugin-desc-super_reaction_tweaks = Пикер реакций открывается с включённой супер-реакцией
 plugin-desc-no_server_emojis = Эмодзи серверов не показываются в автодополнении эмодзи
 plugin-desc-quick_switcher_filter = Серверы, каналы, ЛС и друзья стоят выше остальных людей в быстром поиске (Ctrl+K, Phoenix)
