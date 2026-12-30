@@ -158,6 +158,7 @@ pub mod reply_timestamp;
 pub mod reveal_all_spoilers;
 pub mod reverse_image_search;
 pub mod review_db;
+pub mod rich_presence_bridge;
 pub mod rmcord;
 pub mod role_color_everywhere;
 pub mod role_colors;
@@ -5149,6 +5150,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(unsuppress_embeds),
         Box::new(custom_rpc),
         Box::new(music_rich_presence),
+        Box::new(rich_presence_bridge::RichPresenceBridge::new()),
         // Their `/phoecord` commands answer with what the plugin computed in the chain
         // (`kept_answer`), so they must run there too.
         Box::new(petpet),
