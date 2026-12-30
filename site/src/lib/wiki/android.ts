@@ -86,6 +86,22 @@ export const PAGE: TPage = {
       ],
     },
     {
+      id: "android-font",
+      title: ["A font of your own", "Свой шрифт", "Kendi yazı tipin"],
+      blocks: [
+        { p: [
+          "Discord's text on the phone can be drawn with your font. The font goes into the APK while it is made: choose a `.ttf` or `.otf` file in the **A font of your own** part of [phoecord.dev/android](/android), or with **Choose a font** on the Android page of the PhoeCord app on a PC. A second file for bold text is optional.",
+          "Текст Discord на телефоне можно рисовать своим шрифтом. Шрифт кладётся в APK при сборке: выберите файл `.ttf` или `.otf` в разделе **Свой шрифт** на [phoecord.dev/android](/ru/android) или кнопкой **Выбрать шрифт** на странице Android в приложении PhoeCord на компьютере. Второй файл для жирного текста по желанию.",
+          "Telefonda Discord'un metni senin yazı tipinle çizilebilir. Yazı tipi APK hazırlanırken içine konur: [phoecord.dev/android](/tr/android) sayfasının **Kendi yazı tipin** bölümünde ya da bilgisayardaki PhoeCord uygulamasının Android sayfasında **Yazı tipi seç** ile bir `.ttf` veya `.otf` dosyası seç. Kalın metin için ikinci dosya isteğe bağlıdır.",
+        ] },
+        { p: [
+          "If the file is not a font, it is refused. If Discord's text fonts are not found in the APK, it keeps its own. To go back, make the APK again without a font. The module for rooted phones does not change the font. Not tried on a phone yet.",
+          "Если файл не шрифт, он не принимается. Если текстовые шрифты Discord в APK не найдены, остаётся его шрифт. Чтобы вернуть всё как было, соберите APK ещё раз без шрифта. Модуль для телефонов с root шрифт не меняет. На телефоне ещё не проверено.",
+          "Dosya bir yazı tipi değilse kabul edilmez. APK'de Discord'un metin yazı tipleri bulunmazsa Discord kendi yazı tipini korur. Geri dönmek için APK'yi yazı tipi olmadan yeniden hazırla. Root'lu telefonlar için modül yazı tipini değiştirmez. Henüz bir telefonda denenmedi.",
+        ] },
+      ],
+    },
+    {
       id: "android-plugin-page",
       title: ["A plugin's own page", "Страница плагина", "Eklentinin kendi sayfası"],
       blocks: [

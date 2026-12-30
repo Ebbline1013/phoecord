@@ -26,6 +26,7 @@ It began on 25.12.2026 as a trial: does PhoeCord's code run inside Discord Phoen
 - iOS: why the app cannot be changed on the user's side, and what works through our proxy: [`ai/ios-facts.md`](ai/ios-facts.md).
 - A new Discord for Android, from the notice to the list of tried builds: [`ai/android-new-build.md`](ai/android-new-build.md).
 - The module for rooted phones, how it gets in and its test plan: [`ai/android-root.md`](ai/android-root.md).
+- A font of the user's own, how it is put in and its test plan: [`ai/android-font.md`](ai/android-font.md).
 - ReviewDB's section in profiles, how it knows whose profile it is, the steps for the emulator: [`ai/android-reviewdb.md`](ai/android-reviewdb.md).
 - Building the Phase 5 crates on Windows: [`ai/android-build-windows.md`](ai/android-build-windows.md).
 - Requests and the gateway pass through a bridge between Rust and Java. Neither NoTrack nor MessageLogger needs an address in Discord's library: both work at the bridge, and both run in the emulator.
