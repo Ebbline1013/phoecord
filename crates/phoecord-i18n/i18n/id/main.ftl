@@ -1204,6 +1204,7 @@ phoenix-sidebar-sessions = Sesi
 phoenix-sidebar-implicit = Teman Tersirat
 phoenix-sidebar-quests = QuestMaster
 phoenix-sidebar-font-loader = FontLoader
+phoenix-sidebar-banner = Spanduk PhoeCord
 
 # Phoenix: what plugins add to a profile (task 2.3.14)
 phoenix-profile-connections = Koneksi

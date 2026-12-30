@@ -507,6 +507,7 @@ pub unsafe fn draw_phoecord_page(
         PhoeCordPage::Implicit => SectionPage::Implicit,
         PhoeCordPage::Quests => SectionPage::Quests,
         PhoeCordPage::FontLoader => SectionPage::FontLoader,
+        PhoeCordPage::Banner => SectionPage::Banner,
     });
     let section = match which {
         PhoeCordPage::Main => SectionPage::PhoeCord,
@@ -519,6 +520,7 @@ pub unsafe fn draw_phoecord_page(
         PhoeCordPage::Implicit => SectionPage::Implicit,
         PhoeCordPage::Quests => SectionPage::Quests,
         PhoeCordPage::FontLoader => SectionPage::FontLoader,
+        PhoeCordPage::Banner => SectionPage::Banner,
     };
     let list_open = nodes.iter().any(|n| has_dropdown(n, true));
     let frame = page

@@ -1207,6 +1207,7 @@ phoenix-sidebar-sessions = Sesje
 phoenix-sidebar-implicit = Ukryci znajomi
 phoenix-sidebar-quests = QuestMaster
 phoenix-sidebar-font-loader = FontLoader
+phoenix-sidebar-banner = Baner PhoeCord
 
 # Phoenix: what plugins add to a profile (task 2.3.14)
 phoenix-profile-connections = Połączenia

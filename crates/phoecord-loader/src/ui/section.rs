@@ -153,6 +153,8 @@ pub enum SectionPage {
     Quests,
     /// FontLoader's window as a page.
     FontLoader,
+    /// USRBG's page to send your own banner.
+    Banner,
 }
 
 /// How a button looks.

@@ -46,6 +46,8 @@
 //! loader subscribes a moment after the client starts, often after `READY`: until it does, the
 //! plugin looks again every [`HOOK_WAIT_MS`], at most [`HOOK_WAITS`] times, without the network.
 //!
+//! **Sending your own** from inside the client: the sidebar page of `usrbg_send`.
+//!
 //! **Profile backgrounds** come the same way: people send a picture to the bot, which writes
 //! `profiles.json` beside `banners.json` ([`own::PROFILES`], the same shape; the picture is
 //! `<key>-p-<8 hex digits>.<ext>`). The list is downloaded with the banner list's rhythm, every
@@ -64,8 +66,10 @@
 
 use crate::picture_overrides::{Picture, PictureOverrides, shared_pictures};
 use crate::state::Shared;
+use crate::usrbg_send;
 use phoecord_core::{
-    Event, EventKind, Host, HostResponse, Manifest, Plugin, TIMER_EVENT, Val, Verdict,
+    Event, EventKind, Host, HostResponse, Manifest, MenuEntry, MenuKind, Plugin, TIMER_EVENT,
+    UiEvent, Val, Verdict,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -342,6 +346,8 @@ pub struct Usrbg {
     manifest: Manifest,
     pictures: Arc<PictureOverrides>,
     state: Shared<State>,
+    /// The page where the user sends their own banner.
+    sender: usrbg_send::Sender,
 }
 
 /// A setting that is yes or no.
@@ -386,10 +392,15 @@ impl Usrbg {
                 ];
                 m.vencord = Some("USRBG".into());
                 m.fetch = vec![own::HOST.into(), HOST.into()];
+                m.menu = vec![
+                    MenuEntry::new(usrbg_send::PAGE, usrbg_send::PAGE_LABEL)
+                        .in_menu(MenuKind::SettingsPage),
+                ];
                 m
             },
             pictures,
             state: Shared::default(),
+            sender: usrbg_send::Sender::default(),
         }
     }
 
@@ -652,6 +663,7 @@ impl Plugin for Usrbg {
             EventKind::RestResponse { method, route } => {
                 *method == "GET" && route.starts_with("/users/") && route.ends_with("/profile")
             }
+            EventKind::Ui { name } => matches!(*name, "settings_page_action" | "modal_action"),
             _ => false,
         }
     }
@@ -684,6 +696,7 @@ impl Plugin for Usrbg {
                     Some(TAG) => self.refresh(host, TAG),
                     Some(OWN_TAG) => self.refresh(host, OWN_TAG),
                     Some(PROFILE_TAG) => self.refresh(host, PROFILE_TAG),
+                    Some(usrbg_send::PICK_TAG) => self.sender.look(host),
                     _ => {}
                 }
                 Verdict::Pass
@@ -702,6 +715,19 @@ impl Plugin for Usrbg {
                 } else {
                     Verdict::Pass
                 }
+            }
+            Event::Ui(UiEvent::SettingsPageAction {
+                entry: usrbg_send::PAGE,
+            }) => {
+                self.sender.open(host);
+                Verdict::Pass
+            }
+            Event::Ui(UiEvent::ModalAction {
+                modal: usrbg_send::PAGE,
+                action,
+            }) => {
+                self.sender.press(host, action);
+                Verdict::Pass
             }
             _ => Verdict::Pass,
         }

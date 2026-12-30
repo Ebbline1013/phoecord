@@ -211,6 +211,7 @@ pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
 pub mod user_voice_show;
 pub mod usrbg;
+mod usrbg_send;
 pub mod valid_reply;
 pub mod valid_user;
 pub mod view_icons;

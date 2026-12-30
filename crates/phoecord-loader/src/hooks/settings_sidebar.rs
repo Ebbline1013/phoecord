@@ -219,11 +219,12 @@ pub enum PhoeCordPage {
     Implicit,
     Quests,
     FontLoader,
+    Banner,
 }
 
 impl PhoeCordPage {
     /// In the sidebar's order.
-    pub const ALL: [PhoeCordPage; 10] = [
+    pub const ALL: [PhoeCordPage; 11] = [
         PhoeCordPage::Main,
         PhoeCordPage::Plugins,
         PhoeCordPage::Catalog,
@@ -234,6 +235,7 @@ impl PhoeCordPage {
         PhoeCordPage::Implicit,
         PhoeCordPage::Quests,
         PhoeCordPage::FontLoader,
+        PhoeCordPage::Banner,
     ];
 
     /// The plugin whose page this is: listed only while it is on.
@@ -244,6 +246,7 @@ impl PhoeCordPage {
             PhoeCordPage::Implicit => Some(crate::ui::plugin_pages::IMPLICIT),
             PhoeCordPage::Quests => Some(crate::ui::plugin_pages::QUESTS),
             PhoeCordPage::FontLoader => Some(crate::ui::plugin_pages::FONTS),
+            PhoeCordPage::Banner => Some(crate::ui::plugin_pages::BANNER),
             _ => None,
         }
     }
@@ -261,6 +264,7 @@ impl PhoeCordPage {
             PhoeCordPage::Implicit => "phoenix-sidebar-implicit",
             PhoeCordPage::Quests => "phoenix-sidebar-quests",
             PhoeCordPage::FontLoader => "phoenix-sidebar-font-loader",
+            PhoeCordPage::Banner => "phoenix-sidebar-banner",
         }
     }
 
@@ -277,6 +281,7 @@ impl PhoeCordPage {
             PhoeCordPage::Implicit => "phoecord-sidebar-implicit",
             PhoeCordPage::Quests => "phoecord-sidebar-quests",
             PhoeCordPage::FontLoader => "phoecord-sidebar-font-loader",
+            PhoeCordPage::Banner => "phoecord-sidebar-banner",
         }
     }
 
@@ -297,10 +302,11 @@ impl PhoeCordPage {
             PhoeCordPage::Implicit => &[3],
             PhoeCordPage::Quests => &[11],
             PhoeCordPage::FontLoader => &[11],
+            PhoeCordPage::Banner => &[1],
         }
     }
 
-    /// 1 to 10; 0 stands for no page of PhoeCord's.
+    /// 1 to 11; 0 stands for no page of PhoeCord's.
     const fn number(self) -> u8 {
         self as u8 + 1
     }
