@@ -249,8 +249,9 @@ fn modal_line(found: &locate::modal::Modal) -> String {
 pub const MENU_ITEM_SIZES: &[usize] = &[0x210, 0x218, 0x220, 0x270];
 
 /// The 2.0.x server menu record sizes the loader has a shape for
-/// (`ui::context_menu::RecordShape::server`): 2.0.101321, 2.0.101441, 2.0.101989, 2.0.102222.
-pub const SERVER_RECORD_SIZES: &[usize] = &[0x488, 0x498, 0x4b0, 0x500];
+/// (`ui::context_menu::RecordShape::server`): 2.0.101321, 2.0.101441, 2.0.101989, 2.0.102222,
+/// 2.0.102280.
+pub const SERVER_RECORD_SIZES: &[usize] = &[0x488, 0x498, 0x4b0, 0x500, 0x548];
 
 /// Signature-table names that a build has or does without: alternatives to another name or
 /// layout (a menu push helper or the grow of an inlined push, a member row builder or the member
