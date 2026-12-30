@@ -17,7 +17,7 @@ fn is_color(plugin: &str, key: &str) -> bool {
 
 /// The settings the plugin has here.
 fn specs(plugin: &str) -> Vec<SettingSpec> {
-    let own = crate::hide::specs(plugin);
+    let own = crate::hide::specs(plugin).or_else(|| crate::bluetooth::specs(plugin));
     own.unwrap_or_else(|| phoecord_plugins::settings::specs(plugin))
 }
 
