@@ -61,6 +61,12 @@ export const LOOK: Record<string, Help> = {
     ru: "Впишите свои фразы через разделитель из настроек, и одна из них появится на экране загрузки Discord вместо совета. Советы Discord можно оставить в выборке. Списка цитат Vencord здесь нет.",
     tr: "Ayarlardaki işaretle ayırarak kendi satırlarını yaz; biri Discord'un yükleme ekranında ipucunun yerine çıkar. Discord'un kendi ipuçları da kurada kalabilir. Vencord'un alıntı listesi yoktur.",
   },
+  PlainCallTiles: {
+    group: "look",
+    en: "The coloured tiles of a call, and the background behind them, turn black or a colour you choose. The background can be left as it is. It applies without a restart, and your own Quick CSS wins over it.",
+    ru: "Цветные плитки звонка и фон за ними становятся чёрными или вашего цвета. Фон можно не трогать. Работает без перезапуска, а ваш быстрый CSS имеет приоритет.",
+    tr: "Aramadaki renkli karolar ve arkalarındaki arka plan siyah ya da seçtiğin renk olur. Arka plan olduğu gibi bırakılabilir. Yeniden başlatmadan uygulanır ve kendi Hızlı CSS'in ondan üstündür.",
+  },
   oneko: {
     group: "look",
     en: "A small cat runs after the mouse over Discord's window. Its picture is downloaded from GitHub once per start. There is nothing to set.",

@@ -29,6 +29,7 @@ pub const KNOWN: &[&str] = &[
     "permission_free_will",
     "replace_google_search",
     "open_links_with",
+    "plain_call_tiles",
     "permissions_viewer",
     "anonymise_file_names",
     "anti_rickroll",
@@ -1885,6 +1886,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Text,
                 Val::Str(String::new()),
                 "setting-open-links-command",
+            ),
+        ],
+        "plain_call_tiles" => vec![
+            SettingSpec::new(
+                crate::plain_call_tiles::SETTING_COLOR,
+                SettingKind::Text,
+                Val::Str(crate::plain_call_tiles::BLACK.into()),
+                "setting-plain-tiles-color",
+            ),
+            SettingSpec::new(
+                crate::plain_call_tiles::SETTING_BACKGROUND,
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-plain-tiles-background",
             ),
         ],
         "replace_google_search" => vec![

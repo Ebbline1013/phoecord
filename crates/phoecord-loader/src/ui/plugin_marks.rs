@@ -357,6 +357,7 @@ mod tests {
         no_animations no_blocked_messages no_f1 no_mosaic no_onboarding_delay \
         no_pending_count no_profile_themes no_reply_mention no_track no_typing_animation \
         one_ping_per_dm oneko open_links_with override_forum_defaults pause_invites_forever \
+        one_ping_per_dm oneko override_forum_defaults pause_invites_forever plain_call_tiles \
         permission_free_will permissions_viewer petpet picture_in_picture pin_dms \
         plain_folder_icon platform_indicators preview_message quest_master quick_mention \
         quick_reply radial_status read_all_notifications_button relationship_notifier \

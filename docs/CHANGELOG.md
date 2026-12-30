@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- PlainCallTiles (`plain_call_tiles`, off by default): the coloured tiles of a call, and the background behind them, black or a colour you choose. It follows the setting without a restart, and your own Quick CSS wins over it.
 - macOS: the search finds the server list's render and an open folder's area where they are nodes (Canary 2.0.102275), so `server_row` and `server_row_nodes` are found there. HorizontalServerList itself has no hooks on a Mac yet.
 - Scenario tests for the plugins that work on Discord's traffic: the real proxy and plugin chain against a stand-in Discord, run by CI on Linux and Windows. `docs/PLUGINS.md` marks the rows they cover "Checked by test", which is not the same as seen live.
 - PinDMs: "Move up" and "Move down" in a pinned DM's menu reorder it inside its category, and a line in a category's dialog lists its DMs by newest message instead. A new switch, `mutedCategory` (off by default, after a restart), puts the DMs and groups you muted into a folded "Muted" section at the bottom of the DM list; unmuting takes them out. Checked with tests, not tried live.

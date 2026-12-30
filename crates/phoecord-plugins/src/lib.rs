@@ -152,6 +152,7 @@ pub mod petpet;
 pub mod picture_in_picture;
 pub mod picture_overrides;
 pub mod pin_dms;
+pub mod plain_call_tiles;
 pub mod plain_folder_icon;
 pub mod platform_indicators;
 pub mod presence;
@@ -1757,6 +1758,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "open_links_with",
         "ar",
         include_str!("../i18n/ar/open_links_with.ftl"),
+    ),
+    (
+        "plain_call_tiles",
+        "en",
+        include_str!("../i18n/en/plain_call_tiles.ftl"),
+    ),
+    (
+        "plain_call_tiles",
+        "ru",
+        include_str!("../i18n/ru/plain_call_tiles.ftl"),
+    ),
+    (
+        "plain_call_tiles",
+        "pl",
+        include_str!("../i18n/pl/plain_call_tiles.ftl"),
+    ),
+    (
+        "plain_call_tiles",
+        "es",
+        include_str!("../i18n/es/plain_call_tiles.ftl"),
+    ),
+    (
+        "plain_call_tiles",
+        "tr",
+        include_str!("../i18n/tr/plain_call_tiles.ftl"),
+    ),
+    (
+        "plain_call_tiles",
+        "id",
+        include_str!("../i18n/id/plain_call_tiles.ftl"),
     ),
     (
         "hide_messages",
@@ -6059,6 +6090,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(better_activities::BetterActivities::new()),
         Box::new(oneko::Oneko::new()),
         Box::new(open_links_with::OpenLinksWith::new()),
+        Box::new(plain_call_tiles::PlainCallTiles::new()),
         Box::new(always_expand_roles::AlwaysExpandRoles::new()),
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(better_role_dot::BetterRoleDot::new()),

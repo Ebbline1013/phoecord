@@ -168,6 +168,7 @@ plugin-desc-image_filename = Show the file names of a message's images
 plugin-desc-hide_media = Hide a message's attachments and embeds from its menu
 plugin-desc-mute_mass_mentions = Mute @everyone, @here and role mentions in every server at once, with servers to leave out
 plugin-desc-open_links_with = Open links in the browser you choose instead of the system default (Windows)
+plugin-desc-plain_call_tiles = Paint the coloured tiles of a call, and its background, black or in your colour
 plugin-desc-hide_messages = Hide single messages for yourself from their menu, and bring them back from the settings
 plugin-desc-grammar_check = Check spelling and grammar with LanguageTool from the message box or a message's menu; the text is sent only when you click
 plugin-desc-hide_channels = Hide single channels from your channel list from their menu, and bring them back from the settings

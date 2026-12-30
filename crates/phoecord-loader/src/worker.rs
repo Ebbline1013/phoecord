@@ -1168,12 +1168,13 @@ pub fn watch_theme(
         config,
         config_seen,
         themes: Paths::resolve().data.join("themes"),
+        plain_tiles: plain_tiles(&read),
         schedule: Schedule::read(&read),
         look: Default::default(),
     };
     let log = Logger::from_env();
-    if state.quick.poll(state.looks.quick_css) {
-        // The user's own CSS over the theme that is in already.
+    if state.quick.poll(state.looks.quick_css) || !state.plain_tiles.is_empty() {
+        // The user's own CSS and PlainCallTiles over the theme that is in already.
         show_theme(&state, &log);
     } else {
         crate::ui::theme_hint::note_theme(paints(&state.theme));
@@ -1269,6 +1270,8 @@ struct ThemeState {
     quick: crate::theme::quick::Watcher,
     /// `[looks]` of `config.toml`.
     looks: crate::theme::looks::Looks,
+    /// PlainCallTiles' element rules; empty while it is off.
+    plain_tiles: String,
 }
 
 /// Looks at the theme file and `config.toml` once and applies what changed: by the live
@@ -1279,6 +1282,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
     use crate::ui::theme_schedule::{Now, Schedule, shown_path};
     let seen = file_stamp(&state.config);
     let config_changed = seen != state.config_seen;
+    let mut tiles_changed = false;
     if config_changed {
         state.config_seen = seen;
         // A file that does not read keeps the schedule there was.
@@ -1289,6 +1293,9 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
                 show_icons(looks.icon_pack.as_deref(), log);
             }
             state.looks = looks;
+            let plain = plain_tiles(&config);
+            tiles_changed = plain != state.plain_tiles;
+            state.plain_tiles = plain;
         }
         crate::backdrop::read_settings(&state.config);
     }
@@ -1297,7 +1304,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         log.log(&format!("theme schedule: now {}", path.display()));
         state.watcher.follow(path.clone());
     }
-    let mut changed = state.quick.poll(state.looks.quick_css);
+    let mut changed = state.quick.poll(state.looks.quick_css) || tiles_changed;
     match state.watcher.poll() {
         None => {}
         Some(Change::Loaded(Ok((loaded, problems)))) => {
@@ -1357,6 +1364,24 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
     }
 }
 
+/// PlainCallTiles' element rules as `config.toml` has it; empty while the plugin is off.
+fn plain_tiles(config: &phoecord_transport::config::Config) -> String {
+    use phoecord_plugins::plain_call_tiles as plugin;
+    if !config.is_enabled(plugin::PLUGIN_ID) {
+        return String::new();
+    }
+    let table = config.plugins.get(plugin::PLUGIN_ID);
+    let color = table
+        .and_then(|t| t.get(plugin::SETTING_COLOR))
+        .and_then(|v| v.as_str())
+        .unwrap_or(plugin::BLACK);
+    let background = table
+        .and_then(|t| t.get(plugin::SETTING_BACKGROUND))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    plugin::rules(color, background)
+}
+
 /// Puts the icon pack `id` in use, or none; one that does not read leaves the client's icons.
 pub fn show_icons(id: Option<&str>, log: &Logger) {
     use crate::theme::icon_packs;
@@ -1383,7 +1408,9 @@ pub fn show_icons(id: Option<&str>, log: &Logger) {
 
 /// Puts the theme in force, with the user's own CSS over it, into the client.
 fn show_theme(state: &ThemeState, log: &Logger) {
-    let (theme, problems) = state.quick.over(&state.theme);
+    // PlainCallTiles lies over the theme and under the user's own CSS.
+    let (base, _) = crate::theme::quick::over(&state.theme, &state.plain_tiles, None);
+    let (theme, problems) = state.quick.over(&base);
     for p in &problems {
         log.log(&format!("quick.css: line {}: {}", p.line, p.why));
     }
