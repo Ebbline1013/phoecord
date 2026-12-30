@@ -4096,7 +4096,12 @@ name = "phoecord-catalog"
 version = "1.6.24"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
+ "blake2",
+ "ed25519-dalek",
+ "minisign-verify",
  "phoecord-core",
+ "phoecord-i18n",
  "phoecord-plugin-runtime",
  "phoecord-plugins",
  "phoecord-transport",
