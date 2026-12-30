@@ -2670,32 +2670,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(false),
             "setting-preview-message-key",
         )],
-        "file_upload" => vec![
-            SettingSpec::choice(
-                crate::file_upload::SETTING_HOST,
-                crate::file_upload::HOSTS
-                    .iter()
-                    .map(|h| Val::Str(h.id.into()))
-                    .collect(),
-                Val::Str(crate::file_upload::HOSTS[0].id.into()),
-                "setting-file-upload-host",
-            ),
-            SettingSpec::choice(
-                crate::file_upload::SETTING_KEEP,
-                crate::file_upload::KEEPS
-                    .iter()
-                    .map(|&k| Val::Str(k.into()))
-                    .collect(),
-                Val::Str(crate::file_upload::KEEPS[0].into()),
-                "setting-file-upload-keep",
-            ),
-            SettingSpec::new(
-                crate::file_upload::SETTING_ASK,
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-file-upload-ask",
-            ),
-        ],
         "split_large_messages" => vec![
             SettingSpec::new(
                 crate::split_large_messages::SETTING_MAX,
