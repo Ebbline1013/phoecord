@@ -668,7 +668,9 @@ pub fn voice_user_row(ix: &Index<'_>) -> Found<usize> {
 fn fifth_arg_read(ix: &Index<'_>, func: usize) -> Found<usize> {
     const HEAD: usize = 96;
     // System V passes the fifth argument in a register (`r8`; Linux 2.0.101989 copies it to `r12`).
-    if let Some(arg) = ix.isa.arg(4) {
+    // The first of the five is the return slot, which arm64 takes in `x8`: there the record is in
+    // `x3` (macOS 2.0.102170 copies it to `x19`).
+    if let Some(arg) = ix.isa.slot_arg(3) {
         return register_arg_read(ix.isa, &ix.func(func)?.head(HEAD), arg).ok_or_else(|| {
             "no read through the fifth argument's register in the voice user row's head".to_owned()
         });
@@ -1010,7 +1012,7 @@ mod tests {
         image::Format,
         index::{
             op,
-            test_image::{BASE, image},
+            test_image::{BASE, arm64, image},
         },
     };
 
@@ -1020,6 +1022,28 @@ mod tests {
         let img = image(Format::Elf, code.to_vec());
         let steps = op::decode(&img, isa, BASE, BASE + code.len());
         register_arg_read(isa, &steps, isa.arg(4)?)
+    }
+
+    /// macOS Stable 2.0.102170's row, its frame and the theme's counts left out.
+    #[test]
+    fn an_arm64_voice_row_reads_its_user_through_a_copy_of_x3() {
+        let read = |words: &[u32]| arm64(words, |ix| fifth_arg_read(ix, BASE));
+        let row = [
+            0xAA07_03F6, // mov x22, x7
+            0xF900_1BE4, // str x4, [sp, #0x30]
+            0xAA03_03F3, // mov x19, x3
+            0xF940_00E0, // ldr x0, [x7]
+            0x9400_0004, // bl +0x10
+            0xF940_1008, // ldr x8, [x0, #0x20]
+            0xF940_2668, // ldr x8, [x19, #0x48]
+            0xD65F_03C0, // ret
+            0xD65F_03C0, // ret
+        ];
+        assert_eq!(read(&row), Ok(VOICE_ROW_USER));
+        // A row that keeps `x4` instead reads its user from something else.
+        let mut other = row;
+        other[2] = 0xAA04_03F3; // mov x19, x4
+        assert!(read(&other).is_err());
     }
 
     #[test]
