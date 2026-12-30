@@ -33,9 +33,9 @@ export const PEOPLE: Record<string, Help> = {
   },
   BetterRoleContext: {
     group: "people", on: "YPN",
-    en: "Right-click a role on a profile: **{:menu-edit-role}** (if you may manage roles), **{:menu-copy-role-color}** and **{:menu-view-role-icon}**. A role mention in chat has the colour and the icon. On Linux a profile's roles have no **{:menu-edit-role}**, and the icon opens in PhoeCord's own window.",
-    ru: "Щёлкните правой кнопкой роль в профиле: **{:menu-edit-role}** (если вам можно управлять ролями), **{:menu-copy-role-color}** и **{:menu-view-role-icon}**. У упоминания роли в чате есть цвет и значок. На Linux у ролей профиля нет пункта **{:menu-edit-role}**, а значок открывается в окне PhoeCord.",
-    tr: "Profildeki bir role sağ tıkla: **{:menu-edit-role}** (rolleri yönetebiliyorsan), **{:menu-copy-role-color}** ve **{:menu-view-role-icon}**. Sohbetteki rol bahsetmesinde renk ve simge vardır. Linux'ta profildeki rollerde **{:menu-edit-role}** yoktur ve simge PhoeCord'un penceresinde açılır.",
+    en: "Right-click a role on a profile: **{:menu-edit-role}** (if you may manage roles), **{:menu-copy-role-color}** and **{:menu-view-role-icon}**. A role mention in chat has the colour and the icon. On Linux a profile's roles have no **{:menu-edit-role}**, and the icon opens in PhoeCord's own window. **{:menu-view-role-members}** lists the members your Discord has already loaded with that role.",
+    ru: "Щёлкните правой кнопкой роль в профиле: **{:menu-edit-role}** (если вам можно управлять ролями), **{:menu-copy-role-color}** и **{:menu-view-role-icon}**. У упоминания роли в чате есть цвет и значок. На Linux у ролей профиля нет пункта **{:menu-edit-role}**, а значок открывается в окне PhoeCord. **{:menu-view-role-members}** показывает участников с этой ролью, которых ваш Discord уже загрузил.",
+    tr: "Profildeki bir role sağ tıkla: **{:menu-edit-role}** (rolleri yönetebiliyorsan), **{:menu-copy-role-color}** ve **{:menu-view-role-icon}**. Sohbetteki rol bahsetmesinde renk ve simge vardır. Linux'ta profildeki rollerde **{:menu-edit-role}** yoktur ve simge PhoeCord'un penceresinde açılır. **{:menu-view-role-members}**, Discord'un o role sahip olarak yüklediği üyeleri listeler.",
   },
   AlwaysExpandRoles: {
     group: "people",
@@ -135,9 +135,9 @@ export const PEOPLE: Record<string, Help> = {
   },
   TimezoneDB: {
     group: "people",
-    en: "The local time of a message's author stands after their name, and **{:menu-local-time}** is in their menu. Set someone's zone yourself with `/phoecord timezone`. With the lookup setting on, which it is from the start, the plugin asks `timezonedb.catvibers.me` for the zones of authors and of people you check: it sends their user IDs, never your token or messages. Switch it off to keep to your own list.",
-    ru: "После имени автора сообщения стоит его местное время, а в меню человека есть **{:menu-local-time}**. Пояс можно задать самому: `/phoecord timezone`. С настройкой запроса, а она включена сразу, плагин спрашивает у `timezonedb.catvibers.me` пояса авторов и тех, кого вы смотрите: отправляются их ID, но не ваш токен и не сообщения. Выключите её, чтобы пользоваться только своим списком.",
-    tr: "Mesaj yazarının yerel saati adından sonra durur, menüsünde de **{:menu-local-time}** vardır. Birinin saat dilimini `/phoecord timezone` ile kendin de ayarlayabilirsin. Baştan açık gelen sorgu ayarıyla eklenti, yazarların ve baktığın kişilerin saat dilimini `timezonedb.catvibers.me` adresine sorar: kullanıcı kimliklerini gönderir, token'ını veya mesajlarını asla göndermez. Yalnızca kendi listeni kullanmak için kapat.",
+    en: "The local time of a message's author stands after their name, and **{:menu-local-time}** is in their menu. Set someone's zone yourself with `/phoecord timezone`. With the lookup setting on, which it is from the start, the plugin asks `timezonedb.catvibers.me` for the zones of authors and of people you check: it sends their user IDs, never your token or messages. Switch it off to keep to your own list. The time is also on their profile.",
+    ru: "После имени автора сообщения стоит его местное время, а в меню человека есть **{:menu-local-time}**. Пояс можно задать самому: `/phoecord timezone`. С настройкой запроса, а она включена сразу, плагин спрашивает у `timezonedb.catvibers.me` пояса авторов и тех, кого вы смотрите: отправляются их ID, но не ваш токен и не сообщения. Выключите её, чтобы пользоваться только своим списком. Время есть и в профиле человека.",
+    tr: "Mesaj yazarının yerel saati adından sonra durur, menüsünde de **{:menu-local-time}** vardır. Birinin saat dilimini `/phoecord timezone` ile kendin de ayarlayabilirsin. Baştan açık gelen sorgu ayarıyla eklenti, yazarların ve baktığın kişilerin saat dilimini `timezonedb.catvibers.me` adresine sorar: kullanıcı kimliklerini gönderir, token'ını veya mesajlarını asla göndermez. Yalnızca kendi listeni kullanmak için kapat. Saat kişinin profilinde de görünür.",
   },
   BetterFriendList: {
     group: "people", on: "YYN",

@@ -243,6 +243,7 @@ fn element_id(entry: Entry) -> &'static str {
         Entry::CopyColor => "phoecord-color",
         Entry::ViewPermissions => "phoecord-perms",
         Entry::ViewIcon => "phoecord-icon",
+        Entry::ViewMembers => "phoecord-members",
     }
 }
 
@@ -258,7 +259,7 @@ mod install {
     #[cfg(windows)]
     use phoecord_plugins::better_role_context::SIDE;
     use phoecord_plugins::better_role_context::{
-        Entry, KEY_FORMAT, entries, format_of, icon_url, window,
+        Entry, KEY_FORMAT, entries, format_of, icon_url, members_window, window,
     };
     use phoecord_plugins::better_role_dot;
     use phoecord_plugins::names::shared_names;
@@ -649,6 +650,22 @@ mod install {
                         permissions_viewer::WINDOW,
                         permissions_viewer::role_action(guild, role),
                     );
+                    // SAFETY: a click runs on the UI thread, outside a draw, with its own window.
+                    unsafe { crate::hooks::modal::watch(win) };
+                    return;
+                }
+                if entry == Entry::ViewMembers {
+                    let Some(engine) = crate::start::engine() else {
+                        return;
+                    };
+                    let modal = members_window(
+                        |key, args| engine.plugin_text_with(ID, key, args),
+                        &shared_names().members_with_role(role),
+                    );
+                    if let Err(e) = crate::ui::modal::SharedSink.open(ID, modal) {
+                        (state.log)(&format!("{ID}: no window for the members ({e})"));
+                        return;
+                    }
                     // SAFETY: a click runs on the UI thread, outside a draw, with its own window.
                     unsafe { crate::hooks::modal::watch(win) };
                     return;

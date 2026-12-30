@@ -1216,6 +1216,7 @@ phoenix-profile-verified = Terverifikasi
 phoenix-profile-voice = Suara
 phoenix-profile-voice-in = Di { $channel }
 phoenix-profile-voice-call = Sedang dalam panggilan
+phoenix-profile-time = Waktu setempat
 phoenix-profile-platforms = Online di
 phoenix-profile-platform-desktop = Desktop
 phoenix-profile-platform-mobile = Ponsel

@@ -1216,6 +1216,7 @@ phoenix-profile-verified = Verified
 phoenix-profile-voice = Voice
 phoenix-profile-voice-in = In { $channel }
 phoenix-profile-voice-call = In a call
+phoenix-profile-time = Local time
 phoenix-profile-platforms = Online on
 phoenix-profile-platform-desktop = Desktop
 phoenix-profile-platform-mobile = Mobile

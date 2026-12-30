@@ -129,6 +129,12 @@ impl Engine {
         self.shared.strings.t(plugin, &lang, key, &[])
     }
 
+    /// [`Self::plugin_text`] with `{ $name }` values.
+    pub fn plugin_text_with(&self, plugin: &str, key: &str, args: &[(&str, &str)]) -> String {
+        let lang = self.shared.language(&self.cfg());
+        self.shared.strings.t(plugin, &lang, key, args)
+    }
+
     /// The names of the parts of Discord's window that the plugins running now hide
     /// ([`HidePart::name`](phoecord_core::HidePart)). The loader asks, as it does for the menus.
     pub fn hidden_parts(&self) -> Vec<String> {

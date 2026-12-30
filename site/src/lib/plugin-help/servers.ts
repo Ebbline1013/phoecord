@@ -111,9 +111,9 @@ export const SERVERS: Record<string, Help> = {
   },
   AccountPanelServerProfile: {
     group: "servers", on: "YNN",
-    en: "Right-click your name at the bottom left to open your profile for the open server; on Home it is your ordinary profile. A setting makes the left click do the same. It is not found on every Discord build.",
-    ru: "Правый клик по вашему имени слева внизу открывает ваш профиль для открытого сервера, а на «Домой» обычный. Настройка делает то же для левого клика. Есть не на каждой сборке Discord.",
-    tr: "Sol alttaki adına sağ tıklamak açık sunucudaki profilini açar; Ana Sayfa'da normal profilindir. Bir ayar sol tıklamayı da öyle yapar. Her Discord derlemesinde bulunmaz.",
+    en: "Right-click your name at the bottom left to open your profile for the open server; on Home it is your ordinary profile. A setting makes the left click do the same. It is not found on every Discord build. With that setting on, the right click opens your ordinary profile instead.",
+    ru: "Правый клик по вашему имени слева внизу открывает ваш профиль для открытого сервера, а на «Домой» обычный. Настройка делает то же для левого клика. Есть не на каждой сборке Discord. С этой настройкой правый клик открывает, наоборот, обычный профиль.",
+    tr: "Sol alttaki adına sağ tıklamak açık sunucudaki profilini açar; Ana Sayfa'da normal profilindir. Bir ayar sol tıklamayı da öyle yapar. Her Discord derlemesinde bulunmaz. Bu ayar açıkken sağ tık bunun yerine normal profilini açar.",
   },
   FriendInvites: {
     group: "servers",

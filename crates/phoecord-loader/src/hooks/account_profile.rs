@@ -4,7 +4,8 @@
 
 //! AccountPanelServerProfile (P.69): a right press on the account panel's avatar and name opens
 //! your own profile popout for the server that is open (the account profile on Home), and with
-//! "prioritize server profile" a left press does too.
+//! "prioritize server profile" a left press does too, and the right press then opens the account
+//! profile.
 //!
 //! **The press.** An empty `div` of PhoeCord's is pinned over the avatar and name, with one
 //! mouse-down listener of its own. It does not block the pointer, so hover and clicks reach the
@@ -294,7 +295,12 @@ unsafe fn press(
     if !unsafe { (shared.client.hovered)(hitbox, window) } {
         return;
     }
-    let server = (shared.ask.open_server)();
+    // With the server profile first, the right press shows the other one: the account profile.
+    let server = if button == RIGHT && (shared.ask.left_too)() {
+        None
+    } else {
+        (shared.ask.open_server)()
+    };
     // A left press keeps the client's own popout where there is no server to show.
     if button == LEFT && server.is_none() {
         return;

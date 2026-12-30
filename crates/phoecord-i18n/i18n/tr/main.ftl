@@ -1216,6 +1216,7 @@ phoenix-profile-verified = Doğrulanmış
 phoenix-profile-voice = Ses
 phoenix-profile-voice-in = { $channel } kanalında
 phoenix-profile-voice-call = Bir aramada
+phoenix-profile-time = Yerel saat
 # Upper case here: the profile upper-cases its headings, and Rust turns `i` into `I`, not `İ`.
 phoenix-profile-platforms = ÇEVRİM İÇİ OLDUĞU PLATFORMLAR
 phoenix-profile-platform-desktop = Masaüstü

@@ -818,6 +818,27 @@ impl Names {
             .is_some_and(|own| own.iter().any(|role| roles.contains(role)))
     }
 
+    /// The names of the members seen with role `role`, whichever server it belongs to: the server
+    /// nickname, else the display name, else the username; sorted. Only members Discord has sent
+    /// this client are known.
+    pub fn members_with_role(&self, role: u64) -> Vec<String> {
+        let state = self.lock();
+        let mut names: Vec<String> = state
+            .members
+            .iter()
+            .filter(|(_, m)| m.roles.as_ref().is_some_and(|r| r.contains(&role)))
+            .filter_map(|((_, id), m)| {
+                let user = state.users.get(id)?;
+                m.nick
+                    .clone()
+                    .or_else(|| user.global_name.clone())
+                    .or_else(|| Some(user.username.clone()))
+            })
+            .collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        names
+    }
+
     /// Everything `user`'s own roles on `guild` permit together (not `@everyone`'s, nor an
     /// owner's rights). `None` while their roles, or what one of the roles permits, are not known.
     pub fn permissions(&self, guild: u64, user: u64) -> Option<u64> {
