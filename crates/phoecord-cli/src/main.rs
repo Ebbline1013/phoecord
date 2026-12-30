@@ -172,6 +172,9 @@ struct Launch {
     restart_client: Option<std::path::PathBuf>,
     /// `--dry-run`: every step up to starting the client, then stop (times the start).
     dry_run: bool,
+    /// `--minimized`: Discord Phoenix starts without its window (`--start-minimized`), as at a
+    /// sign-in with Discord's "Start minimized" on.
+    minimized: bool,
 }
 
 /// The folder a launch's client was picked by (`--client`), passed to the client so Phoenix's own
@@ -262,6 +265,10 @@ enum Cmd {
         /// Do everything up to starting the client, log how long each step took, and stop.
         #[arg(long, hide = true)]
         dry_run: bool,
+        /// Start Discord Phoenix without its window (what the sign-in entry passes when Discord's
+        /// own "Start minimized" is on).
+        #[arg(long, hide = true, conflicts_with = "command")]
+        minimized: bool,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
     },
@@ -684,6 +691,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             after_exit,
             client,
             dry_run,
+            minimized,
         } => {
             if let Some(pid) = after_exit {
                 let listen = Config::load(&paths.config)
@@ -712,6 +720,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
                     .flatten(),
                 client,
                 dry_run,
+                minimized,
             };
             let splash_paths = Paths {
                 config: paths.config.clone(),
@@ -1719,6 +1728,26 @@ fn portable_env(
     vars
 }
 
+/// The client's own switches a Phoenix start gets from this launch.
+fn phoenix_args(l: &Launch) -> Vec<String> {
+    let mut args = Vec::new();
+    if l.minimized {
+        args.push(phoecord_installer::discord_autostart::START_MINIMIZED.to_string());
+    }
+    args
+}
+
+/// Adds `args` to the client's own arguments (a Phoenix start: a plain command ends with them, as
+/// `open --args` on macOS wants).
+fn add_args(start: &mut ClientStart, args: &[String]) {
+    match start {
+        ClientStart::Injected(s) | ClientStart::InProcess(s) => s.args.extend_from_slice(args),
+        ClientStart::Command(cmd) => {
+            cmd.args(args);
+        }
+    }
+}
+
 /// Sets `vars` over the environment `start` runs with.
 fn add_env(start: &mut ClientStart, vars: Vec<(String, String)>) {
     match start {
@@ -1814,6 +1843,7 @@ fn client_start_for(
 /// Tells a client picked by its folder which folder that was ([`ENV_CLIENT`]), so its restart
 /// starts it again.
 fn keep_picked(mut start: ClientStart, l: &Launch, root: &Path) -> ClientStart {
+    add_args(&mut start, &phoenix_args(l));
     if l.client.is_some() || l.restart_client.is_some() {
         let var = (ENV_CLIENT.to_string(), root.display().to_string());
         add_env(&mut start, vec![var]);
@@ -3279,6 +3309,7 @@ mod tests {
             client: None,
             restart_client: None,
             dry_run: false,
+            minimized: false,
         };
         let e = match client_start(&launch, &Config::default(), &paths, "127.0.0.1:1", &l10n) {
             Err(e) => e,
@@ -3315,6 +3346,7 @@ mod tests {
             client: Some(root.clone()),
             restart_client: None,
             dry_run: true,
+            minimized: false,
         };
         // The first launch, and the one "Restart Discord" makes from its environment.
         for which in ["--client", "restart"] {
