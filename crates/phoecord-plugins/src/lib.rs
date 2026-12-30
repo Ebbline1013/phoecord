@@ -81,6 +81,7 @@ pub mod gif_paste;
 pub mod gif_provider_switcher;
 pub mod global_badges;
 pub mod greet_sticker_picker;
+pub mod hdr_streams;
 pub mod header_marks;
 pub mod hide_channels;
 pub mod hide_composer_buttons;
@@ -5174,6 +5175,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(message_latency),
         Box::new(timezone_db),
         Box::new(show_hidden_things),
+        // Before Experiments: a variant picked there wins.
+        Box::new(hdr_streams::HdrStreams::new()),
         Box::new(experiments),
         Box::new(expression_manager::ExpressionManager::new()),
         Box::new(typing_tweaks::TypingTweaks::new()),

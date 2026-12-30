@@ -327,6 +327,7 @@ plugin-desc-better_youtube_embeds = Blokir iklan di embed YouTube dan lewati pem
 plugin-desc-disable_call_idle = Hentikan Discord keluar dari panggilan DM setelah 3 menit sendirian serta memindahkan atau memutus anggota diam karena AFK server (Phoenix)
 plugin-desc-ignore_calls = Bisukan panggilan masuk dari orang atau DM pilihanmu, atau semua panggilan
 plugin-desc-stream_codec_selector = Pilih codec video dan audio yang ditawarkan stream kamu, beserta codec video cadangan (Phoenix)
+plugin-desc-hdr_streams = Bagikan layar HDR dengan warna yang benar: Discord menangkapnya dalam HDR lalu mengubahnya ke SDR (Phoenix, Windows)
 plugin-desc-web_screen_share = Pilih resolusi, frame rate, petunjuk encoding, dan suara stream kamu (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Nyalakan mode streamer saat kamu sedang stream (Phoenix, Windows)
 plugin-desc-more_quick_reactions = Lebih banyak emoji paling sering dipakai di bilah hover pesan (Phoenix)

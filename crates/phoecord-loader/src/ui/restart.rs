@@ -171,6 +171,8 @@ pub const AT_START: &[&str] = &[
     "fix_spotify_embeds",
     // Scripts of embedded pages, added when the loader starts (`hooks::frame_scripts`).
     "better_youtube_embeds",
+    // HdrStreams rewrites the assignments in `READY`, which comes when the client starts.
+    phoecord_plugins::hdr_streams::PLUGIN_ID,
     // Other mods' animated badges (`hooks::badge_play`); the badges themselves are live.
     phoecord_plugins::global_badges::PLUGIN_ID,
 ];

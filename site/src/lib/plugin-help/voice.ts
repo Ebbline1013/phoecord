@@ -115,6 +115,12 @@ export const VOICE: Record<string, Help> = {
     ru: "Один раз задайте размер, частоту кадров, вид картинки и звук своих трансляций: они действуют со следующей вместо выбора в окне Discord. Пока вы ничего не меняете, всё как у Discord. Выше 1440p и в исходном размере предел 60 кадров в секунду. Если компьютер или сеть не справляются, Discord всё равно снижает качество.",
     tr: "Yayınlarının boyutunu, kare hızını, görüntü türünü ve sesini bir kez ayarla; sonraki yayından itibaren Discord penceresindeki seçimin yerine geçer. Sen değiştirene kadar hepsi Discord'un seçimindedir. 1440p üstünde ve kaynak boyutunda en çok saniyede 60 kare olur. Bilgisayar veya ağ yetişemezse Discord kaliteyi yine düşürür.",
   },
+  HdrStreams: {
+    group: "voice", on: "YNN",
+    en: "For HDR monitors: viewers of your screen share see its real colours instead of a washed out picture. Discord captures the screen in HDR and converts it to SDR on your graphics card. Restart Discord after switching it on.",
+    ru: "Для HDR-мониторов: зрители вашей демонстрации экрана видят настоящие цвета, а не выцветшую картинку. Discord захватывает экран в HDR и переводит в SDR на видеокарте. После включения перезапустите Discord.",
+    tr: "HDR monitörler için: ekran paylaşımını izleyenler soluk bir görüntü yerine gerçek renkleri görür. Discord ekranı HDR olarak yakalar ve ekran kartında SDR'ye dönüştürür. Açtıktan sonra Discord'u yeniden başlat.",
+  },
   StreamCodecSelector: {
     group: "voice", on: "YYN",
     en: "Choose the video and audio codecs your stream offers and a second choice for video. Only codecs your Discord already has can be used. If viewers see nothing, go back to `auto`.",

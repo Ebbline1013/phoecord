@@ -333,6 +333,7 @@ plugin-desc-better_youtube_embeds = Блокирует рекламу во вс�
 plugin-desc-disable_call_idle = Не даёт Discord выходить из звонка в личных сообщениях через 3 минуты в одиночестве и перемещать или отключать неактивных участников по тайм-ауту AFK (Phoenix)
 plugin-desc-ignore_calls = Глушит входящие звонки от выбранных людей, ЛС или от всех
 plugin-desc-stream_codec_selector = Выбор видео- и аудиокодеков своего стрима и запасного видеокодека (Phoenix)
+plugin-desc-hdr_streams = Демонстрация HDR-экрана без выцветших цветов: Discord захватывает его в HDR и переводит в SDR (Phoenix, Windows)
 plugin-desc-web_screen_share = Разрешение, частота кадров, приоритет кодирования и звук вашего стрима (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Включает режим стримера, пока вы ведёте трансляцию (Phoenix, Windows)
 plugin-desc-more_quick_reactions = Больше часто используемых эмодзи на панели при наведении на сообщение (Phoenix)

@@ -116,6 +116,7 @@ pub const KNOWN: &[&str] = &[
     "disable_call_idle",
     "ignore_calls",
     "stream_codec_selector",
+    "hdr_streams",
     "web_screen_share",
     "no_f1",
     "no_pending_count",
