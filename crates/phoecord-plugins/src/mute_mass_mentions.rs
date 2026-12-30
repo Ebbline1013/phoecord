@@ -314,10 +314,8 @@ mod tests {
     fn excepted_servers_and_dms_are_left_alone() {
         let p = MuteMassMentions::new();
         let mut h = host();
-        h.settings.insert(
-            EXCEPT.into(),
-            Val::List(vec![Val::Str(GUILD.to_string())]),
-        );
+        h.settings
+            .insert(EXCEPT.into(), Val::List(vec![Val::Str(GUILD.to_string())]));
         let (v, d) = create(&p, &mut h, EVERYONE);
         assert_eq!(v, Verdict::Pass);
         assert_eq!(flags(&d), (true, 1));
