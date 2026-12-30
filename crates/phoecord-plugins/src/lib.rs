@@ -1754,6 +1754,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/id/open_links_with.ftl"),
     ),
     (
+        "open_links_with",
+        "ar",
+        include_str!("../i18n/ar/open_links_with.ftl"),
+    ),
+    (
         "hide_messages",
         "en",
         include_str!("../i18n/en/hide_messages.ftl"),

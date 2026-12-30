@@ -280,6 +280,7 @@ plugin-desc-no_middle_click_paste = منع اللصق بالزر الأوسط ع
 plugin-desc-dont_round_my_timestamps = تقريب الأوقات النسبية إلى الأدنى، فتظهر 7.6 سنة كأنها 7 (Phoenix)
 plugin-desc-better_activities = أيقونات الأنشطة في قائمة الأعضاء وكل الأنشطة في الملف الشخصي (Phoenix)
 plugin-desc-oneko = قطة تتبع مؤشر الفأرة فوق العميل (Phoenix)
+plugin-desc-open_links_with = افتح الروابط في المتصفح الذي تختاره بدل الافتراضي في النظام (Windows)
 plugin-desc-better_role_context = تعديل رتبة أو نسخ لونها أو عرض أيقونتها من قائمة الزر الأيمن (Phoenix: على Windows، رتب الملف الشخصي والإشارات إلى الرتب)
 plugin-desc-better_role_dot = إضافة «نسخ لون الرتبة» إلى قائمة الزر الأيمن للرتبة (نقاط تحت رتب الملف الشخصي حيث لا يمكن تغيير القائمة)
 plugin-desc-always_expand_roles = عرض كل الرتب في نافذة الملف الشخصي المنبثقة، من دون زر «عرض كل الرتب» (Phoenix)
