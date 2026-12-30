@@ -234,6 +234,7 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
         crate::hooks::element_rules::start(log, running.bias, len);
         crate::hooks::plugin_parts::start(log);
         crate::hooks::icon_pack::start(log, running.bias);
+        crate::hooks::emoji_set::start(log, running.bias);
     }
     // AlwaysTrust's checks, each located on its own.
     if !crate::hooks::skip::skipped("behaviour") {

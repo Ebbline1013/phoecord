@@ -572,6 +572,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         crate::hooks::element_rules::start(log, base, image_len() as usize);
         crate::hooks::plugin_parts::start(log);
         crate::hooks::icon_pack::start(log, base);
+        crate::hooks::emoji_set::start(log, base);
         #[cfg(target_arch = "x86_64")]
         {
             crate::hooks::server_row::report(log);

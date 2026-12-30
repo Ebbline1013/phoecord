@@ -265,6 +265,8 @@ pub mod icon_colour;
 /// The theme from the client's start (task 2.4.20): a detour on `App::set_global::<ManaTheme>`.
 /// The icons of an icon pack in place of the client's (`theme::icon_packs`).
 pub mod icon_pack;
+/// EmojiSet: standard emoji drawn from a ZIP the user picked (`locate::emoji_art`).
+pub mod emoji_set;
 /// The client's text field on PhoeCord's pages (task 2.3.24).
 pub mod input;
 pub mod input_handler;
