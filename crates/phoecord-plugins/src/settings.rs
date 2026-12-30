@@ -29,6 +29,7 @@ pub const KNOWN: &[&str] = &[
     "permission_free_will",
     "replace_google_search",
     "open_links_with",
+    "direct_file_download",
     "plain_call_tiles",
     "permissions_viewer",
     "anonymise_file_names",
@@ -1880,6 +1881,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(false),
             "setting-show-full-url",
+        )],
+        "direct_file_download" => vec![SettingSpec::new(
+            crate::direct_file_download::SETTING_MEDIA,
+            SettingKind::Bool,
+            Val::Bool(false),
+            "setting-direct-download-media",
         )],
         "open_links_with" => vec![
             SettingSpec::choice(
