@@ -35,8 +35,10 @@
 //! cmovne eax, ecx     any status but online: its own shape
 //! ```
 //!
-//! Canary 2.0.102242 no longer sets the typing slot in between. That `cmovne` becomes a `nop`, which gives the hole the phone's shape. The mark in the hole is
-//! made by two more functions, [`mark_at_rest`] nearly all the time and [`mark_shape`] while it
+//! Canary 2.0.102242 no longer sets the typing slot in between; Canary 2.0.102280 keeps the
+//! status in a register (`test al, al`) and the kind in `edx`. That `cmovne` becomes a `nop` of
+//! its length, which gives the hole the phone's shape. The mark in the hole is made by two more
+//! functions, [`mark_at_rest`] nearly all the time and [`mark_shape`] while it
 //! changes. Both are told of the phone and heed it for an online user only.
 
 use crate::{
@@ -116,69 +118,150 @@ fn status_test(code: &[u8]) -> Option<(usize, usize, u8)> {
     matches!(jmp, 0xEB | 0xE9).then_some((test, rex + 2, code[after]))
 }
 
-/// The component's choice up to the frame slot of the status; `None`: any byte.
-const VIEW_KIND: [Option<u8>; 16] = [
-    Some(0xB8),
-    Some(2),
-    Some(0),
-    Some(0),
-    Some(0),
-    Some(0x45),
-    Some(0x84),
-    None,
-    Some(0x75),
-    Some(2),
-    Some(0x8B),
-    Some(0x01),
-    Some(0x31),
-    Some(0xC9),
-    Some(0x80),
-    Some(0xBD),
-];
-/// How many bytes are read from its start.
-const VIEW_LEN: usize = 35;
+/// What the component's choice starts with: `mov kind, 2`, the VR kind.
+const VIEW_TWO: [u8; 4] = [2, 0, 0, 0];
+/// How many bytes are read from its start: the longest choice and the byte after it.
+const VIEW_LEN: usize = 40;
 
 /// The patch that lets the mark of the second avatar be a phone's whatever the status.
 pub fn any_status_view(ix: &Index<'_>) -> Found<CodePatch> {
     if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
         return Err("the phone's mark is patched on Windows x86-64 only".into());
     }
-    let sites: Vec<(usize, u8)> = ix
+    let sites: Vec<(usize, usize, u8)> = ix
         .image
-        .find_bytes(&[0xB8, 2, 0, 0, 0, 0x45, 0x84])
-        .into_iter()
-        .filter(|&at| ix.image.is_code(at))
-        .filter_map(|at| {
-            let (cmov, next) = view_cmov(ix.image.read(at, VIEW_LEN)?)?;
-            Some((at + cmov, next))
+        .find_bytes_iter(&VIEW_TWO)
+        .filter_map(|two| {
+            // `mov r32, 2`, with REX.B for r8d to r15d.
+            let op = two.checked_sub(1)?;
+            if !(0xB8..=0xBF).contains(&ix.image.read(op, 1)?[0]) {
+                return None;
+            }
+            let start = match op.checked_sub(1).and_then(|at| ix.image.read(at, 1)) {
+                Some([0x41]) => op - 1,
+                _ => op,
+            };
+            if !ix.image.is_code(start) {
+                return None;
+            }
+            let (cmov, len, next) = view_cmov(ix.image.read(start, VIEW_LEN)?)?;
+            Some((start + cmov, len, next))
         })
         .collect();
-    let [(site, next)] = sites[..] else {
+    let [(site, len, next)] = sites[..] else {
         return Err(format!(
             "avatar component: {} choices of a mark, not 1",
             sites.len()
         ));
     };
-    CodePatch::at(ix, site, &[0x0F, 0x1F, 0x00, next])
+    // The `cmovne` becomes a `nop` of its length; a 3-byte one takes the byte after it along, so
+    // that the patch is written with one store.
+    let patched: &[u8] = match len {
+        3 => &[0x0F, 0x1F, 0x00, next],
+        _ => &[0x0F, 0x1F, 0x40, 0x00],
+    };
+    CodePatch::at(ix, site, patched)
 }
 
-/// Where `code`, from the start of [`VIEW_KIND`], drops the kind of a status that is not online,
-/// and the byte after that `cmovne eax, ecx`.
-fn view_cmov(code: &[u8]) -> Option<(usize, u8)> {
-    let starts = code.len() >= VIEW_LEN
-        && VIEW_KIND
-            .iter()
-            .zip(code)
-            .all(|(want, byte)| want.is_none_or(|want| want == *byte));
-    // The status' slot, compared with 0; another slot set to 0, or not; the `cmovne`.
-    let rest = code.get(VIEW_KIND.len()..VIEW_LEN)?;
-    let cmov = if rest[5..7] == [0xC7, 0x85] && rest[11..15] == [0; 4] {
-        15
-    } else {
-        5
+/// The register a ModRM byte names twice (`test r, r`, `xor r, r`), with the REX bits that
+/// extend both; `None` for two registers.
+fn twice(rex: u8, modrm: u8) -> Option<u8> {
+    let (r, b) = (rex >> 2 & 1, rex & 1);
+    (modrm >= 0xC0 && modrm >> 3 & 7 == modrm & 7 && r == b).then_some(modrm & 7 | b << 3)
+}
+
+/// `test r8, r8` of one byte register at `code[at..]`: its length. With no REX only `al` to `bl`
+/// (4 to 7 would be `ah` to `bh`), 0x40 for `spl` to `dil`, 0x45 for `r8b` to `r15b`.
+fn byte_test(code: &[u8], at: usize) -> Option<usize> {
+    match code.get(at..)? {
+        [0x84, modrm, ..] if *modrm & 7 < 4 => twice(0, *modrm).map(|_| 2),
+        [rex @ (0x40 | 0x45), 0x84, modrm, ..] => twice(*rex, *modrm).map(|_| 3),
+        _ => None,
+    }
+}
+
+/// Where `code`, from its `mov kind, 2`, drops the kind of a status that is not online: the
+/// offset of that `cmovne kind, zero`, its length and the byte after it.
+///
+/// ```text
+/// mov kind, 2
+/// test vr, vr
+/// jne over
+/// mov kind, [phone]
+/// xor zero, zero
+/// cmp byte [rbp + status], 0  (a frame slot; or `test status, status` of a register, 2.0.102280)
+/// mov dword [rbp + typing], 0 (up to Canary 2.0.102242)
+/// cmovne kind, zero
+/// ```
+fn view_cmov(code: &[u8]) -> Option<(usize, usize, u8)> {
+    let byte = |at: usize| code.get(at).copied();
+    // `mov kind, 2`.
+    let (kind_hi, at) = match code {
+        [0x41, op, ..] => (1, (op, 1)),
+        [op, ..] => (0, (op, 0)),
+        [] => return None,
     };
-    (starts && rest[4] == 0 && rest[cmov..cmov + 3] == [0x0F, 0x45, 0xC1])
-        .then_some((VIEW_KIND.len() + cmov, rest[cmov + 3]))
+    let (op, at) = at;
+    if !(0xB8..=0xBF).contains(op) || code.get(at + 1..at + 5)? != VIEW_TWO {
+        return None;
+    }
+    let kind = op & 7 | kind_hi << 3;
+    let mut at = at + 5;
+    at += byte_test(code, at)?;
+    // `jne` over the `mov kind, [phone]`.
+    let over = match code.get(at..)? {
+        [0x75, over @ (2 | 3), ..] => usize::from(*over),
+        _ => return None,
+    };
+    at += 2;
+    let (rex, mov) = match code.get(at..)? {
+        [rex @ (0x41 | 0x44 | 0x45), 0x8B, modrm, ..] => (*rex, *modrm),
+        [0x8B, modrm, ..] => (0, *modrm),
+        _ => return None,
+    };
+    let len = if rex == 0 { 2 } else { 3 };
+    // `[base]` with no displacement: not `rsp` or `rbp`.
+    if len != over
+        || mov >> 6 != 0
+        || matches!(mov & 7, 4 | 5)
+        || (mov >> 3 & 7 | (rex >> 2 & 1) << 3) != kind
+    {
+        return None;
+    }
+    at += len;
+    // `xor zero, zero`.
+    let zero = match code.get(at..)? {
+        [0x31, modrm, ..] => (twice(0, *modrm)?, 2),
+        [rex @ 0x45, 0x31, modrm, ..] => (twice(*rex, *modrm)?, 3),
+        _ => return None,
+    };
+    let (zero, len) = zero;
+    if zero == kind {
+        return None;
+    }
+    at += len;
+    // The status: a frame slot compared with 0, then maybe the typing slot set to 0; or a register.
+    match code.get(at..)? {
+        [0x80, 0xBD, _, _, _, _, 0, ..] => {
+            at += 7;
+            if code.get(at..at + 2)? == [0xC7, 0x85] && code.get(at + 6..at + 10)? == [0; 4] {
+                at += 10;
+            }
+        }
+        _ => at += byte_test(code, at)?,
+    }
+    // `cmovne kind, zero`.
+    let rex = 0x40 | (kind >> 3) << 2 | zero >> 3;
+    let len = match (rex, code.get(at..)?) {
+        (0x40, [0x0F, 0x45, modrm, ..]) if *modrm == 0xC0 | (kind & 7) << 3 | zero & 7 => 3,
+        (rex, [prefix, 0x0F, 0x45, modrm, ..])
+            if rex != 0x40 && *prefix == rex && *modrm == 0xC0 | (kind & 7) << 3 | zero & 7 =>
+        {
+            4
+        }
+        _ => return None,
+    };
+    Some((at, len, byte(at + len)?))
 }
 
 /// `xor al, 1; and dil, r9b; and dil, al; test dil, dil`: a phone is drawn for a user who is online,
@@ -285,7 +368,7 @@ mod tests {
     }
 
     /// Stable 2.0.102170 at `0xb48c28c`.
-    const VIEW: [u8; VIEW_LEN] = [
+    const VIEW: [u8; 35] = [
         0xB8, 0x02, 0x00, 0x00, 0x00, 0x45, 0x84, 0xFF, 0x75, 0x02, 0x8B, 0x01, 0x31, 0xC9, 0x80,
         0xBD, 0x28, 0x0F, 0x00, 0x00, 0x00, 0xC7, 0x85, 0xF8, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x0F, 0x45, 0xC1, 0x88,
@@ -293,7 +376,7 @@ mod tests {
 
     #[test]
     fn the_component_drops_the_kind_with_a_cmov() {
-        assert_eq!(view_cmov(&VIEW), Some((31, 0x88)));
+        assert_eq!(view_cmov(&VIEW), Some((31, 3, 0x88)));
         // Another first value, a compare with another status, another instruction; cut short.
         for (at, byte) in [(1, 3), (20, 1), (32, 0x44)] {
             let mut code = VIEW;
@@ -306,14 +389,33 @@ mod tests {
     /// Canary 2.0.102242 at `0xcf272c4`: nothing between the compare and the `cmovne`.
     #[test]
     fn the_component_without_the_typing_slot() {
-        let mut code: [u8; VIEW_LEN] = [
+        let mut code: [u8; 35] = [
             0xB8, 0x02, 0x00, 0x00, 0x00, 0x45, 0x84, 0xE4, 0x75, 0x02, 0x8B, 0x01, 0x31, 0xC9,
             0x80, 0xBD, 0x18, 0x10, 0x00, 0x00, 0x00, 0x0F, 0x45, 0xC1, 0x88, 0x85, 0xEA, 0x0F,
             0x00, 0x00, 0x80, 0xBD, 0x18, 0x10, 0x00,
         ];
-        assert_eq!(view_cmov(&code), Some((21, 0x88)));
+        assert_eq!(view_cmov(&code), Some((21, 3, 0x88)));
         code[22] = 0x44;
         assert_eq!(view_cmov(&code), None);
+    }
+
+    /// Canary 2.0.102280: the kind in `edx`, the status in `al` and zero in `r9d`.
+    const VIEW_REGS: [u8; 22] = [
+        0xBA, 0x02, 0x00, 0x00, 0x00, 0x84, 0xC9, 0x75, 0x03, 0x41, 0x8B, 0x10, 0x45, 0x31, 0xC9,
+        0x84, 0xC0, 0x41, 0x0F, 0x45, 0xD1, 0x88,
+    ];
+
+    #[test]
+    fn the_component_with_the_status_in_a_register() {
+        assert_eq!(view_cmov(&VIEW_REGS), Some((17, 4, 0x88)));
+        // The `jne` over another length; the `mov` into another register; `ah` tested; the
+        // `cmovne` into another register or without its REX; cut short.
+        for (at, byte) in [(8, 2), (11, 0x18), (16, 0xE4), (20, 0xC9), (17, 0x45)] {
+            let mut code = VIEW_REGS;
+            code[at] = byte;
+            assert_eq!(view_cmov(&code), None, "{at}");
+        }
+        assert_eq!(view_cmov(&VIEW_REGS[..21]), None);
     }
 
     #[test]
