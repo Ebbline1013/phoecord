@@ -32,7 +32,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::image::Size;
 use crate::hooks::profile::Backdrop as Place;
 use crate::hooks::style::{self, Gradient, Hsla};
-use crate::hooks::view_wrap::RenderCall;
+use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use phoecord_plugins::picture_overrides::PictureOverrides;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -142,6 +142,7 @@ impl<C: BackdropClient, M: Memory + Send + Sync + 'static> Backdrop<C, M> {
                 if !self.drawn_said.swap(true, Ordering::AcqRel) {
                     let into = match place {
                         Place::Card => "the card's frame",
+                        Place::Content => "the card's content",
                         _ => "the card's body",
                     };
                     (self.log)(&format!(
@@ -190,6 +191,33 @@ impl<M: Memory + Send + Sync + 'static> BackdropClient for PhoenixBackdrop<M> {
         let Some(images) = b.images else {
             return Err("no image builders".into());
         };
+        // The content is one finished element: wrapped with the picture under the name the
+        // scoped rules clear its backgrounds by ([`RULES`]).
+        if place == Place::Content {
+            let app = super::background::app_of(&self.memory, call);
+            // SAFETY: `new`'s contract: a draw on the UI thread; the picture is used once, here.
+            let Some(image) =
+                (unsafe { images.served_image_rounded(url, Size::Fill, app, true, None) })
+            else {
+                return Ok(());
+            };
+            // SAFETY: as above, `div` holds the content's element, which only the client's
+            // frame builder reads next.
+            return match unsafe {
+                b.wrap_element_with_backdrop(
+                    &self.memory,
+                    div,
+                    image.element,
+                    veil(),
+                    None,
+                    CARD_ID,
+                )
+            } {
+                Ok(true) => Ok(()),
+                Ok(false) => Err("the card's content could not be wrapped".into()),
+                Err(e) => Err(format!("the card's content could not be wrapped: {e:?}")),
+            };
+        }
         let layout = self.layout.get_or_init(|| {
             // SAFETY: `new`'s contract: a draw on the UI thread; the probe's `Div` is of this
             // render's frame.
@@ -366,6 +394,125 @@ pub fn rules() -> std::sync::Arc<crate::theme::elements::Elements> {
         &[RULES.to_owned()],
         &std::collections::BTreeMap::new(),
     ))
+}
+
+/// Where `BaseUserProfileBanner` keeps the colours it paints, from the start of the banner in
+/// its cell: two `Hsla`s. The second is the profile's banner or accent colour (the render hands
+/// it to a transition and paints what that gives), the first one goes to the same painting.
+/// Read in the render on Stable 2.0.102170.
+pub const BANNER_COLOURS: [usize; 2] = [0x40, 0x50];
+
+/// The addresses of the alphas of the colours the banner of the cell behind `state` (the
+/// render closure's `&&RefCell<Option<Banner>>`) paints. Empty for a borrowed or taken cell, and
+/// for a value that is no `Hsla`.
+pub fn banner_alphas(memory: &dyn Memory, state: usize) -> Vec<usize> {
+    let tag = |at: usize| {
+        let mut raw = [0u8; 4];
+        memory.read(at, &mut raw).then(|| u32::from_le_bytes(raw))
+    };
+    let Some(cell) = memory.word(state) else {
+        return Vec::new();
+    };
+    // A free cell (no borrow) that holds a banner: the `Option<f32>` it starts with is 0 or 1.
+    let banner = cell + super::banner::BANNER_AT;
+    if memory.word(cell) != Some(0) || tag(banner).is_none_or(|t| t > 1) {
+        return Vec::new();
+    }
+    BANNER_COLOURS
+        .iter()
+        .filter_map(|&at| {
+            let mut raw = [0u8; 16];
+            if !memory.read(banner + at, &mut raw) {
+                return None;
+            }
+            // Each part is 0 or a normal number up to 1: no pointer, size or denormal is.
+            let part = |i: usize| {
+                let v = f32::from_le_bytes(raw[4 * i..4 * i + 4].try_into().unwrap_or_default());
+                (v == 0.0 || (1e-6..=1.0).contains(&v)).then_some(v)
+            };
+            let (_, _, _, alpha) = (part(0)?, part(1)?, part(2)?, part(3)?);
+            (alpha > 0.0).then_some(banner + at + 12)
+        })
+        .collect()
+}
+
+/// Makes the banner's own colour clear on a card that has a profile background: run around the
+/// banner's render closures, which GPUI calls with the card's [`CARD_ID`] on its ID stack. A
+/// banner picture of the person's own is painted over the colour and stays.
+pub struct BannerColour<M> {
+    memory: M,
+    /// Writes an alpha of 0 at an address of the banner.
+    write: fn(usize),
+    /// Whether the window is inside a card with a picture.
+    inside: fn(usize) -> bool,
+    log: LogFn,
+    said: AtomicBool,
+}
+
+impl<M: Memory + Send + Sync + 'static> BannerColour<M> {
+    /// # Safety
+    /// It may run only before the banner's render closures, on the thread that draws them, with
+    /// the [`RenderCall`] of that call.
+    pub unsafe fn new(memory: M, log: LogFn) -> BannerColour<M> {
+        BannerColour {
+            memory,
+            // SAFETY: an address [`banner_alphas`] just read from the banner in the cell, which
+            // the closure takes only after this; it is the banner's own memory.
+            write: |at| unsafe { std::ptr::write_unaligned(at as *mut f32, 0.0) },
+            inside: inside_card,
+            log,
+            said: AtomicBool::new(false),
+        }
+    }
+}
+
+/// Whether `window` is laying out inside an element named [`CARD_ID`].
+fn inside_card(window: usize) -> bool {
+    let Some(found) = super::element_rules::FOUND.get() else {
+        return false;
+    };
+    // SAFETY: the render closure's own window, on its thread.
+    let Some(stack) = (unsafe { found.stack(window) }) else {
+        return false;
+    };
+    stack.names(0).any(|name| name == CARD_ID.as_bytes())
+}
+
+impl<M: Memory + Send + Sync + 'static> ViewHook for BannerColour<M> {
+    fn before(&self, call: &RenderCall) {
+        if !(self.inside)(call.window) {
+            return;
+        }
+        let alphas = banner_alphas(&self.memory, call.state);
+        if !self.said.swap(true, Ordering::AcqRel) {
+            (self.log)(&format!(
+                "profile backgrounds: the banner's colour under a picture: {} of {} colours made clear",
+                alphas.len(),
+                BANNER_COLOURS.len()
+            ));
+        }
+        for at in alphas {
+            (self.write)(at);
+        }
+    }
+
+    fn after(&self, _call: &RenderCall) {}
+}
+
+/// Registers [`BannerColour`] on every copy of the banner's closure.
+///
+/// # Safety
+/// As [`BannerColour::new`].
+pub unsafe fn add_banner_colour<M: Memory + Clone + Send + Sync + 'static>(
+    hooks: &mut ViewHooks,
+    memory: M,
+    log: LogFn,
+) {
+    for view in super::banner::VIEWS {
+        // SAFETY: forwarded from the caller's contract.
+        let hook = unsafe { BannerColour::new(memory.clone(), log.clone()) };
+        hooks.add(view, hook);
+    }
 }
 
 /// The type name Mana's panel fill is made with (Stable 2.0.102170: kept as a `&str` in the

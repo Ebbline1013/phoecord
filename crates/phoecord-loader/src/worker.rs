@@ -1617,7 +1617,7 @@ pub fn profile_surface(
         );
     }
     if backgrounds {
-        start_profile_backgrounds(log, backdrop);
+        start_profile_backgrounds(hooks, log, backdrop);
     }
 }
 
@@ -1636,7 +1636,11 @@ fn profile_backgrounds_on(config: &phoecord_transport::config::Config) -> bool {
 /// Draws profile backgrounds into the profile cards (their frames, else their bodies) with
 /// `builders` (the profile kit's), once the profile surface redirected a call of the card, and
 /// asks for their list.
-fn start_profile_backgrounds(log: &Logger, builders: Option<crate::hooks::element::Builders>) {
+fn start_profile_backgrounds(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    log: &Logger,
+    builders: Option<crate::hooks::element::Builders>,
+) {
     use crate::hooks::profile_background::{Backdrop, PhoenixBackdrop};
     use phoecord_plugins::picture_overrides::{Picture, shared_pictures};
     let Some(builders) = builders else {
@@ -1673,6 +1677,16 @@ fn start_profile_backgrounds(log: &Logger, builders: Option<crate::hooks::elemen
             log,
         );
         log.log("profile backgrounds: scoped rules in (under #phoecord-profile-card)");
+        let out: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+        // SAFETY: the hook goes on the banner's render closures only, and runs before them.
+        unsafe {
+            crate::hooks::profile_background::add_banner_colour(
+                hooks,
+                crate::hooks::ProcessMemory,
+                out,
+            );
+        }
     }
     if in_process().is_some() {
         pictures.mark_hooked(Picture::Profile);
