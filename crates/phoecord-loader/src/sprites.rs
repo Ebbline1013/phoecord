@@ -129,7 +129,7 @@ mod win {
                     let _ = std::panic::catch_unwind(run);
                 });
             if let Err(e) = spawned {
-                Logger::from_env().log(&format!("sprites: off (thread not started: {e})"));
+                Logger::from_env().log(&format!("sprites: no drawing thread ({e})"));
             }
         });
     }
