@@ -82,6 +82,7 @@ pub mod gif_provider_switcher;
 pub mod global_badges;
 pub mod greet_sticker_picker;
 pub mod header_marks;
+pub mod hide_channels;
 pub mod hide_composer_buttons;
 pub mod hide_media;
 pub mod hide_messages;
@@ -1508,6 +1509,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "hide_messages",
         "id",
         include_str!("../i18n/id/hide_messages.ftl"),
+    ),
+    (
+        "hide_channels",
+        "en",
+        include_str!("../i18n/en/hide_channels.ftl"),
+    ),
+    (
+        "hide_channels",
+        "ru",
+        include_str!("../i18n/ru/hide_channels.ftl"),
+    ),
+    (
+        "hide_channels",
+        "pl",
+        include_str!("../i18n/pl/hide_channels.ftl"),
+    ),
+    (
+        "hide_channels",
+        "es",
+        include_str!("../i18n/es/hide_channels.ftl"),
+    ),
+    (
+        "hide_channels",
+        "tr",
+        include_str!("../i18n/tr/hide_channels.ftl"),
+    ),
+    (
+        "hide_channels",
+        "id",
+        include_str!("../i18n/id/hide_channels.ftl"),
     ),
     (
         "replace_google_search",
@@ -5028,6 +5059,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         // First of those that read channels: the others see the names it gives, and no request for a
         // channel you cannot open gets past it.
         Box::new(show_hidden_channels::ShowHiddenChannels::new()),
+        Box::new(hide_channels::HideChannels::new()),
         Box::new(dearrow::Dearrow::new()),
         Box::new(fix_images_quality::FixImagesQuality::new()),
         Box::new(gif_provider_switcher::GifProviderSwitcher::new()),

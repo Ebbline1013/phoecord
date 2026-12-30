@@ -1,6 +1,12 @@
 import type { Help } from "./types.ts";
 
 export const SERVERS: Record<string, Help> = {
+  HideChannels: {
+    group: "servers",
+    en: "**{:menu-hide-channel}** in a channel's menu takes that channel out of your channel list, for you alone, and it stays out after a restart. You stay in the channel and its pings still reach you; nothing is sent to Discord. The **{:hide-channels-page}** page in PhoeCord's settings lists them, and a click brings one back, maybe marked unread. Categories and threads cannot be hidden.",
+    ru: "**{:menu-hide-channel}** в меню канала убирает этот канал из вашего списка каналов, только для вас, и он не возвращается после перезапуска. Вы остаётесь в канале, его пинги до вас доходят, в Discord ничего не уходит. Страница **{:hide-channels-page}** в настройках PhoeCord показывает скрытые, по нажатию канал вернётся, возможно непрочитанным. Категории и ветки скрыть нельзя.",
+    tr: "Kanal menüsündeki **{:menu-hide-channel}** o kanalı yalnızca senin kanal listenden kaldırır ve yeniden başlatmadan sonra da geri gelmez. Kanalda kalırsın, bildirimleri yine gelir; Discord'a hiçbir şey gitmez. PhoeCord ayarlarındaki **{:hide-channels-page}** sayfası gizlenenleri listeler; tıklayınca kanal geri gelir, okunmamış görünebilir. Kategoriler ve alt başlıklar gizlenemez.",
+  },
   PinDMs: {
     group: "servers",
     en: "Right-click a DM or a group chat: all lines are in one **{:menu-pin-dms}** submenu. Pinned DMs stand on top, in up to 15 categories with a name and a colour. A click on a category's header folds or opens it. A DM you closed comes back while it is pinned; a group you left does not. DMs cannot be reordered inside a category, and an empty category has no header. If the headers make trouble, switch them off in the settings.",

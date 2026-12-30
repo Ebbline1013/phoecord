@@ -82,6 +82,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("menu_rows", "1.6.25"),
     ("mute_mass_mentions", "1.6.25"),
     ("hide_messages", "1.6.25"),
+    ("hide_channels", "1.6.25"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.
