@@ -11,9 +11,9 @@ export const PAGE: TPage = {
     "Discord Phoenix'te PhoeCord'un, Discord ayarlarının sonunda kendi bölümü vardır.",
   ],
   description: [
-    "PhoeCord's section in Discord Phoenix's settings: its own options, the Installed and Catalog pages, Themes, Backup & Restore, and pages of plugins.",
-    "Раздел PhoeCord в настройках Discord Phoenix: свои параметры, страницы «Установленные» и «Каталог», темы, резервная копия и страницы плагинов.",
-    "Discord Phoenix ayarlarındaki PhoeCord bölümü: kendi seçenekleri, Kurulu ve Katalog sayfaları, temalar, yedekleme ve eklentilerin sayfaları.",
+    "PhoeCord's section in Discord Phoenix's settings: its own options, the one Plugins page, Themes, Backup & Restore, and pages of plugins.",
+    "Раздел PhoeCord в настройках Discord Phoenix: свои параметры, одна страница «Плагины», темы, резервная копия и страницы плагинов.",
+    "Discord Phoenix ayarlarındaki PhoeCord bölümü: kendi seçenekleri, tek Eklentiler sayfası, temalar, yedekleme ve eklentilerin sayfaları.",
   ],
   sections: [
     {

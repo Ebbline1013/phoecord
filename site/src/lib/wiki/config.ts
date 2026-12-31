@@ -111,9 +111,9 @@ export const PAGE: TPage = {
         ] },
         { code: "[[catalog.sources]]\nlink = \"https://example.com/plugins.json\"\nname = \"friends\"" },
         { p: [
-          "`auto_update = false` in `[catalog]` stops automatic plugin updates and leaves downloaded plugin data unused. It is the **{phoenix-catalog-auto}** switch on the Catalog page; on when the key is absent.",
-          "`auto_update = false` в `[catalog]` отключает автообновление плагинов и использование скачанных данных. Это переключатель **{phoenix-catalog-auto}** на странице каталога; без ключа включено.",
-          "`[catalog]` içindeki `auto_update = false` otomatik eklenti güncellemesini kapatır ve indirilmiş eklenti verileri kullanılmaz. Katalog sayfasındaki **{phoenix-catalog-auto}** anahtarıdır; anahtar yoksa açıktır.",
+          "`auto_update = false` in `[catalog]` stops automatic plugin updates and leaves downloaded plugin data unused. It is the **{phoenix-catalog-auto}** switch on the Plugins page; on when the key is absent.",
+          "`auto_update = false` в `[catalog]` отключает автообновление плагинов и использование скачанных данных. Это переключатель **{phoenix-catalog-auto}** на странице «Плагины»; без ключа включено.",
+          "`[catalog]` içindeki `auto_update = false` otomatik eklenti güncellemesini kapatır ve indirilmiş eklenti verileri kullanılmaz. Eklentiler sayfasındaki **{phoenix-catalog-auto}** anahtarıdır; anahtar yoksa açıktır.",
         ] },
       ],
     },

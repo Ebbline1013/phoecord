@@ -72,7 +72,7 @@ const HOW: InThree<Guide>[] = [
             ["No Discord Phoenix on this PC? Press **{gui-phoenix-install-action|Stable}** on the same tab. More: [getting Discord Phoenix](/guides/get-discord-phoenix).", "На компьютере нет Discord Phoenix? На той же вкладке нажмите **{gui-phoenix-install-action|Stable}**. Подробнее: [как получить Discord Phoenix](/guides/get-discord-phoenix).", "Bu bilgisayarda Discord Phoenix yok mu? Aynı sekmede **{gui-phoenix-install-action|Stable}** düğmesine bas. Daha fazlası: [Discord Phoenix'i kurmak](/guides/get-discord-phoenix)."],
             CLOSE_ALL,
             [`Open it with the ${SHORTCUT} shortcut, from now on always. Discord's own shortcut starts it without PhoeCord.`, `Откройте его ярлыком ${SHORTCUT} и дальше открывайте только так. Собственный ярлык Discord запускает его без PhoeCord.`, `Onu ${SHORTCUT} kısayoluyla aç, bundan sonra hep böyle. Discord'un kendi kısayolu onu PhoeCord olmadan başlatır.`],
-            ["In Discord's settings, at the end of the list on the left, open **{phoenix-sidebar-catalog}** and switch on what you like.", "В настройках Discord, в конце списка слева, откройте **{phoenix-sidebar-catalog}** и включите, что нравится.", "Discord ayarlarında, soldaki listenin sonunda **{phoenix-sidebar-catalog}** sayfasını aç ve beğendiklerini aç."],
+            ["In Discord's settings, at the end of the list on the left, open **{phoenix-sidebar-plugins}** and switch on what you like.", "В настройках Discord, в конце списка слева, откройте **{phoenix-sidebar-plugins}** и включите, что нравится.", "Discord ayarlarında, soldaki listenin sonunda **{phoenix-sidebar-plugins}** sayfasını aç ve beğendiklerini aç."],
           ] },
         ],
       },

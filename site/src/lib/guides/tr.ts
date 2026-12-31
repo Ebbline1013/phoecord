@@ -208,8 +208,8 @@ export const tr: Guide[] = [
         blocks: [
           { ol: [
             "[PhoeCord'u indir](/tr/download), kur ve **{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas.",
-            "**{gui-tab-catalog}** sekmesini aç, arama kutusuna adını yaz ve eklentiyi aç.",
-            `Discord'u ${SHORTCUT} kısayoluyla aç. Aynı liste Discord ayarlarında da var: PhoeCord bölümü, **{phoenix-sidebar-catalog}** sayfası.`,
+            "**{gui-tab-plugins}** sekmesini aç, arama kutusuna adını yaz ve eklentiyi aç.",
+            `Discord'u ${SHORTCUT} kısayoluyla aç. Aynı liste Discord ayarlarında da var: PhoeCord bölümü, **{phoenix-sidebar-plugins}** sayfası.`,
           ] },
         ],
       },
@@ -447,11 +447,11 @@ export const tr: Guide[] = [
         blocks: [
           { ol: [
             "[PhoeCord'u indir](/tr/download), kur ve Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla aç. Phoenix'in yok mu? [Discord Phoenix nasıl kurulur](/tr/guides/get-discord-phoenix) sayfasına bak.",
-            "Discord ayarlarına gir, listenin sonundaki PhoeCord bölümünde **{phoenix-sidebar-catalog}** sayfasını aç.",
+            "Discord ayarlarına gir, listenin sonundaki PhoeCord bölümünde **{phoenix-sidebar-plugins}** sayfasını aç.",
             "**MessageLogger** eklentisini bul ve aç. Sen açana kadar kapalıdır.",
             "Discord'u sistem tepsisi dahil tamamen kapat ve aynı kısayolla yeniden aç.",
           ] },
-          { p: "PhoeCord penceresindeki **{gui-tab-catalog}** sekmesinden de açabilirsin. Vencord'da kullanıyorduysan [Vencord ayarlarını taşı](/tr/guides/vencord-for-discord-phoenix)." },
+          { p: "PhoeCord penceresindeki **{gui-tab-plugins}** sekmesinden de açabilirsin. Vencord'da kullanıyorduysan [Vencord ayarlarını taşı](/tr/guides/vencord-for-discord-phoenix)." },
         ],
       },
       {
@@ -559,11 +559,11 @@ export const tr: Guide[] = [
         blocks: [
           { ol: [
             "[PhoeCord'u indir](/tr/download), kur ve Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla aç.",
-            "Discord ayarlarına gir, listenin sonundaki PhoeCord bölümünde **{phoenix-sidebar-catalog}** sayfasını aç.",
+            "Discord ayarlarına gir, listenin sonundaki PhoeCord bölümünde **{phoenix-sidebar-plugins}** sayfasını aç.",
             "Eklentiyi bul ve aç. Dişli simgesi ayarlarını açar.",
             "Tabloda yeniden başlatma gerektiği yazıyorsa Discord'u sistem tepsisi dahil tamamen kapat ve yeniden aç.",
           ] },
-          { p: "Aynı anahtarlar PhoeCord penceresindeki **{gui-tab-catalog}** sekmesinde de var. Başka bir moddan mı geliyorsun? [Vencord](/tr/guides/vencord-for-discord-phoenix) ve [BetterDiscord](/tr/guides/betterdiscord-on-discord-phoenix) rehberlerine bak." },
+          { p: "Aynı anahtarlar PhoeCord penceresindeki **{gui-tab-plugins}** sekmesinde de var. Başka bir moddan mı geliyorsun? [Vencord](/tr/guides/vencord-for-discord-phoenix) ve [BetterDiscord](/tr/guides/betterdiscord-on-discord-phoenix) rehberlerine bak." },
           { p: "Tablolar bilgisayar içindir. Android'de hangi eklentilerin çalıştığı [Android'de PhoeCord](/tr/guides/phoecord-android) sayfasında, Mac'teki farklar [Mac'te Discord Phoenix](/tr/guides/discord-phoenix-mac) sayfasında." },
         ],
       },
@@ -593,7 +593,7 @@ export const tr: Guide[] = [
         blocks: [
           { ol: [
             "[PhoeCord'u indir](/tr/download), kur ve Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla aç.",
-            "Discord ayarlarına gir, PhoeCord bölümünde **{phoenix-sidebar-catalog}** sayfasını aç.",
+            "Discord ayarlarına gir, PhoeCord bölümünde **{phoenix-sidebar-plugins}** sayfasını aç.",
             "**ChannelTabs** eklentisini bul ve aç. Sen açana kadar kapalıdır.",
             "Discord'u sistem tepsisi dahil tamamen kapat ve yeniden aç. Sekmeler bu yeniden başlatmadan sonra görünür.",
           ] },

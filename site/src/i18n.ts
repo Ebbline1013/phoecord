@@ -159,7 +159,7 @@ const en = {
     steps: [
       "Open PhoeCord from the Start menu, Launchpad or your app menu.",
       "Pick the Discord you use and press Install PhoeCord. Your system may ask you to confirm the local certificate.",
-      "Open Discord from PhoeCord (or its new shortcut) and turn plugins on: on the Catalog tab, or on PhoeCord's Catalog page in Discord Phoenix's settings.",
+      "Open Discord from PhoeCord (or its new shortcut) and turn plugins on: on the Plugins tab, or on PhoeCord's Plugins page in Discord Phoenix's settings.",
     ],
     cliTitle: "Prefer the terminal?",
     cliText: "The release also has a plain CLI archive for every system. Or build from source:",
@@ -362,7 +362,7 @@ const ru: typeof en = {
     steps: [
       "Откройте PhoeCord из меню «Пуск», Launchpad или меню приложений.",
       "Выберите свой Discord и нажмите «Установить PhoeCord». Система может попросить подтвердить локальный сертификат.",
-      "Откройте Discord из PhoeCord (или через новый ярлык) и включите плагины: на вкладке «Каталог» или на странице «Каталог» PhoeCord в настройках Discord Phoenix.",
+      "Откройте Discord из PhoeCord (или через новый ярлык) и включите плагины: на вкладке «Плагины» или на странице «Плагины» PhoeCord в настройках Discord Phoenix.",
     ],
     cliTitle: "Больше нравится терминал?",
     cliText: "В релизе есть и обычный архив с CLI для каждой системы. Или соберите из исходников:",
@@ -565,7 +565,7 @@ const tr: typeof en = {
     steps: [
       "PhoeCord'u Başlat menüsünden, Launchpad'den veya uygulama menüsünden aç.",
       "Kullandığın Discord'u seç ve \"PhoeCord'u kur\" düğmesine bas. Sistemin yerel sertifikayı onaylamanı isteyebilir.",
-      "Discord'u PhoeCord'dan (veya yeni kısayolundan) aç ve eklentileri aç: Katalog sekmesinde ya da Discord Phoenix ayarlarındaki PhoeCord Katalog sayfasında.",
+      "Discord'u PhoeCord'dan (veya yeni kısayolundan) aç ve eklentileri aç: Eklentiler sekmesinde ya da Discord Phoenix ayarlarındaki PhoeCord Eklentiler sayfasında.",
     ],
     cliTitle: "Terminali mi tercih edersin?",
     cliText: "Sürümde her sistem için yalnızca komut satırı aracını içeren bir arşiv de var. Ya da kaynak koddan derle:",

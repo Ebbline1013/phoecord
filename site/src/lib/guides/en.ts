@@ -207,8 +207,8 @@ export const en: Guide[] = [
         blocks: [
           { ol: [
             "[Download PhoeCord](/download), install it and press **{gui-install-action}** on the **{gui-tab-install}** tab.",
-            "Open the **{gui-tab-catalog}** tab, type a name into the search and turn the plugin on.",
-            `Open Discord with the ${SHORTCUT} shortcut. The same list is there in Discord's settings: PhoeCord's section, page **{phoenix-sidebar-catalog}**.`,
+            "Open the **{gui-tab-plugins}** tab, type a name into the search and turn the plugin on.",
+            `Open Discord with the ${SHORTCUT} shortcut. The same list is there in Discord's settings: PhoeCord's section, page **{phoenix-sidebar-plugins}**.`,
           ] },
         ],
       },
@@ -446,11 +446,11 @@ export const en: Guide[] = [
         blocks: [
           { ol: [
             "[Download PhoeCord](/download), install it and open Discord with the **Discord Phoenix (PhoeCord)** shortcut. No Phoenix yet? See [how to get Discord Phoenix](/guides/get-discord-phoenix).",
-            "Go to Discord's settings, find PhoeCord's section at the end of the list and open **{phoenix-sidebar-catalog}**.",
+            "Go to Discord's settings, find PhoeCord's section at the end of the list and open **{phoenix-sidebar-plugins}**.",
             "Find **MessageLogger** and switch it on. It is off until you do.",
             "Close Discord completely, also in the tray, and open it again with the same shortcut.",
           ] },
-          { p: "You can also switch it on in the PhoeCord window, on the **{gui-tab-catalog}** tab. If you used it in Vencord, [move your Vencord settings](/guides/vencord-for-discord-phoenix) instead." },
+          { p: "You can also switch it on in the PhoeCord window, on the **{gui-tab-plugins}** tab. If you used it in Vencord, [move your Vencord settings](/guides/vencord-for-discord-phoenix) instead." },
         ],
       },
       {
@@ -558,11 +558,11 @@ export const en: Guide[] = [
         blocks: [
           { ol: [
             "[Download PhoeCord](/download), install it and open Discord with the **Discord Phoenix (PhoeCord)** shortcut.",
-            "Go to Discord's settings, find PhoeCord's section at the end of the list and open **{phoenix-sidebar-catalog}**.",
+            "Go to Discord's settings, find PhoeCord's section at the end of the list and open **{phoenix-sidebar-plugins}**.",
             "Find the plugin and switch it on. The cog opens its settings.",
             "If the table says it needs a restart, close Discord completely, also in the tray, and open it again.",
           ] },
-          { p: "The same switches are on the **{gui-tab-catalog}** tab of the PhoeCord window. Coming from another mod? See [Vencord](/guides/vencord-for-discord-phoenix) or [BetterDiscord](/guides/betterdiscord-on-discord-phoenix)." },
+          { p: "The same switches are on the **{gui-tab-plugins}** tab of the PhoeCord window. Coming from another mod? See [Vencord](/guides/vencord-for-discord-phoenix) or [BetterDiscord](/guides/betterdiscord-on-discord-phoenix)." },
           { p: "The tables are about the desktop. Which plugins work on Android is in [PhoeCord on Android](/guides/phoecord-android), and Mac differences are in [Discord Phoenix on a Mac](/guides/discord-phoenix-mac)." },
         ],
       },
@@ -592,7 +592,7 @@ export const en: Guide[] = [
         blocks: [
           { ol: [
             "[Download PhoeCord](/download), install it and open Discord with the **Discord Phoenix (PhoeCord)** shortcut.",
-            "Go to Discord's settings, find PhoeCord's section and open **{phoenix-sidebar-catalog}**.",
+            "Go to Discord's settings, find PhoeCord's section and open **{phoenix-sidebar-plugins}**.",
             "Find **ChannelTabs** and switch it on. It is off until you do.",
             "Close Discord completely, also in the tray, and open it again. The tabs appear after this restart.",
           ] },
