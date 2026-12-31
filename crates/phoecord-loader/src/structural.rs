@@ -92,9 +92,6 @@ pub fn alert_hold(pe: &Pe<'_>, base: usize) -> Result<usize, String> {
         .ok_or_else(|| format!("{hold:#x} is below the image"))
 }
 
-
-
-
 /// What the structural locators found on the running build, once the loader ran them.
 static CURRENT: std::sync::OnceLock<Structural> = std::sync::OnceLock::new();
 /// The version of the build [`CURRENT`] was found on.
@@ -155,7 +152,6 @@ impl Structural {
         rva_in(&self.targets, name)
     }
 
-
     /// One log line per target.
     pub fn report(&self) -> Vec<String> {
         self.targets
@@ -200,7 +196,6 @@ fn rva_in(t: &Targets, name: &str) -> Option<Result<u32, String>> {
     }))
 }
 
-
 /// The PhoeCord release that wrote a cache entry: an entry of another release is stale (#1160),
 /// so a PhoeCord update runs the locators once more even when their code hash stayed the same.
 pub const PHOECORD: &str = env!("CARGO_PKG_VERSION");
@@ -213,10 +208,7 @@ pub const PROBE_LEN: usize = 16;
 pub const PROBE_SKIP: u32 = 16;
 
 /// The code names whose bytes the fingerprint keeps (functions only: data may change at run time).
-const PROBED: &[&str] = &[
-    crate::found::RUST_ALLOC,
-    crate::found::FRAME_SCHEDULE,
-];
+const PROBED: &[&str] = &[crate::found::RUST_ALLOC, crate::found::FRAME_SCHEDULE];
 
 /// A cheap check that a cached entry still describes the code it is used on (#1160): `bytes` (hex)
 /// are the [`PROBE_LEN`] bytes at `rva + PROBE_SKIP` when the locators ran.

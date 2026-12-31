@@ -25,12 +25,7 @@ use std::{
 /// these (a hot-fix).
 /// Hooks that older tables list but the structural locators (`phoecord-sigs`) now find from code
 /// flow on every build, so a table may leave them out.
-pub const STRUCTURAL: &[&str] = &[
-    "rust_alloc",
-    "rust_dealloc",
-    "frame_schedule",
-    "app_notify",
-];
+pub const STRUCTURAL: &[&str] = &["rust_alloc", "rust_dealloc", "frame_schedule", "app_notify"];
 
 pub const BUILTIN: &str = include_str!("../../../signatures/phoenix.toml");
 

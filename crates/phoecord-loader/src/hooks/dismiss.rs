@@ -260,7 +260,6 @@ fn looks_like_vtable(mem: &dyn Memory, at: usize) -> bool {
 /// Whether a registration has been reported as failed.
 pub static FAILED: OnceLock<()> = OnceLock::new();
 
-
 /// Whether the window in front is one of this process.
 #[cfg(windows)]
 pub fn in_front() -> bool {

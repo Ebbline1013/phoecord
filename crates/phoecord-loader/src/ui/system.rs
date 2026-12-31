@@ -91,12 +91,7 @@ fn relaunch(launcher: &std::path::Path, pid: u32) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for name in [
-        ENV_MODE,
-        ENV_CACHE,
-        ENV_SIGNATURES_HASH,
-        ENV_LAUNCHER,
-    ] {
+    for name in [ENV_MODE, ENV_CACHE, ENV_SIGNATURES_HASH, ENV_LAUNCHER] {
         c.env_remove(name);
     }
     c

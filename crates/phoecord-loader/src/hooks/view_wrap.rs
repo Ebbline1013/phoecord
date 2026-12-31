@@ -686,10 +686,7 @@ mod detour_tests {
         assert_eq!(out, 5000 + 1 + 2 + 70 + 800);
         assert_eq!(
             take(&journal),
-            [
-                "w before App",
-                "w after out=5873 state=1 window=7 cx=8",
-            ]
+            ["w before App", "w after out=5873 state=1 window=7 cx=8",]
         );
         set.uninstall_all().unwrap();
     }
@@ -1036,7 +1033,13 @@ mod detour_tests {
         good.add(View::App, Recorder::new("good", &journal));
         // SAFETY: both targets are functions of this test with a render's ABI.
         unsafe {
-            prepare_at(&mut set, 5, bad, |_| Ok(panel as Render as usize), &logger(&journal));
+            prepare_at(
+                &mut set,
+                5,
+                bad,
+                |_| Ok(panel as Render as usize),
+                &logger(&journal),
+            );
             prepare_at(
                 &mut set,
                 6,

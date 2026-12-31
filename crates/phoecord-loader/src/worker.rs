@@ -320,7 +320,13 @@ fn update_linked_themes() {
     loop {
         for id in link::due(&dir) {
             let log = Logger::from_env();
-            match link::update(&dir, &id, &user_theme_path(&paths.config), true, &fetch::get) {
+            match link::update(
+                &dir,
+                &id,
+                &user_theme_path(&paths.config),
+                true,
+                &fetch::get,
+            ) {
                 Ok(done) => log.log(&format!("theme {id}: looked for an update: {done:?}")),
                 Err(e) => log.log(&format!("theme {id}: no update ({e:?})")),
             }

@@ -19,7 +19,7 @@ use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
 use crate::log::Logger;
 use crate::theme::{fetch, icon_packs, link, looks};
-use crate::ui::section::{self, Effect, FieldId, Node, Pending, SectionPage, State, Ui};
+use crate::ui::section::{self, Effect, FieldId, Node, Pending, SectionPage, State};
 use crate::ui::settings;
 use crate::ui::system::Desktop;
 use crate::ui::{backup, file_dialog, phoecord_page, themes, themes_page};
@@ -88,11 +88,11 @@ impl Host {
         })
     }
 
-fn themes_dir(&self) -> PathBuf {
+    fn themes_dir(&self) -> PathBuf {
         themes_page::folder(&self.paths)
     }
 
-fn theme_file(&self) -> PathBuf {
+    fn theme_file(&self) -> PathBuf {
         themes_page::active_file(&self.paths)
     }
 
@@ -106,8 +106,7 @@ fn theme_file(&self) -> PathBuf {
         Config::load(&self.paths.config).unwrap_or_default()
     }
 
-
-fn drawn_config(&self) -> Arc<Config> {
+    fn drawn_config(&self) -> Arc<Config> {
         if let Some((at, config)) = &lock(&self.cache).config
             && at.elapsed() < FRESH
         {
@@ -124,16 +123,14 @@ fn drawn_config(&self) -> Arc<Config> {
             // Nothing was ever saved: the defaults are what the user has.
             return Ok(Config::default());
         }
-        Config::load(&self.paths.config)
-            .map_err(|e| backup::BackupError::Config(format!("{e:#}")))
+        Config::load(&self.paths.config).map_err(|e| backup::BackupError::Config(format!("{e:#}")))
     }
 
-
-fn strings(&self) -> Localizer {
+    fn strings(&self) -> Localizer {
         Localizer::new(&settings::language(&self.config()))
     }
 
-pub fn sidebar_labels(&self) -> Option<Labels> {
+    pub fn sidebar_labels(&self) -> Option<Labels> {
         if let Some((at, labels)) = lock(&self.cache).labels
             && at.elapsed() < FRESH
         {
@@ -204,8 +201,15 @@ pub fn sidebar_labels(&self) -> Option<Labels> {
         PhoeCordPage::ALL.to_vec()
     }
 
+    /// A switch row of PhoeCord's pages shares the client's switch handler; its keys
+    /// start at [`SWITCH_KEYS`]. Anything else is the client's own switch.
+    pub fn click(self: &Arc<Host>, key: usize, on: bool) {
+        if key >= SWITCH_KEYS {
+            self.section_press(key - SWITCH_KEYS, on);
+        }
+    }
 
-pub fn section_press(self: &Arc<Host>, key: usize, on: bool) {
+    pub fn section_press(self: &Arc<Host>, key: usize, on: bool) {
         let Some(press) = self.presses().clicked(key) else {
             return;
         };
@@ -216,15 +220,15 @@ pub fn section_press(self: &Arc<Host>, key: usize, on: bool) {
         lock(&self.cache).section = None;
     }
 
-pub fn opening(&self) -> u64 {
+    pub fn opening(&self) -> u64 {
         lock(&self.state).opening()
     }
 
-pub fn modal_open(&self) -> bool {
+    pub fn modal_open(&self) -> bool {
         lock(&self.state).modal_open()
     }
 
-pub fn close_modal(&self) -> bool {
+    pub fn close_modal(&self) -> bool {
         let closed = lock(&self.state).escape();
         if closed {
             lock(&self.cache).section = None;
@@ -232,7 +236,7 @@ pub fn close_modal(&self) -> bool {
         closed
     }
 
-pub fn section_typed(self: &Arc<Host>, id: &FieldId, text: &str) {
+    pub fn section_typed(self: &Arc<Host>, id: &FieldId, text: &str) {
         let effect = lock(&self.state).typed(id, text);
         if let Some(effect) = effect {
             self.run(effect);
@@ -304,15 +308,14 @@ pub fn section_typed(self: &Arc<Host>, id: &FieldId, text: &str) {
         }
     }
 
-
-fn tell(&self, failed: bool, lines: Vec<String>) {
+    fn tell(&self, failed: bool, lines: Vec<String>) {
         if failed {
             (self.log)(&format!("settings page: {}", lines.join(" ")));
         }
         lock(&self.state).tell(failed, lines);
     }
 
-fn commit_own(&self, edit: &phoecord_page::Edit) -> Result<(), String> {
+    fn commit_own(&self, edit: &phoecord_page::Edit) -> Result<(), String> {
         let saved = phoecord_page::file_commit(&self.paths.config, edit).map(drop);
         saved.map_err(|e| {
             let tr = self.strings();
@@ -330,7 +333,7 @@ fn commit_own(&self, edit: &phoecord_page::Edit) -> Result<(), String> {
         Ok(())
     }
 
-fn pick_theme(&self, id: &str) -> Result<(), String> {
+    fn pick_theme(&self, id: &str) -> Result<(), String> {
         use crate::ui::theme_schedule::{Now, pick};
         let config = self.config();
         let dir = self.themes_dir();
@@ -369,8 +372,7 @@ fn pick_theme(&self, id: &str) -> Result<(), String> {
             .spawn(move || work(&done.0));
     }
 
-
-fn theme_action(self: &Arc<Host>, action: themes_page::Action) {
+    fn theme_action(self: &Arc<Host>, action: themes_page::Action) {
         let tr = self.strings();
         let ui = localized(&tr);
         match action {
@@ -394,7 +396,7 @@ fn theme_action(self: &Arc<Host>, action: themes_page::Action) {
         }
     }
 
-fn pick_video(&self) {
+    fn pick_video(&self) {
         use crate::backdrop::{limits, settings::Edit};
         let title = self.strings().t("phoenix-themes-backdrop-video-title");
         let patterns = limits::EXTENSIONS.map(|e| format!("*.{e}")).join(";");
@@ -406,14 +408,14 @@ fn pick_video(&self) {
         }
     }
 
-fn find_wallpapers(&self) {
+    fn find_wallpapers(&self) {
         let found = crate::backdrop::wallpapers::find();
         if let Some(list) = &mut lock(&self.state).wallpapers {
             list.found = Some(found);
         }
     }
 
-fn import_theme(&self) {
+    fn import_theme(&self) {
         let tr = self.strings();
         let ui = localized(&tr);
         let title = tr.t("phoenix-themes-import-pick");
@@ -434,7 +436,7 @@ fn import_theme(&self) {
         }
     }
 
-fn look_at_theme(&self, link: &str) {
+    fn look_at_theme(&self, link: &str) {
         let get = fetch::get;
         match link::look(link, &get) {
             Ok(found) => {
@@ -451,7 +453,7 @@ fn look_at_theme(&self, link: &str) {
         }
     }
 
-fn install_theme(&self, found: &link::Preview) {
+    fn install_theme(&self, found: &link::Preview) {
         let tr = self.strings();
         let ui = localized(&tr);
         match link::install(&self.themes_dir(), found) {
@@ -465,7 +467,7 @@ fn install_theme(&self, found: &link::Preview) {
         }
     }
 
-fn install_icons(&self, link: Option<&str>) {
+    fn install_icons(&self, link: Option<&str>) {
         let tr = self.strings();
         let ui = localized(&tr);
         let read = match link {
@@ -508,12 +510,12 @@ fn install_icons(&self, link: Option<&str>) {
         }
     }
 
-fn icon_pack(&self) -> Option<String> {
+    fn icon_pack(&self) -> Option<String> {
         let config = Config::load(&self.paths.config).ok()?;
         looks::Looks::read(&config).icon_pack
     }
 
-fn remove_icons(&self, id: &str) {
+    fn remove_icons(&self, id: &str) {
         let tr = self.strings();
         let ui = localized(&tr);
         if self.icon_pack().as_deref() == Some(id) {
@@ -529,7 +531,7 @@ fn remove_icons(&self, id: &str) {
         }
     }
 
-fn update_theme(&self, id: &str) {
+    fn update_theme(&self, id: &str) {
         let tr = self.strings();
         let ui = localized(&tr);
         let get = fetch::get;
@@ -547,7 +549,7 @@ fn update_theme(&self, id: &str) {
         }
     }
 
-fn export(&self) {
+    fn export(&self) {
         let tr = self.strings();
         let ui = localized(&tr);
         let title = tr.t("phoenix-backup-export-pick");
@@ -570,7 +572,7 @@ fn export(&self) {
         }
     }
 
-fn pick_backup(&self) {
+    fn pick_backup(&self) {
         let tr = self.strings();
         let title = tr.t("phoenix-backup-import-pick");
         let Some(path) = file_dialog::open(&title, ("PhoeCord backup", "*.toml")) else {
@@ -591,7 +593,7 @@ fn pick_backup(&self) {
         }
     }
 
-fn restore(&self, plan: &backup::Plan) {
+    fn restore(&self, plan: &backup::Plan) {
         let restored = backup::file_restore(&self.paths, plan);
         // Also when only the theme failed: the settings are restored then.
         lock(&self.cache).config = None;
@@ -657,7 +659,11 @@ mod tests {
     fn the_pages_lay_out() {
         let dir = tempfile::tempdir().unwrap();
         let host = host(dir.path());
-        for page in [SectionPage::PhoeCord, SectionPage::Themes, SectionPage::Backup] {
+        for page in [
+            SectionPage::PhoeCord,
+            SectionPage::Themes,
+            SectionPage::Backup,
+        ] {
             assert!(!host.section(page).is_empty(), "{page:?}");
         }
         assert_eq!(host.sidebar_pages().len(), 3);

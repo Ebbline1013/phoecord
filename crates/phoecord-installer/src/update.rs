@@ -2598,10 +2598,7 @@ mod tests {
 
         // A launch: the setup starts the client again afterwards.
         let l = plan(&Kind::Nsis, file, Who::Launch, win).unwrap();
-        assert_eq!(
-            args(&l),
-            ["/S", "/LAUNCHCLIENT", "/NODESKTOP", "/D=/app"]
-        );
+        assert_eq!(args(&l), ["/S", "/LAUNCHCLIENT", "/NODESKTOP", "/D=/app"]);
         // /D= is last, and the folder is not quoted (a space stays inside the one argument).
         let spaced = Path::new("/My Apps/PhoeCord/phoecord-installer");
         let l = plan(&Kind::Nsis, file, Who::Launch, spaced).unwrap();
@@ -2631,12 +2628,7 @@ mod tests {
     #[test]
     fn the_setup_template_reads_every_switch() {
         let nsi = include_str!("../../phoecord-installer-gui/assets/installer/nsis/installer.nsi");
-        for switch in [
-            NSIS_RELAUNCH,
-            NSIS_RUN_CLIENT,
-            NSIS_WARM,
-            NSIS_NO_DESKTOP,
-        ] {
+        for switch in [NSIS_RELAUNCH, NSIS_RUN_CLIENT, NSIS_WARM, NSIS_NO_DESKTOP] {
             assert!(
                 nsi.contains(&format!("${{GetOptions}} $CMDLINE \"{switch}\"")),
                 "{switch}"

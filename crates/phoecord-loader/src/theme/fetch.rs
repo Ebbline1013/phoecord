@@ -87,7 +87,6 @@ impl Resolver for Public {
     }
 }
 
-
 /// What `url` holds, at most `most` bytes.
 pub fn get(url: &str, most: u64) -> Result<Vec<u8>, LinkError> {
     if !url.starts_with("https://") {

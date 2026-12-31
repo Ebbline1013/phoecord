@@ -24,9 +24,8 @@ fn local_app_data() -> Option<PathBuf> {
 /// (and `portable: skipped ...` said once in the log) when `portable`.
 fn skip_in_portable(portable: bool) -> bool {
     if portable
-        && let Some(line) = phoecord_core::portable::note_skipped(
-            "early-access setup (Phoenix shortcuts)",
-        )
+        && let Some(line) =
+            phoecord_core::portable::note_skipped("early-access setup (Phoenix shortcuts)")
     {
         tracing::info!("{line}");
     }

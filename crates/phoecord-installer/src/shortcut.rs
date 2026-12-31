@@ -14,8 +14,8 @@
 //! like any other file.
 
 use crate::Channel;
-use crate::log::create_dir_logged;
 use crate::discover::Client;
+use crate::log::create_dir_logged;
 use crate::log::{InstallLog, Step};
 use crate::system::{Env, Os, System};
 use anyhow::{Context, Result};
@@ -364,7 +364,9 @@ pub fn install_target_shortcut(
                 brand(sys, &file, Some(&env.phoecord_exe));
             }
         }
-        Os::MacOs => write_macos_bundle(&file, &env.phoecord_exe, &target_name(t), &target_args(t))?,
+        Os::MacOs => {
+            write_macos_bundle(&file, &env.phoecord_exe, &target_name(t), &target_args(t))?
+        }
         Os::Linux => std::fs::write(&file, desktop_text(&env.phoecord_exe, t))
             .with_context(|| format!("writing {}", file.display()))?,
     }
@@ -867,7 +869,9 @@ pub(crate) mod tests {
         e.phoecord_exe = "/opt/phoecord/phoecord".into();
         let sys = FakeSystem::default();
         install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
-        let f = e.applications_dir.join("Discord Phoenix (PhoeCord).desktop");
+        let f = e
+            .applications_dir
+            .join("Discord Phoenix (PhoeCord).desktop");
         let text = std::fs::read_to_string(&f).unwrap();
         assert!(text.contains("Name=Discord Phoenix (PhoeCord)"), "{text}");
         assert!(

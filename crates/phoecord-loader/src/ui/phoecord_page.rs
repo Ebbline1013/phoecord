@@ -141,7 +141,6 @@ pub enum Setting {
     AutoUpdate,
 }
 
-
 /// Whether automatic updates are on: `[update] auto` in `config.toml`, on unless set off (the
 /// installer's `update::auto_enabled`, read the same way).
 pub fn auto_update(config: &Config) -> bool {
@@ -330,7 +329,6 @@ pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
     }
     Ok(())
 }
-
 
 /// `edit` written to the `config.toml` at `path`. Returns the saved config, for the next page.
 pub fn file_commit(path: &Path, edit: &Edit) -> Result<Config, EditError> {

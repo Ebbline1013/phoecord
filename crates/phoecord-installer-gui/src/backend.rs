@@ -634,7 +634,6 @@ impl Backend {
             b.send(Msg::Launched(r));
         });
     }
-
 }
 
 /// Why "Open Discord" failed.

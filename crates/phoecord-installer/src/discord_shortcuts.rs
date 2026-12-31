@@ -343,17 +343,17 @@ mod tests {
     fn only_discords_own_stub_shortcuts_are_taken() {
         let stub = Path::new(r"C:\Users\u\AppData\Local\Discord\Discord.exe");
         let got = discord_of(&link(stub, "--processStart Discord.exe", "")).unwrap();
-        assert_eq!(
-            got,
-            PathBuf::from(r"C:\Users\u\AppData\Local\Discord")
-        );
+        assert_eq!(got, PathBuf::from(r"C:\Users\u\AppData\Local\Discord"));
         let update = Path::new(r"C:\Users\u\AppData\Local\DiscordCanary\Update.exe");
         assert_eq!(
             discord_of(&link(update, "--processStart DiscordCanary.exe", "")),
             Some(PathBuf::from(r"C:\Users\u\AppData\Local\DiscordCanary"))
         );
         let ours = Path::new(r"C:\Users\u\AppData\Local\PhoeCord\phoecord.exe");
-        assert_eq!(discord_of(&link(ours, "launch --channel phoenix", "")), None);
+        assert_eq!(
+            discord_of(&link(ours, "launch --channel phoenix", "")),
+            None
+        );
         assert_eq!(discord_of(&link(stub, "", "")), None, "no --processStart");
         let dev = Path::new(r"C:\Users\u\AppData\Local\DiscordDevelopment\Update.exe");
         assert_eq!(

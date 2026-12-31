@@ -769,8 +769,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    
-    #[test]
     fn loaded_cache_reloads_when_file_size_or_mtime_changes_but_not_when_unchanged() {
         let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         reset_state();
@@ -825,5 +823,4 @@ pub(crate) mod tests {
         assert!(!hook_wanted());
         reset_state();
     }
-
 }

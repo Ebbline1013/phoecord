@@ -1228,4 +1228,3 @@ pub fn split_modal(nodes: &[Node]) -> (&[Node], Option<&Modal>) {
         _ => (nodes, None),
     }
 }
-

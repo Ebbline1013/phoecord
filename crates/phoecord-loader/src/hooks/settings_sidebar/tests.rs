@@ -457,11 +457,7 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
         assert_eq!(added, Ok(()));
         let items = list.items();
         let kinds: Vec<u32> = items.iter().map(|i| i.kind()).collect();
-        assert_eq!(
-            kinds,
-            [2, 0, 0, 7, 0, 7, 2, 0, 0, 0],
-            "full: {full}"
-        );
+        assert_eq!(kinds, [2, 0, 0, 7, 0, 7, 2, 0, 0, 0], "full: {full}");
         assert_eq!(items[0].0, before[0].0, "full: {full}");
         assert_eq!(items[6].text_at(8), "PhoeCord", "full: {full}");
     }

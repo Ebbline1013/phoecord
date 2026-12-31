@@ -696,7 +696,11 @@ mod tests {
         assert_eq!(s.dll, m.loader);
         assert!(s.args.is_empty());
         let env = |k: &str| s.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-        assert_eq!(env("PHOECORD_TRANSPORT"), None, "no transport variable any more");
+        assert_eq!(
+            env("PHOECORD_TRANSPORT"),
+            None,
+            "no transport variable any more"
+        );
         assert_eq!(env(ENV_CACHE), Some(m.cache.display().to_string().as_str()));
         assert_eq!(env(ENV_SIGNATURES_HASH), c.signatures_hash.as_deref());
         assert_eq!(env("HTTPS_PROXY"), None);

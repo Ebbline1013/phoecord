@@ -672,9 +672,8 @@ mod tests {
             version: None,
         };
         let listed = [client.clone()];
-        let repair = |clients: &[discover::Client]| {
-            repair_shortcut_icons(&e, &sys, Some(&desktop), clients)
-        };
+        let repair =
+            |clients: &[discover::Client]| repair_shortcut_icons(&e, &sys, Some(&desktop), clients);
         let done = repair(&listed);
         assert_eq!(done, vec![plain.clone(), on_desktop.clone()]);
         let calls = sys.calls();

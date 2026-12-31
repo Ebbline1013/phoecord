@@ -31,11 +31,11 @@ extern "C" fn init() {
 fn constructor() {
     let exe = std::env::current_exe().ok();
     let args: Vec<String> = std::env::args().collect();
-    let start::Start::Run { gate_only, .. } = start::decide(
-        exe.as_deref().and_then(|p| p.to_str()),
-        &args,
-        |k| std::env::var(k).ok(),
-    ) else {
+    let start::Start::Run { gate_only, .. } =
+        start::decide(exe.as_deref().and_then(|p| p.to_str()), &args, |k| {
+            std::env::var(k).ok()
+        })
+    else {
         return;
     };
     let _ = STARTED.set(Instant::now());

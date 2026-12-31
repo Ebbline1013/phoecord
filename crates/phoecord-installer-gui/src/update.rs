@@ -205,10 +205,10 @@ pub fn check_in_background(backend: &Backend) {
         return;
     }
     let data = backend.mode.paths().data;
-    let clients = Config::load(&backend.mode.paths().config)
-        .map_or_else(|_| Vec::new(), |c| {
-            phoecord_installer::discover::picked_clients(&c)
-        });
+    let clients = Config::load(&backend.mode.paths().config).map_or_else(
+        |_| Vec::new(),
+        |c| phoecord_installer::discover::picked_clients(&c),
+    );
     backend.spawn_job("update-check", move || {
         let fetch = HttpFetch;
         let u = Updater::system(&data, &phoecord_exe(), &fetch);

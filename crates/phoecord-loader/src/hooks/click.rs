@@ -316,7 +316,6 @@ fn dispatch(key: usize, app: usize) {
     }
 }
 
-
 unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: usize, app: usize) {
     // SAFETY: the callback box keeps this key live through dispatch.
     let key = unsafe { *data };
@@ -334,8 +333,6 @@ unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: u
     POSITION.with(|p| p.set(None));
     LAST.with(|l| l.set(None));
 }
-
-
 
 /// The `Rc<dyn Fn>` that reports `key`: the address of its box. One box per key, kept for the life
 /// of the process; `None` once [`CALLBACKS`] keys have one.

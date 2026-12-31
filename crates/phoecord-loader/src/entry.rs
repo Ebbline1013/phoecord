@@ -9,11 +9,7 @@
 //! gate; the loader reads `config.toml` itself and never touches the client's network traffic.
 
 use crate::{log::Logger, signatures, version};
-use std::{
-    ffi::c_void,
-    panic,
-    time::Instant,
-};
+use std::{ffi::c_void, panic, time::Instant};
 use windows_sys::{
     Win32::{
         Foundation::{CloseHandle, HMODULE, TRUE},

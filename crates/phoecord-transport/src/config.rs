@@ -360,7 +360,10 @@ mod tests {
         assert_eq!(c.extra["future"].as_integer(), Some(7));
         // The picked Phoenix folders are not the removed Electron `clients` list:
         // `phoenix_clients` is kept, as the installer saves it in `extra`.
-        assert_eq!(c.extra["phoenix_clients"].as_array().map(|a| a.len()), Some(1));
+        assert_eq!(
+            c.extra["phoenix_clients"].as_array().map(|a| a.len()),
+            Some(1)
+        );
         assert_eq!(c.extra["theme"]["name"].as_str(), Some("mine"));
         for key in REMOVED_KEYS {
             assert!(!c.extra.contains_key(*key), "{key} is still there");

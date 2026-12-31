@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn a_closed_modal_is_drawn_until_it_is_gone_but_not_over_another_page() {
         let t = Instant::now();
-        let page = SectionPage::Plugins;
+        let page = SectionPage::PhoeCord;
         let m = modal();
         let mut all = Transitions::new(true);
         assert!(all.frame(page, None, false, t).modal.is_none());
@@ -184,7 +184,7 @@ mod tests {
     fn without_frames_everything_is_at_its_end() {
         let mut all = Transitions::new(false);
         let m = modal();
-        let f = all.frame(SectionPage::Plugins, Some(&m), true, Instant::now());
+        let f = all.frame(SectionPage::PhoeCord, Some(&m), true, Instant::now());
         assert_eq!(
             (f.modal.map(|(_, p)| p), f.list, f.moving),
             (Some(1.0), 1.0, false)

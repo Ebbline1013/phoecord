@@ -126,8 +126,7 @@ mod win {
     use windows_sys::Win32::System::Variant::VT_LPWSTR;
     use windows_sys::Win32::UI::Shell::PropertiesSystem::SHGetPropertyStoreForWindow;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible,
-        RT_GROUP_ICON,
+        EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, RT_GROUP_ICON,
     };
     use windows_sys::core::{GUID, HRESULT};
 
@@ -310,8 +309,6 @@ mod win {
         ids
     }
 
-    /// Gives the window the icon in `file`, at the two sizes Windows asks a window for.
-    
     /// Finds the window and sets its relaunch properties. The first failure is the error.
     pub fn run(launcher: &Path) -> Result<(), String> {
         let profile = phoecord_core::profile::current();

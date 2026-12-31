@@ -428,13 +428,7 @@ impl System for RealSystem {
 
     fn startup_approved_delete(&self, name: &str) -> Result<()> {
         host_write_now("StartupApproved")?;
-        run(crate::process::command("reg").args([
-            "delete",
-            APPROVED_KEY,
-            "/v",
-            name,
-            "/f",
-        ]))
+        run(crate::process::command("reg").args(["delete", APPROVED_KEY, "/v", name, "/f"]))
     }
 
     fn launchctl_unload(&self, plist: &Path) -> Result<()> {
@@ -446,8 +440,7 @@ impl System for RealSystem {
 
     fn systemd_disable(&self, unit: &str) -> Result<()> {
         host_write_now("systemd")?;
-        run(crate::process::command("systemctl")
-            .args(["--user", "disable", "--now", unit]))
+        run(crate::process::command("systemctl").args(["--user", "disable", "--now", unit]))
     }
 
     fn remove_flow(&self) -> Result<Option<PathBuf>> {
@@ -513,11 +506,7 @@ impl System for RealSystem {
         let pids = select_phoecord_pids(&listing, exes, os, std::process::id());
         for pid in &pids {
             if os == Os::Windows {
-                run(crate::process::command("taskkill").args([
-                    "/PID",
-                    &pid.to_string(),
-                    "/F",
-                ]))?;
+                run(crate::process::command("taskkill").args(["/PID", &pid.to_string(), "/F"]))?;
             } else {
                 run(crate::process::command("kill").arg(pid.to_string()))?;
             }

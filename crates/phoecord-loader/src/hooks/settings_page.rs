@@ -805,10 +805,7 @@ mod tests {
             config: dir.join("config.toml"),
             data: dir.join("data"),
         };
-        Host::new(
-            paths,
-            Arc::new(|_| {}),
-        )
+        Host::new(paths, Arc::new(|_| {}))
     }
 
     fn says(nodes: &[Node], text: &str) -> bool {

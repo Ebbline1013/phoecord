@@ -863,13 +863,8 @@ only = { aob = \"55 8B EC\" }",
         let dir = Dir::new("loc", &[]);
         let r = check(&exe(), &dir.0).unwrap();
         let names: Vec<&str> = r.locators.iter().map(|l| l.name).collect();
-        assert_eq!(
-            names,
-            ["allocator", "settings_page", "colour_builder"]
-        );
+        assert_eq!(names, ["allocator", "settings_page", "colour_builder"]);
         assert!(!r.locators_passed(), "made-up code has none of the targets");
         assert!(locate_all(b"not a pe").iter().all(|l| l.result.is_err()));
     }
-
-
 }

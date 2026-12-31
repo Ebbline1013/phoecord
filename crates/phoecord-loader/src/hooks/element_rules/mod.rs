@@ -296,7 +296,6 @@ pub fn unusable() -> Option<String> {
     Some(missing.clone().unwrap_or_else(|| "not started".to_owned()))
 }
 
-
 #[cfg(test)]
 pub(crate) fn generation() -> u64 {
     GENERATION.load(Ordering::Acquire)

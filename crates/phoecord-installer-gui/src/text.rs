@@ -92,7 +92,6 @@ impl Tr {
     pub fn try_t(&self, key: &str) -> Option<String> {
         self.l.try_t(key)
     }
-
 }
 
 #[cfg(test)]
@@ -192,8 +191,7 @@ mod tests {
             // Russian falls back to English, so compare with the English text.
             let r = Localizer::new("ru").try_t(&k);
             assert!(r.is_some(), "missing: {k}");
-            if !["gui-client-phoenix"].contains(&k.as_str())
-            {
+            if !["gui-client-phoenix"].contains(&k.as_str()) {
                 assert_ne!(ru.t(&k), en.t(&k), "not translated: {k}");
             }
         }

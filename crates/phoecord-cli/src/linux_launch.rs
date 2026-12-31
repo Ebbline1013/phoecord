@@ -295,7 +295,10 @@ mod tests {
         let so = Path::new("/opt/phoecord/loader/libphoecord_loader.so");
         let s = full(&client(), so, Path::new("/data/phoenix-check.json"), &[]).unwrap();
         let env: HashMap<_, _> = s.env.iter().cloned().collect();
-        assert!(!env.contains_key("PHOECORD_TRANSPORT"), "no transport variable");
+        assert!(
+            !env.contains_key("PHOECORD_TRANSPORT"),
+            "no transport variable"
+        );
         assert_eq!(
             env.get("PHOECORD_CHECK_CACHE").map(String::as_str),
             Some("/data/phoenix-check.json")

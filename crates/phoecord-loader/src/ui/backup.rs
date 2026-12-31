@@ -143,7 +143,7 @@ struct File {
     plugins: Option<toml::Value>,
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Own {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     language: Option<String>,
@@ -756,9 +756,9 @@ enabled = false
             install.plan("hello = 1"),
             Err(BackupError::NotABackup(_))
         ));
-        assert_eq!(
+        assert!(matches!(
             install.plan("format = \"phoecord-backup\"\nversion = 2\n"),
             Err(BackupError::Version(2))
-        );
+        ));
     }
 }

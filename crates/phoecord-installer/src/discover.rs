@@ -170,10 +170,7 @@ pub fn picked_clients(config: &phoecord_transport::config::Config) -> Vec<PathBu
 
 /// Adds `dir` to the picked Phoenix folders in `config`. `true` when it changed (the caller
 /// saves the config).
-pub fn add_picked_client(
-    config: &mut phoecord_transport::config::Config,
-    dir: &Path,
-) -> bool {
+pub fn add_picked_client(config: &mut phoecord_transport::config::Config, dir: &Path) -> bool {
     let mut picked = picked_clients(config);
     if picked.iter().any(|p| p == dir) {
         return false;

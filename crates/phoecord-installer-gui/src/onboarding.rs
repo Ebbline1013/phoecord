@@ -368,8 +368,6 @@ impl App {
                     ui.add_space(theme::S2);
                     let mac = Os::current() == Os::MacOs;
                     for (ph, glyph) in [
-                        (Phase::Certificate, icon::CERTIFICATE),
-                        (Phase::Autostart, icon::POWER),
                         (Phase::Shortcut, icon::ROCKET_LAUNCH),
                         (Phase::DiscordAutostart, icon::POWER),
                     ] {

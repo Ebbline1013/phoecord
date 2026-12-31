@@ -187,12 +187,7 @@ mod tests {
         let help = cmd.render_help().to_string();
         assert!(help.contains("Использование:"), "{help}");
         assert!(help.contains("Команды"), "{help}");
-        for english in [
-            "Usage:",
-            "Commands:",
-            "Options:",
-            "Print help",
-        ] {
+        for english in ["Usage:", "Commands:", "Options:", "Print help"] {
             assert!(!help.contains(english), "{english} in {help}");
         }
         // A subcommand's own help too.

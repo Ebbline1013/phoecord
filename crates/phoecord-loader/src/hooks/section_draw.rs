@@ -83,8 +83,6 @@ const WHITE: u32 = 0xFFFFFF;
 const PANEL_BACKGROUND: u32 = 0x313338;
 const PANEL_TEXT: u32 = 0xDBDEE1;
 
-
-
 /// A quick action tile's width, a fraction of the row (Vencord's three to a row on its settings
 /// page).
 const TILE_WIDTH: f32 = 0.31;
@@ -121,8 +119,6 @@ const MODAL_SCALE: f32 = 0.96;
 const MODAL_RISE: f32 = 10.0;
 /// How opaque a clickable block is until the pointer is over it.
 const RESTING: f32 = 0.86;
-
-
 
 /// How far above its place the dropdown's list starts.
 const LIST_DROP: f32 = 8.0;
@@ -175,7 +171,6 @@ const LABEL_CHAR: f32 = 7.6;
 fn label_width(label: &str) -> f32 {
     label.chars().count() as f32 * LABEL_CHAR
 }
-
 
 const MODAL_BODY: &str = "phoecord-page-modal-body";
 /// The scrim's id: the X has the same key, so it needs another id.
@@ -509,11 +504,6 @@ impl Draw<'_> {
         }
     }
 
-    /// Vencord's restart card: amber border, title, line, and a button as wide as the card.
-    ///
-    /// # Safety
-    /// As [`Draw::page`].
-    
     /// A block that keeps its scroll offset under `id`.
     ///
     /// # Safety
@@ -936,11 +926,6 @@ impl Draw<'_> {
         }
     }
 
-    /// An author: a round badge ([`Draw::badge`]) and the name.
-    ///
-    /// # Safety
-    /// As [`Draw::page`].
-    
     /// A round badge, `size` across, with the first letter of `name` in a colour of its own.
     ///
     /// # Safety
@@ -1050,20 +1035,6 @@ impl Draw<'_> {
         let placeholder = if value.is_empty() { shown } else { "" };
         let key = self.presses.field_key(id);
         let input = self.input.as_mut()?;
-        // A key is drawn with no value (it is hidden): only the opening tells its field to let go
-        // of what was typed before. TextReplace's four shared rule fields also reset on `opening`
-        // whenever the user switches the expanded rule. A source's fields do once it is added.
-        if (value.is_empty() && matches!(id, FieldId::Setting { .. }))
-            || matches!(
-                id,
-                FieldId::TextReplace(crate::ui::section::TextReplaceField::Rule(_))
-                    | FieldId::SourceLinks
-                    | FieldId::SourceSearch
-                    | FieldId::SourceFind
-            )
-        {
-            input.fields.opened(key, input.opening);
-        }
         let mut said = None;
         let mut draw = |lines| {
             // SAFETY: forwarded from the caller's contract.
@@ -1081,8 +1052,8 @@ impl Draw<'_> {
             }
         };
         let mut field = draw(id.lines());
-        // A build without the field of several lines: links go into one line too, with spaces.
-        if field.is_none() && matches!(id, FieldId::SourceLinks) {
+        // A build without the field of several lines: it goes into one line too.
+        if field.is_none() && id.lines().is_some() {
             field = draw(None);
         }
         if let Some(text) = said {

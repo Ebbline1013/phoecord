@@ -519,7 +519,19 @@ mod tests {
 fn is_yes(line: &str) -> bool {
     matches!(
         line.trim().to_lowercase().as_str(),
-        "y" | "yes" | "д" | "да" | "tak" | "sí" | "si" | "s" | "evet" | "e" | "ya" | "نعم"
-            | "ن" | "はい" | "うん"
+        "y" | "yes"
+            | "д"
+            | "да"
+            | "tak"
+            | "sí"
+            | "si"
+            | "s"
+            | "evet"
+            | "e"
+            | "ya"
+            | "نعم"
+            | "ن"
+            | "はい"
+            | "うん"
     )
 }

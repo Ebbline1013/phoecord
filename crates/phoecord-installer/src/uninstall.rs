@@ -531,7 +531,10 @@ mod tests {
             assert_eq!(tree(t.path()), Vec::<String>::new(), "{os:?}: leftovers");
             // Nothing of the old proxy setup is undone, because none was made.
             let calls = sys.calls();
-            assert!(!calls.contains(&"untrust_ca".to_string()), "{os:?}: {calls:?}");
+            assert!(
+                !calls.contains(&"untrust_ca".to_string()),
+                "{os:?}: {calls:?}"
+            );
         }
     }
     #[test]

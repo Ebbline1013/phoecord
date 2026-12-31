@@ -509,23 +509,6 @@ fn describe_error(e: &anyhow::Error, l10n: &Localizer) -> String {
                 "cli-err-channel-not-installed",
                 &[("channel", ch.name())],
             ),
-            ChooseError::Several(list) => {
-                let list: Vec<String> = list
-                    .iter()
-                    .map(|(ch, root)| format!("  --channel {:<6} {}", ch.name(), root.display()))
-                    .collect();
-                tf(
-                    l10n,
-                    "cli-err-several-clients",
-                    &[(
-                        "list",
-                        &list.join(
-                            "
-",
-                        ),
-                    )],
-                )
-            }
         };
     }
     if let Some(b) = e.downcast_ref::<phoecord_installer::launch::BuildError>() {
@@ -643,7 +626,13 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         Cmd::Setup {
             accept_terms,
             no_discord_autostart,
-        } => setup(&paths, l10n, &resolved.lang, accept_terms, no_discord_autostart),
+        } => setup(
+            &paths,
+            l10n,
+            &resolved.lang,
+            accept_terms,
+            no_discord_autostart,
+        ),
         Cmd::Autostart {
             cmd: AutostartCmd::Discord { state },
         } => autostart_discord(&paths, l10n, state == OnOff::On),
@@ -861,9 +850,7 @@ fn launch_client(paths: Paths, l: Launch, l10n: &Localizer) -> Result<()> {
             let _ = upgrade::spawn_launch_check(&check_paths).join();
             // Portable: this process stays until the client is gone, to take back the
             // folder the client made on the PC (M9).
-            if portable
-                && let Ok(pid) = r
-            {
+            if portable && let Ok(pid) = r {
                 let exited = wait_exit(pid);
                 if let Some(g) = dir_guard
                     && exited.is_ok()
@@ -1188,10 +1175,7 @@ fn warmable(_paths: &Paths) -> Vec<std::path::PathBuf> {
     if !cfg!(windows) {
         return Vec::new();
     }
-    phoecord_installer::warm::clients(
-        &discover_clients(),
-        &phoecord_loader::check::recent_exes(),
-    )
+    phoecord_installer::warm::clients(&discover_clients(), &phoecord_loader::check::recent_exes())
 }
 
 /// The start of the Phoenix in `client`: gate-only, or a full in-process start with the
@@ -1247,12 +1231,10 @@ fn phoenix_start(
         eprintln!("{}", tf(l10n, "cli-phoenix-cache-failed", &[("why", e)]));
     }
     let also = also_inject(l, cfg, l10n)?;
-    Ok(
-        match phoenix::injected(client, &choice, &cache, also) {
-            Some(s) => ClientStart::Injected(s),
-            None => ClientStart::Command(plain_command(client)),
-        },
-    )
+    Ok(match phoenix::injected(client, &choice, &cache, also) {
+        Some(s) => ClientStart::Injected(s),
+        None => ClientStart::Command(plain_command(client)),
+    })
 }
 
 /// The other DLLs of this start (`--also-inject`, else `[phoenix] also_inject`), checked:
@@ -1846,11 +1828,9 @@ fn autostart_discord(_paths: &Paths, l10n: &Localizer, on: bool) -> Result<()> {
         return Ok(());
     }
     let clients = discover_clients();
-    let chosen = phoecord_installer::launch::choose(
-        &clients,
-        Some(phoecord_installer::Channel::Phoenix),
-    )
-        .map_err(|e| anyhow::anyhow!(describe_error(&e, l10n)))?;
+    let chosen =
+        phoecord_installer::launch::choose(&clients, Some(phoecord_installer::Channel::Phoenix))
+            .map_err(|e| anyhow::anyhow!(describe_error(&e, l10n)))?;
     let target = phoecord_installer::shortcut::Target::of(&clients, &chosen);
     da::set_opted_out(&env, false)?;
     let outcome = da::enable_explicit(&env, &sys, &log, &target)?;
@@ -2166,12 +2146,8 @@ mod tests {
             exe: "/home/u/DiscordPhoenix/app/Discord.exe".into(),
             version: version.map(str::to_string),
         };
-        let other = Client {
-            channel: Channel::Stable,
-            ..phoenix(None)
-        };
         let en = Localizer::new("en");
-        let line = phoenix_line(&en, &[other.clone(), phoenix(Some("0.1.0.2208"))]);
+        let line = phoenix_line(&en, &[phoenix(Some("0.1.0.2208"))]);
         assert!(line.starts_with("Phoenix"), "{line}");
         assert!(line.contains("DiscordPhoenix"), "{line}");
         assert!(line.ends_with("(0.1.0.2208)"), "{line}");
@@ -2179,7 +2155,7 @@ mod tests {
         assert!(!phoenix_line(&en, &[phoenix(None)]).contains('('));
         for lang in ["en", "ru"] {
             let l = Localizer::new(lang);
-            let line = phoenix_line(&l, std::slice::from_ref(&other));
+            let line = phoenix_line(&l, &[]);
             assert!(line.contains("%LOCALAPPDATA%"), "{line}");
             assert!(!line.contains("cli-paths"), "{line}");
         }
@@ -2195,10 +2171,6 @@ mod tests {
         ));
         let said = describe_error(&e, &en);
         assert!(said.contains("DiscordPhoenix"), "{said}");
-        let e = anyhow::Error::new(ChooseError::NotInstalled(
-            phoecord_installer::Channel::Canary,
-        ));
-        assert!(describe_error(&e, &en).contains("canary"));
     }
 
     #[test]
@@ -2310,10 +2282,7 @@ mod tests {
         };
         let en = choice_line(&Localizer::new("en"), &choice);
         assert!(en.contains("checked this build now"), "{en}");
-        assert!(
-            en.ends_with("not found: theme: off (not found)"),
-            "{en}"
-        );
+        assert!(en.ends_with("not found: theme: off (not found)"), "{en}");
         let ru = choice_line(
             &Localizer::new("ru"),
             &Choice {
@@ -2327,5 +2296,4 @@ mod tests {
             "{ru}"
         );
     }
-
 }

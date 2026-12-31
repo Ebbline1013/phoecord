@@ -650,7 +650,6 @@ impl Scan<'_> {
             },
         })
     }
-
 }
 
 #[cfg(test)]
@@ -1460,4 +1459,3 @@ mod view_tests {
         assert!(sigs.iter().any(|s| s.name == View::App.signature()));
     }
 }
-
