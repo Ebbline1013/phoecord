@@ -193,10 +193,10 @@ pub fn fonts() -> FontDefinitions {
     }
     prop.extend(fallbacks);
     f.families.insert(FontFamily::Proportional, prop.clone());
-    if prop.iter().any(|name| name == "japanese-system") {
-        if let Some(mono) = f.families.get_mut(&FontFamily::Monospace) {
-            mono.push("japanese-system".to_string());
-        }
+    if prop.iter().any(|name| name == "japanese-system")
+        && let Some(mono) = f.families.get_mut(&FontFamily::Monospace)
+    {
+        mono.push("japanese-system".to_string());
     }
     for (name, first) in [(MEDIUM, MEDIUM), (SEMIBOLD, SEMIBOLD)] {
         let mut list = vec![first.to_string()];
