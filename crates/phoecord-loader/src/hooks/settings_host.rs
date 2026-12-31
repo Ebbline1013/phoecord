@@ -26,7 +26,7 @@
 //! [`engine_commit`]: crate::ui::settings::engine_commit
 //! [`file_commit`]: crate::ui::settings::file_commit
 
-use super::settings_sidebar::{PhoeCordPage, SELECTION};
+use super::settings_sidebar::PhoeCordPage;
 use crate::hooks::guard::LogFn;
 use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
@@ -379,10 +379,8 @@ impl Host {
     /// The page `which` of PhoeCord's section as it is now.
     pub fn section(self: &Arc<Host>, which: SectionPage) -> Arc<Vec<Node>> {
         self.ask_the_proxy();
-        if matches!(which, SectionPage::Plugins | SectionPage::Catalog) {
+        if which == SectionPage::Plugins {
             self.check_for_updates();
-        }
-        if which == SectionPage::Catalog {
             self.open_catalog();
         }
         // A plugin's window arrives from its own thread: its page is never taken from the cache.
@@ -448,15 +446,13 @@ impl Host {
     }
 
     fn lay_out(&self, which: SectionPage) -> Vec<Node> {
-        let marks =
-            matches!(which, SectionPage::Plugins | SectionPage::Catalog).then(|| self.marks());
+        let marks = (which == SectionPage::Plugins).then(|| self.marks());
         let config = self.config();
         let lang = settings::language(&config);
         let tr = Localizer::new(&lang);
         let ui = packages::localized(&tr);
         let infos = lock(&self.cache).infos.clone();
-        let local = matches!(which, SectionPage::Plugins | SectionPage::Catalog)
-            .then(|| self.catalog_local());
+        let local = (which == SectionPage::Plugins).then(|| self.catalog_local());
         let mut state = lock(&self.state);
         if let Some(local) = &local {
             state.sources.have.clone_from(&local.sources);
@@ -464,10 +460,8 @@ impl Host {
         state.enter(which);
         state.safe = crate::ui::safe_mode::notice(&tr);
         if let Some((marks, new)) = marks {
-            state.view.favorites.clone_from(&marks.favorites);
-            state.view.new.clone_from(&new);
-            state.catalog_view.favorites = marks.favorites;
-            state.catalog_view.new = new;
+            state.view.favorites = marks.favorites;
+            state.view.new = new;
             state.buttons = chat_buttons::offered()
                 .into_iter()
                 .map(|b| {
@@ -478,11 +472,10 @@ impl Host {
         }
         match which {
             SectionPage::PhoeCord => section::phoecord(&state, &config, &ui),
-            SectionPage::Plugins | SectionPage::Catalog => {
+            SectionPage::Plugins => {
                 let local = local.unwrap_or_default();
-                let page = |src: &settings::Source<'_>, loaded| match which {
-                    SectionPage::Catalog => section::catalog_page(&state, src, loaded, &local, &ui),
-                    _ => section::plugins(&state, src, loaded, &local, &ui),
+                let page = |src: &settings::Source<'_>, loaded| {
+                    section::plugins(&state, src, loaded, &local, &ui)
                 };
                 match &self.plugins {
                     Plugins::Engine(engine) => settings::with_engine_source(
@@ -689,9 +682,6 @@ impl Host {
             Effect::SourceRemove(link) => {
                 self.change_sources(|config| sources::remove(config, &link));
             }
-            // The pages share one client page: the next draw shows the other one.
-            Effect::OpenCatalog => SELECTION.select(Some(PhoeCordPage::Catalog)),
-            Effect::OpenInstalled => SELECTION.select(Some(PhoeCordPage::Plugins)),
             Effect::CatalogLoad => self.load_catalog(),
             Effect::CatalogAuto => self.toggle_auto_updates(),
             Effect::CatalogUpdateAll => {
@@ -1030,11 +1020,11 @@ impl Host {
         cache.config = None;
     }
 
-    /// Reads the lists when the Catalog page is come to and they are missing or old.
+    /// Reads the lists when the Plugins page is come to and they are missing or old.
     fn open_catalog(self: &Arc<Host>) {
         {
             let state = lock(&self.state);
-            if state.page() == Some(SectionPage::Catalog)
+            if state.page() == Some(SectionPage::Plugins)
                 && !matches!(state.catalog.load, Load::Idle)
             {
                 return;
@@ -1046,8 +1036,8 @@ impl Host {
         }
     }
 
-    /// Updates are offered without the user opening the catalog, but only when something from a
-    /// list is installed: nobody who never used the catalog is contacted. Looked once.
+    /// Updates are looked for once even before the Plugins page reads the lists, when something
+    /// from a list is installed.
     fn check_for_updates(self: &Arc<Host>) {
         if self.catalog_checked.swap(true, Ordering::AcqRel) {
             return;
@@ -1617,7 +1607,7 @@ impl Host {
         {
             failed.push(packages::error_text(&e, &ui));
         }
-        let title = tr.t("gui-catalog-title");
+        let title = tr.t("phoenix-plugins-title");
         if count > 0 || !failed.is_empty() {
             let mut lines = Vec::new();
             if count > 0 {

@@ -17,7 +17,9 @@
 //! Layouts adapted from Vencord's `src/components/settings/tabs/plugins` and `PluginModal`
 //! (GPL-3.0-or-later, <https://github.com/Vendicated/Vencord>); only the arrangement is taken.
 //!
-//! **Catalog (4.5.10):** the community catalog is a page of its own beside Plugins ([`catalog`]).
+//! **One page (1.6.26):** Plugins lists the installed packages, the community's plugins
+//! ([`catalog`], 4.5.10) and the built-in ones, filtered by what to show, the source, the tags
+//! and the search.
 //!
 //! **Text fields:** where the client's text input is located a [`Node::Field`] is one; elsewhere
 //! it is drawn as its value, and the search not at all. What is typed goes to [`State::typed`].
@@ -46,7 +48,6 @@ use crate::safe_mode::Choice;
 use crate::theme::Hsla;
 use crate::theme::link::Preview;
 use crate::theme::looks;
-use phoecord_core::Layer;
 use phoecord_core::{Modal as Modal_, ModalItem, SettingKind, Val};
 use phoecord_transport::config::Config;
 
@@ -85,10 +86,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-section-removed",
     "gui-turn-on",
     "gui-turn-off",
-    "gui-search-in-catalog",
-    "gui-search-in-installed",
-    "gui-search-show",
-    "gui-installed-empty",
+    "gui-plugins-none",
     "gui-plugins-builtin",
     "phoenix-section-theme-imported",
     "phoenix-section-theme-skipped",
@@ -115,6 +113,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-plugins-tag-network",
     "phoenix-plugins-tag-ui",
     "phoenix-plugins-tag-theme",
+    "phoenix-plugins-tag-fixes-discord",
     "phoenix-plugins-link-page",
     "phoenix-site-base",
     "phoenix-plugins-link-source",
@@ -147,7 +146,6 @@ pub const KEYS: &[&str] = &[
 pub enum SectionPage {
     PhoeCord,
     Plugins,
-    Catalog,
     Themes,
     Backup,
     /// The Experiments plugin's window as a page.
@@ -197,8 +195,6 @@ pub struct Button {
 pub enum FieldId {
     LanguageSearch(String),
     Search,
-    /// The search of the catalog.
-    CatalogSearch,
     Upstream,
     /// A text, number or list setting; a list is one item per line.
     Setting {
@@ -254,6 +250,24 @@ impl CardIcon {
     }
 }
 
+/// What a plugin's card is of: the small icon at its foot says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardKind {
+    BuiltIn,
+    /// An installed package, or a community plugin of a list.
+    Community,
+}
+
+impl CardKind {
+    /// The client's bundled icon for it.
+    pub fn icon(self) -> &'static str {
+        match self {
+            CardKind::BuiltIn => "icons/PuzzlePiece.svg",
+            CardKind::Community => "icons/GlobeEarth.svg",
+        }
+    }
+}
+
 /// One plugin's card in the list: all of them have the same size.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PluginTile {
@@ -263,9 +277,12 @@ pub struct PluginTile {
     pub on: bool,
     /// The switch.
     pub enable: Press,
-    /// On the Catalog page: the words of a button that does what the switch does, drawn instead
+    pub kind: CardKind,
+    /// A built-in plugin's: the words of a button that does what the switch does, drawn instead
     /// of it ("Turn on", "Turn off").
     pub turn: Option<String>,
+    /// A package's: its "Remove" button, under the text.
+    pub remove: Option<Box<Button>>,
     pub favorite: bool,
     /// The star beside the name.
     pub star: Press,
@@ -422,10 +439,18 @@ pub enum Press {
     AskRestart,
     /// The restart card's button: restarts at once, as Vencord's does.
     RestartNow,
+    /// The filter's bar: opens or closes its list.
+    FilterMenu,
+    /// The source filter's bar: opens or closes its list.
+    SourceMenu,
+    /// A source of that list.
+    Origin(plugins_page::Origin),
     /// The tags filter's bar: opens or closes its list.
     TagMenu,
+    /// "All Tags" of that list: no tag is picked.
+    AllTags,
     /// A tag of that list: picks it or puts it back.
-    Tag(Layer),
+    Tag(plugins_page::Tag),
     Language(Option<String>),
     FullReady,
     NoExpiry,
@@ -436,8 +461,6 @@ pub enum Press {
     /// A button of a safe start's card.
     Safe(Choice),
     Filter(Filter),
-    /// The filter's bar: opens or closes its list.
-    FilterMenu,
     /// A plugin card's star.
     Favorite(String),
     /// "Manage plugin UI elements": opens its modal.
@@ -449,15 +472,10 @@ pub enum Press {
     /// The modal's X, a click outside it.
     Close,
     Enable(String),
-    /// A Catalog card's "Turn on" / "Turn off": `on` is what it does.
+    /// A built-in card's "Turn on" / "Turn off": `on` is what it does.
     Turn {
         plugin: String,
         on: bool,
-    },
-    /// The button of a search that found nothing: the same search on the Catalog (`catalog`) or
-    /// on Installed.
-    SearchOn {
-        catalog: bool,
     },
     /// "Turn all plugins off": asks first.
     AskAllOff,
@@ -477,8 +495,6 @@ pub enum Press {
         key: String,
     },
     Install,
-    /// "Open the catalog", beside the count of updates on the Plugins page.
-    OpenCatalog,
     /// Read the lists again.
     CatalogRefresh,
     CatalogUpdateAll,
@@ -615,10 +631,6 @@ pub enum Effect {
         path: String,
     },
     Install,
-    /// Show the Catalog page.
-    OpenCatalog,
-    /// Show the Installed page.
-    OpenInstalled,
     /// Read the lists again.
     CatalogLoad,
     CatalogUpdateAll,
@@ -707,12 +719,11 @@ pub struct State {
     text_replace: text_replace::Editor,
     page: Option<SectionPage>,
     pub view: plugins_page::View,
-    /// The Catalog page's filter and tags over the built-in plugins; its search is
-    /// [`catalog::Catalog::query`].
-    pub catalog_view: plugins_page::View,
     pub catalog: catalog::Catalog,
     /// The filter's list is open.
     pub filter_open: bool,
+    /// The source filter's list is open.
+    pub source_open: bool,
     /// The tags filter's list is open.
     pub tags_open: bool,
     /// The list of Wallpaper Engine's wallpapers, while it is open.
@@ -755,6 +766,7 @@ impl State {
             self.buttons_open = false;
             self.sources.close();
             self.filter_open = false;
+            self.source_open = false;
             self.tags_open = false;
             self.schedule_menu = None;
             self.wallpapers = None;
@@ -808,15 +820,6 @@ impl State {
         }
     }
 
-    /// The filter and tags of the page last drawn.
-    fn shown_view(&mut self) -> &mut plugins_page::View {
-        if self.page == Some(SectionPage::Catalog) {
-            &mut self.catalog_view
-        } else {
-            &mut self.view
-        }
-    }
-
     /// The sources window's state beside `local` and the lists.
     fn seen<'a>(&'a self, local: &'a catalog::Local) -> Seen<'a> {
         Seen {
@@ -867,8 +870,11 @@ impl State {
         if !matches!(press, Press::FilterMenu) {
             self.filter_open = false;
         }
+        if !matches!(press, Press::SourceMenu) {
+            self.source_open = false;
+        }
         // The tags list stays open while tags are picked in it.
-        if !matches!(press, Press::TagMenu | Press::Tag(_)) {
+        if !matches!(press, Press::TagMenu | Press::Tag(_) | Press::AllTags) {
             self.tags_open = false;
         }
         let menu = self.schedule_menu.take();
@@ -895,12 +901,24 @@ impl State {
                 self.filter_open = !self.filter_open;
                 return None;
             }
+            Press::SourceMenu => {
+                self.source_open = !self.source_open;
+                return None;
+            }
+            Press::Origin(origin) => {
+                self.view.origin = *origin;
+                return None;
+            }
             Press::TagMenu => {
                 self.tags_open = !self.tags_open;
                 return None;
             }
+            Press::AllTags => {
+                self.view.tags.clear();
+                return None;
+            }
             Press::Tag(tag) => {
-                let tags = &mut self.shown_view().tags;
+                let tags = &mut self.view.tags;
                 match tags.iter().position(|t| t == tag) {
                     Some(at) => {
                         tags.remove(at);
@@ -1004,7 +1022,7 @@ impl State {
             )),
             Press::Link(url) => Effect::Link(url.clone()),
             Press::Filter(filter) => {
-                self.shown_view().filter = *filter;
+                self.view.filter = *filter;
                 self.open = None;
                 self.text_replace = Default::default();
                 return None;
@@ -1062,30 +1080,12 @@ impl State {
                 text: text.clone(),
             },
             Press::Install => Effect::Install,
-            Press::OpenCatalog => Effect::OpenCatalog,
             Press::Turn { plugin, on } => {
                 self.switched(plugin);
                 Effect::Plugin(settings::Edit::Enable {
                     plugin: plugin.clone(),
                     on: *on,
                 })
-            }
-            Press::SearchOn { catalog } => {
-                let (to, query) = if *catalog {
-                    (&mut self.catalog_view, &self.view.query)
-                } else {
-                    (&mut self.view, &self.catalog.query)
-                };
-                to.filter = plugins_page::Filter::All;
-                to.tags.clear();
-                let query = query.clone();
-                if *catalog {
-                    self.catalog.query = query;
-                    Effect::OpenCatalog
-                } else {
-                    self.view.query = query;
-                    Effect::OpenInstalled
-                }
             }
             Press::CatalogRefresh => Effect::CatalogLoad,
             Press::CatalogUpdateAll => Effect::CatalogUpdateAll,
@@ -1198,10 +1198,6 @@ impl State {
             FieldId::Search => {
                 self.view.query = text.to_string();
                 self.open = None;
-                return None;
-            }
-            FieldId::CatalogSearch => {
-                self.catalog.query = text.to_string();
                 return None;
             }
             FieldId::Window { plugin, field } => {
@@ -1673,9 +1669,9 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
     out
 }
 
-/// The Installed page (the Plugins page until the Catalog took in the built-in plugins): the
-/// built-in plugins that are on and the installed packages. `loaded` is false while the proxy
-/// has not said which plugins there are.
+/// The Plugins page: the installed packages, the community's plugins and the built-in ones, as
+/// the filter, the tags and the search have them. `loaded` is false while the proxy has not said
+/// which plugins there are.
 /// `local`: what is installed and what the catalog offers for it.
 pub fn plugins(
     state: &State,
@@ -1684,41 +1680,151 @@ pub fn plugins(
     local: &catalog::Local,
     ui: Ui<'_>,
 ) -> Vec<Node> {
+    use plugins_page::{Filter, Origin};
     let plain = |key: &str| ui(key, &[]);
-    let page = plugins_page::page(src, &state.view);
+    let view = &state.view;
+    let page = plugins_page::page(src, view);
     let mut out = top(state, page.title, page.subtitle, ui);
     if !state.restart.is_empty() {
         out.push(restart_card(ui));
     }
+    out.push(manage_card(
+        state,
+        src,
+        loaded,
+        local,
+        page.install_label,
+        ui,
+    ));
+    out.push(Node::Heading(plain("phoenix-plugins-filters")));
+    // The search goes here, above the filter.
+    out.push(Node::Field {
+        id: FieldId::Search,
+        value: view.query.clone(),
+        shown: String::new(),
+    });
+    out.extend(filter_bars(state, page.filters, ui));
+
+    let seen = state.seen(local);
+    let (packages, builtin): (Vec<&Card>, Vec<&Card>) = page.cards.iter().partition(|c| c.package);
+    if !packages.is_empty() {
+        out.push(Node::Heading(plain("gui-plugins-yours")));
+        let tile = |c: &&Card| {
+            let remove = button(
+                page.remove_label.clone(),
+                ButtonTone::Plain,
+                Press::AskRemove {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                },
+            );
+            let from = seen.from(&c.id, true, ui);
+            plugin_tile(c, seen.verified(&c.id, true), from, None, Some(remove))
+        };
+        out.extend(pairs(packages.iter().map(tile).collect()));
+    }
+    // A list's entries have no tags, favorites or switch.
+    let show = match view.filter {
+        _ if !view.tags.is_empty() || view.origin == Origin::BuiltIn => None,
+        Filter::All => Some(catalog::Show::All),
+        Filter::User => Some(catalog::Show::Updates),
+        _ => None,
+    };
+    let community = show.map_or_else(Vec::new, |show| {
+        catalog::nodes(&state.catalog, local, &view.query, show, ui)
+    });
+    let listed = !community.is_empty();
+    if listed {
+        out.push(Node::Heading(plain("phoenix-plugins-source-community")));
+        out.extend(community);
+    }
+    if !builtin.is_empty() {
+        out.push(Node::Heading(plain("gui-plugins-builtin")));
+        let tile = |c: &&Card| {
+            let turn = plain(if c.enabled {
+                "gui-turn-off"
+            } else {
+                "gui-turn-on"
+            });
+            let from = plain("phoenix-plugins-from-builtin");
+            plugin_tile(c, true, from, Some(turn), None)
+        };
+        out.extend(pairs(builtin.iter().map(tile).collect()));
+    }
+    if !loaded {
+        out.push(Node::Muted(plain("phoenix-section-loading")));
+    } else if page.cards.is_empty() && !listed {
+        let none_added =
+            view.filter == Filter::User && view.tags.is_empty() && view.query.trim().is_empty();
+        out.push(Node::Muted(plain(if none_added {
+            "gui-plugins-none"
+        } else {
+            "phoenix-settings-no-match"
+        })));
+    }
+    out.extend(plugin_modal(state, src, seen, &page.remove_label, ui));
+    if state.pending.is_some() {
+        return out;
+    }
+    if state.buttons_open {
+        out.push(buttons_modal(&state.buttons, ui));
+    } else if let Some(at) = &state.sources.at {
+        out.push(seen.modal(at, state.notice.as_ref(), ui));
+    }
+    out
+}
+
+/// What is above the list: the package install, the sources, the lists' refresh and updates, the
+/// chat bar buttons and "Turn all plugins off".
+fn manage_card(
+    state: &State,
+    src: &Source<'_>,
+    loaded: bool,
+    local: &catalog::Local,
+    install: String,
+    ui: Ui<'_>,
+) -> Node {
+    let plain = |key: &str| ui(key, &[]);
     let mut manage = vec![
         Node::Heading(plain("phoenix-plugins-manage")),
         Node::Muted(plain("phoenix-plugins-manage-icons")),
         Node::Muted(plain("phoenix-plugins-manage-cog")),
+        Node::Muted(plain("phoenix-sources-about")),
     ];
-    if !local.updates.is_empty() {
-        let count = local.updates.len().to_string();
-        out.push(card(vec![
-            Node::Text(ui("gui-catalog-updates", &[("count", &count)])),
-            Node::Buttons(vec![button(
-                plain("gui-catalog-title"),
-                ButtonTone::Primary,
-                Press::OpenCatalog,
-            )]),
-        ]));
-    }
     let mut buttons = vec![
-        button(page.install_label, ButtonTone::Primary, Press::Install),
+        button(install, ButtonTone::Primary, Press::Install),
         button(
             plain("phoenix-sources-manage"),
             ButtonTone::Plain,
             Press::Sources,
         ),
-        button(
-            plain("phoenix-plugins-ui-elements"),
-            ButtonTone::Plain,
-            Press::ManageButtons,
-        ),
     ];
+    if matches!(state.catalog.load, catalog::Load::Ready(_)) {
+        buttons.push(button(
+            plain("gui-catalog-refresh"),
+            ButtonTone::Plain,
+            Press::CatalogRefresh,
+        ));
+    }
+    if !local.updates.is_empty() {
+        let count = local.updates.len().to_string();
+        manage.push(Node::Text(ui("gui-catalog-updates", &[("count", &count)])));
+        if state.catalog.job.is_none() {
+            buttons.push(button(
+                plain("gui-catalog-update-all"),
+                ButtonTone::Primary,
+                Press::CatalogUpdateAll,
+            ));
+        }
+    }
+    if state.catalog.job == Some(catalog::Job::UpdateAll) {
+        manage.push(Node::Muted(plain("phoenix-catalog-updating")));
+    }
+    buttons.push(button(
+        plain("phoenix-plugins-ui-elements"),
+        ButtonTone::Plain,
+        Press::ManageButtons,
+    ));
     if loaded {
         // Both only when some were turned on by hand after all went off.
         if on(src).next().is_some() {
@@ -1742,227 +1848,89 @@ pub fn plugins(
         }
     }
     manage.push(Node::Buttons(buttons));
-    out.push(card(manage));
-    out.push(Node::Heading(plain("phoenix-plugins-filters")));
-    // The search goes here, above the filter.
-    out.push(Node::Field {
-        id: FieldId::Search,
-        value: state.view.query.clone(),
-        shown: String::new(),
+    manage.push(Node::Switch {
+        label: plain("phoenix-catalog-auto"),
+        on: local.auto_updates,
+        press: Press::CatalogAuto,
     });
-    out.push(filter_bars(state, &state.view, page.filters, ui));
-    if !loaded {
-        out.push(Node::Muted(plain("phoenix-section-loading")));
-        return out;
+    manage.push(Node::Muted(plain("phoenix-catalog-auto-note")));
+    for (name, link) in &local.orphans {
+        manage.push(Node::Muted(ui(
+            "gui-source-orphan",
+            &[
+                ("name", &phoecord_catalog::asks::plain(name)),
+                ("source", &phoecord_catalog::asks::plain(link)),
+            ],
+        )));
     }
-    let seen = state.seen(local);
-    // What is installed: the built-in plugins that are on, and the packages.
-    let cards: Vec<&Card> = page
-        .cards
-        .iter()
-        .filter(|c| c.package || c.enabled)
-        .collect();
-    let searching = !state.view.query.trim().is_empty();
-    if !cards.is_empty() {
-        let tile = |c: &&Card| {
-            let from = seen.from(&c.id, c.package, ui);
-            plugin_tile(c, seen.verified(&c.id, c.package), from, None)
-        };
-        out.extend(pairs(cards.iter().map(tile).collect()));
-    } else if !searching
-        && state.view.filter == plugins_page::Filter::All
-        && state.view.tags.is_empty()
-    {
-        out.push(Node::Muted(plain("gui-installed-empty")));
-        out.push(Node::Buttons(vec![button(
-            plain("gui-catalog-title"),
-            ButtonTone::Primary,
-            Press::OpenCatalog,
-        )]));
-    } else {
-        out.push(Node::Muted(plain("phoenix-settings-no-match")));
-        if searching {
-            // Only what is at hand is counted: no list is read for this.
-            let count = in_catalog(state, src, local);
-            out.extend(elsewhere("gui-search-in-catalog", count, true, ui));
-        }
-    }
-    out.extend(plugin_modal(state, src, seen, &page.remove_label, ui));
-    if state.pending.is_some() {
-        return out;
-    }
-    if state.buttons_open {
-        out.push(buttons_modal(&state.buttons, ui));
-    } else if let Some(at) = &state.sources.at {
-        out.push(seen.modal(at, state.notice.as_ref(), ui));
-    }
-    out
+    card(manage)
 }
 
-/// The Catalog page (4.5.10): everything there is to get, the community's plugins and the
-/// built-in ones. `loaded` as for [`plugins`].
-pub fn catalog_page(
-    state: &State,
-    src: &Source<'_>,
-    loaded: bool,
-    local: &catalog::Local,
-    ui: Ui<'_>,
-) -> Vec<Node> {
-    let plain = |key: &str| ui(key, &[]);
-    let view = &state.catalog_view;
-    let page = plugins_page::page(
-        src,
-        &plugins_page::View {
-            query: state.catalog.query.clone(),
-            ..view.clone()
-        },
-    );
-    let mut out = top(
-        state,
-        plain("gui-catalog-title"),
-        plain("gui-catalog-sub"),
-        ui,
-    );
-    if !state.restart.is_empty() {
-        out.push(restart_card(ui));
-    }
-    // A package is added from a file or a list, never "User" here.
-    let filters = page
-        .filters
-        .into_iter()
-        .filter(|(f, _)| *f != plugins_page::Filter::User)
-        .collect();
-    let bars = filter_bars(state, view, filters, ui);
-    // The community's entries have no tags, favorites or switch: only the whole list shows them.
-    let community = view.filter == plugins_page::Filter::All && view.tags.is_empty();
-    let (nodes, listed) = catalog::nodes(&state.catalog, local, bars, community, ui);
-    out.extend(nodes);
-    let seen = state.seen(local);
-    let cards: Vec<&Card> = page.cards.iter().filter(|c| !c.package).collect();
-    if !cards.is_empty() {
-        out.push(Node::Heading(plain("gui-plugins-builtin")));
-        let tile = |c: &&Card| {
-            let turn = plain(if c.enabled {
-                "gui-turn-off"
-            } else {
-                "gui-turn-on"
-            });
-            plugin_tile(c, true, plain("phoenix-plugins-from-builtin"), Some(turn))
-        };
-        out.extend(pairs(cards.iter().map(tile).collect()));
-    } else if !loaded {
-        out.push(Node::Muted(plain("phoenix-section-loading")));
-    } else if !listed && (!state.catalog.query.trim().is_empty() || !community) {
-        out.push(Node::Muted(plain("phoenix-settings-no-match")));
-        if !state.catalog.query.trim().is_empty() {
-            let count = installed_matches(src, &state.catalog.query);
-            out.extend(elsewhere("gui-search-in-installed", count, false, ui));
-        }
-    }
-    out.extend(plugin_modal(state, src, seen, &page.remove_label, ui));
-    if state.pending.is_none()
-        && let Some(at) = &state.sources.at
-    {
-        out.push(seen.modal(at, state.notice.as_ref(), ui));
-    }
-    out
-}
-
-/// The filter and the tags of `view`, beside each other.
+/// What to show and the source beside each other, the tags under them. The row with an open list
+/// comes last, so that the list is over the page and not under the other row
+/// (`hooks::section_draw` paints what is above the last dropdown after it).
 fn filter_bars(
     state: &State,
-    view: &plugins_page::View,
     filters: Vec<(plugins_page::Filter, String)>,
     ui: Ui<'_>,
-) -> Node {
+) -> [Node; 2] {
     let plain = |key: &str| ui(key, &[]);
-    let mut picked = String::new();
+    let view = &state.view;
+    let choice = |picked: bool, label: String, press: Press| {
+        let tone = if picked {
+            ButtonTone::Selected
+        } else {
+            ButtonTone::Plain
+        };
+        button(label, tone, press)
+    };
+    let mut shown = String::new();
     let options = filters
         .into_iter()
         .map(|(filter, label)| {
-            let tone = if filter == view.filter {
-                picked.clone_from(&label);
-                ButtonTone::Selected
-            } else {
-                ButtonTone::Plain
-            };
-            button(label, tone, Press::Filter(filter))
+            if filter == view.filter {
+                shown.clone_from(&label);
+            }
+            choice(filter == view.filter, label, Press::Filter(filter))
         })
         .collect();
-    let mut tags = Vec::new();
-    let tag_options = plugins_page::TAGS
-        .iter()
-        .map(|(tag, key)| {
-            let label = plain(key);
-            let tone = if view.tags.contains(tag) {
-                tags.push(label.clone());
-                ButtonTone::Selected
-            } else {
-                ButtonTone::Plain
-            };
-            button(label, tone, Press::Tag(*tag))
-        })
-        .collect();
-    Node::Columns(vec![
-        Node::Dropdown {
-            label: picked,
-            open: state.filter_open,
-            toggle: Press::FilterMenu,
-            options,
+    let show = Node::Dropdown {
+        label: shown,
+        open: state.filter_open,
+        toggle: Press::FilterMenu,
+        options,
+    };
+    let source = Node::Dropdown {
+        label: plain(view.origin.key()),
+        open: state.source_open,
+        toggle: Press::SourceMenu,
+        options: plugins_page::Origin::ALL
+            .into_iter()
+            .map(|o| choice(o == view.origin, plain(o.key()), Press::Origin(o)))
+            .collect(),
+    };
+    let mut picked = Vec::new();
+    let every = plain("phoenix-plugins-tag-all");
+    let mut options = vec![choice(view.tags.is_empty(), every.clone(), Press::AllTags)];
+    options.extend(plugins_page::TAGS.iter().map(|(tag, key)| {
+        let label = plain(key);
+        let on = view.tags.contains(tag);
+        if on {
+            picked.push(label.clone());
+        }
+        choice(on, label, Press::Tag(*tag))
+    }));
+    let tags = Node::Columns(vec![Node::Dropdown {
+        label: if picked.is_empty() {
+            every
+        } else {
+            picked.join(", ")
         },
-        Node::Dropdown {
-            label: if tags.is_empty() {
-                plain("phoenix-plugins-filter-tags")
-            } else {
-                tags.join(", ")
-            },
-            open: state.tags_open,
-            toggle: Press::TagMenu,
-            options: tag_options,
-        },
-    ])
-}
-
-/// How many on the Catalog page `query` of the Installed page finds and Installed has not: the
-/// built-in plugins that are off, and the entries of the lists already read.
-fn in_catalog(state: &State, src: &Source<'_>, local: &catalog::Local) -> usize {
-    let off = plugins_page::page(src, &only(&state.view.query))
-        .cards
-        .iter()
-        .filter(|c| !c.package && !c.enabled)
-        .count();
-    off + catalog::matching(&state.catalog, local, &state.view.query)
-}
-
-/// How many of the installed plugins `query` finds.
-fn installed_matches(src: &Source<'_>, query: &str) -> usize {
-    plugins_page::page(src, &only(query))
-        .cards
-        .iter()
-        .filter(|c| c.package || c.enabled)
-        .count()
-}
-
-/// A view that only searches for `query`.
-fn only(query: &str) -> plugins_page::View {
-    plugins_page::View {
-        query: query.to_string(),
-        ..plugins_page::View::default()
-    }
-}
-
-/// "In the catalog: N" with its button, when there is something to show there.
-fn elsewhere(key: &str, count: usize, catalog: bool, ui: Ui<'_>) -> Option<Node> {
-    (count > 0).then(|| {
-        card(vec![
-            Node::Text(ui(key, &[("count", &count.to_string())])),
-            Node::Buttons(vec![button(
-                ui("gui-search-show", &[]),
-                ButtonTone::Primary,
-                Press::SearchOn { catalog },
-            )]),
-        ])
-    })
+        open: state.tags_open,
+        toggle: Press::TagMenu,
+        options,
+    }]);
+    [Node::Columns(vec![show, source]), tags]
 }
 
 /// "Restart required!" over the top of a page.
@@ -2007,7 +1975,13 @@ fn all_off_modal(src: &Source<'_>, ui: Ui<'_>) -> Node {
     )
 }
 
-fn plugin_tile(c: &Card, verified: bool, from: String, turn: Option<String>) -> Node {
+fn plugin_tile(
+    c: &Card,
+    verified: bool,
+    from: String,
+    turn: Option<String>,
+    remove: Option<Button>,
+) -> Node {
     Node::Plugin(PluginTile {
         name: c.name.clone(),
         verified,
@@ -2019,7 +1993,13 @@ fn plugin_tile(c: &Card, verified: bool, from: String, turn: Option<String>) -> 
             },
             None => Press::Enable(c.id.clone()),
         },
+        kind: if c.package {
+            CardKind::Community
+        } else {
+            CardKind::BuiltIn
+        },
         turn,
+        remove: remove.map(Box::new),
         favorite: c.favorite,
         star: Press::Favorite(c.id.clone()),
         icon: if c.has_settings {
@@ -2934,7 +2914,10 @@ pub fn presses(nodes: &[Node]) -> Vec<&Press> {
                     out.extend(&row.delete);
                 }
             }
-            Node::Plugin(tile) => out.extend([&tile.enable, &tile.star, &tile.open]),
+            Node::Plugin(tile) => {
+                out.extend([&tile.enable, &tile.star, &tile.open]);
+                out.extend(tile.remove.iter().map(|b| &b.press));
+            }
             Node::Listed { open, .. } => out.push(open),
             Node::Dropdown {
                 toggle,

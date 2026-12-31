@@ -499,7 +499,6 @@ pub unsafe fn draw_phoecord_page(
     let nodes = page.host.section(match which {
         PhoeCordPage::Main => SectionPage::PhoeCord,
         PhoeCordPage::Plugins => SectionPage::Plugins,
-        PhoeCordPage::Catalog => SectionPage::Catalog,
         PhoeCordPage::Themes => SectionPage::Themes,
         PhoeCordPage::Backup => SectionPage::Backup,
         PhoeCordPage::Experiments => SectionPage::Experiments,
@@ -518,7 +517,6 @@ pub unsafe fn draw_phoecord_page(
     let section = match which {
         PhoeCordPage::Main => SectionPage::PhoeCord,
         PhoeCordPage::Plugins => SectionPage::Plugins,
-        PhoeCordPage::Catalog => SectionPage::Catalog,
         PhoeCordPage::Themes => SectionPage::Themes,
         PhoeCordPage::Backup => SectionPage::Backup,
         PhoeCordPage::Experiments => SectionPage::Experiments,

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::section::{Effect, State, catalog_page, presses};
+use crate::ui::section::{Effect, State, plugins, presses};
 use crate::ui::settings::Source;
 use phoecord_catalog::index::Index;
 use phoecord_catalog::store::Store;
@@ -98,9 +98,14 @@ fn package(store: &Store, id: &str, mark: Option<Option<&str>>) {
     }
 }
 
-/// The community's part of the page.
+/// The community's part of the page, all of it.
 fn community(state: &Catalog, local: &Local) -> Vec<Node> {
-    nodes(state, local, Node::Columns(Vec::new()), true, &ui).0
+    found(state, local, "")
+}
+
+/// As [`community`], with `query` searched for.
+fn found(state: &Catalog, local: &Local, query: &str) -> Vec<Node> {
+    nodes(state, local, query, Show::All, &ui)
 }
 
 /// The whole page, with no built-in plugins.
@@ -114,7 +119,7 @@ fn whole(state: &State, local: &Local) -> Vec<Node> {
         ui: &|key| key.to_string(),
         plugin_t: &|_, key| key.to_string(),
     };
-    catalog_page(state, &source, true, local, &ui)
+    plugins(state, &source, true, local, &ui)
 }
 
 fn store(t: &Path) -> Store {
@@ -161,20 +166,20 @@ fn an_empty_catalog_and_a_search_with_nothing_say_different_things() {
     assert!(has(&page, "gui-catalog-empty"));
     assert!(!has(&page, "phoenix-settings-no-match"));
 
-    let mut state = read(vec![list(
+    let state = read(vec![list(
         Origin::Official,
         &[entry("p1", "1.0.0", ""), entry("p2", "1.0.0", "")],
     )]);
-    state.query = "ABOUT P2".into();
     assert_eq!(
-        installs(&community(&state, &Local::default())),
+        installs(&found(&state, &Local::default(), "ABOUT P2")),
         [("p2".into(), None)]
     );
-    state.query = "zzz".into();
-    let state = State {
+    assert!(found(&state, &Local::default(), "zzz").is_empty());
+    let mut state = State {
         catalog: state,
         ..State::default()
     };
+    state.view.query = "zzz".into();
     let page = whole(&state, &Local::default());
     assert!(has(&page, "phoenix-settings-no-match") && installs(&page).is_empty());
 }
@@ -216,20 +221,25 @@ fn installed_updates_and_another_place_are_told_apart() {
     )]);
     let local = local(Vec::new(), &s.list(), &state.load);
     assert_eq!(local.updates.len(), 1);
+    // Installed ones are left to their package cards; the one with an update stays.
     let page = community(&state, &local);
+    assert!(has(&page, "gui-catalog-update[version=2.0.0]"));
+    assert_eq!(installs(&page), [("old".into(), None)]);
+    let updates = nodes(&state, &local, "", Show::Updates, &ui);
+    assert_eq!(installs(&updates), [("old".into(), None)]);
+    // The count, "Update all" and the orphan are above the list.
+    let state = State {
+        catalog: state,
+        ..State::default()
+    };
+    let page = whole(&state, &local);
     assert!(has(&page, "gui-catalog-updates[count=1]"));
     assert!(has(&page, "gui-catalog-update-all"));
-    assert!(has(&page, "gui-catalog-installed"));
-    assert!(has(&page, "gui-catalog-update[version=2.0.0]"));
-    assert!(has(&page, "cli-cat-state-from[source=gui-source-hand]"));
+    assert!(has(&page, "gui-catalog-refresh"));
     assert!(has(
         &page,
         "gui-source-orphan[name=Name gone,source=https://gone.example/p.json]"
     ));
-    assert_eq!(
-        installs(&page),
-        [("old".into(), None), ("byhand".into(), None)]
-    );
 }
 
 #[test]
@@ -247,7 +257,15 @@ fn while_one_is_installing_nothing_else_can_be_clicked() {
     assert!(installs(&page).is_empty());
     state.job = Some(Job::UpdateAll);
     let page = community(&state, &Local::default());
-    assert!(has(&page, "phoenix-catalog-updating") && installs(&page).is_empty());
+    assert!(installs(&page).is_empty());
+    let state = State {
+        catalog: state,
+        ..State::default()
+    };
+    assert!(has(
+        &whole(&state, &Local::default()),
+        "phoenix-catalog-updating"
+    ));
 }
 
 #[test]
@@ -255,10 +273,9 @@ fn two_hundred_entries_are_all_there_and_the_search_cuts_them() {
     let entries: Vec<String> = (0..200)
         .map(|i| entry(&format!("p{i:03}"), "1.0.0", ""))
         .collect();
-    let mut state = read(vec![list(Origin::Official, &entries)]);
+    let state = read(vec![list(Origin::Official, &entries)]);
     assert_eq!(installs(&community(&state, &Local::default())).len(), 200);
-    state.query = "p150".into();
-    assert_eq!(installs(&community(&state, &Local::default())).len(), 1);
+    assert_eq!(installs(&found(&state, &Local::default(), "p150")).len(), 1);
 }
 
 #[test]
@@ -290,15 +307,8 @@ fn an_entry_is_found_in_its_own_list_only() {
 }
 
 #[test]
-fn the_page_searches_and_installs_through_presses() {
+fn the_page_installs_through_presses() {
     let mut state = State::default();
-    assert!(matches!(
-        state.press(&Press::OpenCatalog, false),
-        Some(Effect::OpenCatalog)
-    ));
-    assert!(state.typed(&FieldId::CatalogSearch, "p1").is_none());
-    assert_eq!(state.catalog.query, "p1");
-    assert_eq!(state.view.query, "", "the plugins keep their own search");
     let press = Press::CatalogInstall {
         id: "p1".into(),
         source: None,
@@ -316,7 +326,7 @@ fn the_page_has_its_title_and_the_entries() {
         ..State::default()
     };
     let page = whole(&state, &Local::default());
-    assert!(matches!(&page[0], Node::Title(t) if t == "gui-catalog-title"));
+    assert!(matches!(&page[0], Node::Title(t) if t == "phoenix-plugins-title"));
     assert_eq!(installs(&page), [("p1".into(), None)]);
 }
 

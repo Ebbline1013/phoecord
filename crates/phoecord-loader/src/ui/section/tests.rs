@@ -70,14 +70,17 @@ pub(super) fn list_with(
     with_source(&config, extra, |src| plugins(state, src, true, local, &ui))
 }
 
-/// The Installed page with `config` as it is, nothing turned on for the test.
-fn as_saved(state: &State, config: &Config, extra: usize) -> Vec<Node> {
-    with_source(config, extra, |src| {
-        plugins(state, src, true, &Default::default(), &ui)
-    })
+/// The page with `config` as it is, nothing turned on for the test.
+pub(super) fn as_saved(
+    state: &State,
+    config: &Config,
+    extra: usize,
+    local: &catalog::Local,
+) -> Vec<Node> {
+    with_source(config, extra, |src| plugins(state, src, true, local, &ui))
 }
 
-/// `config` with every plugin it says nothing of turned on: the Installed page lists those.
+/// `config` with every plugin it says nothing of turned on.
 pub(super) fn installed(config: &Config, extra: usize) -> Config {
     let mut config = config.clone();
     for m in manifests(extra) {
@@ -85,18 +88,6 @@ pub(super) fn installed(config: &Config, extra: usize) -> Config {
         table.entry(String::from("enabled")).or_insert(true.into());
     }
     config
-}
-
-/// The Catalog page over the same plugins.
-pub(super) fn catalog_of(
-    state: &State,
-    config: &Config,
-    extra: usize,
-    local: &catalog::Local,
-) -> Vec<Node> {
-    with_source(config, extra, |src| {
-        catalog_page(state, src, true, local, &ui)
-    })
 }
 
 /// Every text on the page, however deep.
@@ -304,8 +295,9 @@ fn the_plugin_list_is_one_list_of_equal_cards_two_to_a_row_and_filtered() {
             _ => None,
         })
         .collect();
-    assert_eq!(rows.len(), 16, "32 plugins, two to a row");
-    assert!(rows.iter().all(|r| r.len() == 2));
+    // The package under "Added by you", then the 31 built-ins, two to a row.
+    assert_eq!(rows.len(), 17);
+    assert_eq!(rows.iter().map(|r| r.len()).sum::<usize>(), 32);
     let tiles: Vec<&PluginTile> = rows
         .iter()
         .flat_map(|r| r.iter())
@@ -319,7 +311,13 @@ fn the_plugin_list_is_one_list_of_equal_cards_two_to_a_row_and_filtered() {
     assert_eq!(tiles[0].icon, CardIcon::Info);
     assert_eq!(tiles[1].icon, CardIcon::Settings);
     assert_eq!(tiles[1].open, Press::Cog("every_kind".into()));
-    assert_eq!(tiles[1].enable, Press::Enable("every_kind".into()));
+    assert_eq!(
+        tiles[1].enable,
+        Press::Turn {
+            plugin: "every_kind".into(),
+            on: false
+        }
+    );
 
     // Nothing is a favorite, so this filter leaves none.
     state.press(&Press::Filter(Filter::Favorites), true);
@@ -354,7 +352,11 @@ fn the_search_text_filters_once_something_can_type_it() {
     let mut state = State::default();
     assert!(state.typed(&FieldId::Search, "every").is_none());
     let page = list(&state, &Config::default(), 0);
-    assert!(has(&page, &Press::Enable("every_kind".into())));
+    let turn_off = Press::Turn {
+        plugin: "every_kind".into(),
+        on: false,
+    };
+    assert!(has(&page, &turn_off));
     assert!(!has(&page, &Press::Enable("hello_wasm".into())));
 }
 
@@ -482,13 +484,16 @@ fn all_plugins_go_off_after_a_confirm_and_come_back_with_one_click() {
     let mut state = State::default();
     let mut config = Config::default();
     assert!(
-        !has(&as_saved(&state, &config, 2), &Press::AskAllOff),
+        !has(
+            &as_saved(&state, &config, 2, &Default::default()),
+            &Press::AskAllOff
+        ),
         "none of these is on"
     );
     config.set_enabled("p00", true).unwrap();
     // The filter hides it; it goes off all the same.
     state.press(&Press::Filter(Filter::Off), true);
-    let page = as_saved(&state, &config, 2);
+    let page = as_saved(&state, &config, 2, &Default::default());
     assert!(has(&page, &Press::AskAllOff) && !has(&page, &Press::BackOn));
     assert!(!has(
         &with_source(&config, 2, |src| plugins(
@@ -502,7 +507,7 @@ fn all_plugins_go_off_after_a_confirm_and_come_back_with_one_click() {
     ));
 
     assert!(state.press(&Press::AskAllOff, true).is_none(), "asks first");
-    let page = as_saved(&state, &config, 2);
+    let page = as_saved(&state, &config, 2, &Default::default());
     assert_unique(&page);
     let modal = modal_of(&page).expect("confirm");
     assert_eq!(modal.title, "phoenix-plugins-all-off-title");
@@ -515,12 +520,12 @@ fn all_plugins_go_off_after_a_confirm_and_come_back_with_one_click() {
     ));
 
     config.turn_all_off(["p00", "p01"]).unwrap();
-    let page = as_saved(&state, &config, 2);
+    let page = as_saved(&state, &config, 2, &Default::default());
     assert!(has(&page, &Press::BackOn) && !has(&page, &Press::AskAllOff));
     assert!(words(&page).contains(&"phoenix-plugins-back-on-about[count=1]".to_string()));
     // One turned on by hand meanwhile: both are there.
     config.set_enabled("p01", true).unwrap();
-    let page = as_saved(&state, &config, 2);
+    let page = as_saved(&state, &config, 2, &Default::default());
     assert!(has(&page, &Press::BackOn) && has(&page, &Press::AskAllOff));
     assert_unique(&page);
     assert!(matches!(
@@ -569,20 +574,32 @@ fn the_tags_filter_picks_several_and_stays_open_while_picking() {
     };
     assert!(names(&state));
     state.press(&Press::TagMenu, true);
-    state.press(&Press::Tag(Layer::Network), true);
+    use crate::ui::plugins_page::Tag;
+    state.press(&Press::Tag(Tag::Layer(Layer::Network)), true);
     assert!(
         state.tags_open && names(&state),
         "every test plugin is a network one"
     );
-    state.press(&Press::Tag(Layer::Theme), true);
+    state.press(&Press::Tag(Tag::Layer(Layer::Theme)), true);
     assert!(!names(&state), "it has to have every picked tag");
-    state.press(&Press::Tag(Layer::Theme), true);
+    state.press(&Press::Tag(Tag::Layer(Layer::Theme)), true);
     assert!(names(&state));
     let open = |state: &State| {
         list(state, &config, 1)
             .iter()
             .any(|n| has_dropdown(n, true))
     };
+    // "All Tags" drops every picked one and keeps the list open.
+    state.press(&Press::Tag(Tag::FixesDiscord), true);
+    assert!(!names(&state));
+    state.press(&Press::AllTags, true);
+    assert!(state.tags_open && state.view.tags.is_empty() && names(&state));
+    let themes = Tag::Layer(Layer::Theme);
+    assert!(
+        crate::ui::plugins_page::TAGS
+            .iter()
+            .all(|(t, _)| *t != themes)
+    );
     // The dropdowns share a row: an open one is still found, so its list is faded in.
     assert!(open(&state), "tags");
     state.press(&Press::FilterMenu, true);
@@ -650,17 +667,13 @@ fn removing_a_package_asks_from_its_modal_and_no_goes_back_to_it() {
         name: "Hello".into(),
     };
     assert!(
-        !has(&list(&state, &Config::default(), 0), &ask),
-        "only in the modal"
+        has(&list(&state, &Config::default(), 0), &ask),
+        "on its card"
     );
     state.press(&Press::Cog("every_kind".into()), true);
     let builtin = list(&state, &Config::default(), 0);
-    assert!(
-        !builtin
-            .iter()
-            .any(|n| format!("{n:?}").contains("AskRemove")),
-        "built-in"
-    );
+    let modal = modal_of(&builtin).expect("its modal");
+    assert!(!format!("{modal:?}").contains("AskRemove"), "built-in");
     state.press(&Press::Cog("hello_wasm".into()), true);
     let page = list(&state, &Config::default(), 0);
     assert!(has(&modal_of(&page).unwrap().children, &ask));
@@ -1517,69 +1530,95 @@ fn a_safe_start_has_its_card_on_the_pages_until_a_choice_is_made() {
 }
 
 #[test]
-fn installed_has_what_is_on_and_the_catalog_every_built_in_one() {
+fn the_one_page_lists_every_plugin_with_its_own_buttons() {
     let mut config = Config::default();
     config.set_enabled("p00", true).unwrap();
     let state = State::default();
-    let installed = as_saved(&state, &config, 2);
-    assert!(has(&installed, &Press::Enable("p00".into())));
-    assert!(!has(&installed, &Press::Enable("p01".into())));
-    // A package is installed whether it is on or off.
-    assert!(has(&installed, &Press::Enable("hello_wasm".into())));
-    let catalog = catalog_of(&state, &config, 2, &Default::default());
-    assert_unique(&catalog);
+    let page = as_saved(&state, &config, 2, &Default::default());
+    assert_unique(&page);
     let turn = |plugin: &str, on| Press::Turn {
         plugin: plugin.into(),
         on,
     };
-    assert!(has(&catalog, &turn("p00", false)));
-    assert!(has(&catalog, &turn("p01", true)));
-    assert!(has(&catalog, &Press::Cog("p01".into())));
-    assert!(!has(&catalog, &Press::Enable("hello_wasm".into())));
-    assert!(words(&catalog).contains(&"gui-plugins-builtin".to_string()));
-
+    // Built-ins say "Turn on" / "Turn off", on and off alike.
+    assert!(has(&page, &turn("p00", false)));
+    assert!(has(&page, &turn("p01", true)));
+    assert!(has(&page, &Press::Cog("p01".into())));
+    // A package has its switch and "Remove".
+    assert!(has(&page, &Press::Enable("hello_wasm".into())));
+    assert!(presses(&page).iter().any(|p| matches!(
+        p,
+        Press::AskRemove { id, .. } if id == "hello_wasm"
+    )));
+    let said = words(&page);
+    for key in ["gui-plugins-yours", "gui-plugins-builtin"] {
+        assert!(said.contains(&key.to_string()), "{key}");
+    }
     let mut state = State::default();
-    state.enter(SectionPage::Catalog);
     assert!(matches!(
         state.press(&turn("p01", true), true),
         Some(Effect::Plugin(settings::Edit::Enable { on: true, .. }))
     ));
-    // The Catalog's filter is its own.
-    state.press(&Press::Filter(Filter::Off), true);
-    assert_eq!(state.catalog_view.filter, Filter::Off);
-    assert_eq!(state.view.filter, Filter::All);
 }
 
 #[test]
-fn a_search_with_nothing_here_says_what_the_other_page_has() {
+fn the_filters_cut_the_one_list() {
+    use crate::ui::plugins_page::{Origin, Tag};
+    let mut config = Config::default();
+    config.set_enabled("p00", true).unwrap();
+    let mut state = State::default();
+    let on = |id: &str| Press::Turn {
+        plugin: id.into(),
+        on: false,
+    };
+    let off = |id: &str| Press::Turn {
+        plugin: id.into(),
+        on: true,
+    };
+    let package = Press::Enable("hello_wasm".into());
+    let draw = |state: &State| as_saved(state, &config, 2, &Default::default());
+    let mut page = |press: Press| {
+        state.press(&press, true);
+        draw(&state)
+    };
+    let only_on = page(Press::Filter(Filter::On));
+    assert!(has(&only_on, &on("p00")) && !has(&only_on, &off("p01")));
+    let only_off = page(Press::Filter(Filter::Off));
+    assert!(has(&only_off, &off("p01")) && !has(&only_off, &on("p00")));
+    let packages = page(Press::Filter(Filter::User));
+    assert!(has(&packages, &package) && !has(&packages, &off("p01")));
+    assert!(
+        words(&page(Press::Filter(Filter::Favorites)))
+            .contains(&"phoenix-settings-no-match".to_string())
+    );
+    page(Press::Filter(Filter::All));
+    let built_in = page(Press::Origin(Origin::BuiltIn));
+    assert!(has(&built_in, &on("p00")) && !has(&built_in, &package));
+    assert!(!words(&built_in).contains(&"gui-catalog-loading".to_string()));
+    let community = page(Press::Origin(Origin::Community));
+    assert!(has(&community, &package) && !has(&community, &on("p00")));
+    assert!(words(&community).contains(&"gui-catalog-loading".to_string()));
+    let fixes = page(Press::Tag(Tag::FixesDiscord));
+    assert!(!has(&fixes, &package));
+    assert!(words(&fixes).contains(&"phoenix-settings-no-match".to_string()));
+}
+
+#[test]
+fn an_open_filter_list_is_over_the_other_row() {
     let config = Config::default();
     let mut state = State::default();
-    state.enter(SectionPage::Plugins);
-    let there = |key: &str| format!("{key}[count=1]");
-    // "Plugin 01" is off: not installed, and in the catalog.
-    state.typed(&FieldId::Search, "plugin 01");
-    let page = as_saved(&state, &config, 2);
-    assert!(words(&page).contains(&there("gui-search-in-catalog")));
-    assert!(has(&page, &Press::SearchOn { catalog: true }));
-    assert!(matches!(
-        state.press(&Press::SearchOn { catalog: true }, true),
-        Some(Effect::OpenCatalog)
-    ));
-    assert_eq!(state.catalog.query, "plugin 01");
-    let page = catalog_of(&state, &config, 2, &Default::default());
-    assert!(!has(&page, &Press::SearchOn { catalog: false }));
-    // Nothing anywhere: no hint.
-    state.typed(&FieldId::Search, "zzz");
-    let page = as_saved(&state, &config, 2);
-    assert!(!has(&page, &Press::SearchOn { catalog: true }));
-    // A package from a file is in no list: the Catalog points to Installed.
-    state.enter(SectionPage::Catalog);
-    state.typed(&FieldId::CatalogSearch, "A package");
-    let page = catalog_of(&state, &config, 0, &Default::default());
-    assert!(words(&page).contains(&there("gui-search-in-installed")));
-    assert!(matches!(
-        state.press(&Press::SearchOn { catalog: false }, true),
-        Some(Effect::OpenInstalled)
-    ));
-    assert_eq!(state.view.query, "A package");
+    let rows = |state: &State| {
+        list(state, &config, 1)
+            .iter()
+            .filter(|n| has_dropdown(n, false))
+            .map(|n| has_dropdown(n, true))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(&state), [false, false]);
+    state.press(&Press::SourceMenu, true);
+    assert_eq!(rows(&state), [true, false]);
+    state.press(&Press::TagMenu, true);
+    assert_eq!(rows(&state), [false, true]);
+    state.press(&Press::FilterMenu, true);
+    assert_eq!(rows(&state), [true, false]);
 }

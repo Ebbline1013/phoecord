@@ -214,8 +214,6 @@ const MAX_ITEMS: usize = 512;
 pub enum PhoeCordPage {
     Main,
     Plugins,
-    /// The community catalog (4.5.10).
-    Catalog,
     Themes,
     Backup,
     Experiments,
@@ -235,10 +233,9 @@ pub enum PhoeCordPage {
 
 impl PhoeCordPage {
     /// In the sidebar's order.
-    pub const ALL: [PhoeCordPage; 17] = [
+    pub const ALL: [PhoeCordPage; 16] = [
         PhoeCordPage::Main,
         PhoeCordPage::Plugins,
-        PhoeCordPage::Catalog,
         PhoeCordPage::Themes,
         PhoeCordPage::Backup,
         PhoeCordPage::Experiments,
@@ -281,7 +278,6 @@ impl PhoeCordPage {
         match self {
             PhoeCordPage::Main => "phoenix-sidebar-phoecord",
             PhoeCordPage::Plugins => "phoenix-sidebar-plugins",
-            PhoeCordPage::Catalog => "phoenix-sidebar-catalog",
             PhoeCordPage::Themes => "phoenix-sidebar-themes",
             PhoeCordPage::Backup => "phoenix-sidebar-backup",
             PhoeCordPage::Experiments => "phoenix-sidebar-experiments",
@@ -309,7 +305,6 @@ impl PhoeCordPage {
         match self {
             PhoeCordPage::Main => "phoecord-sidebar-main",
             PhoeCordPage::Plugins => "phoecord-sidebar-plugins",
-            PhoeCordPage::Catalog => "phoecord-sidebar-catalog",
             PhoeCordPage::Themes => "phoecord-sidebar-themes",
             PhoeCordPage::Backup => "phoecord-sidebar-backup",
             PhoeCordPage::Experiments => "phoecord-sidebar-experiments",
@@ -336,7 +331,6 @@ impl PhoeCordPage {
         match self {
             PhoeCordPage::Main => &[CARRIER, 17],
             PhoeCordPage::Plugins => &[23, 21],
-            PhoeCordPage::Catalog => &[23, 21],
             PhoeCordPage::Themes => &[11],
             PhoeCordPage::Backup => &[2],
             PhoeCordPage::Experiments => &[CARRIER, 17],
@@ -349,7 +343,7 @@ impl PhoeCordPage {
         }
     }
 
-    /// 1 to 17; 0 stands for no page of PhoeCord's.
+    /// 1 to 16; 0 stands for no page of PhoeCord's.
     const fn number(self) -> u8 {
         self as u8 + 1
     }
@@ -481,7 +475,7 @@ pub struct Sidebar {
     functions: Functions,
     /// The address a client page row carries.
     row_vtable: usize,
-    wrappers: &'static [VTable; 18],
+    wrappers: &'static [VTable; 17],
     captures: CaptureLayout,
 }
 
@@ -895,13 +889,13 @@ fn calls<const PAGE: u8>() -> [usize; 3] {
 }
 
 /// PhoeCord's vtables, made once for the client's one: the client rows' first, then each page's
-/// at its number (1 to 17), so one more than there are pages.
+/// at its number (1 to 16), so one more than there are pages.
 fn wrappers(
     drop_in_place: usize,
     client: [usize; 3],
     size: usize,
-) -> Result<&'static [VTable; 18], SidebarError> {
-    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 18])> = OnceLock::new();
+) -> Result<&'static [VTable; 17], SidebarError> {
+    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 17])> = OnceLock::new();
     let (made_drop, made_for, made_size, tables) = WRAPPERS.get_or_init(|| {
         for (slot, call) in CLIENT_CALLS.iter().zip(client) {
             slot.store(call, Ordering::Release);
@@ -930,7 +924,6 @@ fn wrappers(
             table(calls::<14>()),
             table(calls::<15>()),
             table(calls::<16>()),
-            table(calls::<17>()),
         ];
         (drop_in_place, client, size, tables)
     });

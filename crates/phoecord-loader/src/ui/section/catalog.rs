@@ -1,15 +1,16 @@
-//! The Catalog page of PhoeCord's settings section (4.5.10), as plain data: the same lists, marks and
-//! rules as the window's Catalog (`phoecord-installer-gui`, `tabs/catalog.rs`), laid out as
+//! The community's part of the Plugins page in PhoeCord's settings section (4.5.10), as plain data:
+//! the same lists, marks and
+//! rules as the window's (`phoecord-installer-gui`, `tabs/catalog.rs`), laid out as
 //! [`Node`]s. Fetching, staging and committing are `phoecord-catalog`'s and run on a thread of the
 //! host's; nothing here touches the network.
 //!
 //! Sources are added and removed in a window over the page ([`super::sources`]). Everything a list says is shown as plain text.
 
-use super::{Button, ButtonTone, CardTone, FieldId, Node, Press, button, card, toned};
+use super::{Button, ButtonTone, CardTone, Node, Press, button, toned};
 use crate::ui::packages::{self, Ui};
 use phoecord_catalog::asks::plain;
 use phoecord_catalog::index::{Entry, Mark, is_newer};
-use phoecord_catalog::sources::{self, CatalogSource, Loaded, Origin, Pending, Place};
+use phoecord_catalog::sources::{self, CatalogSource, Loaded, Origin, Pending};
 use phoecord_catalog::store::{Error, Installed};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -18,15 +19,12 @@ use std::sync::Arc;
 pub const KEYS: &[&str] = &[
     "phoenix-catalog-installing",
     "phoenix-catalog-updating",
-    "gui-catalog-title",
-    "gui-catalog-sub",
     "gui-catalog-loading",
     "gui-catalog-failed",
     "gui-catalog-empty",
     "gui-catalog-retry",
     "gui-catalog-install",
     "gui-catalog-update",
-    "gui-catalog-installed",
     "gui-catalog-updates",
     "gui-catalog-rights",
     "gui-catalog-rights-none",
@@ -41,7 +39,6 @@ pub const KEYS: &[&str] = &[
     "gui-source-repo",
     "phoenix-catalog-auto",
     "phoenix-catalog-auto-note",
-    "cli-cat-state-from",
 ];
 
 /// The lists, as far as they have been read.
@@ -94,7 +91,6 @@ pub enum Job {
 /// What the page remembers of the catalog.
 #[derive(Default)]
 pub struct Catalog {
-    pub query: String,
     pub load: Load,
     pub job: Option<Job>,
 }
@@ -151,114 +147,66 @@ fn matches(entry: &Entry, query: &str) -> bool {
             .any(|s| phoecord_i18n::fold(s).contains(&q))
 }
 
-/// How many entries of the lists already read `query` finds that are not installed.
-pub fn matching(state: &Catalog, local: &Local, query: &str) -> usize {
-    let Load::Ready(lists) = &state.load else {
-        return 0;
-    };
-    lists
-        .iter()
-        .filter_map(|l| l.index.as_ref().ok())
-        .flat_map(|i| &i.plugins)
-        .filter(|e| !local.marks.contains_key(&e.id) && matches(e, query))
-        .count()
+/// Which of the lists' entries the page shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Show {
+    /// Those not installed, and the installed ones with an update.
+    All,
+    /// The installed ones with an update.
+    Updates,
 }
 
-/// The community's part of the page under its title, `filters` below its search, and whether an
-/// entry is shown. Without `community` the lists are left out.
-pub fn nodes(
-    state: &Catalog,
-    local: &Local,
-    filters: Node,
-    community: bool,
-    ui: Ui<'_>,
-) -> (Vec<Node>, bool) {
+/// The entries of the lists that `query` finds and `show` keeps, under their source's name, and
+/// why a list could not be read or that it is being read. Empty when there is nothing to say.
+pub fn nodes(state: &Catalog, local: &Local, query: &str, show: Show, ui: Ui<'_>) -> Vec<Node> {
     let word = |key: &str| ui(key, &[]);
-    let mut head = vec![Node::Muted(word("phoenix-sources-about"))];
-    let mut buttons = Vec::new();
-    if matches!(state.load, Load::Ready(_)) {
-        buttons.push(button(
-            word("gui-catalog-refresh"),
-            ButtonTone::Plain,
-            Press::CatalogRefresh,
-        ));
-    }
-    if !local.updates.is_empty() {
-        let count = local.updates.len().to_string();
-        head.push(Node::Text(ui("gui-catalog-updates", &[("count", &count)])));
-        if state.job.is_none() {
-            buttons.push(button(
-                word("gui-catalog-update-all"),
-                ButtonTone::Primary,
-                Press::CatalogUpdateAll,
-            ));
-        }
-    }
-    if state.job == Some(Job::UpdateAll) {
-        head.push(Node::Muted(word("phoenix-catalog-updating")));
-    }
-    buttons.push(button(
-        word("phoenix-sources-manage"),
-        ButtonTone::Plain,
-        Press::Sources,
-    ));
-    head.push(Node::Buttons(buttons));
-    head.push(Node::Switch {
-        label: word("phoenix-catalog-auto"),
-        on: local.auto_updates,
-        press: Press::CatalogAuto,
-    });
-    head.push(Node::Muted(word("phoenix-catalog-auto-note")));
-    let mut out = vec![card(head)];
-    out.push(Node::Heading(word("phoenix-plugins-search")));
-    out.push(Node::Field {
-        id: FieldId::CatalogSearch,
-        value: state.query.clone(),
-        shown: String::new(),
-    });
-    out.push(filters);
-
-    let mut shown = false;
-    match &state.load {
-        _ if !community => {}
-        Load::Idle | Load::Loading => out.push(Node::Muted(word("gui-catalog-loading"))),
-        Load::Ready(lists) => {
-            for list in lists.iter() {
-                let entries: Vec<&Entry> = list.index.as_ref().map_or_else(
-                    |_| Vec::new(),
-                    |i| {
-                        i.plugins
-                            .iter()
-                            .filter(|e| matches(e, &state.query))
-                            .collect()
-                    },
-                );
-                shown |= !entries.is_empty();
-                if let Some(label) = list.origin.label() {
-                    out.push(Node::Heading(plain(label)));
-                    out.push(Node::Alert(word("gui-source-unchecked")));
-                }
-                match &list.index {
-                    Err(e) => out.extend(failed(&list.origin, e, ui)),
-                    Ok(index) if index.plugins.is_empty() => {
-                        out.push(Node::Muted(word("gui-catalog-empty")));
-                    }
-                    Ok(_) => out.extend(
-                        entries
-                            .into_iter()
-                            .map(|e| entry_card(state, local, e, &list.origin, ui)),
-                    ),
-                }
+    let mut out = Vec::new();
+    let lists = match &state.load {
+        Load::Ready(lists) => lists,
+        _ if show == Show::Updates => return out,
+        Load::Idle | Load::Loading => return vec![Node::Muted(word("gui-catalog-loading"))],
+    };
+    for list in lists.iter() {
+        let cards: Vec<Node> = list.index.as_ref().map_or_else(
+            |_| Vec::new(),
+            |i| {
+                i.plugins
+                    .iter()
+                    .filter(|e| matches(e, query))
+                    .filter(|e| {
+                        update_of(local, e, &list.origin)
+                            || (show == Show::All && !local.marks.contains_key(&e.id))
+                    })
+                    .map(|e| entry_card(state, local, e, &list.origin, ui))
+                    .collect()
+            },
+        );
+        let said = match &list.index {
+            _ if show == Show::Updates => cards,
+            Err(e) => failed(&list.origin, e, ui).into(),
+            Ok(index) if index.plugins.is_empty() && query.trim().is_empty() => {
+                vec![Node::Muted(word("gui-catalog-empty"))]
             }
+            Ok(_) => cards,
+        };
+        if said.is_empty() {
+            continue;
         }
+        if let Some(label) = list.origin.label() {
+            out.push(Node::Heading(plain(label)));
+            out.push(Node::Alert(word("gui-source-unchecked")));
+        }
+        out.extend(said);
     }
-    for (name, link) in &local.orphans {
-        out.push(Node::Muted(ui(
-            "gui-source-orphan",
-            &[("name", &plain(name)), ("source", &plain(link))],
-        )));
-    }
-    (out, shown)
+    out
+}
+
+/// Whether the list `origin` has a newer version of the installed `e`.
+fn update_of(local: &Local, e: &Entry, origin: &Origin) -> bool {
+    local
+        .updates
+        .iter()
+        .any(|u| u.entry.id == e.id && u.origin == *origin && is_newer(&e.version, &u.from))
 }
 
 /// Why a list could not be read, and "Try again".
@@ -279,15 +227,11 @@ fn failed(origin: &Origin, e: &Error, ui: Ui<'_>) -> [Node; 2] {
     ]
 }
 
-/// One entry: what it is, what it asks for, whether it was checked, and its button.
+/// One entry that is not installed, or has an update: what it is, what it asks for, whether it
+/// was checked, and its button.
 fn entry_card(state: &Catalog, local: &Local, e: &Entry, origin: &Origin, ui: Ui<'_>) -> Node {
     let word = |key: &str| ui(key, &[]);
-    let mark = local.marks.get(&e.id);
-    let installed = matches!(mark, Some(Some(m)) if m.source.as_deref() == origin.link());
-    let update = local
-        .updates
-        .iter()
-        .any(|u| u.entry.id == e.id && u.origin == *origin && is_newer(&e.version, &u.from));
+    let update = update_of(local, e, origin);
     let mut children = vec![
         Node::Listed {
             name: plain(&e.name),
@@ -319,17 +263,6 @@ fn entry_card(state: &Catalog, local: &Local, e: &Entry, origin: &Origin, ui: Ui
             Node::Alert(word("gui-catalog-unchecked"))
         });
     }
-    if !installed && let Some(mark) = mark {
-        let place = match mark {
-            None => Place::Hand,
-            Some(m) => m.source.clone().map_or(Place::Official, Place::Source),
-        };
-        let source = packages::place_name(&place, &local.sources, ui);
-        children.push(Node::Muted(ui(
-            "cli-cat-state-from",
-            &[("source", &source)],
-        )));
-    }
     let mut buttons: Vec<Button> = Vec::new();
     let press = Press::CatalogInstall {
         id: e.id.clone(),
@@ -339,8 +272,6 @@ fn entry_card(state: &Catalog, local: &Local, e: &Entry, origin: &Origin, ui: Ui
         if *id == e.id && source.as_deref() == origin.link());
     if running {
         children.push(Node::Text(word("phoenix-catalog-installing")));
-    } else if installed && !update {
-        children.push(Node::Text(word("gui-catalog-installed")));
     } else if state.job.is_none() {
         let label = if update {
             ui("gui-catalog-update", &[("version", &e.version)])

@@ -8,7 +8,6 @@ fn labels() -> Labels {
         pages: [
             "PhoeCord",
             "Plugins",
-            "Catalog",
             "Themes",
             "Backup",
             "Experiments",
@@ -41,7 +40,7 @@ fn sidebar() -> Sidebar {
 }
 
 /// The pages of PhoeCord's own, first in [`PhoeCordPage::ALL`]; the rest are packages'.
-const BUILT_IN: usize = 11;
+const BUILT_IN: usize = 10;
 
 fn extend(list: &mut List, selected: Option<PhoeCordPage>) -> Result<(), SidebarError> {
     // SAFETY: the list is a stand-in one, extended once.
@@ -74,10 +73,7 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
     stand_in::take();
     assert_eq!(extend(&mut list, None), Ok(()));
     let kinds: Vec<u32> = list.items().iter().map(|i| i.kind()).collect();
-    assert_eq!(
-        kinds,
-        [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    );
+    assert_eq!(kinds, [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(list.items()[6].text_at(8), "PhoeCord");
 
     let built = stand_in::take();
@@ -87,7 +83,6 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
         [
             "phoecord-sidebar-main",
             "phoecord-sidebar-plugins",
-            "phoecord-sidebar-catalog",
             "phoecord-sidebar-themes",
             "phoecord-sidebar-backup",
             "phoecord-sidebar-experiments",
@@ -104,7 +99,6 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
         [
             "PhoeCord",
             "Plugins",
-            "Catalog",
             "Themes",
             "Backup",
             "Experiments",
@@ -117,13 +111,10 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
     );
     // Developer's and appearance's icons are there to borrow; for the others the first row's.
     let icons: Vec<u16> = built.rows.iter().map(|r| r.icon).collect();
-    assert_eq!(
-        icons,
-        [116, 100, 100, 111, 100, 116, 100, 100, 111, 111, 100]
-    );
+    assert_eq!(icons, [116, 100, 111, 100, 116, 100, 100, 111, 111, 100]);
     assert!(built.rows.iter().all(|r| !r.selected && r.flag == 0));
     // Each row's click is a counted copy of the first client row's, sent to the carrier page.
-    assert_eq!((built.context_clones, built.weak_clones), (11, 11));
+    assert_eq!((built.context_clones, built.weak_clones), (10, 10));
     for row in &built.rows {
         assert_eq!(row.captures[..0x50], stand_in::captures(1)[..0x50]);
         assert_eq!(row.captures[0x50], CARRIER);
@@ -141,14 +132,14 @@ fn every_page_row_gets_a_wrapper_with_the_clients_drop_size_and_align() {
         .filter(|i| i.kind() == 0)
         .map(|i| i.word(0x58) as usize)
         .collect();
-    assert_eq!(tables.len(), 14);
+    assert_eq!(tables.len(), 13);
     assert!(tables.iter().all(|t| *t != client));
-    // The three client rows share one; PhoeCord's eleven each have their own.
+    // The three client rows share one; PhoeCord's ten each have their own.
     assert!(tables[..3].iter().all(|t| *t == tables[0]));
     let mut own = tables[2..].to_vec();
     own.sort_unstable();
     own.dedup();
-    assert_eq!(own.len(), 12);
+    assert_eq!(own.len(), 11);
     for table in tables {
         // SAFETY: a vtable of at least six words.
         let (theirs, ours) = unsafe {
@@ -170,7 +161,7 @@ fn a_selected_page_is_highlighted_and_no_client_row_is() {
     assert_eq!(
         selected,
         [
-            false, false, false, true, false, false, false, false, false, false, false
+            false, false, true, false, false, false, false, false, false, false
         ]
     );
     let client: Vec<u8> = [1, 2, 4].map(|i| list.items()[i].byte(0xa2)).to_vec();
@@ -199,7 +190,7 @@ fn the_open_rows_click_can_be_the_one_copied() {
     list.push_open_row(1, 100);
     stand_in::take();
     assert_eq!(extend(&mut list, None), Ok(()));
-    assert_eq!(stand_in::take().rows.len(), 11);
+    assert_eq!(stand_in::take().rows.len(), 10);
     assert_eq!(list.open_row(0).byte(0xa2), 1);
 }
 
@@ -515,7 +506,7 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
         let kinds: Vec<u32> = items.iter().map(|i| i.kind()).collect();
         assert_eq!(
             kinds,
-            [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             "full: {full}"
         );
         assert_eq!(items[0].0, before[0].0, "full: {full}");

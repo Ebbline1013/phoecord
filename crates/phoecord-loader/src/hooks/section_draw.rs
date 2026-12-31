@@ -22,8 +22,8 @@ use super::input::{self, Fields};
 use super::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use super::switch::Switches;
 use crate::ui::section::{
-    Button, ButtonTone, CardIcon, CardTone, FieldId, ListRow, Modal, Node, PluginTile, Press,
-    has_dropdown, split_modal,
+    Button, ButtonTone, CardIcon, CardKind, CardTone, FieldId, ListRow, Modal, Node, PluginTile,
+    Press, has_dropdown, split_modal,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -95,6 +95,8 @@ const PANEL_TEXT: u32 = 0xDBDEE1;
 /// Every plugin card's least height: the name and switch, two lines of description and the
 /// padding, as Vencord's equal cards. A longer description makes its row higher, never cut off.
 pub const PLUGIN_CARD_HEIGHT: f32 = 96.0;
+/// The side of the icon at a plugin card's foot.
+const KIND_ICON: f32 = 14.0;
 /// A quick action tile's width, a fraction of the row (Vencord's three to a row on its settings
 /// page).
 const TILE_WIDTH: f32 = 0.31;
@@ -149,6 +151,7 @@ fn opens_above(y: f32, viewport: Option<f32>) -> bool {
 fn filter_popup(toggle: &Press) -> Option<&'static str> {
     match toggle {
         Press::FilterMenu => Some("phoecord-plugin-filter"),
+        Press::SourceMenu => Some("phoecord-plugin-source"),
         Press::TagMenu => Some("phoecord-plugin-tags"),
         _ => None,
     }
@@ -423,7 +426,10 @@ impl Draw<'_> {
         unsafe {
             // What is above and with the dropdowns is painted after what is below them, so an
             // open list lies over the page instead of under it.
-            let split = nodes.iter().rposition(|n| has_dropdown(n, false));
+            let split = nodes
+                .iter()
+                .rposition(|n| has_dropdown(n, true))
+                .or_else(|| nodes.iter().rposition(|n| has_dropdown(n, false)));
             let children = match split {
                 Some(at) => {
                     let (head, rest) = nodes.split_at(at + 1);
@@ -668,7 +674,7 @@ impl Draw<'_> {
     unsafe fn plugin(&mut self, tile: &PluginTile) -> Option<Child> {
         // SAFETY (every call below): forwarded from the caller's contract.
         unsafe {
-            // A Catalog card has the name alone here, and its button under the text.
+            // A built-in card has the name alone here, and its button under the text.
             let switch = match tile.turn {
                 Some(_) => self.text(&wrappable(&tile.name), text_style(Some(14.0), None)),
                 None => self.switch(&wrappable(&tile.name), tile.on, &tile.enable),
@@ -724,12 +730,17 @@ impl Draw<'_> {
                 None => None,
             };
             let from = self.text(&tile.from, text_style(Some(12.0), Some(MUTED_TEXT)));
-            let turn = tile.turn.as_ref().and_then(|label| {
+            let from = self.origin(tile.kind, from);
+            let turn = tile.turn.as_ref().map(|label| {
                 let tone = match tile.on {
                     true => ButtonTone::Plain,
                     false => ButtonTone::Primary,
                 };
-                let button = self.button(label, button_style(tone), &tile.enable);
+                (label, tone, &tile.enable)
+            });
+            let remove = tile.remove.as_ref().map(|b| (&b.label, b.tone, &b.press));
+            let turn = turn.or(remove).and_then(|(label, tone, press)| {
+                let button = self.button(label, button_style(tone), press);
                 // In a row of its own, so that the button is not as wide as the card.
                 let row = Style {
                     flex: Some(Direction::Row),
@@ -763,6 +774,25 @@ impl Draw<'_> {
                 ..Block::default()
             };
             self.builders.block(&block).ok().map(|built| built.element)
+        }
+    }
+
+    /// A card's foot: the client's icon for what the card is of, then `from`. The words alone on
+    /// a build without its icons.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn origin(&mut self, kind: CardKind, from: Option<Child>) -> Option<Child> {
+        // SAFETY (every call below): forwarded from the caller's contract.
+        unsafe {
+            let icon = self.builders.icon(kind.icon(), KIND_ICON, MUTED_TEXT);
+            match icon {
+                Some(icon) => {
+                    let parts: Vec<Child> = std::iter::once(icon).chain(from).collect();
+                    self.block(line_style(6.0), None, &parts)
+                }
+                None => from,
+            }
         }
     }
 
@@ -1465,6 +1495,7 @@ impl Draw<'_> {
             } => unsafe {
                 let tick = if *verified { self.tick() } else { None };
                 let name = self.text(name, text_style(Some(16.0), None));
+                let name = self.origin(CardKind::Community, name);
                 // The rest of the line, so that the icon is in the corner as on the other cards.
                 let grow = Style {
                     grow: Some(1.0),
@@ -1787,14 +1818,16 @@ mod tests {
 
     #[test]
     fn plugin_cards_split_the_row_in_halves_and_the_modal_is_drawn_apart_from_the_page() {
-        use crate::ui::section::{CardIcon, Modal, PluginTile};
+        use crate::ui::section::{CardIcon, CardKind, Modal, PluginTile};
         let tile = |name: &str, id: &str| {
             Node::Plugin(PluginTile {
                 name: name.into(),
                 verified: false,
                 on: false,
                 enable: Press::Enable(id.into()),
+                kind: CardKind::BuiltIn,
                 turn: None,
+                remove: None,
                 favorite: false,
                 star: Press::Favorite(id.into()),
                 icon: CardIcon::Settings,
