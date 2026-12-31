@@ -1093,7 +1093,7 @@ fn region_news<'ix>(ix: &'ix Index<'ix>, scope_news: &[Func<'ix>]) -> Found<Vec<
 
 /// The region's `into_any_element`: the first call each caller of the region
 /// constructor (or of a copy of it) makes after it, a single call that reads a whole region from
-/// its second argument.
+/// its second argument. Canary 2.0.102293 moves the region with a `memcpy` first.
 fn region_into_any(ix: &Index<'_>, region_news: &[Func<'_>], region_size: usize) -> Found<usize> {
     let source = arg(ix, 1)?;
     let mut found = region_news
@@ -1114,12 +1114,18 @@ fn region_into_any(ix: &Index<'_>, region_news: &[Func<'_>], region_size: usize)
                     _ => None,
                 })
                 .skip_while(|&target| target != copy)
-                .nth(1)
+                .skip(1)
+                .find(|&target| !ix.is_block_copy(target))
         })
         .filter(|&start| {
             ix.func(start).is_ok_and(|func| {
                 func.size() <= SHORT
-                    && func.calls().len() == 1
+                    && func
+                        .calls()
+                        .into_iter()
+                        .filter(|&callee| !ix.is_block_copy(callee))
+                        .count()
+                        == 1
                     && copies(ix, &func, source) == region_size
             })
         })
@@ -1134,7 +1140,9 @@ fn region_into_any(ix: &Index<'_>, region_news: &[Func<'_>], region_size: usize)
 fn copies(ix: &Index<'_>, func: &Func<'_>, entry: Reg) -> usize {
     const RCX: Reg = 1;
     let mut count = None;
+    let mut start = None;
     flow::walk(ix.isa, &func.steps(), |_, step, regs| {
+        start.get_or_insert(regs[usize::from(entry)]);
         let unit = ix
             .image
             .read(step.at, usize::from(step.len))
@@ -1149,6 +1157,21 @@ fn copies(ix: &Index<'_>, func: &Func<'_>, entry: Reg) -> usize {
             && let Val::Imm(times) = regs[usize::from(RCX)]
         {
             count = usize::try_from(times).ok().map(|times| times * unit);
+        }
+        // Canary 2.0.102293: `memcpy(dest, entry, len)`, on Linux through the GOT.
+        let block_copy = match step.op {
+            Op::Call(target) => ix.is_block_copy(target),
+            _ => flow::calls(step),
+        };
+        if block_copy
+            && let Some(len) = ix.isa.arg(2)
+            && let Val::Imm(bytes) = regs[usize::from(len)]
+            && ix
+                .isa
+                .arg(1)
+                .is_some_and(|src| start == Some(regs[usize::from(src)]))
+        {
+            count = usize::try_from(bytes).ok();
         }
     });
     count.unwrap_or_else(|| read_extent(ix, func, entry))
