@@ -17,6 +17,8 @@
 //!
 //! `[plugins.software_video_decode]`, off by default, no settings.
 
+// DISCORD-BUG: streams are green or flash on some cards and the client has no setting to decode on the processor; remove when it has one or such streams look right with this plugin off (docs/DISCORD-BUGS.md).
+
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 
 pub const PLUGIN_ID: &str = "software_video_decode";

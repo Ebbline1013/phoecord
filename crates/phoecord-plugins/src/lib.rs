@@ -257,6 +257,8 @@ mod archived_tests {
 }
 
 #[cfg(test)]
+mod fixes_discord_tests;
+#[cfg(test)]
 mod testutil;
 
 /// The built-in plugins' own strings as `(plugin id, language, Fluent text)`: one file per plugin
@@ -5917,6 +5919,17 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
 /// launch goes to the proxy's copy (and the observer's host has no network at all).
 #[cfg(test)]
 const OBSERVER_FETCH_ON_CLICK: &[&str] = &["spotify_controls"];
+
+/// The built-in plugins made to fix or work around something broken or missing in Discord: the
+/// "Fixes Discord" tag of the Plugins page. Each has a row in `docs/DISCORD-BUGS.md` and a
+/// `DISCORD-BUG:` comment (a test holds the list to the two).
+pub const FIXES_DISCORD: &[&str] = &[
+    "fix_codeblock_gap",
+    "rich_presence_bridge",
+    "software_video_decode",
+    "valid_reply",
+    "valid_user",
+];
 
 pub fn builtin() -> Vec<Box<dyn Plugin>> {
     build(false)
