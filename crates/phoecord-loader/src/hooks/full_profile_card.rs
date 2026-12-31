@@ -11,10 +11,16 @@
 //!   the account's own, and the one met most often wins. Only an id with a picture is taken, and
 //!   another person without one leaves the card as it is (never the account's own picture on
 //!   someone else's card). While no account id is known, only the id met most often is taken.
-//! * **Which element:** the card is the container of the card's avatar
-//!   (`profile-card-avatar-face`) that is not one of the tabs' (`profile-tab-body`): the child,
-//!   on the avatar's side, of the deepest container both are in. Where the column is named
-//!   (`fp-card-column`) that name is taken. Both are read from one layout of the window and the
+//! * **Which element:** the card is the container of the card's header (`profile-header`, which
+//!   holds the banner and the avatar; or its buttons, `profile-buttons`) that is not one of the
+//!   tabs' (`profile-tabs`, `profile-tab-body`): the child, on the header's side, of the deepest
+//!   container both are in. These are element ids, on the window's ID stack. The column's and the
+//!   avatar's names (`fp-card-column`, `profile-card-avatar-face`) are the client's node ids,
+//!   which the ID stack does not carry on Stable 2.0.102170 and Canary 2.0.102280 (the client
+//!   sets a node's element id with a call of its own), so the first live run found nothing; they
+//!   are still taken if a build puts them there. A popout's or a panel's card laid out in the same
+//!   window has a `profile-header` too: the header whose chain shares the most containers with the
+//!   tabs' is the full profile's ([`closest`]). All is read from one layout of the window and the
 //!   card is known by its path (each container's place and name), so the next layout finds it as
 //!   it begins: the picture shows from the frame after the window was first laid out.
 //! * **What:** a `div` pinned to the card's edges with the picture (cover, the card's corners)
@@ -25,7 +31,9 @@
 //!   [`super::profile_background::BannerColour`], which asks [`inside`].
 //!
 //! Each step says once in the loader log what it found, the user ids' places in the view
-//! included, so a live run tells what to change. Read in the files of Windows Stable 2.0.102170
+//! included, so a live run tells what to change. A render after which no picture could go in
+//! says why at the next render, with `MISS` in the line: no card found (the names met under the
+//! view, which the window lays out right after its render), or a card found and not met again. Read in the files of Windows Stable 2.0.102170
 //! and Canary 2.0.102280 (the ids are the same on Linux Canary 2.0.102280 and macOS); not run
 //! yet.
 
@@ -48,6 +56,19 @@ pub const AVATAR: &[u8] = b"profile-card-avatar-face";
 pub const TABS: &[u8] = b"profile-tab-body";
 /// The card's column, where the client names it.
 pub const COLUMN: &[u8] = b"fp-card-column";
+/// The names that mark the card's side: what holds them is in the card. `profile-header` (the
+/// banner and the avatar, made by the profile card's header builder for the full profile too)
+/// and `profile-buttons` (the card's buttons) are element ids, on the ID stack; the avatar's and
+/// the column's names are the client's own node ids, which the window's ID stack does not carry
+/// (Stable 2.0.102170 and Canary 2.0.102280 set them apart from the element ids), kept in case a
+/// build makes them element ids.
+pub const CARD_SIDE: [&[u8]; 3] = [AVATAR, b"profile-header", b"profile-buttons"];
+/// The names that mark the tabs' side: `profile-tabs` (the tab bar's element id) and the open
+/// tab's body.
+pub const TABS_SIDE: [&[u8]; 2] = [TABS, b"profile-tabs"];
+/// How many chains of the card's side one layout keeps: the popout's and the panel's cards have
+/// a `profile-header` too, and the full profile's is the one closest to its tabs.
+const CARD_CHAINS: usize = 8;
 /// How many container levels below the card lose their own solid backgrounds.
 pub const CLEAR_LEVELS: usize = 4;
 /// How much of the view is read for user ids: past the last field its build reads (`0x91f` on
@@ -55,6 +76,10 @@ pub const CLEAR_LEVELS: usize = 4;
 pub const SCAN: usize = 0x940;
 /// How many places of ids the log names.
 const SAID_PLACES: usize = 12;
+/// How many names met under the view the log gives when no card was found.
+const SAID_NAMES: usize = 48;
+/// How many renders without a card the log tells of.
+const SAID_MISSES: usize = 3;
 
 /// What the card is drawn with, set once by [`start`].
 struct Shared {
@@ -73,7 +98,7 @@ static APP: AtomicUsize = AtomicUsize::new(0);
 static OFF: AtomicBool = AtomicBool::new(false);
 
 /// The first time of each step, said once: [`said`].
-static SAID: [AtomicBool; 8] = [const { AtomicBool::new(false) }; 8];
+static SAID: [AtomicBool; 11] = [const { AtomicBool::new(false) }; 11];
 const SAID_USER: usize = 0;
 const SAID_NO_USER: usize = 1;
 const SAID_CARD: usize = 2;
@@ -82,6 +107,11 @@ const SAID_NO_PICTURE: usize = 4;
 const SAID_CLEARED: usize = 5;
 const SAID_NOT_DRAWN: usize = 6;
 const SAID_BANNER: usize = 7;
+const SAID_UNMET: usize = 8;
+const SAID_VIEW: usize = 9;
+const SAID_THEME: usize = 10;
+/// How many renders without a card were told of.
+static MISSES: AtomicUsize = AtomicUsize::new(0);
 
 fn said(step: usize, line: impl FnOnce() -> String) {
     if let Some(shared) = SHARED.get()
@@ -139,11 +169,11 @@ fn keys(frames: &[Frame], stack: Stack<'_>) -> Vec<Key> {
         .collect()
 }
 
-/// The containers of one layout of the window that hold the avatar, the tabs and the named
+/// The containers of one layout of the window that hold the card's side, the tabs and the named
 /// column: their `Div`s and keys, outermost first.
 #[derive(Default)]
 struct Pass {
-    avatar: Option<Vec<(usize, Key)>>,
+    card_side: Vec<Vec<(usize, Key)>>,
     tabs: Option<Vec<(usize, Key)>>,
     column: Option<Vec<Key>>,
 }
@@ -155,12 +185,179 @@ pub fn split(avatar: &[usize], tabs: &[usize]) -> Option<usize> {
     (common < avatar.len() && common < tabs.len()).then_some(common)
 }
 
+/// Which of the card's side's chains goes with the tabs' chain: the one that shares the most
+/// containers with it (the full profile's own card, not a popout's or a panel's that is laid out
+/// in the same window), the first on a tie. Its index and where it splits from the tabs.
+pub fn closest(card_side: &[Vec<usize>], tabs: &[usize]) -> Option<(usize, usize)> {
+    card_side
+        .iter()
+        .enumerate()
+        .filter_map(|(i, chain)| split(chain, tabs).map(|at| (i, at)))
+        .fold(None, |best, (i, at)| match best {
+            Some((_, most)) if most >= at => best,
+            _ => Some((i, at)),
+        })
+}
+
 thread_local! {
     static PASS: RefCell<Pass> = RefCell::default();
     /// The card's path, from an earlier layout.
     static LEARNED: RefCell<Option<Vec<Key>>> = const { RefCell::new(None) };
     /// The card with a picture being laid out: its frame's depth and its `Div`.
     static INSIDE: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+    static WATCH: RefCell<Watch> = RefCell::default();
+}
+
+/// What the layouts after one render of the full profile's view met, for the log: the next
+/// render says it when no card was found ([`say_watch`]), so a miss is plain in `loader.log`.
+#[derive(Default)]
+struct Watch {
+    /// A render was watched.
+    rendered: bool,
+    /// The depth the view's containers are laid out from (the window lays a view out right
+    /// after its render), until a container above it begins.
+    view: Option<usize>,
+    /// How many containers were laid out under the view.
+    containers: usize,
+    /// The names met under the view, each once.
+    names: Vec<String>,
+    /// Whether a name of [`CARD_SIDE`] and of [`TABS_SIDE`] was met in the window.
+    card_side: bool,
+    tabs_side: bool,
+    /// The learned card was met again where it may get the picture.
+    met: bool,
+}
+
+/// Counts the container at `depth` and keeps its names when it is laid out under the watched
+/// view.
+fn watch_container(chain: &[Frame], depth: usize, stack: Stack<'_>) {
+    let _ = WATCH.try_with(|watch| {
+        let Ok(mut watch) = watch.try_borrow_mut() else {
+            return;
+        };
+        let Some(from) = watch.view else {
+            return;
+        };
+        if depth < from {
+            watch.view = None;
+            return;
+        }
+        if watch.containers == 0 {
+            said(SAID_VIEW, || {
+                format!(
+                    "profile backgrounds: the full profile's view is laid out right after its render, from {from} containers deep"
+                )
+            });
+        }
+        watch.containers += 1;
+        let since = depth
+            .checked_sub(1)
+            .map_or(0, |parent| chain[parent].id_len.min(stack.len()));
+        for name in stack.names(since) {
+            if watch.names.len() >= SAID_NAMES {
+                break;
+            }
+            let name = String::from_utf8_lossy(name);
+            if !watch.names.iter().any(|n| *n == name) {
+                watch.names.push(name.into_owned());
+            }
+        }
+    });
+}
+
+/// Whether the container being laid out is under the full profile's view, right after its render.
+fn in_watched_view() -> bool {
+    WATCH
+        .try_with(|watch| watch.try_borrow().is_ok_and(|w| w.view.is_some()))
+        .unwrap_or(false)
+}
+
+/// Notes that a container with a name of the card's side or of the tabs' side was laid out.
+fn watch_landmarks(card_side: bool, tabs_side: bool) {
+    let _ = WATCH.try_with(|watch| {
+        if let Ok(mut watch) = watch.try_borrow_mut() {
+            watch.card_side |= card_side;
+            watch.tabs_side |= tabs_side;
+        }
+    });
+}
+
+/// Notes that the learned card was met again where it may get the picture.
+fn watch_met() {
+    let _ = WATCH.try_with(|watch| {
+        if let Ok(mut watch) = watch.try_borrow_mut() {
+            watch.met = true;
+        }
+    });
+}
+
+/// Starts watching the layouts after a render of the view, `depth` containers deep.
+fn watch_render(depth: usize) {
+    let _ = WATCH.try_with(|watch| {
+        if let Ok(mut watch) = watch.try_borrow_mut() {
+            *watch = Watch {
+                rendered: true,
+                view: Some(depth),
+                ..Watch::default()
+            };
+        }
+    });
+}
+
+/// Says, at the next render, what the layouts after the last one met when no picture could go
+/// in: no card found (with the names met under the view), or a card found once and not met again.
+/// `user` is the user the full profile shows, 0 for none.
+fn say_watch(user: u64) {
+    let Ok(watch) =
+        WATCH.try_with(|watch| watch.try_borrow_mut().map(|mut w| std::mem::take(&mut *w)))
+    else {
+        return;
+    };
+    let Ok(watch) = watch else {
+        return;
+    };
+    if !watch.rendered || user == 0 {
+        return;
+    }
+    let learned = LEARNED
+        .try_with(|l| l.borrow().as_ref().map(Vec::len))
+        .ok()
+        .flatten();
+    match learned {
+        None => {
+            if MISSES.fetch_add(1, Ordering::AcqRel) >= SAID_MISSES {
+                return;
+            }
+            let Some(shared) = SHARED.get() else {
+                return;
+            };
+            let met = |m: bool| if m { "met" } else { "not met" };
+            (shared.log)(&format!(
+                "profile backgrounds: MISS, the full profile's card was not found after its render (user {user}): {} containers laid out under the view; the card's side ({}) {}, the tabs' side ({}) {}; names met under the view: [{}]",
+                watch.containers,
+                names(&CARD_SIDE),
+                met(watch.card_side),
+                names(&TABS_SIDE),
+                met(watch.tabs_side),
+                watch.names.join(", ")
+            ));
+        }
+        Some(len) if !watch.met => said(SAID_UNMET, || {
+            format!(
+                "profile backgrounds: MISS, the full profile's card was found ({len} containers deep) but not laid out again on that path after a render (user {user}), or a theme's ::before is on it"
+            )
+        }),
+        Some(_) => {}
+    }
+}
+
+/// `names` for the log.
+fn names(names: &[&[u8]]) -> String {
+    names
+        .iter()
+        .map(|n| String::from_utf8_lossy(n).into_owned())
+        .collect::<Vec<_>>()
+        .join(" / ")
 }
 
 /// What [`container`] asks of the layout.
@@ -223,6 +420,7 @@ unsafe fn lay_out(
     stack: Stack<'_>,
     may_draw: bool,
 ) -> Asked {
+    watch_container(chain, depth, stack);
     // Inside the pictured card: its containers lose their own backgrounds.
     if let Ok(Some((card_depth, card))) = INSIDE.try_with(Cell::get) {
         if depth > card_depth && chain[card_depth].div == card {
@@ -244,9 +442,16 @@ unsafe fn lay_out(
             .as_ref()
             .is_some_and(|path| path.len() == depth + 1 && *path == keys(chain, stack))
     });
-    if !may_draw || learned != Ok(true) {
+    if learned != Ok(true) {
         return Asked::Nothing;
     }
+    if !may_draw {
+        said(SAID_THEME, || {
+            "profile backgrounds: the full profile's card has a theme's ::before, which wins".into()
+        });
+        return Asked::Nothing;
+    }
+    watch_met();
     // SAFETY: forwarded.
     match unsafe { picture(shared, div) } {
         Some(element) => {
@@ -265,11 +470,14 @@ fn note(chain: &[Frame], depth: usize, stack: Stack<'_>) {
         .map_or(0, |parent| chain[parent].id_len.min(stack.len()));
     let mut found = [false; 3];
     for name in stack.names(since) {
-        for (i, wanted) in [AVATAR, TABS, COLUMN].into_iter().enumerate() {
-            found[i] |= name == wanted;
-        }
+        found[0] |= CARD_SIDE.contains(&name);
+        found[1] |= TABS_SIDE.contains(&name);
+        found[2] |= name == COLUMN;
     }
-    if found == [false; 3] {
+    watch_landmarks(found[0], found[1]);
+    // Only under the full profile's view: a popout's or a panel's header elsewhere in the
+    // window never makes a card of a container outside it.
+    if found == [false; 3] || !in_watched_view() {
         return;
     }
     let learned = PASS.try_with(|pass| {
@@ -281,8 +489,8 @@ fn note(chain: &[Frame], depth: usize, stack: Stack<'_>) {
                 .zip(keys(chain, stack))
                 .collect::<Vec<_>>()
         };
-        if found[0] && pass.avatar.is_none() {
-            pass.avatar = Some(with_keys());
+        if found[0] && pass.card_side.len() < CARD_CHAINS {
+            pass.card_side.push(with_keys());
         }
         if found[1] && pass.tabs.is_none() {
             pass.tabs = Some(with_keys());
@@ -293,12 +501,16 @@ fn note(chain: &[Frame], depth: usize, stack: Stack<'_>) {
         if let Some(column) = &pass.column {
             return Some((column.clone(), "its name"));
         }
-        let (avatar, tabs) = (pass.avatar.as_ref()?, pass.tabs.as_ref()?);
+        let tabs = pass.tabs.as_ref()?;
         let divs = |c: &[(usize, Key)]| c.iter().map(|&(d, _)| d).collect::<Vec<_>>();
-        let at = split(&divs(avatar), &divs(tabs))?;
+        let chains: Vec<Vec<usize>> = pass.card_side.iter().map(|c| divs(c)).collect();
+        let (which, at) = closest(&chains, &divs(tabs))?;
         Some((
-            avatar[..=at].iter().map(|&(_, k)| k).collect(),
-            "the avatar and the tabs",
+            pass.card_side[which][..=at]
+                .iter()
+                .map(|&(_, k)| k)
+                .collect(),
+            "the card's header and the tabs",
         ))
     });
     let Ok(Some((path, how))) = learned else {
@@ -487,6 +699,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for FullProfileUser<M> {
         let Some(shared) = SHARED.get() else {
             return;
         };
+        say_watch(USER.load(Ordering::Acquire));
         let app = super::background::app_of(&self.memory, call);
         if app != 0 {
             APP.store(app, Ordering::Release);
@@ -522,7 +735,20 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for FullProfileUser<M> {
         });
     }
 
-    fn after(&self, _call: &RenderCall) {}
+    fn after(&self, _call: &RenderCall) {
+        if SHARED.get().is_none() {
+            return;
+        }
+        // The window lays the view's element out right after this, inside the containers that
+        // hold it now.
+        let depth = FRAMES
+            .try_with(|frames| frames.try_borrow().map(|f| f.len()).ok())
+            .ok()
+            .flatten();
+        if let Some(depth) = depth {
+            watch_render(depth);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -590,6 +816,28 @@ mod tests {
         // One holds the other: no card.
         assert_eq!(split(&[1, 2], &[1, 2, 3]), None);
         assert_eq!(split(&[1, 2, 3], &[1, 2]), None);
+    }
+
+    #[test]
+    fn the_card_closest_to_the_tabs_wins_over_a_panels_laid_out_before() {
+        // A header under the window's root (1), then the full profile's header and tabs under its
+        // frame (1, 7, 8). Only headers under the view are taken; among them the closest wins.
+        let panel = vec![1, 2, 3];
+        let card = vec![1, 7, 8, 9, 10];
+        let tabs = vec![1, 7, 8, 20];
+        assert_eq!(closest(&[panel.clone(), card.clone()], &tabs), Some((1, 3)));
+        // The first on a tie, none when no chain splits from the tabs.
+        assert_eq!(closest(&[card.clone(), card], &tabs), Some((0, 3)));
+        assert_eq!(closest(&[vec![1, 7]], &tabs), None);
+        assert_eq!(closest(&[], &tabs), None);
+        assert_eq!(closest(&[panel], &tabs), Some((0, 1)));
+    }
+
+    #[test]
+    fn the_landmarks_are_element_ids_of_both_sides() {
+        assert!(CARD_SIDE.contains(&&b"profile-header"[..]));
+        assert!(TABS_SIDE.contains(&&b"profile-tabs"[..]));
+        assert!(CARD_SIDE.iter().all(|n| !TABS_SIDE.contains(n)));
     }
 
     #[test]
