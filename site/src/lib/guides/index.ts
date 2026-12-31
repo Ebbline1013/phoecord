@@ -1,6 +1,6 @@
 // The guides: one page per topic, in English, Russian and Turkish, for people who come from a search
 // with a problem. The ones that need care with search words are in en.ts, ru.ts and tr.ts, the ones
-// about PhoeCord itself in how.ts. Facts come from the FAQ, the wiki, docs/PLUGINS.md and docs/RUNBOOK.md; the names
+// about PhoeCord itself in how.ts. Facts come from the FAQ, the wiki and docs/RUNBOOK.md; the names
 // of buttons come from the app itself ({key}, see ../ui.ts). After changing a guide, check it
 // against the released version and update CHECKED.
 import type { Lang } from "../../i18n";
@@ -19,8 +19,7 @@ export const CHECKED = { version: "1.6.25", date: "2026-12-30" };
 const ORDER = [
   "get-discord-phoenix", "install-phoecord", "vencord-for-discord-phoenix",
   "betterdiscord-on-discord-phoenix", "themes-and-quick-css", "discord-phoenix-linux",
-  "discord-phoenix-mac", "phoecord-android", "discord-blocked", "messagelogger-discord-phoenix",
-  "discord-phoenix-plugins", "discord-phoenix-channel-tabs", "share-a-plugin", "discord-does-not-start",
+  "discord-phoenix-mac", "discord-does-not-start",
   "collect-logs", "update-phoecord", "move-settings", "uninstall-phoecord",
 ];
 const all = (lang: Lang, own: Guide[]) => {
@@ -39,44 +38,41 @@ export function guidePath(lang: Lang, slug = ""): string {
 export const GUIDE_WORDS = {
   en: {
     title: "Guides",
-    pageTitle: "Discord Phoenix guides: plugins, install, Linux, Mac",
-    description: "Step by step help for Discord Phoenix: getting it, plugins and themes from Vencord and BetterDiscord, Linux, Mac, and blocked networks.",
+    pageTitle: "Discord Phoenix guides: themes, install, Linux, Mac",
+    description: "Step by step help for Discord Phoenix: getting it, themes from Vencord and BetterDiscord, Quick CSS, Linux and Mac.",
     lead: "Step by step help for Discord Phoenix, Discord's new native client, and for PhoeCord on it.",
     back: "All guides",
     more: "More guides",
     questions: "Questions",
     checked: "Checked against PhoeCord {v}, 28 December 2026.",
-    note: "Modifying the Discord client is against Discord's Terms of Service, as with Vencord and every other client mod.",
+    note: "Modifying the Discord client is against Discord's Terms of Service, as with every other client mod.",
     download: "Download PhoeCord",
     help: "Ask in our Discord",
-    table: { plugin: "Plugin", what: "What it does", state: "State", theirs: "BetterDiscord plugin", ours: "In PhoeCord", note: "Good to know" },
   },
   ru: {
     title: "Инструкции",
-    pageTitle: "Инструкции по Discord Phoenix: плагины, установка, Linux, Mac",
-    description: "Пошаговая помощь по Discord Phoenix: как его получить, как перенести плагины и темы из Vencord и BetterDiscord, Linux, Mac и сети с блокировкой.",
+    pageTitle: "Инструкции по Discord Phoenix: темы, установка, Linux, Mac",
+    description: "Пошаговая помощь по Discord Phoenix: как его получить, как перенести темы из Vencord и BetterDiscord, Quick CSS, Linux и Mac.",
     lead: "Пошаговая помощь по Discord Phoenix, новому нативному клиенту Discord, и по PhoeCord в нём.",
     back: "Все инструкции",
     more: "Другие инструкции",
     questions: "Вопросы",
     checked: "Сверено с PhoeCord {v} 28 декабря 2026 года.",
-    note: "Модификация клиента Discord нарушает Условия использования Discord, как Vencord и любой другой мод.",
+    note: "Изменение клиента Discord нарушает Условия использования Discord, как и любой другой мод клиента.",
     download: "Скачать PhoeCord",
     help: "Спросить в нашем Discord",
-    table: { plugin: "Плагин", what: "Что делает", state: "Статус", theirs: "Плагин BetterDiscord", ours: "В PhoeCord", note: "Что учесть" },
   },
   tr: {
     title: "Rehberler",
-    pageTitle: "Discord Phoenix rehberleri: eklentiler, kurulum, Linux, Mac",
-    description: "Discord Phoenix için adım adım yardım: nasıl kurulur, Vencord ve BetterDiscord eklentileri ve temaları nasıl taşınır, Linux, Mac ve engelli ağlar.",
+    pageTitle: "Discord Phoenix rehberleri: temalar, kurulum, Linux, Mac",
+    description: "Discord Phoenix için adım adım yardım: nasıl kurulur, Vencord ve BetterDiscord temaları nasıl taşınır, Quick CSS, Linux ve Mac.",
     lead: "Discord'un yeni yerel istemcisi Discord Phoenix ve onun üzerinde çalışan PhoeCord için adım adım yardım.",
     back: "Tüm rehberler",
     more: "Diğer rehberler",
     questions: "Sorular",
     checked: "PhoeCord {v} ile karşılaştırılarak kontrol edildi, 28 Aralık 2026.",
-    note: "Discord istemcisini değiştirmek, Vencord ve diğer tüm istemci modlarında olduğu gibi, Discord'un Hizmet Koşulları'na aykırıdır.",
+    note: "Discord istemcisini değiştirmek, diğer bütün istemci modları gibi Discord'un Hizmet Koşulları'na aykırıdır.",
     download: "PhoeCord'u indir",
     help: "Discord sunucumuzda sor",
-    table: { plugin: "Eklenti", what: "Ne yapar", state: "Durum", theirs: "BetterDiscord eklentisi", ours: "PhoeCord'da", note: "Bilmen gereken" },
   },
 } satisfies Record<Lang, unknown>;

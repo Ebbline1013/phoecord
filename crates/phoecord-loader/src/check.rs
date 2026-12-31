@@ -9,19 +9,19 @@
 //! exe they are expected to miss, so [`Report::passed`] stays about the signatures and the caller
 //! adds [`Report::locators_passed`] for a Phoenix exe.
 //!
-//! [`transport_plan`] is the same check as the in-process transport sees it: the hook locators of
-//! [`crate::found`] run on the exe on disk and give a [`Plan`]. `phoecord launch --channel
-//! phoenix` picks the launch's transport from it (2.2.8).
+//! [`ui_plan`] is the same check as the loader sees it: the hook locators of [`crate::found`]
+//! run on the exe on disk and give a [`Plan`] of which UI features are on. `phoecord launch
+//! --channel phoenix` decides from it whether a start goes gate-only.
 //!
 //! Both also run the structural locators ([`crate::structural`], 2.4.22) on the exe: a target they
 //! find counts as found even when the AOB table misses it or there is no table for the build, as
 //! it does for the loader.
 
-use crate::found::{HookPlan, Scan};
+use crate::found::Scan;
 use crate::kept::Kept;
 use crate::locators::{self, Image, LocatorError};
 use crate::pe::Pe;
-use crate::plan::Plan;
+use crate::plan::{Plan, Target, UiFeature, probe};
 use crate::search::SearchLock;
 use crate::signatures::{ResolveError, SignatureError, SignatureSet, resolve_all};
 use crate::structural::Structural;
@@ -86,12 +86,6 @@ pub fn locate_all(exe: &[u8]) -> Vec<LocatorEntry> {
         }
     };
     vec![
-        run("http_send", &|img| {
-            locators::http_transport::find(img).map(|f| Located {
-                rvas: vec![("send", f.value.send_rva)],
-                how: f.how,
-            })
-        }),
         run("allocator", &|img| {
             locators::allocator::find(img).map(|f| Located {
                 rvas: vec![
@@ -109,12 +103,6 @@ pub fn locate_all(exe: &[u8]) -> Vec<LocatorEntry> {
                     ("switch_label", f.value.switch_label_rva),
                     ("switch_into_any", f.value.switch_into_any_rva),
                 ],
-                how: f.how,
-            })
-        }),
-        run("gateway_registry", &|img| {
-            locators::gateway::find(img).map(|f| Located {
-                rvas: vec![("registry", f.value.rva)],
                 how: f.how,
             })
         }),
@@ -184,7 +172,6 @@ impl Report {
         self.locators.iter().all(|l| {
             l.result.is_ok()
                 || match l.name {
-                    "http_send" => self.structural_rva(crate::found::HTTP_SEND).is_some(),
                     "allocator" => {
                         self.structural_rva(crate::found::RUST_ALLOC).is_some()
                             && self.structural_rva(crate::found::RUST_DEALLOC).is_some()
@@ -479,14 +466,12 @@ pub fn check(exe: &[u8], signatures_dir: &Path) -> Result<Report, CheckError> {
     })
 }
 
-/// The degradation plan the loader would make for this exe: the build's signature table (the same
-/// selection as [`check`]), the hook locators run over its `.text`, then [`Plan::from_hooks`]. A
-/// build without a table is [`Plan::unknown_build`]. Signature files that do not load are skipped,
+/// The degradation plan the loader would make for this exe: the build's signature table (the
+/// same selection as [`check`]), the hook locators run over its `.text`, then [`Plan::resolve`]
+/// over the theme's and the settings section's locators. A build with neither a table nor a
+/// structural result is [`Plan::unknown_build`]. Signature files that do not load are skipped,
 /// as the loader skips them; what they held is then simply not found.
-pub fn transport_plan(
-    exe: &[u8],
-    signatures_dir: &Path,
-) -> Result<(ClientVersion, Plan), CheckError> {
+pub fn ui_plan(exe: &[u8], signatures_dir: &Path) -> Result<(ClientVersion, Plan), CheckError> {
     let version = version::detect(exe).map_err(CheckError::Exe)?;
     let text = Pe::parse(exe)
         .map_err(|e| CheckError::Exe(e.into()))?
@@ -505,14 +490,28 @@ pub fn transport_plan(
         (None, None) => None,
     }
     .map_or_else(Plan::unknown_build, |sigs| {
-        Plan::from_hooks(&HookPlan::locate(&Scan {
+        let scan = Scan {
             sigs,
             text,
             text_rva: version.text_rva,
             image_len,
             structural: structural.as_ref(),
             build: version.file_version.as_deref().unwrap_or(""),
-        }))
+        };
+        Plan::resolve(|target| match target {
+            // The palette hook rests on the structural `ManaTheme` (the accessor's AOB is the
+            // 0.1.0.2208 fallback, checked with the signatures themselves).
+            Target::Ui(UiFeature::Theme) => match &structural {
+                Some(s) => probe(&s.targets.mana_theme),
+                None => Err("no structural locators on this build".into()),
+            },
+            // The settings section is drawn with the element builders, the text element and
+            // the click functions, and opened from the sidebar's list.
+            Target::Ui(UiFeature::SettingsTab) => probe(&scan.element_builders())
+                .and_then(|()| probe(&scan.element_text()))
+                .and_then(|()| probe(&scan.settings_sidebar()))
+                .and_then(|()| probe(&scan.element_clicks())),
+        })
     });
     Ok((version, plan))
 }
@@ -821,35 +820,31 @@ only = { aob = \"55 8B EC\" }",
     }
 
     #[test]
-    fn the_transport_plan_runs_the_hook_locators() {
-        use crate::plan::{EntryPoint, Reason, Route};
+    fn the_ui_plan_runs_the_hook_locators() {
+        use crate::plan::{Reason, UiFeature};
         let dir = Dir::new(
             "plan",
             &[(
                 "a.toml",
                 "[build.\"1.0.0.1\"]\n\
-                 http_send = { aob = \"55 8B EC\" }\n\
-                 http_poll = { aob = \"8B EC 90\" }",
+                 element_div = { aob = \"55 8B EC\" }\n\
+                 element_push_child = { aob = \"55 8B EC\" }\n\
+                 element_into_any = { aob = \"55 8B EC\" }",
             )],
         );
-        let (version, plan) = transport_plan(&exe_with_image_size(), &dir.0).unwrap();
+        let (version, plan) = ui_plan(&exe_with_image_size(), &dir.0).unwrap();
         assert_eq!(version.file_version.as_deref(), Some("1.0.0.1"));
-        // Not build 0.1.0.2208 and no structural locators: the request layout is unknown, so
-        // both the request and (needing it) the response go through the proxy, even though
-        // `http_send`/`http_poll` themselves resolved.
+        // Made-up code: no structural locators, so the theme is off, and the settings section
+        // misses its text element even though the builders resolved.
         assert!(matches!(
-            plan.route(EntryPoint::Request),
-            Route::Proxy(Reason::Locator(why)) if why.contains("http layout")
+            plan.ui_off(UiFeature::Theme),
+            Some(Reason::Locator(why)) if why.contains("structural")
         ));
         assert!(matches!(
-            plan.route(EntryPoint::Response),
-            Route::Proxy(Reason::Locator(why)) if why.contains("http layout")
+            plan.ui_off(UiFeature::SettingsTab),
+            Some(Reason::Locator(why)) if why.contains("element_text")
         ));
-        assert!(matches!(
-            plan.route(EntryPoint::Dispatch),
-            Route::Proxy(Reason::Locator(why)) if why.contains("gateway_inflate")
-        ));
-        assert!(!plan.all_in_process());
+        assert!(!plan.all_on());
     }
 
     #[test]
@@ -858,12 +853,9 @@ only = { aob = \"55 8B EC\" }",
             "plan-unknown",
             &[("a.toml", "[build.\"9.9.9.9\"]\nf = { aob = \"55 8B EC\" }")],
         );
-        let (_, plan) = transport_plan(&exe_with_image_size(), &dir.0).unwrap();
+        let (_, plan) = ui_plan(&exe_with_image_size(), &dir.0).unwrap();
         assert_eq!(plan, Plan::unknown_build());
-        assert!(matches!(
-            transport_plan(b"nope", &dir.0),
-            Err(CheckError::Exe(_))
-        ));
+        assert!(matches!(ui_plan(b"nope", &dir.0), Err(CheckError::Exe(_))));
     }
 
     #[test]
@@ -873,38 +865,11 @@ only = { aob = \"55 8B EC\" }",
         let names: Vec<&str> = r.locators.iter().map(|l| l.name).collect();
         assert_eq!(
             names,
-            [
-                "http_send",
-                "allocator",
-                "settings_page",
-                "gateway_registry",
-                "colour_builder"
-            ]
+            ["allocator", "settings_page", "colour_builder"]
         );
         assert!(!r.locators_passed(), "made-up code has none of the targets");
         assert!(locate_all(b"not a pe").iter().all(|l| l.result.is_err()));
     }
 
-    /// On a real client exe, when `PHOECORD_TEST_PHOENIX_EXE` names one (never in CI, which has
-    /// none): the signatures the 2.4.16 avatar hook needs resolve once in this repository's table
-    /// for its build. Without the variable the test checks nothing.
-    #[test]
-    fn the_avatar_render_resolves_in_a_real_exe_when_one_is_given() {
-        let Some(path) = std::env::var_os("PHOECORD_TEST_PHOENIX_EXE") else {
-            return;
-        };
-        let bytes = std::fs::read(&path).expect("the exe named by PHOECORD_TEST_PHOENIX_EXE");
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../signatures");
-        let report = check(&bytes, &dir).expect("a client exe");
-        let Some(table) = &report.table else {
-            panic!("no table for {:?}", report.version.file_version);
-        };
-        let avatar = report
-            .entries
-            .iter()
-            .find(|e| e.name == "avatar_render")
-            .unwrap_or_else(|| panic!("table {table} has no avatar_render"));
-        let rva = avatar.result.as_ref().expect("avatar_render found once");
-        eprintln!("{table}: avatar_render at {rva:#010x}");
-    }
+
 }

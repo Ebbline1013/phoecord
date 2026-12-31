@@ -11,7 +11,6 @@ use eframe::egui;
 use egui_phosphor::regular as icon;
 use phoecord_loader::theme::link::{self, LinkError, Preview, Updated};
 use phoecord_loader::theme::{fetch, user_theme_path};
-use phoecord_proxy::config::Config;
 
 /// What a fetch of this module ended with.
 #[derive(Debug)]
@@ -34,15 +33,9 @@ pub struct State {
 }
 
 impl App {
-    /// How links are fetched: refused while an upstream proxy is set, or when `config.toml` does
-    /// not say whether one is.
+    /// How links are fetched: directly, there is no proxy any more.
     fn theme_get(&self) -> impl Fn(&str, u64) -> Result<Vec<u8>, LinkError> + Send + 'static {
-        let config = self.backend.mode.paths().config;
-        let upstream = match config.is_file() {
-            false => None,
-            true => Config::load(&config).map_or_else(|e| Some(format!("{e:#}")), |c| c.upstream),
-        };
-        fetch::via(upstream.as_deref())
+        fetch::via(None)
     }
 
     fn look_at_theme(&self, url: String) {

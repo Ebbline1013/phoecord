@@ -5,8 +5,8 @@
 <h1 align="center">PhoeCord</h1>
 
 <p align="center">
-  <strong>The first mod loader for Discord Phoenix, Discord's new native client written in Rust (GPUI).</strong><br />
-  Vencord-style plugins for it, in Rust.
+  <strong>Themes and Quick CSS for Discord Phoenix, Discord's new native client written in Rust (GPUI).</strong><br />
+  PhoeCord's own settings page inside the client, and nothing else in your traffic.
 </p>
 
 <p align="center">
@@ -23,7 +23,6 @@
 
 <p align="center">
   <a href="https://phoecord.dev">Website</a> ·
-  <a href="https://phoecord.dev/plugins">Plugins</a> ·
   <a href="https://phoecord.dev/wiki">Wiki</a> ·
   <a href="https://github.com/phoecord/phoecord-portable">Portable</a> ·
   <a href="https://discord.gg/dV3pVd2aDY">Discord</a> ·
@@ -35,27 +34,16 @@
 
 ## Highlights
 
-- **197 plugins** with Vencord's names: MessageLogger (deleted messages stay under a red tint with the edit history), FakeNitro, PermissionsViewer, ImageZoom, PinDMs, SpotifyControls, QuestMaster and more.
-- **Import from Vencord**: your plugin settings carry over 1:1 (`phoecord import-vencord`), Vencord themes convert with `phoecord theme import`.
-- **Plugin list export/import**: the window's Plugins tab and `phoecord plugins export <file>` / `phoecord plugins import <file>` save which plugins are on and their settings to a `phoecord-plugins.toml` and read one back (never tokens, proxy or paths; asks before applying).
 - **Themes** that cover the whole Phoenix window (a theme can also style Discord's own panels with CSS rules, [`docs/element-rules.md`](docs/element-rules.md)), themes from a link, Quick CSS, icon packs and animated backgrounds (Windows), plus PhoeCord's own settings pages inside the client.
-- **Network plugins through a local proxy** on Windows, Linux and macOS: they keep working after client updates. The on-screen layer (settings pages, themes, plugins that draw in the client) runs in Discord Phoenix on Windows, Linux (since 1.0.0) and macOS with Apple Silicon (since 1.2.0, fewer on-screen plugins).
-- **PhoeCord on Android, in beta** (since 1.6.2): 42 plugins, switched in Discord's own settings or with `/phoecord`. It needs Discord Phoenix, and so Nitro for now. It works in an emulator; nobody has tried it on a real phone with Phoenix yet.
-- **PhoeCord on an iPhone, an experiment** (since 1.6.7): Discord on the phone stays as it is, its traffic goes through PhoeCord on your computer in the same Wi-Fi. Network plugins only, 37 of them seen working in Discord's old client; Phoenix on an iPhone was not tried.
+- **Vencord themes convert** with `phoecord theme import`.
+- **Phoenix only**: Windows, Linux and macOS with Apple Silicon. There is no support for Discord's Electron client, Android or iPhone, and no proxy: PhoeCord never sits in your traffic.
 - **Structural locators**: hooks are found from the client's own code, not from fixed addresses, so an update breaks at most the on-screen layer, never the client.
-- **Plugins by anyone**: one plain [`.js` file](docs/plugins/javascript.md) with no build step (since 1.6.4), or a WASM package in Rust or TypeScript from the [plugin template](https://github.com/phoecord/plugin-template). They load without a restart, in a sandbox, and show the rights they ask for first.
-- **Safe mode**: when Discord crashes twice right after its start, the next start is without plugins, and PhoeCord says which one changed last.
-- **Private**: a certificate made on your machine, limited to Discord's domains. No telemetry.
+- **Private**: no telemetry, no account, no local certificate authority.
 - **Signed updates**: installed copies update themselves and check every file before installing.
 
 ## How it works
 
-Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable ABI between builds. So PhoeCord works in two layers, and an update can break at most the smaller one.
-
-| | |
-|:---|:---|
-| 🌐 **Network** | A local proxy rewrites Discord's REST and Gateway traffic. Most plugins live here |
-| 🎨 **UI** | A small in-process loader for themes, settings pages and on-screen plugins. If it misses after an update, only the UI turns off |
+Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable ABI between builds. A small in-process loader adds themes, Quick CSS and PhoeCord's settings pages. If it misses after a Discord update, only that layer turns off; Discord itself keeps running untouched.
 
 ## Install
 
@@ -63,34 +51,15 @@ Download the installer for Windows, Linux or macOS from **[phoecord.dev/download
 
 **NixOS (x86_64):** `nix run github:Nanda070/phoecord -- --help`, or add the flake to your configuration: [`docs/NIXOS.md`](docs/NIXOS.md). Built in CI, not yet tried on a real NixOS system.
 
-**Android (beta, arm64, Android 9 or later):** on the phone at **[phoecord.dev/android](https://phoecord.dev/android)**, without a computer, or from the Android page of the PhoeCord app on a PC. Beside the normal Discord it is an app of its own, called PhoeCord. Your own copy of Discord is patched on your side: there is no ready Discord APK of mine anywhere.
-
-**iPhone (experiment):** nothing to install from a store. `phoecord dev phone` in a terminal prints a link for the phone and the steps: PhoeCord's certificate and an automatic proxy for your Wi-Fi. The computer has to stay on while you use it. When you are done, remove both from the phone.
-
 Which Discord builds work: [Requirements](https://phoecord.dev/wiki#requirements).
 
-## Plugins
+## Themes
 
-Plugin names match Vencord's. The full list with search: **[phoecord.dev/plugins](https://phoecord.dev/plugins)**; every Vencord plugin is mapped one by one in [`docs/PLUGINS.md`](docs/PLUGINS.md). Languages: English, Russian, Polish, Spanish, Turkish, Indonesian, Arabic and Japanese.
-
-<details>
-<summary>Some of the plugins that ship today (grouped)</summary>
-
-- **Messages:** MessageLogger, ClearURLs, NormalizeMessageLinks, AnsiColors, TextReplace, PreviewMessage, SilentTyping, SilentMessageToggle, NoReplyMention, ReplyTimestamp, MessageClickActions, QuickReply, QuickMention, AddAttachments, CtrlEnterSend, ComposerSelect, NoMaskedUrlPaste, NoServerEmojis, TypingTweaks, NoTypingAnimation, ViewRaw, Translate, TimezoneDB, ShikiCodeblocks, StatusPresets, ExportMessages, PdfPreview (Windows), FileUpload, SplitLargeMessages, FormattingBar, WriteUppercase, SpoilerMode, KeywordNotify, FixEmbeds, CustomCommands, SendTimestamps, MessageLinkEmbeds
-- **Media and nitro:** FakeNitro, ImageZoom, ViewIcons, AlwaysAnimate, NoMosaic, BetterGifAltText, GifPaste, BetterUploadButton, VoiceMessages, VoiceDownload, PictureInPicture, GreetStickerPicker, StickerPaste, StickerServerIcons, SuperReactionTweaks, MediaPlaybackSpeed, FixImagesQuality, ReverseImageSearch, HideMedia
-- **Servers, DMs and users:** PinDMs, PermissionsViewer, ShowConnections, MemberCount, PlatformIndicators, RelationshipNotifier, ForceOwnerCrown, RoleColorEverywhere, BetterRoleDot, RadialStatus, ColorSighted, MentionAvatars, IrcColors, UserVoiceShow, WhoReacted, ServerListIndicators, MutedServersActivityBadge, AccountPanelServerProfile, ReadAllNotificationsButton, EditUsers, StaffTags, BetterFriendList, ActiveAccountNotifications, ReviewDB, ShowHiddenThings, TypingIndicator, OnePingPerDM
-- **Voice and music:** CallTimer, VolumeBooster, VoiceChatDoubleClick, IgnoreCalls, StreamCodecSelector, WebScreenShare (Windows), VoiceTimeMachine (Windows), WaitForSlot, SpotifyControls, SpotifyTweaks, SpotifyShareCommands, MusicRichPresence, DisableCallIdle, FakeDeafen, FollowUser, VoiceChatUtilities, NotificationVolume (Windows, Linux), SecretRingToneEnabler (Windows, Linux), InstantScreenshare (Windows), SoundboardToVoice (Windows), VoiceChannelLog, VoiceRejoin, CustomSounds (Windows)
-- **Privacy and cleanup:** NoTrack (on by default), GameActivityToggle, AnonymiseFileNames, NoBlockedMessages, NoPendingCount, NoF1, NoSystemBadge, AlwaysTrust, StreamerModeOnStream, NoMiddleClickPaste (Linux), HideNitroClutter, BlockKeywords, AntiRickroll, NoAccidentalCalls
-- **Client:** BetterSettings, BetterSessions, Experiments, ClientTheme, USRBG, Decor, QuestMaster, CharacterCounter (Windows), LoadingQuotes (Windows), AppIcon (Windows), HorizontalServerList, CollapsibleUI, ChannelTabs
-- **Themes:** Default, High Contrast, Light, Midnight, ClearVision, system24, Catppuccin (four flavours), Cyberpunk, Modern Glass, Modern Glass Light, Dark Matter, Discord+ and NotAnotherAnimeTheme, which update themselves with PhoeCord (a theme you edited is kept); two of them can switch by the time of day or with Windows' light and dark
-
-On from the start are NoTrack, GlobalBadges (PhoeCord badges on profiles), USRBG (PhoeCord banners on profiles) and three that only repair mistakes of Discord's own: StickerServerIcons, FixCodeblockGap and ValidReply. Everything else is off until you turn it on.
-
-</details>
+The built-in themes: Default, High Contrast, Light, Midnight, ClearVision, system24, Catppuccin (four flavours), Cyberpunk, Modern Glass, Modern Glass Light, Dark Matter, Discord+ and NotAnotherAnimeTheme, which update themselves with PhoeCord (a theme you edited is kept); two of them can switch by the time of day or with Windows' light and dark. Writing your own: [`docs/themes.md`](docs/themes.md). Languages: English, Russian, Polish, Spanish, Turkish, Indonesian, Arabic and Japanese.
 
 ## Community
 
-Questions, themes, plugin ideas and release news: **[discord.gg/dV3pVd2aDY](https://discord.gg/dV3pVd2aDY)**. Bugs and feature requests go to [Issues](https://github.com/Nanda070/phoecord/issues); vulnerabilities and leaks privately, see [`SECURITY.md`](SECURITY.md).
+Questions, themes and release news: **[discord.gg/dV3pVd2aDY](https://discord.gg/dV3pVd2aDY)**. Bugs and feature requests go to [Issues](https://github.com/Nanda070/phoecord/issues); vulnerabilities and leaks privately, see [`SECURITY.md`](SECURITY.md).
 
 ## Around PhoeCord
 
@@ -99,7 +68,6 @@ The rest lives in the [phoecord](https://github.com/phoecord) organization:
 | | |
 |:---|:---|
 | [phoecord-portable](https://github.com/phoecord/phoecord-portable) | Discord Phoenix with PhoeCord in one folder, no installer (Windows) |
-| [plugin-template](https://github.com/phoecord/plugin-template) | Start your own plugin |
 | [phoecord-bot](https://github.com/phoecord/phoecord-bot) | The bot of our Discord server |
 
 ## Build
@@ -110,7 +78,7 @@ cargo run                       # Rust 1.88+
 bash scripts/check.sh           # all checks (Windows: powershell -File scripts/check.ps1)
 ```
 
-Branches, commits and PRs: [`CONTRIBUTING.md`](CONTRIBUTING.md). Rules for people and AI agents: [`AGENTS.md`](docs/AGENTS.md). Where every file lives: [`docs/CODE_MAP.md`](docs/CODE_MAP.md). Porting a plugin into PhoeCord: [`docs/PORTING_PLUGINS.md`](docs/PORTING_PLUGINS.md). Writing your own WASM plugin (Rust or TypeScript): the [template](https://github.com/phoecord/plugin-template) and [`docs/plugins/`](docs/plugins/README.md).
+Branches, commits and PRs: [`CONTRIBUTING.md`](CONTRIBUTING.md). Rules for people and AI agents: [`AGENTS.md`](docs/AGENTS.md). Where every file lives: [`docs/CODE_MAP.md`](docs/CODE_MAP.md).
 
 ## Contributors
 
@@ -142,9 +110,9 @@ Branches, commits and PRs: [`CONTRIBUTING.md`](CONTRIBUTING.md). Rules for peopl
 
 Everyone with a merged commit, from GitHub's contributors list ([graph](https://github.com/Nanda070/phoecord/graphs/contributors)); refreshed by itself: the [Contributors workflow](.github/workflows/contributors.yml) reruns `scripts/update_contributors.py` after each merge and once a day, and merges the change once CI is green. Want to join? See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-Also thanks to [mKonic](https://github.com/mKonic) for the Linux port (menus, settings, clipboard, frame scripts, MentionAvatars and more, #929-#947) and [VitzS7](https://github.com/VitzS7) for Linux 2.0.101652 menus and settings (#948, closed as a duplicate of work that landed the same day).
+Also thanks to [mKonic](https://github.com/mKonic) for the Linux port (menus, settings, clipboard, frame scripts and more, #929-#947) and [VitzS7](https://github.com/VitzS7) for Linux 2.0.101652 menus and settings (#948, closed as a duplicate of work that landed the same day).
 
-Thanks to [Vencord](https://github.com/Vendicated/Vencord) for the plugin ideas and to [Zed](https://github.com/zed-industries/zed) for open-sourcing GPUI. Not affiliated with Discord Inc., Vencord or Zed Industries.
+Thanks to [Zed](https://github.com/zed-industries/zed) for open-sourcing GPUI. Not affiliated with Discord Inc. or Zed Industries.
 
 ---
 

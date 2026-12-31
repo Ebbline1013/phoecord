@@ -41,7 +41,7 @@ pub fn log_path(data: &Path) -> PathBuf {
     data.join(LOG)
 }
 
-/// The log, emptied and opened for appending: the proxy and `launch` may both write to it, and
+/// The log, emptied and opened for appending: two launches may both write to it, and
 /// without that the older one went on at its old place in the file the newer one had emptied (a
 /// hole of zero bytes, and lines of one over the other's).
 #[cfg(any(windows, test))]

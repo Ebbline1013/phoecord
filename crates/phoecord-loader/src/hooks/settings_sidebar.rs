@@ -213,137 +213,54 @@ const MAX_ITEMS: usize = 512;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhoeCordPage {
     Main,
-    Plugins,
     Themes,
     Backup,
-    Experiments,
-    Sessions,
-    Implicit,
-    Quests,
-    FontLoader,
-    Banner,
-    /// The pages of packages ([`crate::ui::plugin_pages::slot`]).
-    Package1,
-    Package2,
-    Package3,
-    Package4,
-    Package5,
-    Package6,
 }
 
 impl PhoeCordPage {
     /// In the sidebar's order.
-    pub const ALL: [PhoeCordPage; 16] = [
+    pub const ALL: [PhoeCordPage; 3] = [
         PhoeCordPage::Main,
-        PhoeCordPage::Plugins,
         PhoeCordPage::Themes,
         PhoeCordPage::Backup,
-        PhoeCordPage::Experiments,
-        PhoeCordPage::Sessions,
-        PhoeCordPage::Implicit,
-        PhoeCordPage::Quests,
-        PhoeCordPage::FontLoader,
-        PhoeCordPage::Banner,
-        PhoeCordPage::Package1,
-        PhoeCordPage::Package2,
-        PhoeCordPage::Package3,
-        PhoeCordPage::Package4,
-        PhoeCordPage::Package5,
-        PhoeCordPage::Package6,
     ];
-
-    /// The package slot of the page, for the pages that are packages'.
-    pub fn slot(self) -> Option<usize> {
-        (self as usize).checked_sub(PhoeCordPage::Package1 as usize)
-    }
-
-    /// The plugin whose page this is: listed only while it is on.
-    pub fn plugin(self) -> Option<&'static str> {
-        match self {
-            PhoeCordPage::Experiments => Some(crate::ui::plugin_pages::EXPERIMENTS),
-            PhoeCordPage::Sessions => Some(crate::ui::plugin_pages::SESSIONS),
-            PhoeCordPage::Implicit => Some(crate::ui::plugin_pages::IMPLICIT),
-            PhoeCordPage::Quests => Some(crate::ui::plugin_pages::QUESTS),
-            PhoeCordPage::FontLoader => Some(crate::ui::plugin_pages::FONTS),
-            PhoeCordPage::Banner => Some(crate::ui::plugin_pages::BANNER),
-            _ => self
-                .slot()
-                .and_then(crate::ui::plugin_pages::slot)
-                .map(|page| page.plugin),
-        }
-    }
 
     /// The i18n key of the page's name, in the sidebar and as the page's heading.
     pub fn title_key(self) -> &'static str {
         match self {
             PhoeCordPage::Main => "phoenix-sidebar-phoecord",
-            PhoeCordPage::Plugins => "phoenix-sidebar-plugins",
             PhoeCordPage::Themes => "phoenix-sidebar-themes",
             PhoeCordPage::Backup => "phoenix-sidebar-backup",
-            PhoeCordPage::Experiments => "phoenix-sidebar-experiments",
-            PhoeCordPage::Sessions => "phoenix-sidebar-sessions",
-            PhoeCordPage::Implicit => "phoenix-sidebar-implicit",
-            PhoeCordPage::Quests => "phoenix-sidebar-quests",
-            PhoeCordPage::FontLoader => "phoenix-sidebar-font-loader",
-            PhoeCordPage::Banner => "phoenix-sidebar-banner",
-            // A package's page is named by the package ([`PhoeCordPage::name`]).
-            _ => "",
         }
     }
 
-    /// The page's name: the key's string, or a package's own name for it.
+    /// The page's name: the key's string.
     pub fn name(self, ui: &dyn Fn(&str) -> String) -> String {
-        match self.slot() {
-            Some(n) => crate::ui::plugin_pages::slot(n)
-                .map_or_else(String::new, |page| page.label.to_string()),
-            None => ui(self.title_key()),
-        }
+        ui(self.title_key())
     }
 
     /// The row's element id.
     fn element_id(self) -> &'static str {
         match self {
             PhoeCordPage::Main => "phoecord-sidebar-main",
-            PhoeCordPage::Plugins => "phoecord-sidebar-plugins",
             PhoeCordPage::Themes => "phoecord-sidebar-themes",
             PhoeCordPage::Backup => "phoecord-sidebar-backup",
-            PhoeCordPage::Experiments => "phoecord-sidebar-experiments",
-            PhoeCordPage::Sessions => "phoecord-sidebar-sessions",
-            PhoeCordPage::Implicit => "phoecord-sidebar-implicit",
-            PhoeCordPage::Quests => "phoecord-sidebar-quests",
-            PhoeCordPage::FontLoader => "phoecord-sidebar-font-loader",
-            PhoeCordPage::Banner => "phoecord-sidebar-banner",
-            PhoeCordPage::Package1 => "phoecord-sidebar-package-1",
-            PhoeCordPage::Package2 => "phoecord-sidebar-package-2",
-            PhoeCordPage::Package3 => "phoecord-sidebar-package-3",
-            PhoeCordPage::Package4 => "phoecord-sidebar-package-4",
-            PhoeCordPage::Package5 => "phoecord-sidebar-package-5",
-            PhoeCordPage::Package6 => "phoecord-sidebar-package-6",
         }
     }
 
     /// The client pages whose rows lend their icon, the first one the client lists wins: the
-    /// developer pages, appearance, data and privacy, account, messaging permissions. The
-    /// developer pages are listed only to some accounts, so a plain account falls back to the
-    /// later ones (Phoenix 2.0.101321 on macOS lists 17 and 21 for every account). No icon number
-    /// is assumed.
+    /// developer pages, appearance, data and privacy. The developer pages are listed only to
+    /// some accounts, so a plain account falls back to the later ones (Phoenix 2.0.101321 on
+    /// macOS lists 17 and 21 for every account). No icon number is assumed.
     fn icon_of(self) -> &'static [u8] {
         match self {
             PhoeCordPage::Main => &[CARRIER, 17],
-            PhoeCordPage::Plugins => &[23, 21],
             PhoeCordPage::Themes => &[11],
             PhoeCordPage::Backup => &[2],
-            PhoeCordPage::Experiments => &[CARRIER, 17],
-            PhoeCordPage::Sessions => &[1],
-            PhoeCordPage::Implicit => &[3],
-            PhoeCordPage::Quests => &[11],
-            PhoeCordPage::FontLoader => &[11],
-            PhoeCordPage::Banner => &[1],
-            _ => &[11],
         }
     }
 
-    /// 1 to 16; 0 stands for no page of PhoeCord's.
+    /// 1 to 3; 0 stands for no page of PhoeCord's.
     const fn number(self) -> u8 {
         self as u8 + 1
     }
@@ -475,7 +392,7 @@ pub struct Sidebar {
     functions: Functions,
     /// The address a client page row carries.
     row_vtable: usize,
-    wrappers: &'static [VTable; 17],
+    wrappers: &'static [VTable; 4],
     captures: CaptureLayout,
 }
 
@@ -865,14 +782,8 @@ unsafe extern "C-unwind" fn forward<const PAGE: u8, const SLOT: usize>(
 ) -> usize {
     // Before the client's click, which draws again. Nothing here may unwind into the client.
     let _ = std::panic::catch_unwind(|| {
-        let page = PhoeCordPage::of_number(PAGE);
-        SELECTION.select(page);
-        let plugin = page.and_then(PhoeCordPage::plugin);
-        if crate::ui::plugin_pages::selected(plugin) {
-            // The plugin answers from its own thread: watch the next frames for it.
-            // SAFETY: a click runs on the client's UI thread, outside a draw.
-            unsafe { crate::hooks::modal::watch_page(window) };
-        }
+        let _ = window;
+        SELECTION.select(PhoeCordPage::of_number(PAGE));
     });
     let client = CLIENT_CALLS[SLOT].load(Ordering::Acquire);
     // SAFETY: a wrapper is only installed after `wrappers` stored the client's own function for
@@ -889,13 +800,13 @@ fn calls<const PAGE: u8>() -> [usize; 3] {
 }
 
 /// PhoeCord's vtables, made once for the client's one: the client rows' first, then each page's
-/// at its number (1 to 16), so one more than there are pages.
+/// at its number (1 to 3), so one more than there are pages.
 fn wrappers(
     drop_in_place: usize,
     client: [usize; 3],
     size: usize,
-) -> Result<&'static [VTable; 17], SidebarError> {
-    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 17])> = OnceLock::new();
+) -> Result<&'static [VTable; 4], SidebarError> {
+    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 4])> = OnceLock::new();
     let (made_drop, made_for, made_size, tables) = WRAPPERS.get_or_init(|| {
         for (slot, call) in CLIENT_CALLS.iter().zip(client) {
             slot.store(call, Ordering::Release);
@@ -911,19 +822,6 @@ fn wrappers(
             table(calls::<1>()),
             table(calls::<2>()),
             table(calls::<3>()),
-            table(calls::<4>()),
-            table(calls::<5>()),
-            table(calls::<6>()),
-            table(calls::<7>()),
-            table(calls::<8>()),
-            table(calls::<9>()),
-            table(calls::<10>()),
-            table(calls::<11>()),
-            table(calls::<12>()),
-            table(calls::<13>()),
-            table(calls::<14>()),
-            table(calls::<15>()),
-            table(calls::<16>()),
         ];
         (drop_in_place, client, size, tables)
     });

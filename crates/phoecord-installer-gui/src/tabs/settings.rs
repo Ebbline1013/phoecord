@@ -1,4 +1,4 @@
-//! Settings (language, motion, upstream proxy, folders), About, and the terms screen.
+//! Settings (language, motion, folders), About, and the terms screen.
 
 use crate::app::{App, button_row};
 use crate::motion;
@@ -9,7 +9,7 @@ use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
 use eframe::egui::{self, Id, Rect, Sense, vec2};
 use egui_phosphor::regular as icon;
-use phoecord_proxy::config::Config;
+use phoecord_transport::config::Config;
 
 const REPO: &str = "https://github.com/Nanda070/phoecord";
 /// PDSTheme, whose theme core the setup carries (3.1.1, 3.1.5).
@@ -99,29 +99,11 @@ impl App {
             });
         });
 
-        // Safe mode: after two starts that crashed or froze, one with every plugin off.
-        let t = self.tr.t("phoenix-pc-safe-mode");
-        let h = self.tr.t("phoenix-pc-safe-mode-hint");
-        self.setting(ui, &t, &h, |app, ui| {
-            ui.horizontal(|ui| {
-                let label = app.tr.t("phoenix-pc-safe-mode");
-                let on = app.config.phoenix.safe_mode;
-                if widgets::switch(ui, on, &label).clicked()
-                    && let Err(e) = app.save_config(|c| c.phoenix.safe_mode = !on)
-                {
-                    let t = app.tr.f("gui-pkg-err-io", &[("why", &e)]);
-                    app.toast(ui.ctx(), t, Tone::Danger);
-                }
-                ui.add_space(theme::S2);
-                widgets::body(ui, label);
-            });
-        });
-
         // Gate-only (2.4.30): Discord Phoenix with the access gate's bypass and nothing else.
         let t = self.tr.t("gui-settings-gate-only");
         let h = self.tr.t("gui-settings-gate-only-hint");
         self.setting(ui, &t, &h, |app, ui| {
-            use phoecord_proxy::config::GateOnly;
+            use phoecord_transport::config::GateOnly;
             let opts = [
                 (GateOnly::Auto, app.tr.t("gui-settings-gate-only-auto")),
                 (GateOnly::On, app.tr.t("gui-settings-gate-only-on")),
@@ -133,7 +115,7 @@ impl App {
             if let Some(i) = widgets::tabs(ui, Id::new("gate-only-seg"), &labels, idx, 16.0) {
                 let v = opts[i].0;
                 if let Err(e) = app.save_config(|c| c.phoenix.gate_only = v) {
-                    let t = app.tr.f("gui-pkg-err-io", &[("why", &e)]);
+                    let t = app.tr.f("gui-err-io", &[("why", &e)]);
                     app.toast(ui.ctx(), t, Tone::Danger);
                 }
             }
@@ -180,7 +162,7 @@ impl App {
                     && let Err(e) =
                         app.save_config(|c| phoecord_installer::update::set_auto(&mut c.extra, !on))
                 {
-                    let t = app.tr.f("gui-pkg-err-io", &[("why", &e)]);
+                    let t = app.tr.f("gui-err-io", &[("why", &e)]);
                     app.toast(ui.ctx(), t, Tone::Danger);
                 }
                 ui.add_space(theme::S2);
@@ -326,7 +308,7 @@ impl App {
                             )
                         })
                     {
-                        let t = app.tr.f("gui-pkg-err-io", &[("why", &e)]);
+                        let t = app.tr.f("gui-err-io", &[("why", &e)]);
                         app.toast(ui.ctx(), t, Tone::Danger);
                     }
                     ui.add_space(theme::S2);
@@ -335,44 +317,12 @@ impl App {
             });
         }
 
-        // Upstream proxy.
-        let t = self.tr.t("gui-settings-upstream");
-        let h = self.tr.t("gui-settings-upstream-hint");
-        self.setting(ui, &t, &h, |app, ui| {
-            let label = app.tr.t("gui-settings-upstream-label");
-            let mut v = std::mem::take(&mut app.upstream);
-            widgets::field(ui, &label, &mut v, "socks5://127.0.0.1:1080");
-            app.upstream = v;
-            if let Some((tone, msg)) = &app.upstream_msg {
-                ui.add_space(theme::S1);
-                let col = tone.colors().0;
-                widgets::text(ui, msg.clone(), theme::regular(theme::T_CAPTION), col);
-            }
-            ui.add_space(theme::S2);
-            let save = app.tr.t("gui-save");
-            if button_row(ui, vec![Button::new(&save, Kind::Secondary)]) == Some(0) {
-                let raw = app.upstream.trim().to_string();
-                let parsed = if raw.is_empty() {
-                    Ok(None)
-                } else {
-                    phoecord_proxy::egress::Upstream::parse(&raw).map(|_| Some(raw.clone()))
-                };
-                app.upstream_msg = Some(match parsed {
-                    Ok(v) => match app.save_config(|c| c.upstream = v.clone()) {
-                        Ok(()) => (Tone::Ok, app.tr.t("gui-settings-upstream-saved")),
-                        Err(e) => (Tone::Danger, app.tr.f("gui-pkg-err-io", &[("why", &e)])),
-                    },
-                    Err(_) => (Tone::Danger, app.tr.t("gui-settings-upstream-bad")),
-                });
-            }
-        });
-
         // Folders.
         let t = self.tr.t("gui-settings-files");
         let h = self.tr.t("gui-settings-files-hint");
         self.setting(ui, &t, &h, |app, ui| {
             let data = app.backend.mode.paths().data;
-            let cfg = app.store.config.clone();
+            let cfg = app.backend.mode.paths().config;
             let a = app.tr.t("gui-settings-open-data");
             let b = app.tr.t("gui-settings-open-config");
             let hit = button_row(
@@ -390,7 +340,7 @@ impl App {
             if let Some(p) = target {
                 let _ = std::fs::create_dir_all(&p);
                 if let Err(e) = crate::backend::open_path(&p) {
-                    let t = app.tr.f("gui-pkg-err-io", &[("why", &format!("{e:#}"))]);
+                    let t = app.tr.f("gui-err-io", &[("why", &format!("{e:#}"))]);
                     app.toast(ui.ctx(), t, Tone::Danger);
                 }
             }
@@ -398,11 +348,12 @@ impl App {
         let _ = ctx;
     }
 
-    /// Change and save `config.toml` (the proxy picks it up live).
+    /// Change and save `config.toml`.
     pub(crate) fn save_config(&mut self, f: impl FnOnce(&mut Config)) -> Result<(), String> {
-        let mut c = Config::load_or_init(&self.store.config).map_err(|e| format!("{e:#}"))?;
+        let path = self.backend.mode.paths().config;
+        let mut c = Config::load_or_init(&path).map_err(|e| format!("{e:#}"))?;
         f(&mut c);
-        c.save(&self.store.config).map_err(|e| format!("{e:#}"))?;
+        c.save(&path).map_err(|e| format!("{e:#}"))?;
         self.config = c;
         Ok(())
     }
@@ -446,7 +397,7 @@ impl App {
                 true
             }
             Err(e) => {
-                let t = self.tr.f("gui-pkg-err-io", &[("why", &e)]);
+                let t = self.tr.f("gui-err-io", &[("why", &e)]);
                 self.toast(ui.ctx(), t, Tone::Danger);
                 false
             }
@@ -693,7 +644,7 @@ impl App {
                         motion::forget(&ctx, Id::new("tab-enter"));
                     }
                     Err(e) => {
-                        let t = self.tr.f("gui-pkg-err-io", &[("why", &format!("{e:#}"))]);
+                        let t = self.tr.f("gui-err-io", &[("why", &format!("{e:#}"))]);
                         self.toast(&ctx, t, Tone::Danger);
                     }
                 }

@@ -35,14 +35,14 @@ export const PAGE: TPage = {
     { id: "contributing", title: ["Contributing", "Как участвовать", "Katkıda bulunmak"], blocks: [
         { ul: [
           [
-            `Work through branches and pull requests: [CONTRIBUTING.md](${REPO}/blob/main/CONTRIBUTING.md). Plugins, tests, fixtures, docs and research are open to everyone.`,
-            `Работайте через ветки и pull request'ы: [CONTRIBUTING.md](${REPO}/blob/main/CONTRIBUTING.md). Плагины, тесты, фикстуры, документация и исследования открыты для всех.`,
-            `Dallar ve pull request'lerle çalış: [CONTRIBUTING.md](${REPO}/blob/main/CONTRIBUTING.md). Eklentiler, testler, test verileri, belgeler ve araştırma herkese açık.`,
+            `Work through branches and pull requests: [CONTRIBUTING.md](${REPO}/blob/main/CONTRIBUTING.md). Themes, tests, fixtures, docs and research are open to everyone.`,
+            `Работайте через ветки и pull request'ы: [CONTRIBUTING.md](${REPO}/blob/main/CONTRIBUTING.md). Темы, тесты, фикстуры, документация и исследования открыты для всех.`,
+            `Dallar ve pull request'lerle çalış: [CONTRIBUTING.md](${REPO}/blob/main/CONTRIBUTING.md). Temalar, testler, test verileri, belgeler ve araştırma herkese açık.`,
           ],
           [
-            "Every pull request is assigned to Nanda070 and goes through their review. Changes to the CA, TLS, trust stores, the proxy and the loader always need the owner's review.",
-            "Каждый pull request назначается на Nanda070 и проходит его проверку. Изменения в CA, TLS, хранилищах доверия, прокси и загрузчике всегда требуют проверки владельца.",
-            "Her pull request Nanda070'e atanır ve onun incelemesinden geçer. CA, TLS, güven depoları, proxy ve yükleyicideki değişiklikler her zaman proje sahibinin incelemesini gerektirir.",
+            "Every pull request is assigned to Nanda070 and goes through their review. Changes to the loader and the installer always need the owner's review.",
+            "Каждый pull request назначается на Nanda070 и проходит его проверку. Изменения в загрузчике и установщике всегда требуют проверки владельца.",
+            "Her pull request Nanda070'e atanır ve onun incelemesinden geçer. Yükleyici ve kurulum programındaki değişiklikler her zaman proje sahibinin incelemesini gerektirir.",
           ],
           [
             `Disputed technical questions are decided by the project lead and recorded as a ruling in [DECISIONS.md](${DOCS}/DECISIONS.md).`,
@@ -89,9 +89,9 @@ export const PAGE: TPage = {
             "Sürüm yayımlanınca topluluk Discord'una nelerin değiştiğini ve indirme bağlantısını içeren kısa bir mesaj gönderilir.",
           ],
           [
-            "Installed copies look for a release at most once an hour, download it and install it at the next start through PhoeCord or its shortcut (the background proxy also installs it once Discord is closed).",
-            "Установленные копии проверяют новый релиз не чаще раза в час, скачивают его и ставят при следующем запуске через PhoeCord или его ярлык (фоновый прокси тоже ставит его, когда Discord закрыт).",
-            "Kurulu PhoeCord en fazla saatte bir yeni sürüm arar, onu indirir ve PhoeCord'un veya kısayolunun bir sonraki başlatılışında kurar (Discord kapandıktan sonra arka plandaki proxy de kurar).",
+            "Installed copies look for a release at most once an hour, download it and install it at the next start through PhoeCord or its shortcut.",
+            "Установленные копии проверяют новый релиз не чаще раза в час, скачивают его и ставят при следующем запуске через PhoeCord или его ярлык.",
+            "Kurulu PhoeCord en fazla saatte bir yeni sürüm arar, onu indirir ve PhoeCord'un veya kısayolunun bir sonraki başlatılışında kurar.",
           ],
         ] },
     ] },

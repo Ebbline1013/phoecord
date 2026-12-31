@@ -1,8 +1,8 @@
 //! "Collect logs": one zip with what is needed to fix a tester's problem, every text in it passed
 //! through [`Redactor`]. Nothing is sent anywhere; the user hands the file over.
 //!
-//! Only named files go in. Never: keys and tokens (`ca.key`, `dev-token`), the message logger's
-//! file, plugin settings, themes.
+//! Only named files go in. Never: keys and tokens (`ca.key`, `dev-token`), old plugin data,
+//! themes.
 
 use crate::redact::Redactor;
 use anyhow::{Context, Result};
@@ -23,15 +23,10 @@ const LIBDISCORD_BUDGET: usize = 4 * 1024 * 1024;
 const FILES: &[&str] = &[
     "loader.log.old",
     "loader.log",
-    "proxy.log.old",
-    "proxy.log",
     "launch.log",
     "phoecord.log",
-    // `phoecord_bypass::STATUS_FILE`: what the bypass tried, in words.
-    "bypass-status.json",
     "install.log",
     "locators.json",
-    "plugins/quest_master/questmaster.log",
 ];
 
 /// Where the report's content comes from.
@@ -119,8 +114,7 @@ fn tail(path: &Path, max: usize) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Which plugins are on and how Discord is run; no plugin settings, they hold the user's own texts
-/// and lists.
+/// The language and how Discord is run; nothing else of the config.
 fn config_summary(path: &Path) -> String {
     let Some(table) = std::fs::read_to_string(path)
         .ok()
@@ -129,20 +123,11 @@ fn config_summary(path: &Path) -> String {
         return "config.toml is missing or cannot be read\n".into();
     };
     let mut out = String::new();
-    if let Some(v) = table.get("listen") {
-        out += &format!("listen = {v}\n");
+    if let Some(v) = table.get("language") {
+        out += &format!("language = {v}\n");
     }
-    out += &format!("upstream proxy set: {}\n", table.contains_key("upstream"));
     if let Some(v) = table.get("phoenix") {
         out += &format!("phoenix = {v}\n");
-    }
-    out += "plugins on:\n";
-    if let Some(plugins) = table.get("plugins").and_then(|p| p.as_table()) {
-        for (id, settings) in plugins {
-            if settings.get("enabled").and_then(|e| e.as_bool()) == Some(true) {
-                out += &format!("  {id}\n");
-            }
-        }
     }
     out
 }
@@ -400,7 +385,7 @@ mod tests {
         );
         write(
             &root.join("config.toml"),
-            "upstream = \"socks5://h:1\"\n[plugins.text_replace]\nenabled = true\nrules = \"mine\"\n",
+            "language = \"ja\"\n[plugins.text_replace]\nenabled = true\nrules = \"mine\"\n",
         );
         write(
             &root.join("crashes/Discord-1.ips"),
@@ -418,20 +403,18 @@ mod tests {
         assert_eq!(
             names,
             [
-                "bypass-status.json",
                 "config-summary.txt",
                 "crash-Discord-1.ips",
                 "info.txt",
                 "loader.log",
-                "loader.log.old",
-                "questmaster.log"
+                "loader.log.old"
             ]
         );
         let read = |n: &str| std::fs::read_to_string(out.join(n)).unwrap();
         assert_eq!(read("loader.log"), "mail <email>\n");
         let config = read("config-summary.txt");
-        assert!(config.contains("text_replace") && config.contains("upstream proxy set: true"));
-        assert!(!config.contains("mine") && !config.contains("socks5"));
+        assert!(config.contains("language"), "{config}");
+        assert!(!config.contains("mine") && !config.contains("text_replace"));
     }
 
     const PHOENIX_LINE: &str = r#"{"v":1,"timestamp":"2026-12-18T10:00:00Z","level":"INFO","target":"net","message":"connect from 8.8.4.4 for me@example.com","fields":{"token":"abc","user":{"Authorization":"Bearer x","phone":"+4912345678"},"channel_id":"123456789012345678"}}"#;

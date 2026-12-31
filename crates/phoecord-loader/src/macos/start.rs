@@ -33,9 +33,9 @@ pub fn is_client_exe(exe: &str) -> bool {
         && !in_frameworks
 }
 
-/// Whether `exe` belongs to PhoeCord itself: `PhoeCord.app` (the window, the `phoecord` proxy) or
-/// one of its launcher bundles (`Discord <channel> (PhoeCord).app`, executable `launch`). They match
-/// [`is_client_exe`]'s shape, and the proxy starts Phoenix with `DYLD_INSERT_LIBRARIES` in an
+/// Whether `exe` belongs to PhoeCord itself: `PhoeCord.app` (the window) or one of its launcher
+/// bundles (`Discord <channel> (PhoeCord).app`, executable `launch`). They match
+/// [`is_client_exe`]'s shape, and the launcher starts Phoenix with `DYLD_INSERT_LIBRARIES` in an
 /// environment that PhoeCord's own helpers share, so without this check the loader would start
 /// (and log, and scan) in them for nothing. Only the bundle's name counts: PhoeCord's data folder,
 /// where the re-signed Phoenix copy lives, has "phoecord" in its path too.

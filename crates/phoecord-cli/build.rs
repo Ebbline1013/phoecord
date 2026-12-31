@@ -1,4 +1,4 @@
-//! Embeds the app icon and version info in `phoecord.exe` (the proxy that autostart and the
+//! Embeds the app icon and version info in `phoecord.exe` (what autostart and the
 //! shortcuts run), so Task Manager and Explorer show the PhoeCord icon for it too. The icon file is
 //! shared with the installer window. Other targets need nothing.
 
@@ -23,7 +23,7 @@ fn main() {
     res.set_icon(ICON)
         .set_manifest(MANIFEST)
         .set("ProductName", "PhoeCord")
-        .set("FileDescription", "PhoeCord proxy")
+        .set("FileDescription", "PhoeCord")
         .set(
             "LegalCopyright",
             "Copyright (C) 2026 Cheterin Group. GPL-3.0-or-later.",

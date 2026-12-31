@@ -55,11 +55,7 @@ pub fn localize(mut cmd: Command, l: &Localizer) -> Command {
                     if id == "n" {
                         a.help(l.t("cli-arg-log-n")).hide_default_value(true)
                     } else if id == "channel" {
-                        a.help(l.t(if name == "setup" {
-                            "cli-arg-setup-channel"
-                        } else {
-                            "cli-arg-channel"
-                        }))
+                        a.help(l.t("cli-arg-channel"))
                     } else if id == "exe" {
                         a.help(l.t("cli-arg-check-exe"))
                     } else if id == "signatures" {
@@ -67,32 +63,12 @@ pub fn localize(mut cmd: Command, l: &Localizer) -> Command {
                             .hide_default_value(true)
                     } else if id == "no_addresses" {
                         a.help(l.t("cli-arg-check-no-addresses"))
-                    } else if id == "path" {
-                        a.help(l.t("cli-arg-import-path"))
                     } else if id == "accept_terms" {
                         a.help(l.t("cli-arg-accept-terms"))
                     } else if id == "yes" {
-                        a.help(l.t(match name.as_str() {
-                            "install" => "cli-arg-install-yes",
-                            "update" => "cli-arg-update-yes",
-                            _ => "cli-arg-yes",
-                        }))
-                    } else if id == "source" {
-                        a.help(l.t("cli-arg-install-source"))
-                    } else if id == "target" {
-                        a.help(l.t("cli-arg-install-target"))
-                    } else if id == "id" {
-                        a.help(l.t(if name == "update" {
-                            "cli-arg-update-id"
-                        } else {
-                            "cli-arg-remove-id"
-                        }))
-                    } else if id == "transport" {
-                        a.help(l.t("cli-arg-transport"))
+                        a.help(l.t("cli-arg-yes"))
                     } else if id == "gate_only" {
                         a.help(l.t("cli-arg-gate-only"))
-                    } else if id == "safe" {
-                        a.help(l.t("cli-arg-safe"))
                     } else if id == "full" {
                         a.help(l.t("cli-arg-full"))
                     } else if id == "profile" {
@@ -103,8 +79,6 @@ pub fn localize(mut cmd: Command, l: &Localizer) -> Command {
                         a.help(l.t("cli-arg-build"))
                     } else if id == "no_discord_autostart" {
                         a.help(l.t("cli-arg-setup-no-discord-autostart"))
-                    } else if id == "loader" {
-                        a.help(l.t("cli-arg-setup-loader"))
                     } else {
                         a
                     }
@@ -116,7 +90,7 @@ pub fn localize(mut cmd: Command, l: &Localizer) -> Command {
     cmd
 }
 
-/// Second-level commands (`phoecord dev watch`): the about line is `cmd-<parent>-<child>`, an
+/// Second-level commands (`phoecord dev inspect-pe`): the about line is `cmd-<parent>-<child>`, an
 /// argument's help is `cli-arg-<parent>-<child>-<arg id>`; whatever has no key keeps its English.
 fn nested(
     mut cmd: Command,
@@ -207,8 +181,8 @@ mod tests {
                 .unwrap()
                 .to_string()
         };
-        assert_eq!(about("plugins"), "Показать плагины и их состояние");
-        assert_eq!(about("enable"), "Включить плагин");
+        assert!(!about("launch").is_empty() && about("launch") != "cmd-launch");
+        assert!(!about("theme").is_empty() && about("theme") != "cmd-theme");
         let mut cmd = build("ru");
         let help = cmd.render_help().to_string();
         assert!(help.contains("Использование:"), "{help}");
@@ -218,7 +192,6 @@ mod tests {
             "Commands:",
             "Options:",
             "Print help",
-            "Switch a plugin",
         ] {
             assert!(!help.contains(english), "{english} in {help}");
         }
@@ -230,7 +203,7 @@ mod tests {
             .render_help()
             .to_string();
         assert!(
-            sub.contains("Сколько записей показать (по умолчанию 20)"),
+            sub.contains(&Localizer::new("ru").t("cli-arg-log-n")),
             "{sub}"
         );
         assert!(!sub.contains("How many"), "{sub}");
@@ -239,14 +212,13 @@ mod tests {
     #[test]
     fn english_help_keeps_the_english_source() {
         let cmd = build("en");
-        assert_eq!(
-            cmd.find_subcommand("plugins")
-                .unwrap()
-                .get_about()
-                .unwrap()
-                .to_string(),
-            "List plugins and whether they are on"
-        );
+        let about = cmd
+            .find_subcommand("launch")
+            .unwrap()
+            .get_about()
+            .unwrap()
+            .to_string();
+        assert!(!about.is_empty() && about != "cmd-launch", "{about}");
     }
 
     #[test]
@@ -265,7 +237,7 @@ mod tests {
             v(&["phoecord", "--lang", "ru", "--help"]),
             Some("ru".into())
         );
-        assert_eq!(v(&["phoecord", "plugins", "--lang=ru"]), Some("ru".into()));
+        assert_eq!(v(&["phoecord", "launch", "--lang=ru"]), Some("ru".into()));
         assert_eq!(v(&["phoecord", "launch", "--", "--lang", "ru"]), None);
         assert_eq!(v(&["phoecord"]), None);
     }

@@ -399,9 +399,8 @@ unsafe extern "C-unwind" fn on_run(data: usize, _window: usize, app: usize) {
     let _ = std::panic::catch_unwind(|| run(app));
 }
 
-/// Runs `run` once with the client's `&mut App`, after `window`'s current frame is drawn: how a
-/// wish from a plugin's thread reaches a client function that wants the app (P.73, streamer
-/// mode). `false` when the frame requests were not located or nothing was pushed.
+/// Runs `run` once with the client's `&mut App`, after `window`'s current frame is drawn.
+/// `false` when the frame requests were not located or nothing was pushed.
 ///
 /// # Safety
 /// On the client's UI thread with its own window (a render of it is running, or none is).
@@ -435,8 +434,7 @@ pub fn set_poller(frames: Frames, done: fn(usize) -> bool) {
 }
 
 /// Asks `done` of [`set_poller`] after each of the next `frames` frames of `window` until it
-/// says it is done: how a UI-thread click waits for what a plugin's thread does with it (2.4.10,
-/// a modal opened from that thread). `false` when no poller is set or nothing was pushed.
+/// says it is done. `false` when no poller is set or nothing was pushed.
 ///
 /// # Safety
 /// On the client's UI thread, outside a draw, with its own window.

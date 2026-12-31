@@ -2,12 +2,9 @@
 //! is and whether the hooks on it run, so a live check of a new build tells "the hooks are
 //! never entered" from "the window is not this process's".
 //!
-//! On Stable 2.0.101652 the menu hooks were in (their places read back as jumps), the client was
-//! used, and none of them wrote a line; the element recorder of that process saw only the friends
-//! page while the person right-clicked messages. Each line says: this process (pid, parent), its
-//! visible top-level windows (class names, not titles), every other `Discord.exe` running (pid,
-//! parent, folder) and the menu hooks' call counts. It is logged a few times in the first minutes,
-//! from a thread of its own, and reads nothing of the client's memory.
+//! Each line says: this process (pid, parent), its visible top-level windows (class names, not
+//! titles) and every other `Discord.exe` running (pid, parent, folder). It is logged a few times
+//! in the first minutes, from a thread of its own, and reads nothing of the client's memory.
 
 use crate::log::Logger;
 use std::time::Duration;
@@ -69,11 +66,10 @@ fn line(at: u64) -> String {
         })
         .collect();
     format!(
-        "ui check after {at} s: this process pid {me} (parent {parent} {parent_name}) has {} visible top-level window(s) [{}]; other Discord.exe: [{}]; menu hooks entered: {}",
+        "ui check after {at} s: this process pid {me} (parent {parent} {parent_name}) has {} visible top-level window(s) [{}]; other Discord.exe: [{}]",
         windows.len(),
         windows.join(", "),
-        others.join("; "),
-        crate::hooks::context_menu::call_counts().unwrap_or_else(|| "not hooked".to_owned())
+        others.join("; ")
     )
 }
 

@@ -13,9 +13,9 @@ export const PAGE: TPage = {
     "Ne gördüğün ve neyin işe yaradığı, kısaca. Discord hiç açılmıyorsa bunun için bir rehber var.",
   ],
   description: [
-    "Fixes for common PhoeCord problems: no connection, certificate errors, plugins or themes that do nothing, updates that were refused, and missing sounds.",
-    "Решения частых проблем с PhoeCord: нет соединения, ошибки сертификата, не работают плагины или темы, отклонённые обновления, пропавшие звуки.",
-    "Sık PhoeCord sorunlarının çözümleri: bağlantı yok, sertifika hataları, çalışmayan eklentiler veya temalar, reddedilen güncellemeler, gelmeyen sesler.",
+    "Fixes for common PhoeCord problems: no connection, themes that do nothing, updates that were refused, and missing sounds.",
+    "Решения частых проблем с PhoeCord: нет соединения, не работают темы, отклонённые обновления, пропавшие звуки.",
+    "Sık PhoeCord sorunlarının çözümleri: bağlantı yok, çalışmayan temalar, reddedilen güncellemeler, gelmeyen sesler.",
   ],
   sections: [
     {
@@ -30,15 +30,15 @@ export const PAGE: TPage = {
         ] },
         { p: ["In a terminal:", "В терминале:", "Terminalde:"] },
         { code: [
-          "phoecord selftest     # REST + Gateway against the real Discord, no login\nphoecord paths        # where config, CA and plugins are\nphoecord plugins      # which plugins are on\nPHOECORD_LOG=phoecord=debug phoecord run   # more logging",
-          "phoecord selftest     # REST + Gateway на настоящем Discord, без входа\nphoecord paths        # где конфиг, CA и плагины\nphoecord plugins      # какие плагины включены\nPHOECORD_LOG=phoecord=debug phoecord run   # подробнее в лог",
-          "phoecord selftest     # gerçek Discord'a karşı REST + Gateway, giriş gerekmez\nphoecord paths        # yapılandırma, CA ve eklentiler nerede\nphoecord plugins      # hangi eklentiler açık\nPHOECORD_LOG=phoecord=debug phoecord run   # daha ayrıntılı günlük",
+          "phoecord paths        # where the config and themes are\nphoecord check        # what PhoeCord finds in your Discord build",
+          "phoecord paths        # где конфиг и темы\nphoecord check        # что PhoeCord находит в вашей сборке Discord",
+          "phoecord paths        # yapılandırma ve temalar nerede\nphoecord check        # PhoeCord Discord sürümünde ne buluyor",
         ] },
       ],
     },
     {
       id: "connection",
-      title: ["Connection and certificate", "Соединение и сертификат", "Bağlantı ve sertifika"],
+      title: ["Connection", "Соединение", "Bağlantı"],
       blocks: [
         { table: { head: HEAD, rows: [
           [[
@@ -46,82 +46,36 @@ export const PAGE: TPage = {
             "Discord вечно «подключается»",
             "Discord durmadan \"bağlanıyor\" gösteriyor",
           ], [
-            "Is the proxy running? Is the port free (`listen`)? Start Discord with `phoecord launch`",
-            "Работает ли прокси? Свободен ли порт (`listen`)? Запускайте через `phoecord launch`",
-            "Proxy çalışıyor mu? Port boş mu (`listen`)? Discord'u `phoecord launch` ile başlat",
-          ]],
-          [[
-            "Certificate / TLS errors",
-            "Ошибки сертификата / TLS",
-            "Sertifika / TLS hataları",
-          ], [
-            "`phoecord trust`, then restart Discord. Linux: install NSS `certutil`; Flatpak and Snap have their own NSS database",
-            "`phoecord trust`, затем перезапустите Discord. Linux: поставьте NSS `certutil`; у Flatpak и Snap свои базы NSS",
-            "`phoecord trust`, sonra Discord'u yeniden başlat. Linux: NSS `certutil` kur; Flatpak ve Snap'in kendi NSS veritabanı var",
+            "That is Discord's own connection, which PhoeCord does not touch. Check your internet, quit Discord fully and start it with `phoecord launch`",
+            "Это собственное соединение Discord, которого PhoeCord не касается. Проверьте интернет, полностью закройте Discord и запускайте через `phoecord launch`",
+            "Bu, PhoeCord'un dokunmadığı Discord'un kendi bağlantısı. İnternetini denetle, Discord'dan tamamen çık ve `phoecord launch` ile başlat",
           ]],
           [[
             "Works in the browser, not in the app",
             "В браузере работает, в приложении нет",
             "Tarayıcıda çalışıyor, uygulamada çalışmıyor",
           ], [
-            "The app started without the proxy: quit it fully and use `phoecord launch`",
-            "Приложение запущено без прокси: закройте его полностью и используйте `phoecord launch`",
-            "Uygulama proxy olmadan başlamış: tamamen çık ve `phoecord launch` kullan",
-          ]],
-          [[
-            "Port used by another program",
-            "Порт занят другой программой",
-            "Portu başka bir program kullanıyor",
-          ], [
-            "Change `listen` in `config.toml`",
-            "Измените `listen` в `config.toml`",
-            "`config.toml` dosyasında `listen` değerini değiştir",
-          ]],
-          [[
-            "Loader cannot reach the proxy",
-            "Загрузчик не достучался до прокси",
-            "Yükleyici proxy'ye ulaşamıyor",
-          ], [
-            "`loader.log` shows `ipc: no proxy reachable`: the client started without `phoecord run`/`launch`. Harmless; start with `phoecord launch`",
-            "`loader.log`: `ipc: no proxy reachable`: клиент запущен без `phoecord run`/`launch`. Это безвредно; запускайте через `phoecord launch`",
-            "`loader.log` dosyasında `ipc: no proxy reachable` var: istemci `phoecord run`/`launch` olmadan başlamış. Zararsız; `phoecord launch` ile başlat",
+            "The app started without PhoeCord: quit it fully and use `phoecord launch`",
+            "Приложение запущено без PhoeCord: закройте его полностью и используйте `phoecord launch`",
+            "Uygulama PhoeCord olmadan başlamış: tamamen çık ve `phoecord launch` kullan",
           ]],
         ] } },
         { p: [
-          "**Your own VPN or zapret.** PhoeCord connects by itself, outside a program that works per app. Give it that program's address as `upstream`: [config.toml](/wiki/config#config-general). `phoecord selftest` checks it. Or let PhoeCord look for a way: [Blocked networks](/wiki/bypass).",
-          "**Свой VPN или zapret.** PhoeCord соединяется сам, мимо программы, которая работает по списку приложений. Укажите её адрес в `upstream`: [config.toml](/wiki/config#config-general). `phoecord selftest` это проверит. Или пусть PhoeCord сам поищет путь: [Сети с блокировкой](/wiki/bypass).",
-          "**Kendi VPN'in veya zapret.** PhoeCord kendisi bağlanır, uygulama bazında çalışan bir programın dışında kalır. O programın adresini `upstream` olarak ver: [config.toml](/wiki/config#config-general). `phoecord selftest` bunu denetler. Ya da PhoeCord bir yol arasın: [Engelli ağlar](/wiki/bypass).",
+          "**Your own VPN or zapret.** PhoeCord never sits in your traffic, so there is nothing to set: your VPN handles Discord exactly as it would without PhoeCord.",
+          "**Свой VPN или zapret.** PhoeCord никогда не встаёт в ваш трафик, поэтому настраивать нечего: VPN обрабатывает Discord ровно так же, как без PhoeCord.",
+          "**Kendi VPN'in veya zapret.** PhoeCord trafiğine hiç girmez, bu yüzden ayarlayacak bir şey yok: VPN'in Discord'u PhoeCord olmasaydı nasıl işleyecekse öyle işler.",
         ] },
       ],
     },
     {
-      id: "plugins-themes",
-      title: ["Plugins and themes", "Плагины и темы", "Eklentiler ve temalar"],
+      id: "theme-problems",
+      title: ["Themes", "Темы", "Temalar"],
       blocks: [
         { table: { head: HEAD, rows: [
           [[
-            "Breaks after enabling a plugin",
-            "Ломается после включения плагина",
-            "Bir eklentiyi açınca bozuluyor",
-          ], [
-            "`phoecord disable <id>`, reproduce, attach the debug log to an issue",
-            "`phoecord disable <id>`, воспроизведите, приложите отладочный лог к issue",
-            "`phoecord disable <id>`, sorunu yeniden oluştur, ayrıntılı günlüğü bir issue'ya ekle",
-          ]],
-          [[
-            "A Gateway plugin does nothing",
-            "Плагин Gateway ничего не делает",
-            "Bir Gateway eklentisi hiçbir şey yapmıyor",
-          ], [
-            "Restart Discord so it reconnects (Ctrl+R on Windows)",
-            "Перезапустите Discord, чтобы он переподключился (Ctrl+R в Windows)",
-            "Yeniden bağlanması için Discord'u yeniden başlat (Windows'ta Ctrl+R)",
-          ]],
-          [["A plugin with on-screen parts does nothing", "Плагин, который рисует на экране, ничего не делает", "Ekranda bir şey gösteren eklenti çalışmıyor"], ["Restart Discord if the card asks for it. Then look at the card: it says when a part does not work on your Discord build", "Перезапустите Discord, если об этом просит карточка. Потом посмотрите на неё: там написано, если на вашей сборке Discord часть плагина не работает", "Kart istiyorsa Discord'u yeniden başlat. Sonra karta bak: Discord sürümünde bir bölüm çalışmıyorsa orada yazar"]],
-          [[
-            "A new Discord build opens without plugins",
-            "Новая сборка Discord открывается без плагинов",
-            "Yeni bir Discord sürümü eklentisiz açılıyor",
+            "A new Discord build opens without themes and the settings page",
+            "Новая сборка Discord открывается без тем и страницы настроек",
+            "Yeni bir Discord sürümü temalar ve ayar sayfası olmadan açılıyor",
           ], [
             "Expected when the build does not pass PhoeCord's check (a build newer than the supported Stable and Canary ones): it starts gate-only until PhoeCord is updated",
             "Так и задумано, когда сборка не проходит проверку PhoeCord (сборка новее поддерживаемых Stable и Canary): она запускается только с обходом, пока PhoeCord не обновится",
@@ -137,7 +91,6 @@ export const PAGE: TPage = {
             "Günlükteki `config not reloaded`, TOML hatası demektir",
           ]],
           [["A theme is on but nearly nothing changes", "Тема включена, но почти ничего не меняется", "Tema açık ama neredeyse hiçbir şey değişmiyor"], ["Discord's own colour theme covers it: choose Dark or Light in Discord's appearance settings", "Её закрывает цветная тема самого Discord: выберите в его настройках внешнего вида тёмную или светлую", "Discord'un kendi renk teması üstünü örtüyor: Discord'un görünüm ayarlarında Koyu veya Açık seç"]],
-          [["Discord's Nitro colour theme turned grey", "Цветная тема Nitro стала серой", "Discord'un Nitro renk teması griye döndü"], ["ClientTheme with its default colour does that: switch it off", "Так делает ClientTheme с цветом по умолчанию: выключите его", "Bunu varsayılan rengiyle ClientTheme yapar: kapat"]],
           [["A rule of yours hid too much", "Ваше правило спрятало лишнее", "Kendi kuralın fazlasını gizledi"], "`phoecord theme quick-css off`"],
           [["A built-in theme did not change after an update", "Встроенная тема не изменилась после обновления", "Yerleşik tema güncellemeden sonra değişmedi"], ["You edited its file, so it was kept. Delete it and press **{phoenix-themes-load-missing}**", "Вы правили её файл, поэтому он сохранён. Удалите его и нажмите **{phoenix-themes-load-missing}**", "Dosyasını düzenlediğin için korundu. Sil ve **{phoenix-themes-load-missing}** düğmesine bas"]],
         ] } },
@@ -194,9 +147,9 @@ export const PAGE: TPage = {
             "Bu sürüm kanalında daha yenisi çıkmış: düğmeye bas veya yalnızca Discord'u aç, onu arka planda indirir",
           ]],
           [[
-            "Loader missing after a Discord update (Electron Discord, Windows)",
-            "Загрузчик пропал после обновления Discord (Electron-Discord, Windows)",
-            "Discord güncellemesinden sonra yükleyici yok (Electron Discord, Windows)",
+            "Loader missing after a Discord update (Windows)",
+            "Загрузчик пропал после обновления Discord (Windows)",
+            "Discord güncellemesinden sonra yükleyici yok (Windows)",
           ], [
             "Discord moved to a new `app-x.y.z` folder. Start Discord with `phoecord launch`: it copies `version.dll` first. Quit Discord fully if the old DLL is locked",
             "Discord переехал в новую папку `app-x.y.z`. Запустите через `phoecord launch`: он сначала скопирует `version.dll`. Если старая DLL занята, полностью закройте Discord",

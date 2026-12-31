@@ -409,7 +409,7 @@ fn zip_link(url: &str) -> Option<String> {
     }
 }
 
-/// Fetches the pack `url` leads to; `get` as [`super::fetch::via`] gives it, with its limits.
+/// Fetches the pack `url` leads to; `get` as [`super::fetch::get`] gives it, with its limits.
 pub fn from_link(url: &str, get: link::Get<'_>) -> Result<Pack, PackError> {
     let url = link::normalize(url).map_err(PackError::Link)?;
     let url = zip_link(&url).unwrap_or(url);

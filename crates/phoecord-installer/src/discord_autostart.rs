@@ -1,7 +1,7 @@
 //! Open Discord through PhoeCord at sign-in (Windows).
 //!
-//! Discord's own installer adds `Discord`, `DiscordCanary`, `DiscordPTB` or `DiscordDevelopment`
-//! to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`Update.exe --processStart ...`), so at
+//! Discord's own installer adds `Discord` (and its other channels' names) to
+//! `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`Update.exe --processStart ...`), so at
 //! sign-in the plain client starts, without PhoeCord. With this option on:
 //!
 //! * PhoeCord writes its own Run value ([`VALUE_NAME`]) that runs the command of the "Discord
@@ -36,14 +36,16 @@ use std::path::{Path, PathBuf};
 
 /// PhoeCord's Run value.
 pub const VALUE_NAME: &str = "PhoeCord Discord";
-/// The Run values Discord's own clients write.
+/// The Run values Discord's own installer writes (its channels' names; the early-access
+/// Phoenix of each lives in that channel's folder).
 pub const DISCORD_VALUES: [&str; 4] = [
     "Discord",
     "DiscordCanary",
     "DiscordPTB",
     "DiscordDevelopment",
 ];
-/// The folders under the user's config folder (`%APPDATA%`) that hold each client's `settings.json`.
+/// The folders under the user's config folder (`%APPDATA%`) that hold each channel's
+/// `settings.json`.
 const SETTINGS_DIRS: [&str; 4] = [
     "discord",
     "discordcanary",
@@ -82,7 +84,7 @@ pub enum Outcome {
 pub fn command(env: &Env, t: &Target) -> String {
     format!(
         "\"{}\" {}",
-        env.proxy_exe.display(),
+        env.phoecord_exe.display(),
         shortcut::target_arguments(t)
     )
 }
@@ -181,14 +183,12 @@ pub fn is_disabled_state(bytes: &[u8]) -> bool {
     bytes.first().is_some_and(|b| b & 1 == 1)
 }
 
-/// The Run value of Discord's own that `channel`'s PhoeCord entry replaces. Phoenix has none of its
-/// own: the plain Discord's entry is what it replaces.
+/// The Run value of Discord's own that `channel`'s PhoeCord entry replaces. Phoenix has none of
+/// its own: the plain Discord's entry is what it replaces.
 #[must_use]
 pub fn own_value_of(channel: Channel) -> &'static str {
     match channel {
-        Channel::Stable | Channel::Phoenix => "Discord",
-        Channel::Ptb => "DiscordPTB",
-        Channel::Canary => "DiscordCanary",
+        Channel::Phoenix => "Discord",
     }
 }
 
@@ -636,7 +636,7 @@ mod tests {
 
     fn target(root: Option<&str>) -> Target {
         Target {
-            channel: Channel::Canary,
+            channel: Channel::Phoenix,
             root: root.map(PathBuf::from),
         }
     }
@@ -645,14 +645,14 @@ mod tests {
     fn command_is_the_shortcuts_command() {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Windows, t.path());
-        let exe = e.proxy_exe.display().to_string();
+        let exe = e.phoecord_exe.display().to_string();
         assert_eq!(
             command(&e, &target(None)),
-            format!("\"{exe}\" launch --channel canary")
+            format!("\"{exe}\" launch --channel phoenix")
         );
         assert_eq!(
             command(&e, &target(Some(r"D:\Discord Phoenix\app"))),
-            format!("\"{exe}\" launch --channel canary --client \"D:\\Discord Phoenix\\app\"")
+            format!("\"{exe}\" launch --channel phoenix --client \"D:\\Discord Phoenix\\app\"")
         );
     }
 
@@ -666,7 +666,7 @@ mod tests {
             ("PhoeCord", r#""C:\p\phoecord.exe" run"#),
             (
                 "PhoeCord Discord",
-                r#""C:\p\phoecord.exe" launch --channel stable"#,
+                r#""C:\p\phoecord.exe" launch --channel phoenix"#,
             ),
             ("Discord", "C:\\tools\\other.exe"),
             ("Steam", r#""C:\Steam\steam.exe" -silent"#),
@@ -809,7 +809,7 @@ mod tests {
                 .map(|(_, v)| v.clone())
                 .unwrap()
         };
-        let exe = e.proxy_exe.display().to_string();
+        let exe = e.phoecord_exe.display().to_string();
         assert_eq!(
             ours(),
             format!("\"{exe}\" launch --channel phoenix --minimized")
@@ -923,10 +923,8 @@ mod tests {
             ("Discord".to_string(), Some(ON.to_vec())),
             ("DiscordCanary".to_string(), Some(OFF.to_vec())),
         ];
-        assert_eq!(state_to_keep(Channel::Canary, &removed), Some(OFF.to_vec()));
-        assert_eq!(state_to_keep(Channel::Stable, &removed), None);
+        // Phoenix replaces the plain Discord entry, whose state here is enabled.
         assert_eq!(state_to_keep(Channel::Phoenix, &removed), None);
-        assert_eq!(state_to_keep(Channel::Ptb, &removed), None);
         let phoenix = vec![("discord".to_string(), Some(OFF.to_vec()))];
         assert_eq!(
             state_to_keep(Channel::Phoenix, &phoenix),
@@ -944,7 +942,7 @@ mod tests {
             .borrow_mut()
             .push(("DiscordCanary".into(), ON.to_vec()));
         let stable = Target {
-            channel: Channel::Stable,
+            channel: Channel::Phoenix,
             root: None,
         };
         enable(&e, &sys, &log, &stable).unwrap();

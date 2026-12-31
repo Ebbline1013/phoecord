@@ -14,9 +14,9 @@ export const PAGE: TPage = {
     "PhoeCord'un Discord'a ne eklediği, hangi sistemde neyin çalıştığı ve hangi Discord sürümlerini desteklediği.",
   ],
   description: [
-    "What PhoeCord adds to Discord Phoenix and the ordinary Discord, what works on Windows, Linux and macOS, and the supported builds.",
-    "Что PhoeCord добавляет в Discord Phoenix и обычный Discord, что работает на Windows, Linux и macOS и какие сборки поддерживаются.",
-    "PhoeCord'un Discord Phoenix'e ve normal Discord'a ne eklediği, Windows, Linux ve macOS'ta neyin çalıştığı, desteklenen sürümler.",
+    "What PhoeCord adds to Discord Phoenix, what works on Windows, Linux and macOS, and the supported Discord builds.",
+    "Что PhoeCord добавляет в Discord Phoenix, что работает на Windows, Linux и macOS и какие сборки Discord поддерживаются.",
+    "PhoeCord'un Discord Phoenix'e ne eklediği, Windows, Linux ve macOS'ta neyin çalıştığı ve desteklenen Discord sürümleri.",
   ],
   sections: [
     {
@@ -24,16 +24,11 @@ export const PAGE: TPage = {
       title: ["What PhoeCord is", "Что такое PhoeCord", "PhoeCord nedir"],
       blocks: [
         { p: [
-          "PhoeCord adds plugins and themes to Discord's native desktop client (Project Phoenix, built with Rust and GPUI) and to the Discord you use today. It is free and open source under GPL-3.0-or-later, has no telemetry and needs no account.",
-          "PhoeCord добавляет плагины и темы в нативный клиент Discord для компьютера (Project Phoenix, написан на Rust и GPUI) и в Discord, которым вы пользуетесь сейчас. Бесплатно, открытый код под GPL-3.0-or-later, без телеметрии и без аккаунта.",
-          "PhoeCord, Discord'un yerel masaüstü istemcisine (Project Phoenix, Rust ve GPUI ile yazılmış) ve bugün kullandığın Discord'a eklenti ve tema ekler. Ücretsiz ve açık kaynaklı (GPL-3.0-or-later), telemetrisi yok, hesap istemez.",
+          "PhoeCord adds themes, Quick CSS and its own settings page to Discord's native desktop client (Project Phoenix, built with Rust and GPUI). It has no plugins, never sits in your traffic, is free and open source under GPL-3.0-or-later, has no telemetry and needs no account.",
+          "PhoeCord добавляет темы, Quick CSS и собственную страницу настроек в нативный клиент Discord для компьютера (Project Phoenix, написан на Rust и GPUI). Плагинов в нём нет, в ваш трафик он никогда не встаёт, бесплатно, открытый код под GPL-3.0-or-later, без телеметрии и без аккаунта.",
+          "PhoeCord, Discord'un yerel masaüstü istemcisine (Project Phoenix, Rust ve GPUI ile yazılmış) temalar, Quick CSS ve kendi ayar sayfasını ekler. Eklentisi yok, trafiğine hiç girmez, ücretsiz ve açık kaynaklı (GPL-3.0-or-later), telemetrisi yok, hesap istemez.",
         ] },
         { ul: [
-          [
-            "**Plugins:** {#built} of them are built in, most named and set up as in Vencord. Only a few are on from the start, such as NoTrack and GlobalBadges, you pick the rest. Plugins other people published are in the catalog, in the window and in Discord Phoenix. The list by topic: [Plugins](/wiki/plugins).",
-            "**Плагины:** встроено {#built}, большинство называется и настраивается как в Vencord. Сразу включены лишь несколько, например NoTrack и GlobalBadges, остальное выбираете вы. Плагины от других людей лежат в каталоге, в окне и в Discord Phoenix. Список по темам: [Плагины](/wiki/plugins).",
-            "**Eklentiler:** {#built} tanesi yerleşik, çoğunun adı ve ayarları Vencord'daki gibi. Baştan yalnızca birkaçı açıktır, örneğin NoTrack ve GlobalBadges; gerisini sen seçersin. Başkalarının yayımladığı eklentiler katalogdadır: pencerede ve Discord Phoenix'te. Konulara göre liste: [Eklentiler](/wiki/plugins).",
-          ],
           [
             "**Looks:** ready themes, themes from a link, your own CSS rules, icon packs and moving backgrounds: [Themes](/wiki/themes).",
             "**Внешний вид:** готовые темы, темы по ссылке, свои правила CSS, наборы иконок и движущиеся фоны: [Темы](/wiki/themes).",
@@ -44,73 +39,12 @@ export const PAGE: TPage = {
             "**Своё окно** для установки, обновления и удаления PhoeCord и страницы настроек внутри Discord Phoenix: [Окно PhoeCord](/wiki/window), [Страницы в Discord](/wiki/settings).",
             "**Kendi penceresi:** PhoeCord'u kurmak, güncellemek ve kaldırmak için; ayrıca Discord Phoenix'in içinde ayar sayfaları: [PhoeCord penceresi](/wiki/window), [Discord'daki sayfalar](/wiki/settings).",
           ],
-          [
-            "**Extras:** a way through on networks that block Discord ([Blocked networks](/wiki/bypass)) and a command line ([Commands](/wiki/commands)).",
-            "**И ещё:** путь к Discord в сетях, где он заблокирован ([Сети с блокировкой](/wiki/bypass)), и командная строка ([Команды](/wiki/commands)).",
-            "**Ek olarak:** Discord'u engelleyen ağlarda bir yol ([Engelli ağlar](/wiki/bypass)) ve komut satırı ([Komutlar](/wiki/commands)).",
-          ],
         ] },
         { p: [
-          `Phoenix is a compiled program: it has no JavaScript a mod could change, so Vencord's way does not work there. PhoeCord does the job in two layers, and a Discord update can break at most the smaller one. More: [How it works](/wiki/how-it-works). What changed in each version: [releases](${REPO}/releases).`,
-          `Phoenix скомпилирован: в нём нет JavaScript, который мог бы поменять мод, поэтому способ Vencord там не работает. PhoeCord делает это в два слоя, и обновление Discord может сломать самое большее меньший из них. Подробнее: [Как это работает](/wiki/how-it-works). Что нового в каждой версии: [релизы](${REPO}/releases).`,
-          `Phoenix derlenmiş bir programdır: içinde bir modun değiştirebileceği JavaScript yoktur, Vencord'un yöntemi orada işlemez. PhoeCord işi iki katmanda yapar ve bir Discord güncellemesi en fazla küçüğünü bozabilir. Daha fazlası: [Nasıl çalışır](/wiki/how-it-works). Her sürümde ne değişti: [sürümler](${REPO}/releases).`,
+          `Phoenix is a compiled program: it has no JavaScript a mod could change, so Vencord's way does not work there. PhoeCord does its job in one small layer inside Phoenix, and a Discord update can switch at most that layer off. More: [How it works](/wiki/how-it-works). What changed in each version: [releases](${REPO}/releases).`,
+          `Phoenix скомпилирован: в нём нет JavaScript, который мог бы поменять мод, поэтому способ Vencord там не работает. PhoeCord делает свою работу в одном небольшом слое внутри Phoenix, и обновление Discord может отключить самое большее этот слой. Подробнее: [Как это работает](/wiki/how-it-works). Что нового в каждой версии: [релизы](${REPO}/releases).`,
+          `Phoenix derlenmiş bir programdır: içinde bir modun değiştirebileceği JavaScript yoktur, Vencord'un yöntemi orada işlemez. PhoeCord işini Phoenix'in içindeki küçük tek katmanda yapar ve bir Discord güncellemesi en fazla o katmanı kapatabilir. Daha fazlası: [Nasıl çalışır](/wiki/how-it-works). Her sürümde ne değişti: [sürümler](${REPO}/releases).`,
         ] },
-        { table: {
-          head: [[
-            "Layer",
-            "Слой",
-            "Katman",
-          ], [
-            "What it is",
-            "Что это",
-            "Nedir",
-          ], [
-            "If an update breaks it",
-            "Если обновление его сломало",
-            "Bir güncelleme bozarsa",
-          ]],
-          rows: [
-            [[
-              "**Network**",
-              "**Сеть**",
-              "**Ağ**",
-            ], [
-              "A local proxy rewrites Discord's REST and Gateway traffic. Most plugins live here",
-              "Локальный прокси переписывает REST- и Gateway-трафик Discord. Здесь живёт большинство плагинов",
-              "Yerel bir proxy, Discord'un REST ve Gateway trafiğini değiştirir. Eklentilerin çoğu burada",
-            ], [
-              "Rarely breaks. Fixed in the proxy's codec, not in plugins",
-              "Ломается редко. Чинится в кодеке прокси, а не в плагинах",
-              "Nadiren bozulur. Eklentilerde değil, proxy'nin codec'inde düzeltilir",
-            ]],
-            [[
-              "**UI**",
-              "**UI**",
-              "**Arayüz**",
-            ], [
-              "A small in-process loader: themes, settings pages, on-screen plugins, menu entries",
-              "Небольшой загрузчик внутри процесса: темы, страницы настроек, плагины на экране, пункты меню",
-              "İstemcinin içinde çalışan küçük bir yükleyici: temalar, ayar sayfaları, ekranda görünen eklentiler, menü girdileri",
-            ], [
-              "Only the UI turns off: Discord opens gate-only, without plugins, until a PhoeCord update supports the build",
-              "Отключается только UI: Discord открывается только с обходом, без плагинов, пока обновление PhoeCord не поддержит сборку",
-              "Yalnızca arayüz kapanır: bir PhoeCord güncellemesi o sürümü destekleyene kadar Discord gate-only, yani eklentisiz açılır",
-            ]],
-            [[
-              "**Plugins**",
-              "**Плагины**",
-              "**Eklentiler**",
-            ], [
-              "One Plugin API; built-in Rust plugins and sandboxed WASM or JavaScript packages from third parties",
-              "Один Plugin API; встроенные плагины на Rust и сторонние пакеты на WASM или JavaScript в песочнице",
-              "Tek bir Plugin API; yerleşik Rust eklentileri ve başkalarının korumalı alanda çalışan WASM veya JavaScript paketleri",
-            ], [
-              "Frozen at v1, so old plugins keep loading",
-              "Заморожен на v1, старые плагины продолжают загружаться",
-              "v1'de donduruldu, yani eski eklentiler yüklenmeye devam eder",
-            ]],
-          ],
-        } },
       ],
     },
     {
@@ -129,9 +63,9 @@ export const PAGE: TPage = {
             "Discord'u her zaman PhoeCord üzerinden başlat: **Discord Phoenix (PhoeCord)** kısayoluyla veya penceredeki düğmeyle.",
           ],
           [
-            "Switch plugins on: on the window's **{gui-tab-plugins}** tab or on the **{phoenix-sidebar-plugins}** page in Discord's settings.",
-            "Включите плагины: на вкладке **{gui-tab-plugins}** в окне или на странице **{phoenix-sidebar-plugins}** в настройках Discord.",
-            "Eklentileri aç: penceredeki **{gui-tab-plugins}** sekmesinde veya Discord ayarlarındaki **{phoenix-sidebar-plugins}** sayfasında.",
+            "Pick a theme: on the window's **{gui-tab-themes}** tab or on the **{phoenix-sidebar-themes}** page in Discord's settings.",
+            "Выберите тему: на вкладке **{gui-tab-themes}** в окне или на странице **{phoenix-sidebar-themes}** в настройках Discord.",
+            "Bir tema seç: penceredeki **{gui-tab-themes}** sekmesinde veya Discord ayarlarındaki **{phoenix-sidebar-themes}** sayfasında.",
           ],
         ] },
         { note: [
@@ -146,34 +80,25 @@ export const PAGE: TPage = {
       title: ["What works where", "Что где работает", "Ne nerede çalışır"],
       blocks: [
         { p: [
-          "The first three columns are Discord Phoenix. The last one is the ordinary Discord (Stable, PTB and Canary, built with Electron) on any system.",
-          "Первые три столбца про Discord Phoenix. Последний про обычный Discord (Stable, PTB и Canary, на Electron) на любой системе.",
-          "İlk üç sütun Discord Phoenix içindir. Sonuncusu her sistemdeki normal Discord'dur (Stable, PTB ve Canary, Electron ile yapılmış).",
+          "All three columns are Discord Phoenix. The ordinary Discord, Android and iPhone are not supported.",
+          "Все три столбца про Discord Phoenix. Обычный Discord, Android и iPhone не поддерживаются.",
+          "Üç sütun da Discord Phoenix içindir. Normal Discord, Android ve iPhone desteklenmez.",
         ] },
         { table: {
-          head: ["", "Windows", "Linux (x86_64)", "macOS (Apple Silicon)", ["Ordinary Discord", "Обычный Discord", "Normal Discord"]],
+          head: ["", "Windows", "Linux (x86_64)", "macOS (Apple Silicon)"],
           rows: [
-            [["Plugins that work on Discord's traffic", "Плагины, которые работают с трафиком Discord", "Discord trafiğiyle çalışan eklentiler"], ["yes", "да", "evet"], ["yes", "да", "evet"], ["yes", "да", "evet"], ["yes", "да", "evet"]],
-            [["Plugins that show something on screen", "Плагины, которые что-то показывают на экране", "Ekranda bir şey gösteren eklentiler"], ["yes", "да", "evet"], ["most", "большинство", "çoğu"], ["those PhoeCord finds in the Mac build", "те, для которых нужное нашлось в сборке для Mac", "PhoeCord'un Mac sürümünde bulabildikleri"], ["no", "нет", "hayır"]],
-            [["PhoeCord's pages in Discord's settings", "Страницы PhoeCord в настройках Discord", "Discord ayarlarındaki PhoeCord sayfaları"], ["yes", "да", "evet"], ["yes", "да", "evet"], ["yes", "да", "evet"], ["no", "нет", "hayır"]],
-            [["Themes and Quick CSS", "Темы и быстрый CSS", "Temalar ve hızlı CSS"], ["yes", "да", "evet"], ["yes, without a few rules", "да, кроме нескольких правил", "evet, birkaç kural dışında"], ["yes, without a few rules", "да, кроме нескольких правил", "evet, birkaç kural dışında"], ["no", "нет", "hayır"]],
-            [["Icon packs", "Наборы иконок", "Simge paketleri"], ["yes", "да", "evet"], ["yes", "да", "evet"], ["no", "нет", "hayır"], ["no", "нет", "hayır"]],
-            [["Animated background", "Анимированный фон", "Hareketli arka plan"], ["yes", "да", "evet"], ["a still picture only", "только неподвижная картинка", "yalnızca hareketsiz resim"], ["a still picture only", "только неподвижная картинка", "yalnızca hareketsiz resim"], ["no", "нет", "hayır"]],
-            [["Safe mode (since 1.6.0)", "Безопасный режим (с 1.6.0)", "Güvenli mod (1.6.0'dan beri)"], ["yes", "да", "evet"], ["after crashes, not freezes", "после сбоев, но не зависаний", "çökmelerden sonra, donmalarda değil"], ["only by hand", "только вручную", "yalnızca elle"], ["no", "нет", "hayır"]],
-            [["Voice on blocked networks", "Голос в сетях с блокировкой", "Engelli ağlarda ses"], ["yes, experimental", "да, экспериментально", "evet, deneysel"], ["no", "нет", "hayır"], ["no", "нет", "hayır"], ["only on Windows with Flow", "только на Windows с Flow", "yalnızca Windows'ta Flow ile"]],
-            [["The **{gui-logs-collect}** button", "Кнопка **{gui-logs-collect}**", "**{gui-logs-collect}** düğmesi"], ["yes", "да", "evet"], ["no", "нет", "hayır"], ["yes", "да", "evet"], ["as the system has it", "как на этой системе", "sistemdeki gibi"]],
-            [["Discord opens at startup through PhoeCord", "Discord открывается при запуске системы через PhoeCord", "Sistem açılışında Discord PhoeCord üzerinden açılır"], ["yes", "да", "evet"], ["no", "нет", "hayır"], ["no", "нет", "hayır"], ["only on Windows", "только на Windows", "yalnızca Windows'ta"]],
+            [["PhoeCord's pages in Discord's settings", "Страницы PhoeCord в настройках Discord", "Discord ayarlarındaki PhoeCord sayfaları"], ["yes", "да", "evet"], ["yes", "да", "evet"], ["yes", "да", "evet"]],
+            [["Themes and Quick CSS", "Темы и быстрый CSS", "Temalar ve hızlı CSS"], ["yes", "да", "evet"], ["yes, without a few rules", "да, кроме нескольких правил", "evet, birkaç kural dışında"], ["yes, without a few rules", "да, кроме нескольких правил", "evet, birkaç kural dışında"]],
+            [["Icon packs", "Наборы иконок", "Simge paketleri"], ["yes", "да", "evet"], ["yes", "да", "evet"], ["no", "нет", "hayır"]],
+            [["Animated background", "Анимированный фон", "Hareketli arka plan"], ["yes", "да", "evet"], ["a still picture only", "только неподвижная картинка", "yalnızca hareketsiz resim"], ["a still picture only", "только неподвижная картинка", "yalnızca hareketsiz resim"]],
+            [["The **{gui-logs-collect}** button", "Кнопка **{gui-logs-collect}**", "**{gui-logs-collect}** düğmesi"], ["yes", "да", "evet"], ["no", "нет", "hayır"], ["yes", "да", "evet"]],
+            [["Discord opens at startup through PhoeCord", "Discord открывается при запуске системы через PhoeCord", "Sistem açılışında Discord PhoeCord üzerinden açılır"], ["yes", "да", "evet"], ["no", "нет", "hayır"], ["no", "нет", "hayır"]],
           ],
         } },
         { p: [
-          "Each plugin's page says where it works. A plugin that has a part switched off on your Discord build says so on its card.",
-          "На странице каждого плагина написано, где он работает. Если на вашей сборке Discord часть плагина выключена, об этом говорит его карточка.",
-          "Her eklentinin sayfası nerede çalıştığını yazar. Discord sürümünde bir bölümü kapalı olan eklenti bunu kartında söyler.",
-        ] },
-        { p: [
-          "Phones: PhoeCord for Android is in beta and needs Discord Phoenix, so Nitro for now. Without Nitro the ordinary Discord opens and nothing of PhoeCord shows. Its plugins were seen working in an emulator, not yet in Phoenix on a real phone. On an iPhone there is an experiment through `phoecord dev phone`, in Discord's old client only. More: [PhoeCord on Android](/wiki/android).",
-          "Телефоны: PhoeCord для Android пока в бета-версии и требует Discord Phoenix, то есть сейчас Nitro. Без Nitro открывается обычный Discord и ничего от PhoeCord не видно. Работу плагинов видели в эмуляторе, в Phoenix на настоящем телефоне ещё нет. Для iPhone есть эксперимент через `phoecord dev phone`, только в старом клиенте Discord. Подробнее: [PhoeCord на Android](/wiki/android).",
-          "Telefonlar: Android için PhoeCord beta aşamasındadır ve Discord Phoenix, yani şimdilik Nitro ister. Nitro yoksa normal Discord açılır ve PhoeCord'dan hiçbir şey görünmez. Eklentilerin çalıştığı bir emülatörde görüldü, gerçek bir telefondaki Phoenix'te henüz görülmedi. iPhone için `phoecord dev phone` üzerinden bir deneme var, yalnızca Discord'un eski istemcisinde. Daha fazlası: [Android'de PhoeCord](/wiki/android).",
+          "Phones: there is no PhoeCord for Android or iPhone. PhoeCord is a desktop mod for Discord Phoenix on Windows, Linux and macOS.",
+          "Телефоны: PhoeCord для Android и iPhone нет. PhoeCord это десктопный мод для Discord Phoenix в Windows, Linux и macOS.",
+          "Telefonlar: Android veya iPhone için PhoeCord yok. PhoeCord, Windows, Linux ve macOS'ta Discord Phoenix için bir masaüstü modudur.",
         ] },
       ],
     },
@@ -234,14 +159,14 @@ export const PAGE: TPage = {
             `**macOS'ta Phoenix (Apple Silicon):** Stable ${list(MACOS, "tr")}.`,
           ],
           [
-            "**A newer build** usually works at once. Where PhoeCord does not find what it needs, Discord opens without plugins until PhoeCord is updated: [{gui-settings-gate-only}](/wiki/launch#gate-only). Development builds are not supported.",
-            "**Более новая сборка** обычно работает сразу. Если PhoeCord не находит в ней нужное, Discord открывается без плагинов до обновления PhoeCord: [{gui-settings-gate-only}](/wiki/launch#gate-only). Сборки Development не поддерживаются.",
-            "**Daha yeni bir sürüm** genellikle hemen çalışır. PhoeCord gerekeni bulamazsa Discord, PhoeCord güncellenene kadar eklentisiz açılır: [{gui-settings-gate-only}](/wiki/launch#gate-only). Development sürümleri desteklenmez.",
+            "**A newer build** usually works at once. Where PhoeCord does not find what it needs, Discord opens without PhoeCord's themes and settings page until PhoeCord is updated: [{gui-settings-gate-only}](/wiki/launch#gate-only). Development builds are not supported.",
+            "**Более новая сборка** обычно работает сразу. Если PhoeCord не находит в ней нужное, Discord открывается без тем и страницы настроек PhoeCord до обновления PhoeCord: [{gui-settings-gate-only}](/wiki/launch#gate-only). Сборки Development не поддерживаются.",
+            "**Daha yeni bir sürüm** genellikle hemen çalışır. PhoeCord gerekeni bulamazsa Discord, PhoeCord güncellenene kadar temaları ve ayar sayfası olmadan açılır: [{gui-settings-gate-only}](/wiki/launch#gate-only). Development sürümleri desteklenmez.",
           ],
           [
-            "**Linux needs** NSS `certutil`, so that Discord trusts the local certificate, and Phoenix needs `libxkbcommon-x11`.",
-            "**На Linux нужны** NSS `certutil`, чтобы Discord доверял локальному сертификату, а для Phoenix ещё `libxkbcommon-x11`.",
-            "**Linux'ta** Discord'un yerel sertifikaya güvenmesi için NSS `certutil`, Phoenix için de `libxkbcommon-x11` gerekir.",
+            "**Linux needs** `libxkbcommon-x11` for Phoenix itself.",
+            "**На Linux нужен** `libxkbcommon-x11` для самого Phoenix.",
+            "**Linux'ta** Phoenix'in kendisi için `libxkbcommon-x11` gerekir.",
           ],
         ] },
       ],
@@ -251,9 +176,9 @@ export const PAGE: TPage = {
       title: ["The ordinary Discord", "Обычный Discord", "Normal Discord"],
       blocks: [
         { p: [
-          "The Discord most people use is built with Electron. PhoeCord works on its traffic there, so {#network} plugins work in full and {#mixed} more with the part that changes data. Themes, PhoeCord's pages, menu entries and everything drawn on screen need Discord Phoenix. Switch plugins on in the PhoeCord window or with `phoecord enable`.",
-          "Discord, которым пользуется большинство, сделан на Electron. Там PhoeCord работает с его трафиком, поэтому {#network} плагинов работают целиком и ещё {#mixed} той частью, которая меняет данные. Темам, страницам PhoeCord, пунктам меню и всему, что рисуется на экране, нужен Discord Phoenix. Плагины включаются в окне PhoeCord или командой `phoecord enable`.",
-          "Çoğu kişinin kullandığı Discord Electron ile yapılmıştır. PhoeCord orada onun trafiğiyle çalışır; {#network} eklenti tamamen, {#mixed} tanesi de veriyi değiştiren bölümüyle çalışır. Temalar, PhoeCord sayfaları, menü satırları ve ekrana çizilen her şey Discord Phoenix ister. Eklentileri PhoeCord penceresinden veya `phoecord enable` ile aç.",
+          "The Discord most people use is built with Electron, and PhoeCord does not work there at all: no themes, no settings page, no plugins. Everything PhoeCord does needs Discord Phoenix.",
+          "Discord, которым пользуется большинство, сделан на Electron, и PhoeCord там не работает вообще: ни тем, ни страницы настроек, ни плагинов. Всему, что делает PhoeCord, нужен Discord Phoenix.",
+          "Çoğu kişinin kullandığı Discord Electron ile yapılmıştır ve PhoeCord orada hiç çalışmaz: tema yok, ayar sayfası yok, eklenti yok. PhoeCord'un yaptığı her şey Discord Phoenix ister.",
         ] },
         { p: [
           "How to get Phoenix: [Getting Discord Phoenix](/guides/get-discord-phoenix).",
@@ -268,7 +193,6 @@ export const PAGE: TPage = {
       blocks: [
         { ul: [
           ["Steps for one task, and short answers: [Guides](/guides).", "Шаги для одной задачи и короткие ответы: [Инструкции](/guides).", "Tek bir iş için adımlar ve kısa cevaplar: [Rehberler](/guides)."],
-          ["Every plugin with its settings: [Plugins](/plugins).", "Каждый плагин со своими настройками: [Плагины](/plugins).", "Ayarlarıyla birlikte her eklenti: [Eklentiler](/plugins)."],
           [`For developers, in English: [the repository's documents](${DOCS}/README.md).`, `Для разработчиков, на английском: [документы репозитория](${DOCS}/README.md).`, `Geliştiriciler için, İngilizce: [depodaki belgeler](${DOCS}/README.md).`],
         ] },
       ],

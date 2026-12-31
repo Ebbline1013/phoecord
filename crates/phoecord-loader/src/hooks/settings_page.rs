@@ -17,13 +17,13 @@
 //! [`crate::hooks::section_draw`] with what [`Page`] holds.
 //!
 //! **Redraw (0.9.3).** The settings view is not rendered again by a click on one of PhoeCord's
-//! blocks: on 0.1.0.2498 a tester saw a plugin's settings open only every other click, each click
+//! blocks: on 0.1.0.2498 a tester saw the settings open only every other click, each click
 //! showing what the one before it did. The render records its view's entity ([`redraw`]), and a
-//! click on the page notifies it, as the account panel's switches do (2.3.17).
+//! click on the page notifies it.
 //!
-//! **The page's modal (0.9.3).** A plugin's modal and the confirm steps are drawn over the page
+//! **The page's modal (0.9.3).** The confirm steps are drawn over the page
 //! ([`Builders::cover`] on the page's element; [`Draw::modal`]). The client's key dispatch is not
-//! reached, so Escape is read once per render ([`super::modal::escape_down`]); while a modal is
+//! reached, so Escape is read once per render ([`super::dismiss::escape_down`]); while a modal is
 //! open the view asks for the next frame after each render ([`Frames::request`]), so a press is
 //! seen without other input, and a gap of [`GONE`] between two renders means the page was not on
 //! screen (the settings closed, the client's own Escape among them): the modal is closed then
@@ -496,42 +496,12 @@ pub unsafe fn draw_phoecord_page(
     mem: &dyn Memory,
     at: Option<input::Draw>,
 ) -> (Vec<Child>, Option<Child>) {
-    let nodes = page.host.section(match which {
-        PhoeCordPage::Main => SectionPage::PhoeCord,
-        PhoeCordPage::Plugins => SectionPage::Plugins,
-        PhoeCordPage::Themes => SectionPage::Themes,
-        PhoeCordPage::Backup => SectionPage::Backup,
-        PhoeCordPage::Experiments => SectionPage::Experiments,
-        PhoeCordPage::Sessions => SectionPage::Sessions,
-        PhoeCordPage::Implicit => SectionPage::Implicit,
-        PhoeCordPage::Quests => SectionPage::Quests,
-        PhoeCordPage::FontLoader => SectionPage::FontLoader,
-        PhoeCordPage::Banner => SectionPage::Banner,
-        PhoeCordPage::Package1 => SectionPage::Package(0),
-        PhoeCordPage::Package2 => SectionPage::Package(1),
-        PhoeCordPage::Package3 => SectionPage::Package(2),
-        PhoeCordPage::Package4 => SectionPage::Package(3),
-        PhoeCordPage::Package5 => SectionPage::Package(4),
-        PhoeCordPage::Package6 => SectionPage::Package(5),
-    });
     let section = match which {
         PhoeCordPage::Main => SectionPage::PhoeCord,
-        PhoeCordPage::Plugins => SectionPage::Plugins,
         PhoeCordPage::Themes => SectionPage::Themes,
         PhoeCordPage::Backup => SectionPage::Backup,
-        PhoeCordPage::Experiments => SectionPage::Experiments,
-        PhoeCordPage::Sessions => SectionPage::Sessions,
-        PhoeCordPage::Implicit => SectionPage::Implicit,
-        PhoeCordPage::Quests => SectionPage::Quests,
-        PhoeCordPage::FontLoader => SectionPage::FontLoader,
-        PhoeCordPage::Banner => SectionPage::Banner,
-        PhoeCordPage::Package1 => SectionPage::Package(0),
-        PhoeCordPage::Package2 => SectionPage::Package(1),
-        PhoeCordPage::Package3 => SectionPage::Package(2),
-        PhoeCordPage::Package4 => SectionPage::Package(3),
-        PhoeCordPage::Package5 => SectionPage::Package(4),
-        PhoeCordPage::Package6 => SectionPage::Package(5),
     };
+    let nodes = page.host.section(section);
     let list_open = nodes.iter().any(|n| has_dropdown(n, true));
     let frame = page
         .transitions
@@ -684,7 +654,6 @@ mod tests {
     use super::*;
     use crate::hooks::element::stand_in::{self as elements, Call};
     use crate::hooks::section_draw::SWITCH_KEYS;
-    use crate::hooks::settings_host::Plugins;
     use crate::hooks::settings_sidebar::CARRIER;
     use crate::hooks::switch::stand_in::SWITCHES;
     use crate::ui::section::{Press, presses};
@@ -767,7 +736,7 @@ mod tests {
             fields: Mutex::default(),
             builders: elements::BUILDERS,
             switches: SWITCHES,
-            host: Host::new(Plugins::Proxy("no-such-pipe".into()), paths, log),
+            host: Host::new(paths, log),
             frames: None,
             escape: || false,
             dismiss: None,
@@ -799,7 +768,7 @@ mod tests {
     #[test]
     fn a_selected_page_is_drawn_in_place_of_the_clients() {
         // A package's slot is empty here: it has no name to look for.
-        for which in PhoeCordPage::ALL.into_iter().filter(|p| p.slot().is_none()) {
+        for which in PhoeCordPage::ALL {
             let selection = Selection::new();
             selection.select(Some(which));
             let (out, calls) = render(&selection, CARRIER);
@@ -830,14 +799,13 @@ mod tests {
         }
     }
 
-    /// A host over a folder of its own, on the proxy transport with no proxy there.
+    /// A host over a folder of its own.
     fn host_in(dir: &std::path::Path) -> Arc<Host> {
         let paths = Paths {
             config: dir.join("config.toml"),
             data: dir.join("data"),
         };
         Host::new(
-            Plugins::Proxy("no-such-pipe".into()),
             paths,
             Arc::new(|_| {}),
         )
@@ -858,7 +826,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let host = host_in(dir.path());
         host.section(SectionPage::PhoeCord);
-        // The proxy is not there, so its thread ends without an answer.
         let until = Instant::now() + Duration::from_secs(20);
         while host.stale() {
             assert!(Instant::now() < until);
@@ -895,10 +862,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let host = host_in(dir.path());
         host.section(SectionPage::PhoeCord);
-        let key = host.presses().key(&Press::FullReady);
-        host.click(SWITCH_KEYS + key, false);
+        let key = host.presses().key(&Press::NoExpiry);
+        host.click(SWITCH_KEYS + key, true);
         let text = std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
-        assert!(text.contains("full_ready = false"), "{text}");
+        assert!(text.contains("no_expiry = true"), "{text}");
     }
 
     #[test]
@@ -969,7 +936,7 @@ mod tests {
             "the developer page is the client's"
         );
 
-        selection.select(Some(PhoeCordPage::Plugins));
+        selection.select(Some(PhoeCordPage::Themes));
         let (out, calls) = render(&selection, 1);
         assert_eq!((out, calls.len()), (ORIGINAL, 0));
         assert_eq!(selection.current(), None);

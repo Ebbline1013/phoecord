@@ -19,7 +19,6 @@ put() {
 put phoecord 755
 put phoecord-installer 755
 put libphoecord_loader.so 755
-put libpcl.so 644
 for f in LICENSE NOTICE TERMS.md TERMS.ru.md; do put "$f" 644; done
 for f in "$from"/LICENSES/*; do
     [ -f "$f" ] && put "LICENSES/${f##*/}" 644

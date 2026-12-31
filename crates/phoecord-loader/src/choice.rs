@@ -1,33 +1,19 @@
-//! The per-launch transport choice for Desktop Phoenix (task 2.2.8): what `phoecord launch` tells
-//! the loader it injects, and the check cache both of them write.
+//! What `phoecord launch` tells the loader it injects, and the check cache both of them write.
 //!
-//! `phoecord launch --channel phoenix` picks the transport before the client starts, because
-//! `--proxy-server` can only be passed at process start (rulings, 2026-11-26). It runs the hook
-//! locators on `Discord.exe` on disk ([`crate::check::transport_plan`]) and keeps the verdict in
-//! [`CheckCache`] (`phoenix-check.json` in PhoeCord's data folder), keyed by the client's `.text`
-//! hash and the signature folder's hash ([`crate::signatures::folder_hash`]): a Phoenix update, a
-//! signature hot-fix or a PhoeCord update each miss the cache and re-run the check.
+//! `phoecord launch --channel phoenix` runs the hook locators on `Discord.exe` on disk
+//! ([`crate::check::ui_plan`]) and keeps the verdict in [`CheckCache`] (`phoenix-check.json` in
+//! PhoeCord's data folder), keyed by the client's `.text` hash and the signature folder's hash
+//! ([`crate::signatures::folder_hash`]): a Phoenix update, a signature hot-fix or a PhoeCord
+//! update each miss the cache and re-run the check. A build whose hooks fail in a session is
+//! marked failed ([`mark_failed`]), so the next launch goes gate-only until the signature folder
+//! or the PhoeCord release changes.
 //!
-//! The launcher passes the decision to the injected loader in its environment:
+//! The launcher passes the cache location to the injected loader in its environment:
 //!
 //! | Variable | Value |
 //! |:---|:---|
-//! | [`ENV_MODE`] | `in-process` or `proxy` ([`Mode`]) |
 //! | [`ENV_CACHE`] | the cache file, for [`mark_failed`] |
 //! | [`ENV_SIGNATURES_HASH`] | the signature folder's hash the decision was made with |
-//!
-//! Two seams are left for other tasks, both documented here and not called yet:
-//!
-//! - [`Launched::from_env`]: the loader reads its mode. In `proxy` mode it must not install the
-//!   network hooks (the traffic would pass the plugin chain twice) and does the UI only, with one
-//!   exception (2.4.28): the gateway inflate hook goes in read-only, feeding the loader's own
-//!   observer engine (the plugins that only record UI state), so the UI has data on a build where
-//!   in-process cannot start; it changes, drops, sends and writes nothing. In `in-process` mode
-//!   the loader runs the `Engine` itself and reads `config.toml` (2.2.7).
-//! - [`mark_failed`]: a hook that fails to install or panics during an in-process session marks
-//!   the build failed, so the next launch goes straight to the proxy until the signature folder
-//!   or the PhoeCord release changes (ruling, 2026-11-26). Written from inside the loader once the detours exist (2.2.2,
-//!   2.2.3, 2.2.7).
 //!
 //! Plain file and environment access, no OS code: built with and without the `dll` feature.
 
@@ -35,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-/// The launch's transport, as the launcher decided it.
+/// The transport variable older launchers set. Nothing reads it any more; it is only removed
+/// again when the client restarts itself, so it cannot leak into a later launch.
 pub const ENV_MODE: &str = "PHOECORD_TRANSPORT";
 /// The check cache file the loader writes the "failed" mark to.
 pub const ENV_CACHE: &str = "PHOECORD_CHECK_CACHE";
@@ -66,56 +53,30 @@ pub fn gate_only_from_env() -> bool {
     gate_only_value(std::env::var(ENV_GATE_ONLY).ok().as_deref())
 }
 
-/// Where a Phoenix launch's network traffic goes. All or nothing per launch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Mode {
-    /// The loader's hooks run the plugin chain; no proxy process at all.
-    InProcess,
-    /// The proxy runs the plugin chain; the loader does the UI only.
-    Proxy,
-}
-
-impl Mode {
-    pub fn name(self) -> &'static str {
-        match self {
-            Mode::InProcess => "in-process",
-            Mode::Proxy => "proxy",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Mode> {
-        match s {
-            "in-process" => Some(Mode::InProcess),
-            "proxy" => Some(Mode::Proxy),
-            _ => None,
-        }
-    }
-}
-
 /// What `phoecord launch` told this process (the loader side of the seam).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launched {
-    pub mode: Mode,
-    /// Where to write the "failed" mark; `None` when the launcher gave none (a forced mode).
+    /// Where to write the "failed" mark; `None` when the launcher gave none.
     pub cache: Option<PathBuf>,
     pub signatures_hash: Option<String>,
 }
 
 impl Launched {
-    /// From this process's environment; `None` when it was not started by `phoecord launch` (an
-    /// Electron client with the sideloaded DLL, `phoecord dev inject`): such a process keeps the
-    /// proxy-era behaviour.
+    /// From this process's environment; `None` when it was not started by `phoecord launch`
+    /// (a sideloaded DLL, `phoecord dev inject`).
     pub fn from_env() -> Option<Launched> {
         Launched::from_vars(|k| std::env::var(k).ok())
     }
 
     pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Option<Launched> {
-        let mode = Mode::parse(&get(ENV_MODE)?)?;
+        let cache = get(ENV_CACHE).filter(|s| !s.is_empty()).map(PathBuf::from);
+        let signatures_hash = get(ENV_SIGNATURES_HASH).filter(|s| !s.is_empty());
+        if cache.is_none() && signatures_hash.is_none() {
+            return None;
+        }
         Some(Launched {
-            mode,
-            cache: get(ENV_CACHE).filter(|s| !s.is_empty()).map(PathBuf::from),
-            signatures_hash: get(ENV_SIGNATURES_HASH).filter(|s| !s.is_empty()),
+            cache,
+            signatures_hash,
         })
     }
 }
@@ -125,14 +86,11 @@ impl Launched {
 pub struct Verdict {
     pub text_hash: String,
     pub signatures_hash: String,
-    /// What the on-disk check decided; `None` when the entry is only a "failed" mark.
-    #[serde(default)]
-    pub mode: Option<Mode>,
-    /// The entry points that were not found, one line each (empty for in-process).
+    /// The entry points that were not found, one line each.
     #[serde(default)]
     pub missing: Vec<String>,
-    /// A hook failed during a session of this build with these signatures: the next launches use
-    /// the proxy until the signature folder changes.
+    /// A hook failed during a session of this build with these signatures: the next launches go
+    /// gate-only until the signature folder changes.
     #[serde(default)]
     pub failed: bool,
 }
@@ -196,7 +154,7 @@ impl CheckCache {
         self.builds.truncate(Self::MAX_BUILDS);
     }
 
-    /// Marks this build with this signature folder failed (item 4 of 2.2.8).
+    /// Marks this build with this signature folder failed.
     pub fn mark_failed(&mut self, text_hash: &str, signatures_hash: &str) {
         let mut v = self
             .lookup(text_hash, signatures_hash)
@@ -204,7 +162,6 @@ impl CheckCache {
             .unwrap_or_else(|| Verdict {
                 text_hash: text_hash.to_string(),
                 signatures_hash: signatures_hash.to_string(),
-                mode: None,
                 missing: Vec::new(),
                 failed: false,
             });
@@ -213,10 +170,9 @@ impl CheckCache {
     }
 }
 
-/// Marks a build failed in the cache file at `cache`: the next `phoecord launch --channel phoenix`
-/// uses the proxy until the signature folder's hash changes. The seam for the loader (see the
-/// module docs); `text_hash` is the running build's, `signatures_hash` the one the launcher passed
-/// in [`ENV_SIGNATURES_HASH`].
+/// Marks a build failed in the cache file at `cache`: the next `phoecord launch --channel
+/// phoenix` goes gate-only until the signature folder's hash changes. `text_hash` is the running
+/// build's, `signatures_hash` the one the launcher passed in [`ENV_SIGNATURES_HASH`].
 pub fn mark_failed(cache: &Path, text_hash: &str, signatures_hash: &str) -> io::Result<()> {
     let mut c = CheckCache::load(cache);
     c.mark_failed(text_hash, signatures_hash);
@@ -227,52 +183,38 @@ pub fn mark_failed(cache: &Path, text_hash: &str, signatures_hash: &str) -> io::
 mod tests {
     use super::*;
 
-    fn verdict(text: &str, sigs: &str, mode: Mode) -> Verdict {
+    fn verdict(text: &str, sigs: &str) -> Verdict {
         Verdict {
             text_hash: text.into(),
             signatures_hash: sigs.into(),
-            mode: Some(mode),
             missing: Vec::new(),
             failed: false,
         }
     }
 
     #[test]
-    fn modes_round_trip_by_name() {
-        for m in [Mode::InProcess, Mode::Proxy] {
-            assert_eq!(Mode::parse(m.name()), Some(m));
-        }
-        assert_eq!(Mode::parse("auto"), None);
-    }
-
-    #[test]
     fn the_loader_reads_what_the_launcher_set() {
-        let vars = |mode: &'static str| {
-            move |k: &str| match k {
-                ENV_MODE => Some(mode.to_string()),
-                ENV_CACHE => Some("/data/phoenix-check.json".to_string()),
-                ENV_SIGNATURES_HASH => Some("ab".to_string()),
-                _ => None,
-            }
+        let vars = |k: &str| match k {
+            ENV_CACHE => Some("/data/phoenix-check.json".to_string()),
+            ENV_SIGNATURES_HASH => Some("ab".to_string()),
+            _ => None,
         };
         assert_eq!(
-            Launched::from_vars(vars("in-process")),
+            Launched::from_vars(vars),
             Some(Launched {
-                mode: Mode::InProcess,
                 cache: Some("/data/phoenix-check.json".into()),
                 signatures_hash: Some("ab".into()),
             })
         );
-        // Not started by `phoecord launch`, or a value it never writes: nothing.
+        // Not started by `phoecord launch`: nothing.
         assert_eq!(Launched::from_vars(|_| None), None);
-        assert_eq!(Launched::from_vars(vars("auto")), None);
     }
 
     #[test]
     fn a_verdict_is_found_only_under_both_hashes() {
         let mut c = CheckCache::default();
-        c.record(verdict("t1", "s1", Mode::InProcess));
-        assert_eq!(c.lookup("t1", "s1").unwrap().mode, Some(Mode::InProcess));
+        c.record(verdict("t1", "s1"));
+        assert!(c.lookup("t1", "s1").is_some());
         assert!(c.lookup("t1", "s2").is_none());
         assert!(c.lookup("t2", "s1").is_none());
     }
@@ -280,13 +222,11 @@ mod tests {
     #[test]
     fn a_new_signature_folder_replaces_the_failed_mark() {
         let mut c = CheckCache::default();
-        c.record(verdict("t1", "s1", Mode::InProcess));
+        c.record(verdict("t1", "s1"));
         c.mark_failed("t1", "s1");
-        let marked = c.lookup("t1", "s1").unwrap();
-        assert!(marked.failed);
-        assert_eq!(marked.mode, Some(Mode::InProcess));
+        assert!(c.lookup("t1", "s1").unwrap().failed);
         // The hot-fix's check is recorded for the same build: one entry, no mark.
-        c.record(verdict("t1", "s2", Mode::InProcess));
+        c.record(verdict("t1", "s2"));
         assert_eq!(c.builds.len(), 1);
         assert!(!c.lookup("t1", "s2").unwrap().failed);
     }
@@ -295,15 +235,14 @@ mod tests {
     fn a_mark_without_a_check_is_kept_too() {
         let mut c = CheckCache::default();
         c.mark_failed("t9", "s9");
-        let v = c.lookup("t9", "s9").unwrap();
-        assert!(v.failed && v.mode.is_none());
+        assert!(c.lookup("t9", "s9").unwrap().failed);
     }
 
     #[test]
     fn only_the_newest_builds_are_kept() {
         let mut c = CheckCache::default();
         for i in 0..CheckCache::MAX_BUILDS + 3 {
-            c.record(verdict(&format!("t{i}"), "s", Mode::Proxy));
+            c.record(verdict(&format!("t{i}"), "s"));
         }
         assert_eq!(c.builds.len(), CheckCache::MAX_BUILDS);
         assert_eq!(

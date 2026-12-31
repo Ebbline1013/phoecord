@@ -1,9 +1,7 @@
 ---
-// /about: what PhoeCord is and how it works, in six steps (they are a sequence, so an <ol>).
-// fig. 1 sits in step 3 on phones, where the home page leaves it out.
+// /about: what PhoeCord is and how it works, in steps (they are a sequence, so an <ol>).
 import { t, type Lang } from "../i18n";
 import { page } from "../lib/links";
-import Fig from "./Fig.astro";
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
@@ -19,11 +17,10 @@ const a = s.about;
 
 <div class="wrap">
   <ol class="steps-about">
-    {a.steps.map((step, i) => (
+    {a.steps.map((step) => (
       <li class:list={["step", { net: step.net }]}>
         <h2>{step.title}</h2>
         <p>{step.text}</p>
-        {i === 2 && <Fig lang={lang} head={false} />}
       </li>
     ))}
   </ol>

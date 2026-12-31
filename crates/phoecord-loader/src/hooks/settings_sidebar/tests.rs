@@ -5,24 +5,7 @@ use std::sync::Mutex;
 fn labels() -> Labels {
     Labels {
         heading: "PhoeCord",
-        pages: [
-            "PhoeCord",
-            "Plugins",
-            "Themes",
-            "Backup",
-            "Experiments",
-            "Sessions",
-            "Implicit Friends",
-            "QuestMaster",
-            "FontLoader",
-            "PhoeCord banner",
-            "Package 1",
-            "Package 2",
-            "Package 3",
-            "Package 4",
-            "Package 5",
-            "Package 6",
-        ],
+        pages: ["PhoeCord", "Themes", "Backup"],
     }
 }
 
@@ -39,9 +22,6 @@ fn sidebar() -> Sidebar {
     .expect("the stand-in vtable has the right shape")
 }
 
-/// The pages of PhoeCord's own, first in [`PhoeCordPage::ALL`]; the rest are packages'.
-const BUILT_IN: usize = 10;
-
 fn extend(list: &mut List, selected: Option<PhoeCordPage>) -> Result<(), SidebarError> {
     // SAFETY: the list is a stand-in one, extended once.
     unsafe {
@@ -49,7 +29,7 @@ fn extend(list: &mut List, selected: Option<PhoeCordPage>) -> Result<(), Sidebar
             &ProcessMemory,
             list.address(),
             &labels(),
-            &PhoeCordPage::ALL[..BUILT_IN],
+            &PhoeCordPage::ALL,
             selected,
         )
     }
@@ -73,7 +53,7 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
     stand_in::take();
     assert_eq!(extend(&mut list, None), Ok(()));
     let kinds: Vec<u32> = list.items().iter().map(|i| i.kind()).collect();
-    assert_eq!(kinds, [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(kinds, [2, 0, 0, 7, 0, 7, 2, 0, 0, 0]);
     assert_eq!(list.items()[6].text_at(8), "PhoeCord");
 
     let built = stand_in::take();
@@ -82,39 +62,18 @@ fn a_divider_a_heading_and_the_rows_follow_the_clients_items() {
         ids,
         [
             "phoecord-sidebar-main",
-            "phoecord-sidebar-plugins",
             "phoecord-sidebar-themes",
             "phoecord-sidebar-backup",
-            "phoecord-sidebar-experiments",
-            "phoecord-sidebar-sessions",
-            "phoecord-sidebar-implicit",
-            "phoecord-sidebar-quests",
-            "phoecord-sidebar-font-loader",
-            "phoecord-sidebar-banner",
         ]
     );
     let names: Vec<&str> = built.rows.iter().map(|r| r.label.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "PhoeCord",
-            "Plugins",
-            "Themes",
-            "Backup",
-            "Experiments",
-            "Sessions",
-            "Implicit Friends",
-            "QuestMaster",
-            "FontLoader",
-            "PhoeCord banner"
-        ]
-    );
+    assert_eq!(names, ["PhoeCord", "Themes", "Backup"]);
     // Developer's and appearance's icons are there to borrow; for the others the first row's.
     let icons: Vec<u16> = built.rows.iter().map(|r| r.icon).collect();
-    assert_eq!(icons, [116, 100, 111, 100, 116, 100, 100, 111, 111, 100]);
+    assert_eq!(icons, [116, 111, 100]);
     assert!(built.rows.iter().all(|r| !r.selected && r.flag == 0));
     // Each row's click is a counted copy of the first client row's, sent to the carrier page.
-    assert_eq!((built.context_clones, built.weak_clones), (10, 10));
+    assert_eq!((built.context_clones, built.weak_clones), (3, 3));
     for row in &built.rows {
         assert_eq!(row.captures[..0x50], stand_in::captures(1)[..0x50]);
         assert_eq!(row.captures[0x50], CARRIER);
@@ -132,14 +91,15 @@ fn every_page_row_gets_a_wrapper_with_the_clients_drop_size_and_align() {
         .filter(|i| i.kind() == 0)
         .map(|i| i.word(0x58) as usize)
         .collect();
-    assert_eq!(tables.len(), 13);
+    assert_eq!(tables.len(), 6);
     assert!(tables.iter().all(|t| *t != client));
-    // The three client rows share one; PhoeCord's ten each have their own.
+    // The three client rows share one; PhoeCord's three each have their own.
     assert!(tables[..3].iter().all(|t| *t == tables[0]));
-    let mut own = tables[2..].to_vec();
+    assert!(tables[3..].iter().all(|t| *t != tables[0]));
+    let mut own = tables[3..].to_vec();
     own.sort_unstable();
     own.dedup();
-    assert_eq!(own.len(), 11);
+    assert_eq!(own.len(), 3);
     for table in tables {
         // SAFETY: a vtable of at least six words.
         let (theirs, ours) = unsafe {
@@ -158,12 +118,7 @@ fn a_selected_page_is_highlighted_and_no_client_row_is() {
     stand_in::take();
     assert_eq!(extend(&mut list, Some(PhoeCordPage::Themes)), Ok(()));
     let selected: Vec<bool> = stand_in::take().rows.iter().map(|r| r.selected).collect();
-    assert_eq!(
-        selected,
-        [
-            false, false, true, false, false, false, false, false, false, false
-        ]
-    );
+    assert_eq!(selected, [false, true, false]);
     let client: Vec<u8> = [1, 2, 4].map(|i| list.items()[i].byte(0xa2)).to_vec();
     assert_eq!(client, [0, 0, 0]);
 }
@@ -190,7 +145,7 @@ fn the_open_rows_click_can_be_the_one_copied() {
     list.push_open_row(1, 100);
     stand_in::take();
     assert_eq!(extend(&mut list, None), Ok(()));
-    assert_eq!(stand_in::take().rows.len(), 10);
+    assert_eq!(stand_in::take().rows.len(), 3);
     assert_eq!(list.open_row(0).byte(0xa2), 1);
 }
 
@@ -219,21 +174,21 @@ fn a_click_sets_the_selection_and_then_runs_the_clients_click() {
     let mut list = list();
     assert_eq!(extend(&mut list, None), Ok(()));
     let items = list.items();
-    let (client_row, plugins_row) = (&items[4], &items[8]);
+    let (client_row, themes_row) = (&items[4], &items[8]);
     for slot in 0..3 {
         stand_in::take();
         // SAFETY: each is a page row of the extended list.
-        let returned = unsafe { stand_in::click(plugins_row, slot, 0x22, 0x33) };
-        assert_eq!(SELECTION.current(), Some(PhoeCordPage::Plugins));
+        let returned = unsafe { stand_in::click(themes_row, slot, 0x22, 0x33) };
+        assert_eq!(SELECTION.current(), Some(PhoeCordPage::Themes));
         let calls = stand_in::take().clicks;
         assert_eq!(calls.len(), 1);
         assert_eq!(
             (calls[0].slot, calls[0].data, calls[0].window, calls[0].app),
-            (slot, plugins_row.word(0x50) as usize, 0x22, 0x33)
+            (slot, themes_row.word(0x50) as usize, 0x22, 0x33)
         );
         assert_eq!(
             calls[0].selected_then,
-            Some(PhoeCordPage::Plugins),
+            Some(PhoeCordPage::Themes),
             "set before the client navigates"
         );
         assert_eq!(returned, 0x5107 + slot);
@@ -243,7 +198,7 @@ fn a_click_sets_the_selection_and_then_runs_the_clients_click() {
         let calls = stand_in::take().clicks;
         assert_eq!(calls[0].data, client_row.word(0x50) as usize);
     }
-    for (index, page) in PhoeCordPage::ALL[..BUILT_IN].iter().copied().enumerate() {
+    for (index, page) in PhoeCordPage::ALL.iter().copied().enumerate() {
         // SAFETY: as above.
         unsafe { stand_in::click(&items[7 + index], 2, 0, 0) };
         assert_eq!(SELECTION.current(), Some(page));
@@ -302,7 +257,7 @@ fn what_is_not_a_list_is_left_alone() {
                 &ProcessMemory,
                 header.as_ptr() as usize,
                 &labels(),
-                &PhoeCordPage::ALL[..BUILT_IN],
+                &PhoeCordPage::ALL,
                 None,
             )
         };
@@ -353,8 +308,8 @@ fn the_selection_stands_only_for_its_view_on_the_carrier_page() {
     assert_eq!(selection.shown(0xB, CARRIER), None, "settings opened again");
 
     // A new selection is not tied to the view of the one before.
-    selection.select(Some(PhoeCordPage::Plugins));
-    assert_eq!(selection.shown(0xB, CARRIER), Some(PhoeCordPage::Plugins));
+    selection.select(Some(PhoeCordPage::Themes));
+    assert_eq!(selection.shown(0xB, CARRIER), Some(PhoeCordPage::Themes));
 }
 
 #[test]
@@ -362,8 +317,6 @@ fn the_sidebars_strings_exist_in_both_languages() {
     for lang in ["en", "ru"] {
         let tr = phoecord_i18n::Localizer::new(lang);
         let keys = PhoeCordPage::ALL.map(PhoeCordPage::title_key);
-        // The package slots have no key of their own.
-        let keys: Vec<_> = keys.into_iter().filter(|k| !k.is_empty()).collect();
         for key in keys.into_iter().chain(["phoenix-sidebar-heading"]) {
             assert!(tr.try_t(key).is_some(), "{lang} lacks {key}");
         }
@@ -374,7 +327,7 @@ fn the_sidebars_strings_exist_in_both_languages() {
 fn labels_follow_the_pages_order() {
     let made = Labels::new(&|key| format!("<{key}>")).unwrap();
     assert_eq!(made.heading, "<phoenix-sidebar-heading>");
-    for page in PhoeCordPage::ALL.into_iter().filter(|p| p.slot().is_none()) {
+    for page in PhoeCordPage::ALL {
         assert_eq!(made.page(page), format!("<{}>", page.title_key()));
     }
 }
@@ -497,7 +450,7 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
                 &ProcessMemory,
                 list.address(),
                 &labels(),
-                &PhoeCordPage::ALL[..BUILT_IN],
+                &PhoeCordPage::ALL,
                 None,
             )
         };
@@ -506,7 +459,7 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
         let kinds: Vec<u32> = items.iter().map(|i| i.kind()).collect();
         assert_eq!(
             kinds,
-            [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [2, 0, 0, 7, 0, 7, 2, 0, 0, 0],
             "full: {full}"
         );
         assert_eq!(items[0].0, before[0].0, "full: {full}");
@@ -546,13 +499,7 @@ fn the_carrier_is_16_unless_a_valid_override_names_another() {
 }
 
 #[test]
-fn font_loader_page_matches_the_sidebar_and_wrapper_counts() {
-    assert_eq!(
-        PhoeCordPage::ALL.len(),
-        BUILT_IN + crate::ui::plugin_pages::SLOTS
-    );
-    assert_eq!(PhoeCordPage::Package1.slot(), Some(0));
-    assert_eq!(PhoeCordPage::Banner.slot(), None);
-    assert_eq!(PhoeCordPage::FontLoader.plugin(), Some("font_loader"));
+fn the_pages_match_the_sidebar_and_wrapper_counts() {
+    assert_eq!(PhoeCordPage::ALL.len(), 3);
     assert_eq!(sidebar().wrappers.len(), PhoeCordPage::ALL.len() + 1);
 }

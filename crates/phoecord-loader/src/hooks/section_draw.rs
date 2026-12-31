@@ -1,9 +1,9 @@
 //! PhoeCord's settings pages as the client's elements (task 2.3.24): the [`Node`]s of
 //! [`crate::ui::section`] drawn with PhoeCord's own `div`s ([`Builders::block`]: layout, colours,
 //! a click) and the client's switch rows ([`crate::hooks::switch`]), after Vencord's pages:
-//! cards with padding, a border and rounded corners, buttons as filled blocks, the plugin cards
-//! all of one size ([`PLUGIN_CARD_HEIGHT`]) two to a row, and a page's modal ([`Draw::modal`]) as
-//! a dimming scrim with a centred panel, which the caller puts over the page.
+//! cards with padding, a border and rounded corners, buttons as filled blocks, and a page's
+//! modal ([`Draw::modal`]) as a dimming scrim with a centred panel, which the caller puts over
+//! the page.
 //!
 //! The page is as high as the pane that holds it and scrolls by itself ([`PAGE_SCROLL`]), so a
 //! modal covering it stays in sight wherever the list was scrolled to. Where the pane gives no
@@ -22,10 +22,8 @@ use super::input::{self, Fields};
 use super::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use super::switch::Switches;
 use crate::ui::section::{
-    Button, ButtonTone, CardIcon, CardKind, CardTone, FieldId, ListRow, Modal, Node, PluginTile,
-    Press, has_dropdown, split_modal,
+    Button, ButtonTone, CardTone, FieldId, ListRow, Modal, Node, Press, has_dropdown, split_modal,
 };
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// The numbers the pages' clicks report: one for each distinct [`Press`], kept for the life of
@@ -35,8 +33,6 @@ pub struct Presses {
     all: Vec<Press>,
     keys: HashMap<Press, usize>,
     fields: HashMap<FieldId, usize>,
-    /// The side picked when opening a filter. Selecting a tag must not move its list.
-    filter_above: bool,
 }
 
 impl Presses {
@@ -60,12 +56,7 @@ impl Presses {
     /// Keep the click position decision across redraws, not the event or its pointers.
     #[cfg(native_hooks)]
     pub(super) fn clicked(&mut self, key: usize) -> Option<Press> {
-        let press = self.get(key)?.clone();
-        if filter_popup(&press).is_some() {
-            self.filter_above = super::click::last_position()
-                .is_some_and(|(_, y)| opens_above(y, super::modal::client_height()));
-        }
-        Some(press)
+        self.get(key).cloned()
     }
 
     pub fn get(&self, key: usize) -> Option<&Press> {
@@ -73,30 +64,27 @@ impl Presses {
     }
 }
 
-/// The switch rows of the pages report keys from here up, apart from the keys of the switches
-/// on the account panel and the toolbox, which share the switch handler.
+/// The switch rows of the pages report keys from here up, apart from the keys of the client's
+/// own switches, which share the switch handler.
 pub const SWITCH_KEYS: usize = 1 << 24;
 
 const BLURPLE: u32 = 0x5865F2;
 const RED: u32 = 0xDA373C;
 const AMBER: u32 = 0xF0B232;
 const GREY: u32 = 0x808080;
-/// The tick of a built-in plugin and of one from the official catalog.
+/// The tick of a verified row.
 const GREEN: u32 = 0x23A55A;
 /// The client's red for what deletes.
 const DELETE: u32 = 0xF57A80;
 const MUTED_TEXT: u32 = 0x949BA4;
 const ALERT_TEXT: u32 = 0xE5A50A;
 const WHITE: u32 = 0xFFFFFF;
-/// The modal's panel, as the plugins' modals have it (`hooks::modal`).
+/// The modal's panel.
 const PANEL_BACKGROUND: u32 = 0x313338;
 const PANEL_TEXT: u32 = 0xDBDEE1;
 
-/// Every plugin card's least height: the name and switch, two lines of description and the
-/// padding, as Vencord's equal cards. A longer description makes its row higher, never cut off.
-pub const PLUGIN_CARD_HEIGHT: f32 = 96.0;
-/// The side of the icon at a plugin card's foot.
-const KIND_ICON: f32 = 14.0;
+
+
 /// A quick action tile's width, a fraction of the row (Vencord's three to a row on its settings
 /// page).
 const TILE_WIDTH: f32 = 0.31;
@@ -131,33 +119,12 @@ const MODAL_MARGIN: f32 = 160.0;
 /// What the modal grows from and how far below its place it starts, as it opens.
 const MODAL_SCALE: f32 = 0.96;
 const MODAL_RISE: f32 = 10.0;
-/// How opaque a clickable block and a plugin's card are until the pointer is over them.
+/// How opaque a clickable block is until the pointer is over it.
 const RESTING: f32 = 0.86;
-const CARD_RESTING: f32 = 0.92;
-/// The Plugins filters open over the cards. Give the scrolling page enough room below the
-/// bars to reach the last option even when a search or a filter returned no cards.
-const FILTER_HEIGHT: f32 = 300.0;
 
-/// Prefer below if the window has room. Without a viewport measurement, use the space
-/// known to be above the click once the full list, bar and settings header fit there.
-#[cfg(any(native_hooks, test))]
-fn opens_above(y: f32, viewport: Option<f32>) -> bool {
-    const HEADER_AND_BAR: f32 = 160.0;
-    const FOOTER_AND_BAR: f32 = 104.0;
-    y >= FILTER_HEIGHT + HEADER_AND_BAR
-        && viewport.is_none_or(|height| height - y < FILTER_HEIGHT + FOOTER_AND_BAR)
-}
 
-fn filter_popup(toggle: &Press) -> Option<&'static str> {
-    match toggle {
-        Press::FilterMenu => Some("phoecord-plugin-filter"),
-        Press::SourceMenu => Some("phoecord-plugin-source"),
-        Press::TagMenu => Some("phoecord-plugin-tags"),
-        _ => None,
-    }
-}
 
-/// How far above its place the filter's list starts.
+/// How far above its place the dropdown's list starts.
 const LIST_DROP: f32 = 8.0;
 /// The panel's most height when the window cannot be asked (macOS and Linux, or Windows before
 /// its window was measured), and its least on a small one. It fits a window 550 pixels high with
@@ -195,9 +162,6 @@ const LEAST_SHOWN: f32 = 0.4;
 fn faded(p: f32) -> f32 {
     LEAST_SHOWN + (1.0 - LEAST_SHOWN) * p
 }
-/// The restart card's button and border, as Vencord's warm ones.
-const RESTART_BUTTON: u32 = 0xE8C39E;
-const RESTART_BORDER: u32 = 0xE0A458;
 /// The "\u{21ba}" pill of a switch row with a reset: its size, its distance from the row's top,
 /// and the gap after the label (whose width [`label_width`] estimates).
 const RESET_WIDTH: f32 = 30.0;
@@ -212,33 +176,6 @@ fn label_width(label: &str) -> f32 {
     label.chars().count() as f32 * LABEL_CHAR
 }
 
-/// Names up to this many characters fit on a card's one line and stay as they are.
-const UNBROKEN_NAME: usize = 12;
-
-/// A long CamelCase `name` with a zero-width space between its words, so the client's text layout
-/// wraps it there and not inside a word. Only for drawing: the result is not the plugin's name.
-fn wrappable(name: &str) -> Cow<'_, str> {
-    if name.chars().count() <= UNBROKEN_NAME {
-        return Cow::Borrowed(name);
-    }
-    let mut out = String::with_capacity(name.len() + 12);
-    let mut previous = ' ';
-    let mut rest = name.chars();
-    while let Some(c) = rest.next() {
-        // `aB` and `1B`; `ABcd` before the B, but not the plural in `URLs`.
-        let starts_word = c.is_uppercase()
-            && (previous.is_lowercase()
-                || previous.is_numeric()
-                || previous.is_uppercase()
-                    && rest.clone().take(2).filter(|n| n.is_lowercase()).count() == 2);
-        if starts_word {
-            out.push('\u{200b}');
-        }
-        out.push(c);
-        previous = c;
-    }
-    Cow::Owned(out)
-}
 
 const MODAL_BODY: &str = "phoecord-page-modal-body";
 /// The scrim's id: the X has the same key, so it needs another id.
@@ -433,20 +370,8 @@ impl Draw<'_> {
             let children = match split {
                 Some(at) => {
                     let (head, rest) = nodes.split_at(at + 1);
-                    // Extra scroll room belongs at the end, not between the filters and cards.
-                    let popup = matches!(&nodes[at], Node::Columns(cells) if cells.iter().any(|cell| {
-                        matches!(cell, Node::Dropdown { open: true, toggle, .. } if filter_popup(toggle).is_some())
-                    }));
                     let rest = self.nodes(rest);
-                    let rest = self.block(
-                        Style {
-                            min_height: (popup && !self.presses.filter_above)
-                                .then_some(Length::Px(FILTER_HEIGHT)),
-                            ..column(12.0)
-                        },
-                        None,
-                        &rest,
-                    );
+                    let rest = self.block(column(12.0), None, &rest);
                     let head = self.nodes(head);
                     let head = self.block(column(12.0), None, &head);
                     let both: Vec<Child> = rest.into_iter().chain(head).collect();
@@ -460,16 +385,7 @@ impl Draw<'_> {
                 None => self.nodes(nodes),
             };
             let list = self.named(list, PAGE_SCROLL, &children)?;
-            // Over the page's top edge and out of the flow: nothing moves when it appears.
-            let card = nodes.iter().find_map(|node| match node {
-                Node::Restart {
-                    title,
-                    body,
-                    button,
-                } => self.restart(title, body, button),
-                _ => None,
-            });
-            let parts: Vec<Child> = [list].into_iter().chain(card).collect();
+            let parts: Vec<Child> = vec![list];
             self.block(root, None, &parts)
         }
     }
@@ -597,43 +513,7 @@ impl Draw<'_> {
     ///
     /// # Safety
     /// As [`Draw::page`].
-    unsafe fn restart(&mut self, title: &str, body: &str, button: &Button) -> Option<Child> {
-        // SAFETY (every call below): forwarded from the caller's contract.
-        unsafe {
-            let title = self.text(title, text_style(Some(16.0), None));
-            let body = self.text(body, text_style(Some(13.0), None));
-            let go = self.button(
-                &button.label,
-                Style {
-                    width: Some(Length::Fraction(1.0)),
-                    padding: Some(Edges::xy(12.0, 6.0)),
-                    radius: Some(RADIUS),
-                    background: Some(Hsla::rgb(RESTART_BUTTON, 1.0)),
-                    text_color: Some(Hsla::rgb(WHITE, 1.0)),
-                    justify: Some(Justify::Center),
-                    align: Some(Align::Center),
-                    ..column(0.0)
-                },
-                &button.press,
-            );
-            let parts: Vec<Child> = title.into_iter().chain(body).chain(go).collect();
-            let style = Style {
-                inset: Some([Some(0.0), Some(0.0), None, Some(0.0)]),
-                padding: Some(Edges::all(14.0)),
-                background: Some(Hsla::rgb(PANEL_BACKGROUND, 1.0)),
-                border: Some(Border {
-                    width: 1.0,
-                    color: Hsla::rgb(RESTART_BORDER, 0.7),
-                }),
-                radius: Some(RADIUS),
-                text_color: Some(Hsla::rgb(PANEL_TEXT, 1.0)),
-                blocks_hits: true,
-                ..column(6.0)
-            };
-            self.block(style, None, &parts)
-        }
-    }
-
+    
     /// A block that keeps its scroll offset under `id`.
     ///
     /// # Safety
@@ -664,136 +544,6 @@ impl Draw<'_> {
         let text = Child::Text(intern(label)?);
         // SAFETY: forwarded from the caller's contract.
         unsafe { self.block(style, Some(press), &[text]) }
-    }
-
-    /// A plugin's card: the switch row with its name and the icon beside it, the description
-    /// under them; at least [`PLUGIN_CARD_HEIGHT`] high, as high as its row.
-    ///
-    /// # Safety
-    /// As [`Draw::page`].
-    unsafe fn plugin(&mut self, tile: &PluginTile) -> Option<Child> {
-        // SAFETY (every call below): forwarded from the caller's contract.
-        unsafe {
-            // A built-in card has the name alone here, and its button under the text.
-            let switch = match tile.turn {
-                Some(_) => self.text(&wrappable(&tile.name), text_style(Some(14.0), None)),
-                None => self.switch(&wrappable(&tile.name), tile.on, &tile.enable),
-            };
-            // As narrow as the card needs: a flex item is otherwise never narrower than its text on
-            // one line, and a long name pushed the star and the cog out of the card.
-            let grow = Style {
-                grow: Some(1.0),
-                shrink: Some(1.0),
-                min_width: Some(Length::Px(0.0)),
-                ..Style::default()
-            };
-            let switch = switch.and_then(|s| self.block(grow, None, &[s]));
-            let icon_style = Style {
-                shrink: Some(0.0),
-                padding: Some(Edges::xy(6.0, 2.0)),
-                radius: Some(PILL),
-                text_size: Some(18.0),
-                text_color: Some(Hsla::rgb(MUTED_TEXT, 1.0)),
-                ..Style::default()
-            };
-            let icon = self.button(tile.icon.glyph(), icon_style, &tile.open);
-            let header_style = Style {
-                flex: Some(Direction::Row),
-                align: Some(Align::Center),
-                gap: Some(6.0),
-                ..Style::default()
-            };
-            let star_style = Style {
-                text_color: Some(match tile.favorite {
-                    true => Hsla::rgb(AMBER, 1.0),
-                    false => Hsla::rgb(MUTED_TEXT, 1.0),
-                }),
-                ..icon_style
-            };
-            let star = if tile.favorite { "★" } else { "☆" };
-            let star = self.button(star, star_style, &tile.star);
-            let tick = match tile.verified {
-                true => self.tick(),
-                false => None,
-            };
-            let header: Vec<Child> = tick
-                .into_iter()
-                .chain(switch)
-                .chain(star)
-                .chain(icon)
-                .collect();
-            let header = self.block(header_style, None, &header);
-            let description =
-                self.text(&tile.description, text_style(Some(13.0), Some(MUTED_TEXT)));
-            let alert = match &tile.alert {
-                Some(alert) => self.text(alert, text_style(Some(13.0), Some(ALERT_TEXT))),
-                None => None,
-            };
-            let from = self.text(&tile.from, text_style(Some(12.0), Some(MUTED_TEXT)));
-            let from = self.origin(tile.kind, from);
-            let turn = tile.turn.as_ref().map(|label| {
-                let tone = match tile.on {
-                    true => ButtonTone::Plain,
-                    false => ButtonTone::Primary,
-                };
-                (label, tone, &tile.enable)
-            });
-            let remove = tile.remove.as_ref().map(|b| (&b.label, b.tone, &b.press));
-            let turn = turn.or(remove).and_then(|(label, tone, press)| {
-                let button = self.button(label, button_style(tone), press);
-                // In a row of its own, so that the button is not as wide as the card.
-                let row = Style {
-                    flex: Some(Direction::Row),
-                    ..Style::default()
-                };
-                button.and_then(|b| self.block(row, None, &[b]))
-            });
-            // At least one height for all; a longer description makes its whole row higher (the
-            // row stretches both cells), so nothing is cut off.
-            let style = Style {
-                min_height: Some(Length::Px(PLUGIN_CARD_HEIGHT)),
-                min_width: Some(Length::Px(0.0)),
-                grow: Some(1.0),
-                ..card_style(CardTone::Plain)
-            };
-            let children: Vec<Child> = header
-                .into_iter()
-                .chain(description)
-                .chain(from)
-                .chain(alert)
-                .chain(turn)
-                .collect();
-            let key = self.presses.key(&tile.open);
-            let block = Block {
-                hover: Hover::Lift {
-                    group: intern(&format!("phoecord-card{key}"))?,
-                    until: CARD_RESTING,
-                },
-                style,
-                children: &children,
-                ..Block::default()
-            };
-            self.builders.block(&block).ok().map(|built| built.element)
-        }
-    }
-
-    /// A card's foot: the client's icon for what the card is of, then `from`. The words alone on
-    /// a build without its icons.
-    ///
-    /// # Safety
-    /// As [`Draw::page`].
-    unsafe fn origin(&mut self, kind: CardKind, from: Option<Child>) -> Option<Child> {
-        // SAFETY (every call below): forwarded from the caller's contract.
-        unsafe {
-            let icon = self.builders.icon(kind.icon(), KIND_ICON, MUTED_TEXT);
-            match icon {
-                Some(icon) => {
-                    let parts: Vec<Child> = std::iter::once(icon).chain(from).collect();
-                    self.block(line_style(6.0), None, &parts)
-                }
-                None => from,
-            }
-        }
     }
 
     /// Vencord's "Support the Project" card: a coloured banner, scattered hearts and bubbles behind
@@ -954,7 +704,7 @@ impl Draw<'_> {
         }
     }
 
-    /// Vencord's filter: a bar with the picked option and an arrow, and under it, when open,
+    /// Vencord's dropdown: a bar with the picked option and an arrow, and under it, when open,
     /// every option, the picked one ticked.
     ///
     /// # Safety
@@ -993,7 +743,6 @@ impl Draw<'_> {
             );
             let bar_children: Vec<Child> = name.into_iter().chain(arrow).collect();
             let bar = self.block(bar, Some(toggle), &bar_children);
-            let popup = filter_popup(toggle);
             let list = if open {
                 let mut items = Vec::with_capacity(options.len());
                 for option in options {
@@ -1003,7 +752,6 @@ impl Draw<'_> {
                     let children: Vec<Child> = name.into_iter().chain(tick).collect();
                     let style = Style {
                         background: picked.then(|| Hsla::rgb(GREY, 0.14)),
-                        shrink: popup.map(|_| 0.0),
                         ..row
                     };
                     items.extend(self.block(style, Some(&option.press), &children));
@@ -1028,43 +776,13 @@ impl Draw<'_> {
                     blocks_hits: true,
                     ..column(2.0)
                 };
-                if let Some(id) = popup {
-                    // A zero-height anchor at the bar's edge. The gap is part of the inset,
-                    // so opening a list never adds any height to the filter row.
-                    let (top, bottom) = if self.presses.filter_above {
-                        (None, Some(4.0))
-                    } else {
-                        (Some(4.0), None)
-                    };
-                    let panel = Style {
-                        inset: Some([top, Some(0.0), bottom, Some(0.0)]),
-                        max_height: Some(Length::Px(FILTER_HEIGHT)),
-                        scroll_y: true,
-                        ..list
-                    };
-                    let anchor = Style {
-                        height: Some(Length::Px(0.0)),
-                        ..column(0.0)
-                    };
-                    self.named(panel, id, &items)
-                        .and_then(|list| self.block(anchor, None, &[list]))
-                } else {
-                    // Experiments and modal choices can be at the bottom of a scrolling
-                    // pane. Leave them in flow so the pane can scroll to every option.
-                    self.block(list, None, &items)
-                }
+                // In flow, so the pane can scroll to every option.
+                self.block(list, None, &items)
             } else {
                 None
             };
-            let mut children: Vec<Child> = bar.into_iter().chain(list).collect();
-            if popup.is_some() && self.presses.filter_above {
-                children.reverse();
-            }
-            self.block(
-                column(if popup.is_some() { 0.0 } else { 4.0 }),
-                None,
-                &children,
-            )
+            let children: Vec<Child> = bar.into_iter().chain(list).collect();
+            self.block(column(4.0), None, &children)
         }
     }
 
@@ -1222,16 +940,7 @@ impl Draw<'_> {
     ///
     /// # Safety
     /// As [`Draw::page`].
-    unsafe fn person(&mut self, name: &str) -> Option<Child> {
-        // SAFETY (every call below): forwarded from the caller's contract.
-        unsafe {
-            let badge = self.badge(name, 24.0);
-            let name = self.text(name, text_style(Some(13.0), None));
-            let both: Vec<Child> = badge.into_iter().chain(name).collect();
-            self.block(line_style(6.0), None, &both)
-        }
-    }
-
+    
     /// A round badge, `size` across, with the first letter of `name` in a colour of its own.
     ///
     /// # Safety
@@ -1439,7 +1148,7 @@ impl Draw<'_> {
                     if self.builders.fields_hold_values() {
                         return Some(field);
                     }
-                    // The search bar starts empty: what it holds is said above it.
+                    // The field starts empty: what it holds is said above it.
                     let now = unsafe { self.text(shown, text_style(Some(13.0), Some(MUTED_TEXT))) };
                     let children: Vec<Child> = now.into_iter().chain([field]).collect();
                     return unsafe { self.block(column(4.0), None, &children) };
@@ -1487,38 +1196,8 @@ impl Draw<'_> {
                 };
                 unsafe { self.block(style, None, &children) }
             }
-            Node::Plugin(tile) => unsafe { self.plugin(tile) },
-            Node::Listed {
-                name,
-                verified,
-                open,
-            } => unsafe {
-                let tick = if *verified { self.tick() } else { None };
-                let name = self.text(name, text_style(Some(16.0), None));
-                let name = self.origin(CardKind::Community, name);
-                // The rest of the line, so that the icon is in the corner as on the other cards.
-                let grow = Style {
-                    grow: Some(1.0),
-                    shrink: Some(1.0),
-                    min_width: Some(Length::Px(0.0)),
-                    ..Style::default()
-                };
-                let name = name.and_then(|n| self.block(grow, None, &[n]));
-                let icon = Style {
-                    shrink: Some(0.0),
-                    padding: Some(Edges::xy(6.0, 2.0)),
-                    radius: Some(PILL),
-                    text_size: Some(18.0),
-                    text_color: Some(Hsla::rgb(MUTED_TEXT, 1.0)),
-                    ..Style::default()
-                };
-                let icon = self.button(CardIcon::Info.glyph(), icon, open);
-                let children: Vec<Child> = tick.into_iter().chain(name).chain(icon).collect();
-                self.block(line_style(6.0), None, &children)
-            },
             Node::List(rows) => unsafe { self.list(rows) },
-            // Drawn over the page by `page` and `modal`, never in it.
-            Node::Restart { .. } => None,
+            // Drawn over the page by `modal`, never in it.
             Node::Modal(_) => None,
             Node::Tiles(tiles) => {
                 // One size for all, as Vencord's: a third of the row each, one height (the row
@@ -1560,20 +1239,6 @@ impl Draw<'_> {
                 toggle,
                 options,
             } => unsafe { self.dropdown(label, *open, toggle, options) },
-            Node::Chips(chips) => {
-                let mut children = Vec::with_capacity(chips.len());
-                for chip in chips {
-                    children.extend(unsafe { self.text(chip, pill_style()) });
-                }
-                unsafe { self.block(row(6.0), None, &children) }
-            }
-            Node::People(people) => {
-                let mut children = Vec::with_capacity(people.len());
-                for name in people {
-                    children.extend(unsafe { self.person(name) });
-                }
-                unsafe { self.block(row(10.0), None, &children) }
-            }
             Node::Label { text, reset } => {
                 // The label, and a small "↺" right after its text.
                 let mut children = Vec::new();
@@ -1689,19 +1354,6 @@ mod tests {
     }
 
     #[test]
-    fn a_long_name_may_wrap_between_its_words_only() {
-        for (name, shown) in [
-            ("AccountPanelServerProfile", "Account|Panel|Server|Profile"),
-            ("ClearURLsEverywhere", "Clear|URLs|Everywhere"),
-            ("XSOverlayNotifier", "XS|Overlay|Notifier"),
-            ("WebRichPresence (arRPC)", "Web|Rich|Presence (ar|RPC)"),
-            ("SilentTyping", "SilentTyping"),
-        ] {
-            assert_eq!(wrappable(name).replace('\u{200b}', "|"), shown);
-        }
-    }
-
-    #[test]
     fn a_field_is_a_text_input_with_what_it_holds_and_a_note_only_without_one() {
         use crate::hooks::input::{self, Fields};
         let builders = elements::BUILDERS;
@@ -1717,7 +1369,7 @@ mod tests {
             motion: Motion::default(),
         };
         // SAFETY: the stand-ins.
-        unsafe { draw.page(&field(FieldId::Upstream, "http://x", "http://x")) };
+        unsafe { draw.page(&field(FieldId::ThemeLink, "http://x", "http://x")) };
         assert_eq!(texts(&elements::take()), ["http://x", "only shown here"]);
         // With them: the field, what it holds now above it, no note; what is typed is returned.
         let mut fields = Fields::default();
@@ -1741,22 +1393,22 @@ mod tests {
         };
         elements::take();
         // SAFETY: the stand-ins.
-        unsafe { draw.page(&field(FieldId::Upstream, "http://x", "http://x")) };
+        unsafe { draw.page(&field(FieldId::ThemeLink, "http://x", "http://x")) };
         assert_eq!(texts(&elements::take()), ["http://x"]);
         assert_eq!(input::stand_in::made().len(), 1, "one state for the field");
         input::stand_in::type_into(0, "http://y");
         // SAFETY: the stand-ins.
-        unsafe { draw.page(&field(FieldId::Upstream, "http://x", "http://x")) };
+        unsafe { draw.page(&field(FieldId::ThemeLink, "http://x", "http://x")) };
         let said = draw.input.take().map(|i| i.typed);
         assert_eq!(
             said,
-            Some(vec![(FieldId::Upstream, "http://y".to_string())]),
+            Some(vec![(FieldId::ThemeLink, "http://y".to_string())]),
             "what the user typed is handed back with the field's id"
         );
     }
 
-    /// An API key stayed readable in its field after the modal was closed and opened again, and
-    /// after its reset.
+    /// What was typed stayed readable in its field after the modal was closed and opened
+    /// again, and after its reset.
     #[test]
     fn a_hidden_setting_opened_again_does_not_show_what_was_typed() {
         use crate::hooks::input::{self, Fields};
@@ -1781,10 +1433,7 @@ mod tests {
                 }),
                 motion: Motion::default(),
             };
-            let id = FieldId::Setting {
-                plugin: "translate".into(),
-                key: "apiKey".into(),
-            };
+            let id = FieldId::QuickCss;
             // SAFETY: the stand-ins.
             unsafe { draw.page(&field(id, "", "hidden")) };
             draw.input.take().map(|i| i.typed.len())
@@ -1817,133 +1466,19 @@ mod tests {
     }
 
     #[test]
-    fn plugin_cards_split_the_row_in_halves_and_the_modal_is_drawn_apart_from_the_page() {
-        use crate::ui::section::{CardIcon, CardKind, Modal, PluginTile};
-        let tile = |name: &str, id: &str| {
-            Node::Plugin(PluginTile {
-                name: name.into(),
-                verified: false,
-                on: false,
-                enable: Press::Enable(id.into()),
-                kind: CardKind::BuiltIn,
-                turn: None,
-                remove: None,
-                favorite: false,
-                star: Press::Favorite(id.into()),
-                icon: CardIcon::Settings,
-                open: Press::Cog(id.into()),
-                description: "Removes tracking".into(),
-                from: "Built in".into(),
-                alert: None,
-            })
-        };
-        let nodes = vec![
-            Node::Title("Plugins".into()),
-            Node::Columns(vec![
-                tile("ClearURLs", "clear_urls"),
-                tile("AVeryLongPluginNameThatWouldWidenItsCell", "long"),
-            ]),
-            Node::Modal(Modal {
-                title: "ClearURLs".into(),
-                close: Press::Close,
-                links: vec![button("Vencord", Press::Link("https://vencord.dev".into()))],
-                children: vec![Node::Text("the whole description".into())],
-            }),
-        ];
-        let builders = elements::BUILDERS;
-        let mut presses = Presses::default();
-        elements::take();
-        elements::take_looks();
-        switches::take();
-        let mut draw = Draw {
-            builders: &builders,
-            switches: &switches::SWITCHES,
-            presses: &mut presses,
-            input: None,
-            motion: Motion::default(),
-        };
-        // SAFETY: the builders and switches are the stand-ins.
-        let page = unsafe { draw.page(&nodes) };
-        assert!(page.is_some());
-        let page_texts = texts(&elements::take());
-        assert_eq!(
-            page_texts,
-            [
-                "Plugins",
-                "⚙",
-                "☆",
-                "Removes tracking",
-                "Built in",
-                "⚙",
-                "☆",
-                "Removes tracking",
-                "Built in"
-            ]
-        );
-        let rows = switches::take();
-        assert_eq!((rows.len(), rows[0].label.as_str()), (2, "ClearURLs"));
-        let looks = elements::take_looks();
-        let fraction = |v: f32| looks.iter().filter(|l| l.layout.width == (2, v)).count();
-        assert_eq!(
-            fraction(0.5),
-            2,
-            "both cells are half the row, whatever their names"
-        );
-        // The box around each card's name.
-        let narrow = looks
-            .iter()
-            .filter(|l| l.layout.min_width == (1, 0.0) && l.layout.shrink == (1, 1.0));
-        assert_eq!(narrow.count(), 2, "a long name widens the header row");
-        let rigid = looks
-            .iter()
-            .filter(|l| l.layout.shrink == (1, 0.0) && l.layout.width.0 != 2);
-        assert_eq!(rigid.count(), 4, "each card's star and cog keep their size");
-        // No card has a fixed height any more: a long description makes its row higher.
-        assert!(
-            !looks
-                .iter()
-                .any(|l| l.layout.height.1 == PLUGIN_CARD_HEIGHT / 16.0
-                    && l.layout.height.0 != u32::MAX),
-            "a card with a fixed height cuts its text off"
-        );
-        // SAFETY: as above.
-        let modal = unsafe { draw.modal(&nodes, Some(900.0)) };
-        assert!(modal.is_some());
-        assert_eq!(
-            texts(&elements::take()),
-            ["ClearURLs", "✕", "Vencord", "the whole description"]
-        );
-        let close = presses.key(&Press::Close);
-        assert_eq!(presses.get(close), Some(&Press::Close));
-        // A page without a modal at its end has none to draw.
-        let mut draw = Draw {
-            builders: &builders,
-            switches: &switches::SWITCHES,
-            presses: &mut presses,
-            input: None,
-            motion: Motion::default(),
-        };
-        // SAFETY: as above.
-        assert!(unsafe { draw.modal(&nodes[..2], None) }.is_none());
-    }
-
-    #[test]
     fn an_open_dropdown_on_a_page_stays_in_the_flow_so_the_page_scrolls_to_every_option() {
         let options = ["No override", "Not Eligible", "Control", "Variant 1"];
         let dropdown = Node::Dropdown {
             label: "No override".into(),
             open: true,
-            toggle: Press::Window {
-                plugin: "experiments".into(),
-                action: "variant".into(),
-            },
+            toggle: Press::ScheduleMenu(crate::ui::theme_schedule::Slot::Day),
             options: options
                 .iter()
-                .map(|o| button(o, Press::Filter(crate::ui::plugins_page::Filter::On)))
+                .map(|o| button(o, Press::Theme((*o).into())))
                 .collect(),
         };
-        // As the Experiments page: a dropdown that is a node of the page itself.
-        let nodes = vec![Node::Title("Experiments".into()), dropdown];
+        // As the Themes page: a dropdown that is a node of the page itself.
+        let nodes = vec![Node::Title("Themes".into()), dropdown];
         let builders = elements::BUILDERS;
         let mut presses = Presses::default();
         elements::take();
@@ -1993,72 +1528,12 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_near_the_bottom_opens_up_when_it_fits() {
-        assert!(opens_above(500.0, Some(720.0)));
-        assert!(opens_above(500.0, None));
-        assert!(!opens_above(500.0, Some(1080.0)));
-        assert!(!opens_above(180.0, None));
-    }
-
-    #[test]
-    fn plugin_filters_float_above_the_cards_without_taking_row_height() {
-        for (toggle, above) in [(Press::FilterMenu, false), (Press::TagMenu, true)] {
-            let nodes = vec![
-                Node::Columns(vec![Node::Dropdown {
-                    label: "Show All".into(),
-                    open: true,
-                    toggle,
-                    options: vec![button(
-                        "Show Enabled",
-                        Press::Filter(crate::ui::plugins_page::Filter::On),
-                    )],
-                }]),
-                Node::Text("a card".into()),
-            ];
-            let builders = elements::BUILDERS;
-            let mut presses = Presses {
-                filter_above: above,
-                ..Presses::default()
-            };
-            elements::take_looks();
-            elements::take();
-            let mut draw = Draw {
-                builders: &builders,
-                switches: &switches::SWITCHES,
-                presses: &mut presses,
-                input: None,
-                motion: Motion::default(),
-            };
-            // SAFETY: the stand-ins.
-            unsafe { draw.page(&nodes) };
-            let drawn = texts(&elements::take());
-            let at = |text: &str| drawn.iter().position(|t| t == text).expect(text);
-            assert!(at("a card") < at("Show Enabled"), "{drawn:?}");
-            let looks = elements::take_looks();
-            let mut panels = looks
-                .iter()
-                .filter(|l| l.layout.position == crate::hooks::element::ABSOLUTE);
-            let panel = &panels.next().expect("floating list").layout;
-            let inset = if above { panel.bottom } else { panel.top };
-            assert_eq!(inset, (crate::hooks::element::REMS, 0.25));
-            assert_eq!(panel.left, (crate::hooks::element::REMS, 0.0));
-            assert_eq!(panel.right, panel.left);
-            assert!(panels.next().is_none());
-            assert!(
-                looks
-                    .iter()
-                    .any(|l| l.layout.height == (crate::hooks::element::REMS, 0.0))
-            );
-        }
-    }
-
-    #[test]
     fn every_node_is_drawn_and_each_clickable_one_gets_its_own_key() {
         let nodes = vec![
             Node::Title("Title".into()),
             Node::Muted("muted".into()),
             Node::Field {
-                id: crate::ui::section::FieldId::Search,
+                id: crate::ui::section::FieldId::ThemeLink,
                 value: "typed".into(),
                 shown: String::new(),
             },
@@ -2066,9 +1541,9 @@ mod tests {
                 tone: CardTone::Plain,
                 press: None,
                 children: vec![Node::Switch {
-                    label: "ClearURLs".into(),
+                    label: "Quick CSS".into(),
                     on: true,
-                    press: Press::Enable("clear_urls".into()),
+                    press: Press::QuickCss,
                 }],
             }]),
             Node::Buttons(vec![
@@ -2111,8 +1586,8 @@ mod tests {
         );
         let rows = switches::take();
         assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].label.as_str(), rows[0].on), ("ClearURLs", true));
-        let switch_key = presses.key(&Press::Enable("clear_urls".into()));
+        assert_eq!((rows[0].label.as_str(), rows[0].on), ("Quick CSS", true));
+        let switch_key = presses.key(&Press::QuickCss);
         assert_eq!(rows[0].id, format!("phoecord-s{switch_key}"));
         for press in [Press::Export, Press::Import, Press::Theme("light".into())] {
             let key = presses.key(&press);

@@ -15,31 +15,19 @@
 //!   (`call rel32`) and who loads which address (RIP-relative `lea` / `mov`);
 //! - [`exactly_one`] and [`winner`]: turn candidates into a result or a typed error.
 //!
-//! Part 2 adds the locators for the hook targets themselves ([`allocator`], [`http_transport`],
-//! [`gateway`]) and, for stage 2.3, the theme global ([`theme`], 2.3.1), the generic
-//! view-construction dispatcher ([`anyview`], 2.3.10) and the app root's render entry
-//! ([`discord_app`], 2.3.21, PhoeCord's own overlay injection point), each a masked AOB anchor
-//! derived from the private `phoecord-recon` notes (never raw bytes of the dump, per
-//! `docs/AGENTS.md`, "Never commit … disassembly"). Every one is checked against this one build
-//! of Phoenix (`0.1.0.2208`) only; cross-build verification is task 2.2.9. [`gateway::find`] and
-//! [`theme::find`] both need a second fact beyond their bare prologue AOB, which matches several
-//! monomorphized siblings on the real exe — a `.text` cross-reference to a string unique to the
-//! real target, intersected via [`CallIndex`], the same way.
+//! The locators themselves are [`access_gate`], [`allocator`], [`colour`], [`settings_page`]
+//! and [`theme`], each a masked AOB anchor derived from the private `phoecord-recon` notes
+//! (never raw bytes of the dump, per `docs/AGENTS.md`, "Never commit … disassembly"). Every one
+//! is checked against this one build of Phoenix (`0.1.0.2208`) only; cross-build verification is
+//! task 2.2.9. [`theme::find`] needs a second fact beyond its bare prologue AOB, which matches
+//! several monomorphized siblings on the real exe — a `.text` cross-reference to a string unique
+//! to the real target, intersected via [`CallIndex`].
 //!
-//! [`Image::find_ptr`] (8-byte pointer scan of `.rdata`, needs [`Image::image_base`]) is built for
-//! the one target this part does not close: `http_poll`, the `.rdata` vtable slot of the response
-//! future's `poll`. The recon notes have the `poll` function's own address but not a `.text` site
-//! that refers to the vtable slot itself, so there is nothing yet to anchor a locator on without
-//! guessing — exactly what this framework exists to avoid. `find_ptr` is tested on its own and
-//! waits for that anchor. Tests use mock sections, never Discord bytes.
+//! Tests use mock sections, never Discord bytes.
 
 pub mod access_gate;
 pub mod allocator;
-pub mod anyview;
 pub mod colour;
-pub mod discord_app;
-pub mod gateway;
-pub mod http_transport;
 mod index;
 pub mod settings_page;
 pub mod theme;

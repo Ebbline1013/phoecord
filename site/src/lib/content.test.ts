@@ -10,7 +10,6 @@ import { fold } from "./fold.ts";
 import { PAGES, wikiPages } from "./wiki/index.ts";
 import { GUIDES } from "./guides/index.ts";
 import { CLI, NOT_SHOWN, OPTIONS } from "./wiki/commands.ts";
-import { loadPlugins } from "./plugins.ts";
 import { inline, type Block } from "./richtext.ts";
 import { CANARY, MACOS, STABLE, STABLE_OLDER, list } from "./builds.ts";
 
@@ -49,7 +48,7 @@ test("every question has an address of its own, and the old ones are still there
   assert.equal(new Set(ids).size, ids.length);
   for (const id of ids) assert.match(id, /^[a-z][a-z0-9-]*$/);
   // The topics had these addresses on /faq; released PhoeCord links to /faq#using.
-  assert.deepEqual(FAQ.en.map((c) => c.id), ["basics", "safety", "install", "using", "problems", "plugins", "android"]);
+  assert.deepEqual(FAQ.en.map((c) => c.id), ["basics", "safety", "install", "using", "problems", "plugins"]);
   assert.equal(FAQ.en.find((c) => c.id === "using")!.items[0].id, "get-phoenix");
 });
 
@@ -60,30 +59,19 @@ test("the wiki has the same pages, sections, blocks, links and versions in every
     wikiPages(lang).forEach((p, i) => p.sections.forEach((s, j) => s.blocks.forEach((b, k) => {
       const en = wikiPages("en")[i].sections[j].blocks[k];
       assert.deepEqual(links(JSON.stringify(b)), links(JSON.stringify(en)), `${lang}: links of ${p.slug}#${s.id}, block ${k + 1}`);
-      // The lists of plugins are the app's own lines, each translated by itself.
-      if (p.slug !== "plugins") assert.deepEqual(facts(JSON.stringify(b)), facts(JSON.stringify(en)), `${lang}: ${p.slug}#${s.id}, block ${k + 1}`);
+      assert.deepEqual(facts(JSON.stringify(b)), facts(JSON.stringify(en)), `${lang}: ${p.slug}#${s.id}, block ${k + 1}`);
     })));
   }
 });
 
 test("the one page of the wiki has every anchor once, the old ones too", () => {
-  const old = ["overview", "quick-start", "requirements", "launch", "bypass", "plugins-use", "settings-pages", "vencord-migration", "commands", "config", "themes", "how-it-works", "security", "data", "troubleshooting", "plugin-dev", "events", "rights", "publishing", "porting", "build", "contributing", "releases", "glossary"];
+  const old = ["overview", "quick-start", "requirements", "launch", "settings-pages", "vencord-migration", "commands", "config", "themes", "how-it-works", "security", "data", "troubleshooting", "build", "contributing", "releases", "glossary"];
   for (const lang of LANGS) {
     const sections = wikiPages(lang).flatMap((p) => p.sections.map((s) => s.id));
     // "install" is the note at the top; a topic without a section of its own name has it on its title.
     const all = [...sections, "install", ...PAGES.map((p) => p.slug).filter((slug) => !wikiPages(lang).find((p) => p.slug === slug)!.sections.some((s) => s.id === slug))];
     assert.equal(new Set(all).size, all.length, lang);
     assert.deepEqual(old.filter((id) => !sections.includes(id)), [], lang);
-  }
-});
-
-test("the wiki lists every plugin PhoeCord has, once", () => {
-  const built = loadPlugins().filter((p) => p.status === "done" || p.status === "partial").map((p) => p.name).sort();
-  for (const lang of LANGS) {
-    const lists = wikiPages(lang).find((p) => p.slug === "plugins")!;
-    // A list's own entries start with the plugin's link.
-    const named = lists.sections.flatMap((s) => s.blocks.flatMap((b) => ("table" in b ? b.table.rows.flatMap((r) => /^\[(\w+)\]\(\/(?:\w\w\/)?plugins\//.exec(r[0])?.[1] ?? []) : [])));
-    assert.deepEqual([...named].sort(), built, lang);
   }
 });
 

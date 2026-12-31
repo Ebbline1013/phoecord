@@ -1,8 +1,7 @@
 name: Pack the release files
 description: >-
-  Packs what is built in target/release, libpcl.so from target/android and the JavaScript
-  engine they were built with from target/js-engine: the installers, the
-  Windows zip and the command-line archives. Builds nothing itself. Needs PACKAGER_VERSION and GENERATE_RPM_VERSION in the environment.
+  Packs what is built in target/release: the installers, the Windows zip and
+  the command-line archives. Builds nothing itself. Needs PACKAGER_VERSION and GENERATE_RPM_VERSION in the environment.
 inputs:
   os:
     description: The runner's label, for the names of the artifact and the checksum list
@@ -28,35 +27,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # A missing libpcl.so would only leave the window without its Android page, so it is checked
-    # here, and every package is compared with it below. 644: it is data for the phone.
-    - name: Check libpcl.so
-      shell: bash
-      run: |
-        py=python3; if [ "$RUNNER_OS" = Windows ]; then py=python; fi
-        "$py" -I scripts/package/check-android-so.py target/android/libpcl.so
-        chmod 644 target/android/libpcl.so
-    # A build without the engine works and only refuses .js plugins, so nothing else would tell. The
-    # programs must hold the engine built in this run, and `phoecord` must run a plugin with it.
-    - name: Check the JavaScript engine is in every program
-      shell: bash
-      run: |
-        case "$RUNNER_OS" in
-          Windows) py=python; files="phoecord.exe phoecord-installer.exe phoecord_loader.dll" ;;
-          macOS) py=python3; files="phoecord phoecord-installer libphoecord_loader.dylib" ;;
-          *) py=python3; files="phoecord phoecord-installer libphoecord_loader.so" ;;
-        esac
-        # On ARM64 Linux the loader is built without its hooks, and so without the engine.
-        if [ "$RUNNER_OS" = Linux ] && [ "$(uname -m)" = aarch64 ]; then
-          files="phoecord phoecord-installer"
-        fi
-        "$py" -I scripts/package/check-js-engine.py target/js-engine/phoecord_js_engine.wasm \
-          $(printf 'target/release/%s ' $files)
-        export PHOECORD_DATA="$PWD/check/js" PHOECORD_CONFIG="$PWD/check/js/config.toml"
-        mkdir -p "$PHOECORD_DATA"
-        target/release/phoecord install examples/hello-plugin-js/plugin.js --yes
-        ls "$PHOECORD_DATA"/plugins/*/plugin.js
-        rm -rf "$PHOECORD_DATA"
     - name: Packaging tools from the cache
       id: tools
       uses: actions/cache/restore@v6
@@ -96,17 +66,11 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        # The .rpm's line for libpcl.so is commented out: a build without the Android NDK has no
-        # such file, and cargo-generate-rpm stops at a missing one.
-        toml=crates/phoecord-installer-gui/Cargo.toml
-        grep -q '^ *#android# ' "$toml"
-        sed -i 's/^\( *\)#android# /\1/' "$toml"
-        # An own search for what the package needs: the phone's library is not a part of it.
         cargo generate-rpm -p crates/phoecord-installer-gui -o target/packages/ \
           --auto-req scripts/package/find-requires.sh
-        # A need no Linux has (Android's names carry no version, as libc.so) makes dnf refuse it.
-        if rpm -qpR target/packages/*.rpm | grep -E '^lib(c|m|dl|log|android)\.so\('; then
-          echo "::error::the .rpm asks for Android's libraries"; exit 1
+        # A need no Linux has (an unversioned libc.so, say) makes dnf refuse the package.
+        if rpm -qpR target/packages/*.rpm | grep -E '^lib(c|m|dl|log)\.so\('; then
+          echo "::error::the .rpm asks for unversioned system libraries"; exit 1
         fi
     # Before anything reads the file's bytes: the test install and SHA256SUMS below, and the
     # release's own SHA256SUMS. The key is in this step's environment only.
@@ -141,9 +105,6 @@ runs:
         if grep -E '(^|[ \/])version\.dll$' listing.txt | grep -v loader; then
           echo "::error::version.dll next to the binaries"; exit 1
         fi
-        # libpcl.so beside the window, byte for byte the checked one.
-        7z e -y -bso0 -ocheck/setup "$exe" libpcl.so
-        cmp check/setup/libpcl.so target/android/libpcl.so
     - name: The setup replaces a phoecord.exe that is in use
       if: runner.os == 'Windows'
       shell: pwsh
@@ -166,7 +127,6 @@ runs:
         mnt=$(mktemp -d)
         hdiutil attach "$dmg" -mountpoint "$mnt" -nobrowse -quiet
         codesign --verify --deep --strict --verbose=2 "$mnt/PhoeCord.app"
-        cmp "$mnt/PhoeCord.app/Contents/Resources/libpcl.so" target/android/libpcl.so
         hdiutil detach "$mnt" -quiet
     - name: Name the files
       shell: bash
@@ -188,22 +148,17 @@ runs:
         test -f /usr/share/applications/phoecord-installer.desktop
         # The loader Phoenix is started with (`LD_PRELOAD`), where `phoecord` looks for it.
         test -f /usr/lib/phoecord-installer/libphoecord_loader.so
-        cmp /usr/lib/phoecord-installer/libpcl.so target/android/libpcl.so
         # The updater tells a .deb install from an .rpm one by this file.
         test -f /var/lib/dpkg/info/phoecord.list
         sudo apt-get remove -y phoecord
-        test ! -e /usr/lib/phoecord-installer/libpcl.so
-        docker run --rm -v "$PWD/target/packages:/p:ro" -v "$PWD/target/android:/a:ro" fedora:41 bash -euc "
+        docker run --rm -v "$PWD/target/packages:/p:ro" fedora:41 bash -euc "
           dnf install -y /p/$(basename "$rpm") >/dev/null
           phoecord --version
           test -x /usr/bin/phoecord-installer
           test -f /usr/share/applications/phoecord-installer.desktop
           test -f /usr/lib/phoecord-installer/libphoecord_loader.so
-          # No cmp in this image; sha256sum is there.
-          test \"\$(sha256sum < /usr/lib/phoecord-installer/libpcl.so)\" = \"\$(sha256sum < /a/libpcl.so)\"
           rpm -q --recommends phoecord | grep -q certutil
           dnf remove -y phoecord >/dev/null
-          test ! -e /usr/lib/phoecord-installer/libpcl.so
         "
     # Both only carry the programs out to the data folder: run each once and look there.
     - name: Run the AppImage and the .flatpak
@@ -214,7 +169,7 @@ runs:
         export XDG_DATA_HOME="$PWD/check/appimage-home"
         APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version
         data="$XDG_DATA_HOME/phoecord/appimage"
-        for f in phoecord phoecord-installer libphoecord_loader.so libpcl.so; do
+        for f in phoecord phoecord-installer libphoecord_loader.so; do
           cmp "$data/$f" "target/appimage/PhoeCord.AppDir/usr/lib/phoecord/$f"
         done
         test "$(cat "$data/appimage.path")" = "$(readlink -f "$appimage")"
@@ -246,8 +201,6 @@ runs:
           # phoecord-portable): its launcher matches `^phoecord-.*-windows-x86_64\.zip$`, so the
           # name and the layout (no top folder, loader\version.dll) are a contract. Own script.
           bash scripts/package/windows-zip.sh "$tag" out
-          7z e -y -bso0 -ocheck/zip "out/phoecord-$tag-windows-x86_64.zip" libpcl.so
-          cmp check/zip/libpcl.so target/android/libpcl.so
           ls -l out
           exit 0
         fi

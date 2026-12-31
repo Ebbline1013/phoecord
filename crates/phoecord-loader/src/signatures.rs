@@ -28,16 +28,8 @@ use std::{
 pub const STRUCTURAL: &[&str] = &[
     "rust_alloc",
     "rust_dealloc",
-    "http_poll",
-    "http_send",
-    "gateway_frame",
-    "gateway_inflate",
-    "gateway_send",
-    "gateway_send_text",
     "frame_schedule",
     "app_notify",
-    "bytes_static_vtable",
-    "client_state",
 ];
 
 pub const BUILTIN: &str = include_str!("../../../signatures/phoenix.toml");
@@ -65,8 +57,8 @@ fn toml_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-/// The file a signed data bundle's tables are written to (docs/plugin-updates.md): this prefix,
-/// then the PhoeCord version it was written for. It sorts first, so the user's own files win.
+/// The file a signed data bundle's tables are written to: this prefix, then the PhoeCord
+/// version it was written for. It sorts first, so the user's own files win.
 pub const DATA_PREFIX: &str = "00-data-";
 
 /// Tables written for another PhoeCord version: the ones compiled into this one are newer.
@@ -330,7 +322,7 @@ impl SignatureSet {
     /// The hooks the fullest table names that the table of `version` lacks. `None`: no table
     /// for that version. Used to tell "checked on this build" from "listed, but partly checked".
     ///
-    /// The transport hooks in [`STRUCTURAL`] are found from code flow and need no table entry.
+    /// The hooks in [`STRUCTURAL`] are found from code flow and need no table entry.
     pub fn missing_for(&self, version: &str) -> Option<Vec<String>> {
         let own = self.builds.iter().find(|(k, _)| {
             k.as_str() == version || k.split_once('+').is_some_and(|(v, _)| v == version)
@@ -594,8 +586,8 @@ mod tests {
     fn a_hot_fix_with_fewer_entries_than_the_built_in_is_reported() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            dir.path().join("network.toml"),
-            "[build.\"0.1.0.2208\"]\nhttp_send = { aob = \"55 8B EC\" }\n\
+            dir.path().join("hotfix.toml"),
+            "[build.\"0.1.0.2208\"]\nelement_div = { aob = \"55 8B EC\" }\n\
              [build.\"9.9.9.9\"]\nx = { aob = \"55\" }\n",
         )
         .unwrap();
@@ -609,7 +601,7 @@ mod tests {
         assert_eq!(
             warnings,
             [format!(
-                "hot-fix table network.toml for 0.1.0.2208 has 1 entries, the built-in had \
+                "hot-fix table hotfix.toml for 0.1.0.2208 has 1 entries, the built-in had \
                  {built_in}; the built-in entries it leaves out stay off"
             )]
         );

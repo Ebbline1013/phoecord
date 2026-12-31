@@ -148,7 +148,7 @@ impl App {
                 self.toast(ctx, text, Tone::Danger);
             }
             Err(Failure::Other(why)) => {
-                let text = self.tr.f("gui-pkg-err-io", &[("why", &why)]);
+                let text = self.tr.f("gui-err-io", &[("why", &why)]);
                 self.toast(ctx, text, Tone::Danger);
             }
         }
@@ -198,8 +198,8 @@ impl crate::backend::Backend {
     fn make_profile_shortcut(&self, name: &str) -> anyhow::Result<()> {
         let mut env = self.mode.env()?;
         env.data_dir = self.mode.main_paths().data;
-        if !self.mode.is_dry() && !env.proxy_exe.is_file() {
-            anyhow::bail!("{}: not there", env.proxy_exe.display());
+        if !self.mode.is_dry() && !env.phoecord_exe.is_file() {
+            anyhow::bail!("{}: not there", env.phoecord_exe.display());
         }
         std::fs::create_dir_all(&env.data_dir)?;
         let log = phoecord_installer::log::InstallLog::in_dir(&env.data_dir);

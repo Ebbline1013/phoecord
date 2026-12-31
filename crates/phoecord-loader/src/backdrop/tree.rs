@@ -454,9 +454,6 @@ fn watch(device: &IDCompositionDesktopDevice) {
 /// Hooks the client's import of `DCompositionCreateDevice3`; from `DllMain`, so nothing here
 /// loads a library or logs. A client without that import makes no lower trees this module knows.
 pub fn early_install() {
-    if crate::safe_mode::client().is_some() {
-        return;
-    }
     quietly(|| {
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process; its first page holds the PE headers and `SizeOfImage` bytes are mapped. The

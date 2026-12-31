@@ -21,7 +21,7 @@ use phoecord_loader::element_ids::{self as rec, Control, Dump};
 use phoecord_loader::theme::import::import;
 use phoecord_loader::theme::{fetch, icon_packs, link, looks, quick, user_theme_path};
 use phoecord_loader::ui::themes;
-use phoecord_proxy::config::{Config, Paths};
+use phoecord_transport::config::{Config, Paths};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -248,7 +248,7 @@ fn icons(paths: &Paths, cmd: IconsCmd, l10n: &Localizer) -> Result<()> {
                 .get(..8)
                 .is_some_and(|s| s.eq_ignore_ascii_case("https://"));
             let pack = match is_link {
-                true => icon_packs::from_link(&from, &fetch::via(config.upstream.as_deref())),
+                true => icon_packs::from_link(&from, &fetch::via(None)),
                 false => icon_packs::from_path(std::path::Path::new(&from)),
             };
             let pack = pack.map_err(failed)?;
@@ -292,9 +292,8 @@ fn config(paths: &Paths) -> Result<Config> {
 fn install(paths: &Paths, url: &str, yes: bool, apply: bool, l10n: &Localizer) -> Result<()> {
     let say = |key: &str, args: &[(&str, &str)]| tf(l10n, key, args);
     let failed = |e: link::LinkError| anyhow::anyhow!(e.text(&say));
-    let config = config(paths)?;
     eprintln!("{}", l10n.t("cli-theme-link-reading"));
-    let get = fetch::via(config.upstream.as_deref());
+    let get = fetch::via(None);
     let found = link::look(url, &get).map_err(failed)?;
     println!("{}", found.name);
     for line in found.lines(&say) {
@@ -312,7 +311,7 @@ fn install(paths: &Paths, url: &str, yes: bool, apply: bool, l10n: &Localizer) -
         std::io::stdout().flush()?;
         let mut line = String::new();
         std::io::stdin().lock().read_line(&mut line)?;
-        if !crate::catalog::is_yes(&line) {
+        if !is_yes(&line) {
             println!("{}", l10n.t("cli-theme-link-no"));
             return Ok(());
         }
@@ -514,4 +513,13 @@ mod tests {
         assert_eq!(wait_for(&path, 3), Some(dump));
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Whether `line` is a yes, in the languages PhoeCord speaks.
+fn is_yes(line: &str) -> bool {
+    matches!(
+        line.trim().to_lowercase().as_str(),
+        "y" | "yes" | "д" | "да" | "tak" | "sí" | "si" | "s" | "evet" | "e" | "ya" | "نعم"
+            | "ن" | "はい" | "うん"
+    )
 }

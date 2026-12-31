@@ -1425,10 +1425,9 @@ mod install {
         went_in
     }
 
-    /// After every frame of the overlay's watch, outside a draw on the UI thread with the
-    /// client's `&mut App` (`crate::hooks::overlay::on_frame`): installs a theme that waits (the
-    /// client's overlay render is not drawn on an idle window, so a live reload waited there for
-    /// a click), and every few seconds reads the installed global back, logging what changed.
+    /// After every frame of the watch, outside a draw on the UI thread with the client's
+    /// `&mut App`: installs a theme that waits, and every few seconds reads the installed global
+    /// back, logging what changed.
     /// `true` when a theme went in: the caller then has the root view drawn again.
     pub fn on_frame(app: usize) -> bool {
         let Some(state) = STATE.get() else {

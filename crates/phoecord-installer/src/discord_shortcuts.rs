@@ -23,7 +23,6 @@
 //! shortcut goes through [`System`] (the shell's `IShellLinkW`, saved in place), so tests use the
 //! fake one. Linux and macOS: nothing here (their Discord shortcuts are not touched).
 
-use crate::Channel;
 use crate::discover::{Client, Source};
 use crate::log::{InstallLog, Step};
 use crate::shortcut::{self, Target};
@@ -75,24 +74,19 @@ pub fn may_be_discords(lnk: &[u8]) -> bool {
     lnk.windows(needle.len()).any(|w| w == needle.as_slice())
 }
 
-/// The channel whose install folder is named `name` (`%LOCALAPPDATA%\Discord`, `DiscordPTB`,
-/// `DiscordCanary`).
-fn channel_of_folder(name: &str) -> Option<Channel> {
-    [
-        ("Discord", Channel::Stable),
-        ("DiscordPTB", Channel::Ptb),
-        ("DiscordCanary", Channel::Canary),
-    ]
-    .into_iter()
-    .find(|(n, _)| n.eq_ignore_ascii_case(name))
-    .map(|(_, c)| c)
+/// Whether `name` is a Discord channel folder (`%LOCALAPPDATA%\Discord`, `DiscordPTB`,
+/// `DiscordCanary`): each may hold that channel's early-access Phoenix.
+fn is_channel_folder(name: &str) -> bool {
+    ["Discord", "DiscordPTB", "DiscordCanary"]
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
 }
 
-/// The install folder and channel a shortcut of Discord's own starts: its program is that
-/// folder's `Update.exe` or stub `Discord*.exe`, run with `--processStart`. `None` for anything
-/// else (PhoeCord's own shortcuts included).
+/// The install folder a shortcut of Discord's own starts: its program is that folder's
+/// `Update.exe` or stub `Discord*.exe`, run with `--processStart`. `None` for anything else
+/// (PhoeCord's own shortcuts included).
 #[must_use]
-pub fn discord_of(link: &Link) -> Option<(PathBuf, Channel)> {
+pub fn discord_of(link: &Link) -> Option<PathBuf> {
     if !link
         .args
         .split_whitespace()
@@ -109,8 +103,7 @@ pub fn discord_of(link: &Link) -> Option<(PathBuf, Channel)> {
         return None;
     }
     let dir = link.target.parent()?;
-    let channel = channel_of_folder(&dir.file_name()?.to_string_lossy())?;
-    Some((dir.to_path_buf(), channel))
+    is_channel_folder(&dir.file_name()?.to_string_lossy()).then(|| dir.to_path_buf())
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
@@ -124,27 +117,15 @@ fn same_dir(a: &Path, b: &Path) -> bool {
         )
 }
 
-/// What a routed shortcut of the install in `dir` starts: the install of `channel` whose builds
-/// are in `dir` (its Electron `app-x.y.z`, which `launch` follows to Phoenix when Discord is
-/// switched to it), else for Stable the early-access Phoenix in it. `None` when PhoeCord does not
-/// know that install: the shortcut is left alone.
+/// What a routed shortcut of the install in `dir` starts: the early-access Phoenix in `dir`.
+/// `None` when PhoeCord does not know that install: the shortcut is left alone.
 #[must_use]
-pub fn target_for(listed: &[Client], dir: &Path, channel: Channel) -> Option<Target> {
-    let in_dir = |c: &&Client| c.root.parent().is_some_and(|p| same_dir(p, dir));
-    let client = listed
-        .iter()
-        .filter(in_dir)
-        .find(|c| c.channel == channel && c.source == Source::Native)
-        .or_else(|| {
-            (channel == Channel::Stable)
-                .then(|| {
-                    listed
-                        .iter()
-                        .filter(in_dir)
-                        .find(|c| crate::discover::is_early_access(c))
-                })
-                .flatten()
-        })?;
+pub fn target_for(listed: &[Client], dir: &Path) -> Option<Target> {
+    let client = listed.iter().find(|c| {
+        c.source == Source::Native
+            && crate::discover::is_early_access(c)
+            && c.root.parent().is_some_and(|p| same_dir(p, dir))
+    })?;
     Some(Target::of(listed, client))
 }
 
@@ -231,7 +212,7 @@ fn route_all(
                     continue;
                 }
             };
-            let Some(t) = discord_of(&link).and_then(|(d, c)| target_for(listed, &d, c)) else {
+            let Some(t) = discord_of(&link).and_then(|d| target_for(listed, &d)) else {
                 continue;
             };
             // Log first, so that a crash in between is still undone.
@@ -243,7 +224,7 @@ fn route_all(
                 link.icon.clone()
             };
             let routed = Link {
-                target: env.proxy_exe.clone(),
+                target: env.phoecord_exe.clone(),
                 args: shortcut::target_arguments(&t),
                 icon,
                 show: SHOW_MINIMIZED,
@@ -304,7 +285,7 @@ pub(crate) fn restore_one(env: &Env, sys: &dyn System, path: &Path, was: &Link) 
     let ours = now
         .target
         .as_os_str()
-        .eq_ignore_ascii_case(env.proxy_exe.as_os_str());
+        .eq_ignore_ascii_case(env.phoecord_exe.as_os_str());
     if ours {
         sys.shortcut_write(path, was)?;
     }
@@ -364,18 +345,15 @@ mod tests {
         let got = discord_of(&link(stub, "--processStart Discord.exe", "")).unwrap();
         assert_eq!(
             got,
-            (
-                PathBuf::from(r"C:\Users\u\AppData\Local\Discord"),
-                Channel::Stable
-            )
+            PathBuf::from(r"C:\Users\u\AppData\Local\Discord")
         );
         let update = Path::new(r"C:\Users\u\AppData\Local\DiscordCanary\Update.exe");
         assert_eq!(
-            discord_of(&link(update, "--processStart DiscordCanary.exe", "")).map(|(_, c)| c),
-            Some(Channel::Canary)
+            discord_of(&link(update, "--processStart DiscordCanary.exe", "")),
+            Some(PathBuf::from(r"C:\Users\u\AppData\Local\DiscordCanary"))
         );
         let ours = Path::new(r"C:\Users\u\AppData\Local\PhoeCord\phoecord.exe");
-        assert_eq!(discord_of(&link(ours, "launch --channel stable", "")), None);
+        assert_eq!(discord_of(&link(ours, "launch --channel phoenix", "")), None);
         assert_eq!(discord_of(&link(stub, "", "")), None, "no --processStart");
         let dev = Path::new(r"C:\Users\u\AppData\Local\DiscordDevelopment\Update.exe");
         assert_eq!(
@@ -402,7 +380,7 @@ mod tests {
         );
     }
 
-    /// A Stable install that got early access, its Start menu shortcut and a taskbar pin.
+    /// A Discord install that got early access, its Start menu shortcut and a taskbar pin.
     fn setup() -> (
         tempfile::TempDir,
         Env,
@@ -417,10 +395,10 @@ mod tests {
         std::fs::create_dir_all(&e.data_dir).unwrap();
         let discord = t.path().join("local/Discord");
         let listed = vec![Client {
-            channel: Channel::Stable,
+            channel: crate::Channel::Phoenix,
             source: Source::Native,
-            root: discord.join("app-1.0.9275"),
-            exe: discord.join("app-1.0.9275/Discord.exe"),
+            root: discord.join("phoenix-2.0.101321"),
+            exe: discord.join("phoenix-2.0.101321/Discord.exe"),
             version: None,
         }];
         let sys = FakeSystem::default();
@@ -452,8 +430,8 @@ mod tests {
         assert!(is_on(&e));
         for lnk in [&start, &pin] {
             let now = sys.link(lnk).unwrap();
-            assert_eq!(now.target, e.proxy_exe);
-            assert_eq!(now.args, "launch --channel stable");
+            assert_eq!(now.target, e.phoecord_exe);
+            assert_eq!(now.args, "launch --channel phoenix");
             assert_eq!(now.show, SHOW_MINIMIZED);
         }
         assert_eq!(

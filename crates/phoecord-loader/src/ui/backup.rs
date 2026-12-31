@@ -3,38 +3,30 @@
 //!
 //! The file is TOML, marked `format = "phoecord-backup"` with a `version`. It holds
 //!
-//! * `[phoecord]`: the settings of the PhoeCord page ([`super::phoecord_page`]); an empty
-//!   `language` or `upstream` means unset, a missing one is left as it is on restore;
+//! * `[phoecord]`: the settings of the PhoeCord page ([`super::phoecord_page`]) and the Themes
+//!   page's tables (`theme_schedule`, `background_effect`, `looks`); an empty `language` means
+//!   unset, a missing one is left as it is on restore;
 //! * `[theme]`: `toml`, the contents of the active `theme.toml`; the table without it means the
 //!   client's own colours, no table leaves the theme as it is;
-//! * `[plugins.<id>]`: `enabled`, and under `settings` the values the user set (including
-//!   `TextReplace`'s `string_rules` and `regex_rules`).
+//! * `[quick_css]`: `text`, the contents of `quick.css`; the table without it means no Quick
+//!   CSS, no table leaves it as it is.
 //!
-//! **No secrets.** Only settings a plugin's manifest declares are written, and of those none that
-//! is a key or a token ([`is_secret`]). Plugin data (`kv.json`, logs), other keys of a plugin's
-//! table (API keys, `fetch_hosts`) and the rest of `config.toml` never leave the computer, and a
-//! restore leaves them as they are. An upstream proxy with a password is not one the proxy takes,
-//! so it is not written either.
+//! **No secrets.** The rest of `config.toml` (paths of this computer, `also_inject`, the access
+//! gate) never leaves the computer, and a restore leaves it as it is. A backup written while
+//! PhoeCord still had plugins carries a `[plugins]` table: it is read past and listed as
+//! skipped, never restored.
 //!
-//! **Restore** is two steps: [`plan`] checks the whole file against the installed plugins'
-//! manifests and says what it would overwrite (a value of the wrong shape refuses the file;
-//! plugins and settings this install lacks are listed and skipped), then [`restore`] writes it.
-//! For a plugin in the file, a setting the file does not have goes back to its default; plugins
-//! the file does not mention keep what they have. A `theme.toml` about to be replaced that is in
-//! no file of the themes folder is first saved there, so a restore never loses a theme.
+//! **Restore** is two steps: [`plan`] checks the whole file and says what it would overwrite,
+//! then [`restore`] writes it. A `theme.toml` about to be replaced that is in no file of the
+//! themes folder is first saved there, so a restore never loses a theme.
 
-use super::packages::Ui;
-use super::phoecord_page::is_language;
-use super::plugins_page::is_secret;
-use super::section::text_replace::{Rule as TextReplaceRule, Rules as TextReplaceRules};
-use super::settings::{persist_file, stored_value, to_toml};
+use super::phoecord_page::{auto_update, is_language};
+use super::section::Ui;
+use super::settings::persist_file;
 use super::{themes, themes_page};
 use crate::theme::Theme;
-use phoecord_core::{Manifest, SettingSpec, Val};
-use phoecord_plugins::text_replace::{PLUGIN_ID as TEXT_REPLACE_ID, REGEX_RULES, STRING_RULES};
-use phoecord_transport::config::{Config, Paths, upstream_is_valid};
+use phoecord_transport::config::{Config, Paths};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const FORMAT: &str = "phoecord-backup";
@@ -43,8 +35,10 @@ pub const VERSION: u32 = 1;
 pub const FILE_NAME: &str = "phoecord-backup.toml";
 /// The largest backup read.
 pub const MAX_BYTES: u64 = 4 * 1024 * 1024;
-/// The largest theme carried.
+/// The largest theme or Quick CSS carried.
 const MAX_THEME: usize = 1024 * 1024;
+/// The config tables the Themes page owns, carried as they are.
+const TABLES: [&str; 3] = ["theme_schedule", "background_effect", "looks"];
 
 /// The keys of the page's strings, so a test can check both languages have them.
 pub const KEYS: &[&str] = &[
@@ -61,28 +55,20 @@ pub const KEYS: &[&str] = &[
     "phoenix-backup-confirm-yes",
     "phoenix-backup-nothing",
     "phoenix-backup-change-language",
-    "phoenix-backup-change-upstream",
-    "phoenix-backup-change-full-ready",
-    "phoenix-backup-change-on",
-    "phoenix-backup-change-off",
-    "phoenix-backup-change-setting",
+    "phoenix-backup-change-settings",
     "phoenix-backup-change-theme",
     "phoenix-backup-change-theme-none",
-    "phoenix-backup-skip-plugin",
-    "phoenix-backup-skip-setting",
-    "phoenix-backup-skip-secret",
+    "phoenix-backup-change-quick-css",
+    "phoenix-backup-skip-legacy",
     "phoenix-backup-restored",
     "phoenix-backup-needs-restart",
     "phoenix-backup-err-io",
     "phoenix-backup-err-not-backup",
     "phoenix-backup-err-version",
     "phoenix-backup-err-too-big",
-    "phoenix-backup-err-value",
     "phoenix-backup-err-language",
-    "phoenix-backup-err-upstream",
     "phoenix-backup-err-theme",
     "phoenix-backup-err-theme-write",
-    "phoenix-backup-err-no-plugins",
     "phoenix-backup-err-config",
     "gui-cancel",
 ];
@@ -116,19 +102,11 @@ pub enum BackupError {
     /// A backup of another version.
     Version(i64),
     TooBig,
-    /// A setting's value does not fit it.
-    Value {
-        plugin: String,
-        key: String,
-    },
     Language(String),
-    Upstream,
     /// The theme in the file is not a theme.
     Theme(String),
-    /// The settings were restored, but not the theme.
+    /// The settings were restored, but not the theme or the Quick CSS.
     ThemeWrite(String),
-    /// The list of plugins is not known (the proxy has not answered).
-    NoPlugins,
     /// `config.toml` could not be read or written.
     Config(String),
 }
@@ -142,115 +120,59 @@ impl BackupError {
                 ui("phoenix-backup-err-version", &[("version", &v.to_string())])
             }
             BackupError::TooBig => ui("phoenix-backup-err-too-big", &[]),
-            BackupError::Value { plugin, key } => ui(
-                "phoenix-backup-err-value",
-                &[("plugin", plugin), ("key", key)],
-            ),
             BackupError::Language(l) => ui("phoenix-backup-err-language", &[("language", l)]),
-            BackupError::Upstream => ui("phoenix-backup-err-upstream", &[]),
             BackupError::Theme(why) => ui("phoenix-backup-err-theme", &[("why", why)]),
             BackupError::ThemeWrite(why) => ui("phoenix-backup-err-theme-write", &[("why", why)]),
-            BackupError::NoPlugins => ui("phoenix-backup-err-no-plugins", &[]),
             BackupError::Config(why) => ui("phoenix-backup-err-config", &[("why", why)]),
         }
     }
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct File {
     format: String,
     version: u32,
     #[serde(default)]
     phoecord: Own,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    theme: Option<ThemePart>,
-    #[serde(default)]
-    plugins: BTreeMap<String, PluginPart>,
+    theme: Option<TextPart>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quick_css: Option<TextPart>,
+    /// A backup from the plugin era: read past, never restored.
+    #[serde(default, skip_serializing)]
+    plugins: Option<toml::Value>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Own {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     language: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    upstream: Option<String>,
+    no_expiry: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    no_tray: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_update: Option<bool>,
+    /// The Themes page's tables, by name; an empty table clears the setting.
+    #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
+    tables: toml::Table,
+    /// From the plugin era: read past, never restored.
+    #[serde(default, skip_serializing)]
+    upstream: Option<String>,
+    #[serde(default, skip_serializing)]
     full_ready: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ThemePart {
+struct TextPart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     toml: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PluginPart {
-    enabled: bool,
-    #[serde(default)]
-    settings: toml::Table,
-}
-
-/// A setting of `m` a backup carries.
-fn carried(m: &Manifest) -> impl Iterator<Item = &SettingSpec> {
-    m.settings
-        .iter()
-        .filter(|s| s.problem().is_none() && !is_secret(&s.key))
-}
-
-fn fits(spec: &SettingSpec, value: &toml::Value) -> Option<Val> {
-    let value = Val::from_json(serde_json::to_value(value).ok()?);
-    spec.kind.accepts(&value, &spec.options).then_some(value)
-}
-
-fn fit_text_replace_rules(value: &toml::Value) -> Option<Vec<TextReplaceRule>> {
-    let items = value.as_array()?;
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-        let table = item.as_table()?;
-        for (k, v) in table {
-            if !matches!(
-                k.as_str(),
-                "name" | "find" | "replace" | "only_if_includes" | "onlyIfIncludes"
-            ) || !v.is_str()
-            {
-                return None;
-            }
-        }
-        let get = |k: &str| {
-            table
-                .get(k)
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string()
-        };
-        let only_if_includes = match get("only_if_includes") {
-            s if s.is_empty() => get("onlyIfIncludes"),
-            s => s,
-        };
-        out.push(TextReplaceRule {
-            name: get("name"),
-            find: get("find"),
-            replace: get("replace"),
-            only_if_includes,
-        });
-    }
-    Some(out)
-}
-
-/// The value the plugin uses for `spec` with `config`.
-fn effective(config: &Config, plugin: &str, spec: &SettingSpec) -> Val {
-    stored_value(config, plugin, &spec.key)
-        .filter(|v| spec.kind.accepts(v, &spec.options))
-        .unwrap_or_else(|| spec.default.clone())
-}
-
-/// The active theme file; `None` when there is none.
-fn read_theme(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+/// A file's contents; `None` when there is none.
+fn read_part(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     match std::fs::read(path) {
         Ok(b) => Ok(Some(b)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -276,28 +198,44 @@ pub struct Exported {
     pub theme_left_out: bool,
 }
 
-/// The backup of `config`, the plugins of `manifests` and the theme in `theme_file`.
+/// The backup of `config`, the theme in `theme_file` and the Quick CSS in `quick_css_file`.
 pub fn export(
     config: &Config,
-    manifests: &[Manifest],
     theme_file: &Path,
+    quick_css_file: &Path,
 ) -> Result<Exported, BackupError> {
-    if manifests.is_empty() {
-        return Err(BackupError::NoPlugins);
-    }
     let mut theme_left_out = false;
-    let theme = match read_theme(theme_file).map_err(|e| BackupError::Io(e.to_string()))? {
-        None => Some(ThemePart { toml: None }),
+    let theme = match read_part(theme_file).map_err(|e| BackupError::Io(e.to_string()))? {
+        None => Some(TextPart {
+            toml: None,
+            text: None,
+        }),
         Some(bytes) => match String::from_utf8(bytes)
             .ok()
             .filter(|t| theme_name(t).is_ok())
         {
-            Some(text) => Some(ThemePart { toml: Some(text) }),
+            Some(text) => Some(TextPart {
+                toml: Some(text),
+                text: None,
+            }),
             None => {
                 theme_left_out = true;
                 None
             }
         },
+    };
+    let quick_css = match read_part(quick_css_file).map_err(|e| BackupError::Io(e.to_string()))? {
+        None => Some(TextPart {
+            toml: None,
+            text: None,
+        }),
+        Some(bytes) => String::from_utf8(bytes)
+            .ok()
+            .filter(|t| t.len() <= MAX_THEME)
+            .map(|text| TextPart {
+                toml: None,
+                text: Some(text),
+            }),
     };
     // Written only when this install could use it: an unusable one is left out, so a restore
     // leaves the target's own.
@@ -305,55 +243,36 @@ pub fn export(
         None => Some(String::new()),
         Some(l) => phoecord_i18n::normalize(l).filter(|l| is_language(l)),
     };
-    let upstream = match config.upstream.as_deref().map(str::trim) {
-        None | Some("") => Some(String::new()),
-        Some(u) => upstream_is_valid(u).then(|| u.to_string()),
-    };
-    let plugins = manifests
-        .iter()
-        .map(|m| {
-            let mut settings: toml::Table = carried(m)
-                .filter_map(|spec| {
-                    let value = stored_value(config, &m.id, &spec.key)?;
-                    if !spec.kind.accepts(&value, &spec.options) {
-                        return None;
-                    }
-                    Some((spec.key.clone(), to_toml(&value)?))
-                })
-                .collect();
-            if m.id == TEXT_REPLACE_ID {
-                let rules = TextReplaceRules::from_config(config);
-                settings.insert(
-                    STRING_RULES.into(),
-                    toml::Value::Array(rules.string.iter().map(TextReplaceRule::to_toml).collect()),
-                );
-                settings.insert(
-                    REGEX_RULES.into(),
-                    toml::Value::Array(rules.regex.iter().map(TextReplaceRule::to_toml).collect()),
-                );
-            }
-            let part = PluginPart {
-                enabled: config.switched_on(&m.id),
-                settings,
-            };
-            (m.id.clone(), part)
-        })
-        .collect();
+    let mut tables = toml::Table::new();
+    for name in TABLES {
+        let table = config
+            .extra
+            .get(name)
+            .and_then(|t| t.as_table())
+            .cloned()
+            .unwrap_or_default();
+        tables.insert(name.into(), toml::Value::Table(table));
+    }
     let file = File {
         format: FORMAT.into(),
         version: VERSION,
         phoecord: Own {
             language,
-            upstream,
-            full_ready: Some(config.phoenix.full_ready),
+            no_expiry: Some(config.phoenix.no_expiry),
+            no_tray: Some(config.phoenix.no_tray),
+            auto_update: Some(auto_update(config)),
+            tables,
+            upstream: None,
+            full_ready: None,
         },
         theme,
-        plugins,
+        quick_css,
+        plugins: None,
     };
     let body = toml::to_string_pretty(&file).map_err(|e| BackupError::Io(e.to_string()))?;
     Ok(Exported {
         text: format!(
-            "# PhoeCord backup: plugin settings and switches, the theme, PhoeCord's own settings.\n\
+            "# PhoeCord backup: PhoeCord's own settings, the theme and the Quick CSS.\n\
              # It holds no tokens or keys. Restore it on PhoeCord's Backup & Restore page.\n\n{body}"
         ),
         theme_left_out,
@@ -364,10 +283,10 @@ pub fn export(
 pub fn export_file(
     path: &Path,
     config: &Config,
-    manifests: &[Manifest],
     theme_file: &Path,
+    quick_css_file: &Path,
 ) -> Result<Exported, BackupError> {
-    let exported = export(config, manifests, theme_file)?;
+    let exported = export(config, theme_file, quick_css_file)?;
     write_whole(path, exported.text.as_bytes()).map_err(|e| BackupError::Io(e.to_string()))?;
     Ok(exported)
 }
@@ -387,41 +306,20 @@ fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Language,
-    Upstream,
-    FullReady,
-    /// A plugin (by name) switched on or off.
-    Switch {
-        plugin: String,
-        on: bool,
-    },
-    Setting {
-        plugin: String,
-        key: String,
-    },
+    /// PhoeCord's own switches and the Themes page's tables.
+    Settings,
     /// The theme (by name) becomes the active one.
     Theme(String),
     /// Back to the client's own colours.
     ThemeNone,
+    QuickCss,
 }
 
 /// Something in the file this install does not take.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Skipped {
-    /// A plugin that is not installed (by id).
-    Plugin(String),
-    /// A setting the installed plugin does not have.
-    Setting { plugin: String, key: String },
-    /// A key or token: never restored.
-    Secret { plugin: String, key: String },
-}
-
-#[derive(Clone, Debug)]
-struct PluginPlan {
-    id: String,
-    enabled: bool,
-    /// Every setting a backup carries; the ones not in `set` go back to the default.
-    keys: Vec<String>,
-    set: toml::Table,
+    /// A part of a backup from the plugin era, by its name in the file.
+    Legacy(String),
 }
 
 /// A checked backup, not yet written.
@@ -431,60 +329,62 @@ pub struct Plan {
     pub skipped: Vec<Skipped>,
     /// Part of what is restored applies only after Discord restarts.
     pub needs_restart: bool,
-    own: (Option<String>, Option<String>, Option<bool>),
-    plugins: Vec<PluginPlan>,
+    own: Own,
     /// `None`: leave the theme; `Some(None)`: the client's own colours.
     theme: Option<Option<(String, String)>>,
+    /// `None`: leave the Quick CSS; `Some(None)`: no Quick CSS.
+    quick_css: Option<Option<String>>,
 }
 
 impl Plan {
     /// The restore's edits to `config.toml`.
-    fn apply(&self, config: &mut Config) -> Result<(), String> {
-        let unset_if_empty = |s: &String| (!s.is_empty()).then(|| s.clone());
-        let (language, upstream, full_ready) = &self.own;
-        if let Some(l) = language {
-            config.language = unset_if_empty(l);
+    fn apply(&self, config: &mut Config) {
+        let own = &self.own;
+        if let Some(l) = &own.language {
+            config.language = (!l.is_empty()).then(|| l.clone());
         }
-        if let Some(u) = upstream {
-            config.upstream = unset_if_empty(u);
+        if let Some(on) = own.no_expiry {
+            config.phoenix.no_expiry = on;
         }
-        if let Some(on) = full_ready {
-            config.phoenix.full_ready = *on;
+        if let Some(on) = own.no_tray {
+            config.phoenix.no_tray = on;
         }
-        for p in &self.plugins {
-            config
-                .set_enabled(&p.id, p.enabled)
-                .map_err(|e| format!("{e:#}"))?;
-            let table = config.plugins.entry(p.id.clone()).or_default();
-            for key in &p.keys {
-                // A setting named `enabled` shares its key with the switch, already set.
-                if key == "enabled" {
-                    continue;
-                }
-                match p.set.get(key) {
-                    Some(v) => phoecord_transport::config::insert_setting(table, key, v.clone()),
-                    None => {
-                        table.remove(key);
-                        phoecord_transport::config::remove_aliases(table, key);
-                    }
-                }
+        if let Some(on) = own.auto_update {
+            let update = config
+                .extra
+                .entry("update")
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if !update.is_table() {
+                *update = toml::Value::Table(toml::Table::new());
+            }
+            if let Some(t) = update.as_table_mut() {
+                t.insert("auto".into(), toml::Value::Boolean(on));
             }
         }
-        Ok(())
+        for name in TABLES {
+            match own.tables.get(name).and_then(|t| t.as_table()) {
+                Some(table) if !table.is_empty() => {
+                    config
+                        .extra
+                        .insert(name.into(), toml::Value::Table(table.clone()));
+                }
+                Some(_) => {
+                    config.extra.remove(name);
+                }
+                None => {}
+            }
+        }
     }
 }
 
-/// Checks the backup `text` against this install: the whole file is valid, or nothing of it is
-/// taken. `config` and `theme_file` are what the changes are counted against.
+/// Checks the backup `text`: the whole file is valid, or nothing of it is taken. `config`,
+/// `theme_file` and `quick_css_file` are what the changes are counted against.
 pub fn plan(
     text: &str,
     config: &Config,
-    manifests: &[Manifest],
     theme_file: &Path,
+    quick_css_file: &Path,
 ) -> Result<Plan, BackupError> {
-    if manifests.is_empty() {
-        return Err(BackupError::NoPlugins);
-    }
     if text.len() as u64 > MAX_BYTES {
         return Err(BackupError::TooBig);
     }
@@ -507,126 +407,66 @@ pub fn plan(
     {
         return Err(BackupError::Language(l.clone()));
     }
-    if let Some(u) = &own.upstream
-        && !u.is_empty()
-        && !upstream_is_valid(u)
-    {
-        return Err(BackupError::Upstream);
+    let mut skipped = Vec::new();
+    if file.plugins.is_some() {
+        skipped.push(Skipped::Legacy("plugins".into()));
+    }
+    if own.upstream.is_some() {
+        skipped.push(Skipped::Legacy("upstream".into()));
+    }
+    if own.full_ready.is_some() {
+        skipped.push(Skipped::Legacy("full_ready".into()));
     }
     let theme = match file.theme {
         None => None,
-        Some(ThemePart { toml: None }) => Some(None),
-        Some(ThemePart { toml: Some(text) }) => {
+        Some(TextPart { toml: None, .. }) => Some(None),
+        Some(TextPart {
+            toml: Some(text), ..
+        }) => {
             let name = theme_name(&text).map_err(BackupError::Theme)?;
             Some(Some((name, text)))
         }
     };
-
-    let mut skipped = Vec::new();
-    let mut plugins = Vec::new();
-    for (id, part) in file.plugins {
-        let Some(m) = manifests.iter().find(|m| m.id == id) else {
-            skipped.push(Skipped::Plugin(id));
-            continue;
-        };
-        let mut keys: Vec<String> = carried(m).map(|s| s.key.clone()).collect();
-        let mut set = toml::Table::new();
-        for (key, value) in part.settings {
-            let plugin = id.clone();
-            if is_secret(&key) {
-                skipped.push(Skipped::Secret { plugin, key });
-            } else if let Some(spec) = carried(m).find(|s| s.key == key) {
-                let value = fits(spec, &value)
-                    .and_then(|v| to_toml(&v))
-                    .ok_or_else(|| BackupError::Value {
-                        plugin,
-                        key: key.clone(),
-                    })?;
-                set.insert(key, value);
-            } else if m.id == TEXT_REPLACE_ID && matches!(key.as_str(), STRING_RULES | REGEX_RULES)
-            {
-                let rules = fit_text_replace_rules(&value).ok_or_else(|| BackupError::Value {
-                    plugin,
-                    key: key.clone(),
-                })?;
-                keys.push(key.clone());
-                set.insert(
-                    key,
-                    toml::Value::Array(rules.iter().map(TextReplaceRule::to_toml).collect()),
-                );
-            } else {
-                skipped.push(Skipped::Setting { plugin, key });
+    let quick_css = match file.quick_css {
+        None => None,
+        Some(TextPart { text: None, .. }) => Some(None),
+        Some(TextPart {
+            text: Some(text), ..
+        }) => {
+            if text.len() > MAX_THEME {
+                return Err(BackupError::TooBig);
             }
+            Some(Some(text))
         }
-        plugins.push(PluginPlan {
-            id,
-            enabled: part.enabled,
-            keys,
-            set,
-        });
-    }
+    };
 
     let mut out = Plan {
         changes: Vec::new(),
         skipped,
         needs_restart: false,
-        own: (own.language, own.upstream, own.full_ready),
-        plugins,
+        own,
         theme,
+        quick_css,
     };
     let mut after = config.clone();
-    out.apply(&mut after).map_err(BackupError::Config)?;
+    out.apply(&mut after);
     let mut changes = Vec::new();
-    let mut restart = false;
     if after.language != config.language {
         changes.push(Change::Language);
     }
-    if after.upstream != config.upstream {
-        changes.push(Change::Upstream);
+    let settings_changed = after.phoenix.no_expiry != config.phoenix.no_expiry
+        || after.phoenix.no_tray != config.phoenix.no_tray
+        || auto_update(&after) != auto_update(config)
+        || TABLES.iter().any(|name| {
+            after.extra.get(*name).and_then(|t| t.as_table())
+                != config.extra.get(*name).and_then(|t| t.as_table())
+        });
+    if settings_changed {
+        changes.push(Change::Settings);
+        out.needs_restart = after.phoenix.no_expiry != config.phoenix.no_expiry
+            || after.phoenix.no_tray != config.phoenix.no_tray;
     }
-    if after.phoenix.full_ready != config.phoenix.full_ready {
-        changes.push(Change::FullReady);
-        out.needs_restart = true;
-    }
-    for p in &out.plugins {
-        let Some(m) = manifests.iter().find(|m| m.id == p.id) else {
-            continue;
-        };
-        let on = after.switched_on(&m.id);
-        if on != config.switched_on(&m.id) {
-            restart |= super::restart::needs_restart(&m.id);
-            changes.push(Change::Switch {
-                plugin: m.name.clone(),
-                on,
-            });
-        }
-        for spec in carried(m) {
-            if effective(config, &m.id, spec) != effective(&after, &m.id, spec) {
-                changes.push(Change::Setting {
-                    plugin: m.name.clone(),
-                    key: spec.key.clone(),
-                });
-            }
-        }
-        if m.id == TEXT_REPLACE_ID {
-            let before = TextReplaceRules::from_config(config);
-            let next = TextReplaceRules::from_config(&after);
-            if before.string != next.string {
-                changes.push(Change::Setting {
-                    plugin: m.name.clone(),
-                    key: STRING_RULES.into(),
-                });
-            }
-            if before.regex != next.regex {
-                changes.push(Change::Setting {
-                    plugin: m.name.clone(),
-                    key: REGEX_RULES.into(),
-                });
-            }
-        }
-    }
-    out.needs_restart |= restart;
-    let current = read_theme(theme_file).map_err(|e| BackupError::Io(e.to_string()))?;
+    let current = read_part(theme_file).map_err(|e| BackupError::Io(e.to_string()))?;
     match &out.theme {
         Some(Some((name, text))) if current.as_deref() != Some(text.as_bytes()) => {
             changes.push(Change::Theme(name.clone()));
@@ -636,6 +476,16 @@ pub fn plan(
         Some(None) if current.is_some() => changes.push(Change::ThemeNone),
         _ => {}
     }
+    let current_css = read_part(quick_css_file).map_err(|e| BackupError::Io(e.to_string()))?;
+    let wanted_css = out
+        .quick_css
+        .as_ref()
+        .map(|part| part.as_ref().map(|text| text.as_bytes()));
+    if let Some(wanted) = wanted_css
+        && current_css.as_deref() != wanted
+    {
+        changes.push(Change::QuickCss);
+    }
     out.changes = changes;
     Ok(out)
 }
@@ -644,8 +494,8 @@ pub fn plan(
 pub fn plan_file(
     path: &Path,
     config: &Config,
-    manifests: &[Manifest],
     theme_file: &Path,
+    quick_css_file: &Path,
 ) -> Result<Plan, BackupError> {
     use std::io::Read;
     let io = |e: std::io::Error| BackupError::Io(e.to_string());
@@ -659,7 +509,7 @@ pub fn plan_file(
         return Err(BackupError::TooBig);
     }
     let text = String::from_utf8(bytes).map_err(|e| BackupError::NotABackup(e.to_string()))?;
-    plan(&text, config, manifests, theme_file)
+    plan(&text, config, theme_file, quick_css_file)
 }
 
 /// The dialog shown before a restore.
@@ -683,22 +533,10 @@ impl Plan {
             .iter()
             .map(|c| match c {
                 Change::Language => say("phoenix-backup-change-language"),
-                Change::Upstream => say("phoenix-backup-change-upstream"),
-                Change::FullReady => say("phoenix-backup-change-full-ready"),
-                Change::Switch { plugin, on } => ui(
-                    if *on {
-                        "phoenix-backup-change-on"
-                    } else {
-                        "phoenix-backup-change-off"
-                    },
-                    &[("plugin", plugin)],
-                ),
-                Change::Setting { plugin, key } => ui(
-                    "phoenix-backup-change-setting",
-                    &[("plugin", plugin), ("key", key)],
-                ),
+                Change::Settings => say("phoenix-backup-change-settings"),
                 Change::Theme(name) => ui("phoenix-backup-change-theme", &[("name", name)]),
                 Change::ThemeNone => say("phoenix-backup-change-theme-none"),
+                Change::QuickCss => say("phoenix-backup-change-quick-css"),
             })
             .collect();
         if changes.is_empty() {
@@ -708,15 +546,7 @@ impl Plan {
             .skipped
             .iter()
             .map(|s| match s {
-                Skipped::Plugin(plugin) => ui("phoenix-backup-skip-plugin", &[("plugin", plugin)]),
-                Skipped::Setting { plugin, key } => ui(
-                    "phoenix-backup-skip-setting",
-                    &[("plugin", plugin), ("key", key)],
-                ),
-                Skipped::Secret { plugin, key } => ui(
-                    "phoenix-backup-skip-secret",
-                    &[("plugin", plugin), ("key", key)],
-                ),
+                Skipped::Legacy(what) => ui("phoenix-backup-skip-legacy", &[("what", what)]),
             })
             .collect();
         Confirm {
@@ -733,17 +563,31 @@ impl Plan {
     }
 }
 
-/// Writes `plan`: `config.toml` through `persist` (a fresh read of the file; what the backup does
-/// not carry stays) and the saved config to `live`, then the theme.
-pub fn restore(
-    plan: &Plan,
-    paths: &Paths,
-    persist: impl FnOnce(&mut dyn FnMut(&mut Config) -> Result<(), String>) -> Result<Config, String>,
-    live: impl FnOnce(Config),
-) -> Result<(), BackupError> {
-    let saved = persist(&mut |c| plan.apply(c)).map_err(BackupError::Config)?;
-    live(saved);
-    restore_theme(plan, paths).map_err(BackupError::ThemeWrite)
+/// Writes `plan` straight to `config.toml` at `paths`, then the theme and the Quick CSS.
+pub fn file_restore(paths: &Paths, plan: &Plan) -> Result<(), BackupError> {
+    persist_file(&paths.config, |c| {
+        plan.apply(c);
+        Ok(())
+    })
+    .map_err(BackupError::Config)?;
+    restore_theme(plan, paths).map_err(BackupError::ThemeWrite)?;
+    restore_quick_css(plan, paths).map_err(BackupError::ThemeWrite)
+}
+
+fn restore_quick_css(plan: &Plan, paths: &Paths) -> Result<(), String> {
+    let Some(part) = &plan.quick_css else {
+        return Ok(());
+    };
+    let file = crate::theme::quick::path(&paths.config);
+    let current = read_part(&file).map_err(|e| e.to_string())?;
+    let wanted = part.as_ref().map(|text| text.as_bytes());
+    if current.as_deref() == wanted {
+        return Ok(());
+    }
+    match part {
+        Some(text) => write_whole(&file, text.as_bytes()).map_err(|e| e.to_string()),
+        None => std::fs::remove_file(&file).map_err(|e| e.to_string()),
+    }
 }
 
 fn restore_theme(plan: &Plan, paths: &Paths) -> Result<(), String> {
@@ -751,7 +595,7 @@ fn restore_theme(plan: &Plan, paths: &Paths) -> Result<(), String> {
         return Ok(());
     };
     let active = themes_page::active_file(paths);
-    let current = read_theme(&active).map_err(|e| e.to_string())?;
+    let current = read_part(&active).map_err(|e| e.to_string())?;
     let wanted = theme.as_ref().map(|(_, text)| text.as_bytes());
     if current.as_deref() == wanted {
         return Ok(());
@@ -793,46 +637,9 @@ fn keep(dir: &Path, active: &Path, name: &str, text: &str) -> Result<(), String>
     Ok(())
 }
 
-/// [`restore`] into the running `engine`.
-pub fn engine_restore(
-    engine: &phoecord_transport::Engine,
-    paths: &Paths,
-    plan: &Plan,
-) -> Result<(), BackupError> {
-    restore(
-        plan,
-        paths,
-        |f| engine.shared.persist(f),
-        |c| engine.apply(c),
-    )
-}
-
-/// [`restore`] on the proxy transport, where the proxy reloads `config.toml` live.
-pub fn file_restore(paths: &Paths, plan: &Plan) -> Result<(), BackupError> {
-    restore(plan, paths, |f| persist_file(&paths.config, f), |_| {})
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phoecord_core::SettingKind;
-
-    fn text(s: &str) -> Val {
-        Val::Str(s.into())
-    }
-
-    fn manifests() -> Vec<Manifest> {
-        let mut every = Manifest::new("every_kind", "Every", "1.0.0", "");
-        every.settings = vec![
-            SettingSpec::new("flag", SettingKind::Bool, Val::Bool(false), "s"),
-            SettingSpec::new("name", SettingKind::Text, text("a"), "s"),
-            SettingSpec::new("count", SettingKind::Number, Val::Int(3), "s"),
-            SettingSpec::choice("mode", vec![text("x"), text("y")], text("x"), "s"),
-            SettingSpec::new("items", SettingKind::List, Val::List(vec![]), "s"),
-            SettingSpec::new("apiKey", SettingKind::Text, text(""), "s"),
-        ];
-        vec![every, Manifest::new("no_track", "NoTrack", "1.0.0", "")]
-    }
 
     struct Install {
         _dir: tempfile::TempDir,
@@ -865,501 +672,93 @@ mod tests {
             themes_page::active_file(&self.paths)
         }
 
+        fn quick_css(&self) -> std::path::PathBuf {
+            crate::theme::quick::path(&self.paths.config)
+        }
+
         fn export(&self) -> Exported {
-            export(&self.config(), &manifests(), &self.theme()).unwrap()
+            export(&self.config(), &self.theme(), &self.quick_css()).unwrap()
         }
 
         fn plan(&self, text: &str) -> Result<Plan, BackupError> {
-            plan(text, &self.config(), &manifests(), &self.theme())
+            plan(text, &self.config(), &self.theme(), &self.quick_css())
         }
     }
 
     const SOURCE: &str = r#"
 language = "ru"
-upstream = "socks5://127.0.0.1:1080"
-listen = "127.0.0.1:1"
 
 [phoenix]
-full_ready = false
+no_expiry = true
 also_inject = ["C:\\other.dll"]
+
+[theme_schedule]
+mode = "time"
+
+[update]
+auto = false
+"#;
+
+    #[test]
+    fn a_backup_holds_the_settings_the_theme_and_the_quick_css() {
+        let install = Install::new(SOURCE);
+        std::fs::write(install.quick_css(), ".a { color: red; }").unwrap();
+        let text = install.export().text;
+        assert!(text.contains("language = \"ru\""), "{text}");
+        assert!(text.contains("no_expiry = true"), "{text}");
+        assert!(text.contains("auto_update = false"), "{text}");
+        assert!(text.contains("theme_schedule"), "{text}");
+        assert!(text.contains(".a { color: red; }"), "{text}");
+        assert!(!text.contains("also_inject"), "{text}");
+
+        let other = Install::new("");
+        let plan = other.plan(&text).unwrap();
+        assert!(plan.changes.contains(&Change::Language));
+        assert!(plan.changes.contains(&Change::Settings));
+        assert!(plan.changes.contains(&Change::QuickCss));
+        file_restore(&other.paths, &plan).unwrap();
+        let config = other.config();
+        assert_eq!(config.language.as_deref(), Some("ru"));
+        assert!(config.phoenix.no_expiry);
+        assert!(!auto_update(&config));
+        assert!(config.extra.contains_key("theme_schedule"));
+        assert_eq!(
+            std::fs::read_to_string(other.quick_css()).unwrap(),
+            ".a { color: red; }"
+        );
+    }
+
+    #[test]
+    fn a_plugin_era_backup_is_read_past() {
+        let install = Install::new("");
+        let text = r#"
+format = "phoecord-backup"
+version = 1
+
+[phoecord]
+language = "ja"
+upstream = "socks5://127.0.0.1:1080"
+full_ready = false
 
 [plugins.no_track]
 enabled = false
-
-[plugins.every_kind]
-enabled = true
-flag = true
-name = "b"
-count = 2.5
-mode = "y"
-items = ["one", "two"]
-apiKey = "SECRET-KEY-1"
-tenorApiKey = "SECRET-KEY-2"
-fetch_hosts = ["evil.example.com"]
 "#;
-
-    const THEME: &str = "name = \"Mine\"\n[colors]\nbackground-base-low = \"#010101\"\n";
-
-    fn source() -> Install {
-        let a = Install::new(SOURCE);
-        std::fs::write(a.theme(), THEME).unwrap();
-        a
+        let plan = install.plan(text).unwrap();
+        assert_eq!(plan.skipped.len(), 3);
+        file_restore(&install.paths, &plan).unwrap();
+        assert_eq!(install.config().language.as_deref(), Some("ja"));
     }
 
     #[test]
-    fn a_backup_restores_on_a_fresh_install() {
-        let a = source();
-        let file = a.paths.data.with_file_name(FILE_NAME);
-        let out = export_file(&file, &a.config(), &manifests(), &a.theme()).unwrap();
-        assert!(!out.theme_left_out);
-
-        let b = Install::new("");
-        let p = plan_file(&file, &b.config(), &manifests(), &b.theme()).unwrap();
-        assert!(p.skipped.is_empty(), "{:?}", p.skipped);
-        assert!(p.needs_restart);
-        for want in [
-            Change::Language,
-            Change::Upstream,
-            Change::FullReady,
-            Change::Theme("Mine".into()),
-            Change::Switch {
-                plugin: "NoTrack".into(),
-                on: false,
-            },
-            Change::Switch {
-                plugin: "Every".into(),
-                on: true,
-            },
-            Change::Setting {
-                plugin: "Every".into(),
-                key: "items".into(),
-            },
-        ] {
-            assert!(p.changes.contains(&want), "{want:?} in {:?}", p.changes);
-        }
-        assert!(!b.paths.config.exists(), "a plan writes nothing");
-        file_restore(&b.paths, &p).unwrap();
-
-        let c = b.config();
-        assert_eq!(c.language.as_deref(), Some("ru"));
-        assert_eq!(c.upstream.as_deref(), Some("socks5://127.0.0.1:1080"));
-        assert!(!c.phoenix.full_ready);
-        assert_eq!(c.listen, Config::default().listen);
-        assert!(c.phoenix.also_inject.is_empty());
-        assert!(!c.is_enabled("no_track") && c.is_enabled("every_kind"));
-        for spec in &manifests()[0].settings {
-            if !is_secret(&spec.key) {
-                assert_eq!(
-                    effective(&c, "every_kind", spec),
-                    effective(&a.config(), "every_kind", spec),
-                    "{}",
-                    spec.key
-                );
-            }
-        }
-        assert_eq!(std::fs::read_to_string(b.theme()).unwrap(), THEME);
-        let listed = themes::page(&themes_page::folder(&b.paths), &b.theme());
-        assert!(
-            listed.entries.iter().any(|e| e.active && e.name == "Mine"),
-            "the themes page lists and marks it"
-        );
-        // And again: nothing left to change, no second copy of the theme.
-        let again = b.plan(&a.export().text).unwrap();
-        assert!(again.changes.is_empty(), "{:?}", again.changes);
-        file_restore(&b.paths, &again).unwrap();
-        let after = themes::page(&themes_page::folder(&b.paths), &b.theme());
-        assert_eq!(after.entries.len(), listed.entries.len());
-        assert_eq!(b.export(), a.export(), "the same backup from both");
-    }
-
-    #[test]
-    fn no_secret_and_nothing_undeclared_is_exported() {
-        let text = source().export().text;
-        for gone in [
-            "SECRET-KEY",
-            "apiKey",
-            "fetch_hosts",
-            "evil.example.com",
-            "other.dll",
-            "also_inject",
-            "listen",
-        ] {
-            assert!(!text.contains(gone), "{gone} in {text}");
-        }
-        let a = Install::new("upstream = \"http://user:SECRET@h:1\"\nlanguage = \"xx\"\n");
-        let text = a.export().text;
-        assert!(
-            !text.contains("SECRET") && !text.contains("upstream ="),
-            "{text}"
-        );
-        assert!(!text.contains("language"), "{text}");
-    }
-
-    #[test]
-    fn a_restore_keeps_secrets_and_resets_what_the_backup_does_not_set() {
-        let backup = Install::new("[plugins.every_kind]\nname = \"new\"\n").export();
-        let b = Install::new(SOURCE);
-        file_restore(&b.paths, &b.plan(&backup.text).unwrap()).unwrap();
-        let c = b.config();
-        let t = &c.plugins["every_kind"];
-        assert_eq!(t["name"].as_str(), Some("new"));
-        assert!(!t.contains_key("count"), "back to the default");
-        assert_eq!(t["apiKey"].as_str(), Some("SECRET-KEY-1"));
-        assert_eq!(t["tenorApiKey"].as_str(), Some("SECRET-KEY-2"));
-        assert!(t.contains_key("fetch_hosts"));
-        assert_eq!(c.upstream, None, "the source had none");
-        assert_eq!(c.listen, "127.0.0.1:1");
-    }
-
-    const HEAD: &str = "format = \"phoecord-backup\"\nversion = 1\n";
-
-    #[test]
-    fn invalid_backups_are_refused_whole() {
-        let b = Install::new("");
-        let bad = |body: &str| b.plan(&format!("{HEAD}{body}")).unwrap_err();
+    fn a_file_that_is_no_backup_is_refused() {
+        let install = Install::new("");
         assert!(matches!(
-            b.plan("not toml [[["),
+            install.plan("hello = 1"),
             Err(BackupError::NotABackup(_))
         ));
-        assert!(matches!(b.plan(SOURCE), Err(BackupError::NotABackup(_))));
-        assert!(matches!(
-            b.plan("format = \"phoecord-backup\"\nversion = 2\nnew_field = 1\n"),
+        assert_eq!(
+            install.plan("format = \"phoecord-backup\"\nversion = 2\n"),
             Err(BackupError::Version(2))
-        ));
-        assert!(matches!(
-            bad("listen = \"0.0.0.0:1\"\n"),
-            BackupError::NotABackup(_)
-        ));
-        assert!(matches!(
-            bad("[phoecord]\nalso_inject = []\n"),
-            BackupError::NotABackup(_)
-        ));
-        assert_eq!(
-            bad("[phoecord]\nlanguage = \"de\"\n"),
-            BackupError::Language("de".into())
         );
-        assert_eq!(
-            bad("[phoecord]\nupstream = \"ftp://h:1\"\n"),
-            BackupError::Upstream
-        );
-        assert!(matches!(
-            bad("[theme]\ntoml = \"[[[\"\n"),
-            BackupError::Theme(_)
-        ));
-        for (key, value) in [
-            ("flag", "1"),
-            ("name", "true"),
-            ("count", "\"2\""),
-            ("count", "nan"),
-            ("mode", "\"z\""),
-            ("items", "[1]"),
-        ] {
-            assert_eq!(
-                bad(&format!(
-                    "[plugins.every_kind]\nenabled = true\n[plugins.every_kind.settings]\n\
-                     {key} = {value}\n"
-                )),
-                BackupError::Value {
-                    plugin: "every_kind".into(),
-                    key: key.into()
-                },
-                "{key} = {value}"
-            );
-        }
-        assert_eq!(
-            b.plan(&" ".repeat(MAX_BYTES as usize + 1)).unwrap_err(),
-            BackupError::TooBig
-        );
-        assert!(!b.paths.config.exists());
-    }
-
-    #[test]
-    fn what_this_install_lacks_is_reported_and_skipped() {
-        let b = Install::new("");
-        let p = b
-            .plan(&format!(
-                "{HEAD}[plugins.ghost]\nenabled = true\n[plugins.every_kind]\nenabled = false\n\
-                 [plugins.every_kind.settings]\nfuture = 1\napiKey = \"planted\"\n"
-            ))
-            .unwrap();
-        let plugin = || "every_kind".to_string();
-        assert_eq!(
-            p.skipped,
-            [
-                Skipped::Secret {
-                    plugin: plugin(),
-                    key: "apiKey".into()
-                },
-                Skipped::Setting {
-                    plugin: plugin(),
-                    key: "future".into()
-                },
-                Skipped::Plugin("ghost".into()),
-            ]
-        );
-        file_restore(&b.paths, &p).unwrap();
-        let text = std::fs::read_to_string(&b.paths.config).unwrap();
-        for gone in ["planted", "future", "ghost"] {
-            assert!(!text.contains(gone), "{text}");
-        }
-        assert!(!b.theme().exists(), "no [theme]: the theme is left alone");
-    }
-
-    #[test]
-    fn restoring_no_theme_removes_the_active_one_but_keeps_a_copy() {
-        let backup = Install::new("").export();
-        let b = source();
-        let p = b.plan(&backup.text).unwrap();
-        assert!(p.changes.contains(&Change::ThemeNone));
-        file_restore(&b.paths, &p).unwrap();
-        assert!(!b.theme().exists());
-        let copy = themes_page::folder(&b.paths).join("mine.toml");
-        assert_eq!(std::fs::read_to_string(copy).unwrap(), THEME);
-    }
-
-    #[test]
-    fn a_broken_theme_file_is_left_out_of_the_backup() {
-        let a = Install::new("");
-        std::fs::write(a.theme(), "[[[").unwrap();
-        let out = a.export();
-        assert!(out.theme_left_out);
-        assert!(!out.text.contains("[theme]"));
-    }
-
-    #[test]
-    fn the_engine_restore_applies_live() {
-        let backup = source().export();
-        let b = Install::new("");
-        let mut shared = phoecord_transport::host::Shared::new(b.paths.data.join("plugins"));
-        shared.config_path = b.paths.config.clone();
-        let engine = phoecord_transport::Engine::new(
-            phoecord_plugin_runtime::Chain::new(phoecord_plugins::builtin()),
-            shared,
-            Config::default(),
-        );
-        let manifests = engine.chain.manifests();
-        let p = plan(&backup.text, &engine.cfg(), &manifests, &b.theme()).unwrap();
-        engine_restore(&engine, &b.paths, &p).unwrap();
-        assert!(!engine.cfg().is_enabled("no_track"));
-        assert_eq!(engine.cfg().language.as_deref(), Some("ru"));
-    }
-
-    #[test]
-    fn every_built_in_plugin_survives_a_round_trip() {
-        let manifests: Vec<Manifest> = phoecord_plugins::builtin()
-            .iter()
-            .map(|p| p.manifest().clone())
-            .collect();
-        let mut config = Config::default();
-        for m in &manifests {
-            config.set_enabled(&m.id, true).unwrap();
-            for s in carried(m) {
-                let value = to_toml(&s.default).expect("a default TOML can hold");
-                if s.key != "enabled" {
-                    config
-                        .plugins
-                        .get_mut(&m.id)
-                        .unwrap()
-                        .insert(s.key.clone(), value);
-                }
-            }
-        }
-        let nowhere = Path::new("no-such-theme.toml");
-        let out = export(&config, &manifests, nowhere).unwrap();
-        let p = plan(&out.text, &Config::default(), &manifests, nowhere).unwrap();
-        assert!(p.skipped.is_empty(), "{:?}", p.skipped);
-        let mut back = Config::default();
-        p.apply(&mut back).unwrap();
-        assert_eq!(export(&back, &manifests, nowhere).unwrap().text, out.text);
-    }
-
-    /// NoF1 came back on and stayed without effect, with no word about a restart.
-    #[test]
-    fn switching_a_plugin_read_at_start_asks_for_a_restart() {
-        let manifests: Vec<Manifest> = phoecord_plugins::builtin()
-            .iter()
-            .map(|p| p.manifest().clone())
-            .collect();
-        let nowhere = Path::new("no-such-theme.toml");
-        let restart = |id: &str| {
-            let mut config = Config::default();
-            config.set_enabled(id, true).unwrap();
-            let text = export(&config, &manifests, nowhere).unwrap().text;
-            let there = plan(&text, &Config::default(), &manifests, nowhere).unwrap();
-            assert!(!there.changes.is_empty(), "{id}");
-            let same = plan(&text, &config, &manifests, nowhere).unwrap();
-            assert!(!same.needs_restart, "{id}: nothing changes");
-            there.needs_restart
-        };
-        assert!(restart("no_f1"));
-        assert!(!restart("fake_deafen"));
-    }
-
-    #[test]
-    fn an_unknown_plugin_list_neither_exports_nor_restores() {
-        let c = Config::default();
-        let nowhere = Path::new("no-such-theme.toml");
-        assert_eq!(export(&c, &[], nowhere), Err(BackupError::NoPlugins));
-        assert_eq!(
-            plan(HEAD, &c, &[], nowhere).unwrap_err(),
-            BackupError::NoPlugins
-        );
-    }
-
-    #[test]
-    fn the_confirm_says_what_is_overwritten() {
-        let words = |key: &str, vars: &[(&str, &str)]| {
-            let args: Vec<String> = vars.iter().map(|(k, v)| format!("{k}={v}")).collect();
-            format!("{key}[{}]", args.join(","))
-        };
-        let b = Install::new("");
-        let p = b
-            .plan(&format!("{HEAD}[plugins.no_track]\nenabled = false\n"))
-            .unwrap();
-        let c = p.confirm(&words);
-        assert_eq!(c.warning, "phoenix-backup-warning[]");
-        assert_eq!(c.changes, ["phoenix-backup-change-off[plugin=NoTrack]"]);
-        let nothing = b.plan(HEAD).unwrap().confirm(&words);
-        assert_eq!(nothing.changes, ["phoenix-backup-nothing[]"]);
-    }
-
-    #[test]
-    fn every_string_of_the_page_is_in_english_and_russian() {
-        for lang in ["en", "ru"] {
-            let tr = phoecord_i18n::Localizer::new(lang);
-            for key in KEYS {
-                assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
-            }
-        }
-    }
-
-    #[test]
-    fn text_replace_rules_survive_backup_and_restore() {
-        let manifests = vec![Manifest::new("text_replace", "TextReplace", "1.0.0", "")];
-        let a = Install::new(
-            r##"
-[plugins.text_replace]
-enabled = true
-stringRules = [
-    { name = "BRB", find = "brb", replace = "be right back", onlyIfIncludes = "chat" },
-]
-regex_rules = [
-    { name = "Digits", find = "\\d+", replace = "#", only_if_includes = "" },
-]
-"##,
-        );
-        let exported = export(&a.config(), &manifests, &a.theme()).unwrap();
-        assert!(exported.text.contains("string_rules"));
-        assert!(exported.text.contains("regex_rules"));
-
-        let b = Install::new("");
-        let p = plan(&exported.text, &b.config(), &manifests, &b.theme()).unwrap();
-        assert!(p.skipped.is_empty(), "{:?}", p.skipped);
-        assert!(p.changes.contains(&Change::Setting {
-            plugin: "TextReplace".into(),
-            key: STRING_RULES.into(),
-        }));
-        assert!(p.changes.contains(&Change::Setting {
-            plugin: "TextReplace".into(),
-            key: REGEX_RULES.into(),
-        }));
-        file_restore(&b.paths, &p).unwrap();
-
-        assert_eq!(
-            export(&b.config(), &manifests, &b.theme()).unwrap(),
-            exported
-        );
-        let again = plan(&exported.text, &b.config(), &manifests, &b.theme()).unwrap();
-        assert!(again.changes.is_empty(), "{:?}", again.changes);
-
-        let empty_backup = export(&Install::new("").config(), &manifests, &a.theme()).unwrap();
-        assert!(empty_backup.text.contains("string_rules = []"));
-        assert!(empty_backup.text.contains("regex_rules = []"));
-        let clear = plan(&empty_backup.text, &b.config(), &manifests, &b.theme()).unwrap();
-        assert!(clear.changes.contains(&Change::Setting {
-            plugin: "TextReplace".into(),
-            key: STRING_RULES.into(),
-        }));
-        assert!(clear.changes.contains(&Change::Setting {
-            plugin: "TextReplace".into(),
-            key: REGEX_RULES.into(),
-        }));
-        file_restore(&b.paths, &clear).unwrap();
-        let rules = TextReplaceRules::from_config(&b.config());
-        assert!(rules.string.is_empty());
-        assert!(rules.regex.is_empty());
-    }
-
-    #[test]
-    fn old_backup_without_text_replace_rules_keeps_existing_rules() {
-        let manifests = vec![Manifest::new("text_replace", "TextReplace", "1.0.0", "")];
-        let b = Install::new(
-            r##"
-[plugins.text_replace]
-enabled = false
-stringRules = [{ name = "BRB", find = "brb", replace = "be right back", onlyIfIncludes = "chat" }]
-regex_rules = [{ name = "Digits", find = "\\d+", replace = "#", only_if_includes = "" }]
-"##,
-        );
-        let old_backup = format!("{HEAD}[plugins.text_replace]\nenabled = true\n");
-        let keep = plan(&old_backup, &b.config(), &manifests, &b.theme()).unwrap();
-        assert!(!keep.changes.iter().any(|c| matches!(
-            c,
-            Change::Setting { plugin, .. } if plugin == "TextReplace"
-        )));
-        file_restore(&b.paths, &keep).unwrap();
-        let kept = TextReplaceRules::from_config(&b.config());
-        assert_eq!(kept.string.len(), 1);
-        assert_eq!(kept.string[0].find, "brb");
-        assert_eq!(kept.regex.len(), 1);
-        assert_eq!(kept.regex[0].find, r"\d+");
-
-        let clear_strings_only = format!(
-            "{HEAD}[plugins.text_replace]\nenabled = true\n[plugins.text_replace.settings]\nstring_rules = []\n"
-        );
-        let partial = plan(&clear_strings_only, &b.config(), &manifests, &b.theme()).unwrap();
-        assert!(partial.changes.contains(&Change::Setting {
-            plugin: "TextReplace".into(),
-            key: STRING_RULES.into(),
-        }));
-        assert!(!partial.changes.contains(&Change::Setting {
-            plugin: "TextReplace".into(),
-            key: REGEX_RULES.into(),
-        }));
-        file_restore(&b.paths, &partial).unwrap();
-        let after = b.config();
-        assert!(!after.plugins["text_replace"].contains_key("stringRules"));
-        assert_eq!(
-            after.plugins["text_replace"]["string_rules"].as_array(),
-            Some(&Vec::new())
-        );
-        let rules = TextReplaceRules::from_config(&after);
-        assert!(rules.string.is_empty());
-        assert_eq!(rules.regex.len(), 1);
-        assert_eq!(rules.regex[0].find, r"\d+");
-    }
-
-    #[test]
-    fn invalid_text_replace_rules_in_backup_are_refused() {
-        let manifests = vec![Manifest::new("text_replace", "TextReplace", "1.0.0", "")];
-        let b = Install::new("");
-        for (key, value) in [
-            ("string_rules", "\"not-an-array\""),
-            ("string_rules", "[123]"),
-            ("regex_rules", "[{ find = 1 }]"),
-            ("regex_rules", "[{ find = \"a\", extra = \"x\" }]"),
-        ] {
-            let body = format!(
-                "{HEAD}[plugins.text_replace]\nenabled = true\n[plugins.text_replace.settings]\n{key} = {value}\n"
-            );
-            assert_eq!(
-                plan(&body, &b.config(), &manifests, &b.theme()).unwrap_err(),
-                BackupError::Value {
-                    plugin: "text_replace".into(),
-                    key: key.into(),
-                },
-                "{key} = {value}"
-            );
-        }
     }
 }

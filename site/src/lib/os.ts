@@ -1,8 +1,6 @@
 // The visitor's system, for the download buttons. Runs in the browser.
 export type Os = "windows" | "macos" | "linux";
 
-/** A phone or tablet with Android, which has a page of its own (/android). */
-export const isAndroid = (ua: string) => /Android/i.test(ua);
 
 /** The desktop system a user agent names; null for phones and tablets, which have no installer. */
 export function osOf(ua: string, touchPoints = 0): Os | null {

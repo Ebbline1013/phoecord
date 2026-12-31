@@ -1,7 +1,7 @@
 //! With verbose logs on (`phoecord_core::verbose`, the window's switch), every `phoecord` process
-//! also writes its debug messages to `<data>/proxy.log`. Without it a proxy started at sign-in
-//! writes nowhere on macOS and Linux. The switch is read again every second, so it applies to a
-//! running proxy.
+//! also writes its debug messages to `<data>/proxy.log` (the name stays from the proxy days, so
+//! `phoecord log` and the window keep finding it). Without it a launch started at sign-in
+//! writes nowhere on macOS and Linux.
 
 use std::fs::{File, OpenOptions};
 use std::io;

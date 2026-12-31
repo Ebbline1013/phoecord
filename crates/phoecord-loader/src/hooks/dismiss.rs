@@ -260,6 +260,87 @@ fn looks_like_vtable(mem: &dyn Memory, at: usize) -> bool {
 /// Whether a registration has been reported as failed.
 pub static FAILED: OnceLock<()> = OnceLock::new();
 
+
+/// Whether the window in front is one of this process.
+#[cfg(windows)]
+pub fn in_front() -> bool {
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    // SAFETY: plain queries with no pointers but the process id out parameter.
+    unsafe {
+        let mut process = 0u32;
+        let window = GetForegroundWindow();
+        if window.is_null() {
+            return false;
+        }
+        GetWindowThreadProcessId(window, &mut process);
+        process == GetCurrentProcessId()
+    }
+}
+
+/// Whether Escape is down in a window of this process that has the focus.
+#[cfg(windows)]
+pub fn escape_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+    // SAFETY: a plain query with no pointers.
+    in_front() && unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE)) as u16 } & 0x8000 != 0
+}
+
+/// The height of the client's window in logical pixels (its client area over the DPI scale), as
+/// last measured while the window in front was this process's: one behind another window keeps
+/// the height it had, so a short window's dialog still fits there.
+#[cfg(windows)]
+pub fn client_height() -> Option<f32> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    /// The last height measured (`f32` bits); 0 before the first.
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    match front_height() {
+        Some(height) => {
+            LAST.store(height.to_bits(), Ordering::Relaxed);
+            Some(height)
+        }
+        None => Some(f32::from_bits(LAST.load(Ordering::Relaxed))).filter(|&h| h > 0.0),
+    }
+}
+
+/// The height of the window in front in logical pixels, when it is this process's.
+#[cfg(windows)]
+fn front_height() -> Option<f32> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    // SAFETY: plain queries; the out parameters are locals.
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() {
+            return None;
+        }
+        let mut process = 0u32;
+        GetWindowThreadProcessId(window, &mut process);
+        let mut rect: RECT = std::mem::zeroed();
+        if process != GetCurrentProcessId() || GetClientRect(window, &mut rect) == 0 {
+            return None;
+        }
+        let dpi = GetDpiForWindow(window).max(96);
+        Some((rect.bottom - rect.top) as f32 * 96.0 / dpi as f32)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn client_height() -> Option<f32> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn escape_down() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

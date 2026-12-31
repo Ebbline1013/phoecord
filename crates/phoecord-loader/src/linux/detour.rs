@@ -18,8 +18,8 @@
 //! The near page is never unmapped: a thread may still be on its way through the trampoline when
 //! a detour is dropped, and a page is cheap.
 //!
-//! [`redirect_call`] changes one call instead of a function (3.4.4, the Linux side of
-//! `hooks::context_menu::redirect_call`): a `call rel32` goes to a near `jmp [rip]`, a
+//! [`redirect_call`] changes one call instead of a function: a `call rel32` goes to a near
+//! `jmp [rip]`, a
 //! `call [rip + slot]` (how the client calls through its GOT) to a near slot of ours; only the
 //! call's last four bytes are written, with the other threads held.
 
@@ -654,7 +654,7 @@ pub unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, crate::hook
     Ok(old)
 }
 
-/// [`redirect_call`] with `island` run in front of `to` (`hooks::context_menu`'s on Windows): the
+/// [`redirect_call`] with `island` run in front of `to`: the
 /// call goes to a page of ours holding `island` and a jump to `to`, so the island can hand `to` what
 /// the caller has at the call. Returns the function the call went to.
 ///

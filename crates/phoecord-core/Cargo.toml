@@ -1,6 +1,6 @@
 [package]
 name = "phoecord-core"
-description = "PhoeCord core: value model (JSON/ETF), Plugin API, shared types"
+description = "PhoeCord core: value model, settings descriptions, shared types"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,10 +10,8 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-flate2.workspace = true
 
 [lints]
 workspace = true

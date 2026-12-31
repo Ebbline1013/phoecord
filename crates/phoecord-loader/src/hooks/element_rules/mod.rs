@@ -143,10 +143,7 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 static DIV_IN: AtomicBool = AtomicBool::new(false);
 /// What the last [`apply`] was given, to leave an unchanged theme alone.
 static LAST: Mutex<Option<Arc<Elements>>> = Mutex::new(None);
-/// Rules of PhoeCord's own over whatever theme is in effect ([`set_own`]).
-static OWN: Mutex<[Option<Arc<Elements>>; Owner::COUNT]> =
-    Mutex::new([const { None }; Owner::COUNT]);
-/// Held while rules are put in effect: the theme's thread and [`set_own`]'s caller both do it.
+/// Held while rules are put in effect.
 static PUTTING: Mutex<()> = Mutex::new(());
 
 thread_local! {
@@ -243,25 +240,12 @@ pub fn start(log: &Logger, base: usize, image_len: usize) {
         names: path::Names::new(rules.ids.layout.names, image),
         rules,
     });
-    if ROW.load(Ordering::Acquire) || LENS.load(Ordering::Acquire) {
-        sync(None, log);
-    }
     if let Some(theme) = PENDING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take()
     {
         apply_elements(theme.0.as_ref(), theme.1.as_deref(), log);
-    }
-    // PhoeCord's own rules set before the engine started: a theme without rules (or one equal to
-    // the last) puts nothing in effect above, so they are put in here.
-    let own = OWN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .any(Option::is_some);
-    if own {
-        put_in_effect(log);
     }
 }
 
@@ -299,7 +283,7 @@ fn apply_elements(elements: Option<&Arc<Elements>>, dir: Option<&Path>, log: &Lo
     put_in_effect(log);
 }
 
-/// Why PhoeCord's own rules would do nothing now: the engine did not start yet, misses on this
+/// Why the theme's rules would do nothing now: the engine did not start yet, misses on this
 /// build, or was turned off.
 pub fn unusable() -> Option<String> {
     if let Some(why) = off_reason() {
@@ -312,56 +296,6 @@ pub fn unusable() -> Option<String> {
     Some(missing.clone().unwrap_or_else(|| "not started".to_owned()))
 }
 
-/// Whose rules [`set_own`] puts in effect; a later one's are read after an earlier one's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Owner {
-    CollapsibleUi,
-    /// ChannelTabs' bar of bookmarks.
-    Bookmarks,
-    /// What plugins hide ([`crate::hooks::plugin_parts`]).
-    PluginParts,
-    /// The backgrounds cleared over a profile background
-    /// ([`crate::hooks::profile_background::RULES`]).
-    ProfileBackgrounds,
-}
-
-impl Owner {
-    const COUNT: usize = 4;
-}
-
-/// The owners' names for the log, in [`Owner`]'s order.
-const OWNERS: [&str; Owner::COUNT] = [
-    "CollapsibleUI",
-    "bookmarks",
-    "plugin parts",
-    "profile backgrounds",
-];
-
-/// Puts `owner`'s rules over the theme's, whatever theme is or comes in effect, and takes
-/// them away with `None`: they are read after the theme's, so they win. While there are any, the
-/// layout request is hooked too, for [`zoom`]. Not for Discord's UI thread: it may hold the other
-/// threads to hook.
-pub fn set_own(owner: Owner, own: Option<Arc<Elements>>, log: &Logger) {
-    {
-        let mut kept = OWN.lock().unwrap_or_else(PoisonError::into_inner);
-        let kept = &mut kept[owner as usize];
-        if *kept == own {
-            return;
-        }
-        *kept = own;
-    }
-    if FOUND.get().is_some() {
-        put_in_effect(log);
-    }
-}
-
-/// Recomputes active element-rule hooks after font state changes; leaves `WAITING` untouched
-/// when called before [`start`].
-pub(crate) fn sync_fonts(log: &Logger) {
-    if FOUND.get().is_some() {
-        put_in_effect(log);
-    }
-}
 
 #[cfg(test)]
 pub(crate) fn generation() -> u64 {
@@ -374,32 +308,15 @@ pub fn theme_rules() -> Option<Arc<Elements>> {
 }
 
 /// Discord's zoom as the layout engine was last told it: 1.0 at 100%. Known on Discord's UI
-/// thread, while [`set_own`]'s rules or the theme's `px` keep the layout request hooked.
+/// thread, while the theme's `px` keep the layout request hooked.
 pub fn zoom() -> f32 {
     layout::at_zoom(1.0)
 }
 
-/// Publishes the theme's rules with PhoeCord's own over them, and hooks what they need.
+/// Publishes the theme's rules, and hooks what they need.
 fn put_in_effect(log: &Logger) {
     let _putting = PUTTING.lock().unwrap_or_else(PoisonError::into_inner);
-    let own = OWN.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let counts: Vec<String> = own
-        .iter()
-        .zip(OWNERS)
-        .filter_map(|(o, who)| o.as_ref().map(|o| format!("{who} {}", o.dark.rules.len())))
-        .collect();
-    if !counts.is_empty() {
-        log.log(&format!(
-            "element rules: PhoeCord's own in the set: {}",
-            counts.join(", ")
-        ));
-    }
-    let elements = own
-        .into_iter()
-        .fold(theme_rules(), |under, own| match (under, own) {
-            (Some(under), Some(own)) => Some(Arc::new(under.under(&own))),
-            (under, own) => under.or(own),
-        });
+    let elements = theme_rules();
     let elements = elements.as_ref();
     let has_rules =
         elements.is_some_and(|e| !(e.dark.rules.is_empty() && e.light.rules.is_empty()));
@@ -433,65 +350,6 @@ fn put_in_effect(log: &Logger) {
     sync(published, log);
     // The hooks are in or out by now: views GPUI caches draw again with what is in effect.
     refresh::want();
-}
-
-/// Whether the server list in a row ([`crate::hooks::server_row`]) needs the container layout and
-/// the painted boxes, whatever the theme's rules need.
-static ROW: AtomicBool = AtomicBool::new(false);
-
-/// Keeps the hooks the server list in a row needs in from now on, with or without a theme's rules.
-/// Before [`start`] located them they go in as it does.
-#[cfg(target_arch = "x86_64")]
-pub(crate) fn want_row(log: &Logger) {
-    if ROW.swap(true, Ordering::AcqRel) || FOUND.get().is_none() {
-        return;
-    }
-    let now = PUBLISHED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    sync(now, log);
-}
-
-/// Whether ImageZoom's lens needs the painted pictures ([`crate::lens_source`]), whatever the
-/// theme's rules need.
-static LENS: AtomicBool = AtomicBool::new(false);
-
-/// Keeps `paint_image` hooked from now on, for the lens: where the viewer draws its picture.
-/// Before [`start`] located it, it goes in as `start` does.
-#[cfg(windows)]
-pub(crate) fn want_lens(log: &Logger) {
-    if LENS.swap(true, Ordering::AcqRel) || FOUND.get().is_none() {
-        return;
-    }
-    let now = PUBLISHED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    sync(now, log);
-}
-
-/// Whether the lens looks at pictures as they are painted.
-pub(crate) fn lens_wanted() -> bool {
-    LENS.load(Ordering::Relaxed) && !IS_OFF.load(Ordering::Relaxed)
-}
-
-/// Whether the container layout's hook runs for the server list in a row.
-#[cfg(target_arch = "x86_64")]
-pub(crate) fn lays_row() -> bool {
-    ROW.load(Ordering::Relaxed) && DIV_IN.load(Ordering::Relaxed) && !IS_OFF.load(Ordering::Relaxed)
-}
-
-/// Why it does not, when it does not.
-#[cfg(target_arch = "x86_64")]
-pub(crate) fn row_off() -> Option<String> {
-    let missing = MISSING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    missing
-        .or_else(off_reason)
-        .or_else(|| (!lays_row()).then(|| "the container layout is not hooked".to_owned()))
 }
 
 /// Publishes `now` and puts in the hooks it needs, takes the others out: before the rules when
@@ -557,21 +415,8 @@ struct Wanted {
     paints: [bool; 4],
 }
 
-fn wanted(sheet: Option<&Sheet>, found: &Found) -> Wanted {
-    let mut wanted = wanted_by(sheet, found);
-    if ROW.load(Ordering::Acquire) {
-        wanted.div = true;
-        let turns = |paints: &phoecord_sigs::locate::paint::Paints| paints.clips.is_some();
-        wanted.paints[paint::QUAD] |= found.rules.paints.as_ref().is_ok_and(turns);
-    }
-    if LENS.load(Ordering::Acquire) {
-        wanted.paints[paint::IMAGE] |= found.rules.paints.is_ok();
-    }
-    wanted
-}
-
 /// Which hooks the rules in effect need.
-fn wanted_by(sheet: Option<&Sheet>, found: &Found) -> Wanted {
+fn wanted(sheet: Option<&Sheet>, found: &Found) -> Wanted {
     wanted_for(
         sheet,
         found.rules.paints.is_ok(),
@@ -590,14 +435,7 @@ fn wanted_for(sheet: Option<&Sheet>, paints: bool, nodes: bool, svg: bool) -> Wa
     let ending = |target| sheet.index.any_ending_in(target);
     Wanted {
         div: lays_out(sheet) || fonts::waiting(),
-        node: nodes
-            && (ending(Target::Node)
-                || paints_px(sheet)
-                || OWN
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .iter()
-                    .any(Option::is_some)),
+        node: nodes && (ending(Target::Node) || paints_px(sheet)),
         svg: svg && ending(Target::Svg),
         paints: {
             let mut wanted = paint::ENDINGS.map(|target| paints && ending(target));

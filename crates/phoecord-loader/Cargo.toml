@@ -14,15 +14,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 phoecord-core.workspace = true
-# The bypass's settings, status file and recipe names (`voice_flow`, `docs/BYPASS.md`).
-phoecord-bypass.workspace = true
-# The config (`safe_mode` reads and writes it for the window and the CLI too).
+# The config only (`phoecord_transport::config`): the loader reads `config.toml` itself.
 phoecord-transport.workspace = true
-phoecord-plugin-runtime = { workspace = true, optional = true }
-phoecord-plugins = { workspace = true, optional = true }
 phoecord-i18n = { path = "../phoecord-i18n", optional = true }
-# The package store for installing and removing WASM packages from the settings tab (2.3.3).
-phoecord-catalog = { path = "../phoecord-catalog", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 memchr = "2"
@@ -31,16 +25,14 @@ memchr = "2"
 phoecord-sigs = { path = "../phoecord-sigs", features = ["file"] }
 sha2 = "0.11"
 toml = "1.2"
-# The in-process `Network` (`net`): HTTPS for plugins' `rest` and `fetch` inside the client.
 ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
 # Icon packs (`theme::icon_packs`): a zip, and icons written into the manifest.
 zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
 base64 = { version = "0.23", optional = true }
-# oneko's sprite sheet (P.79), a GIF decoded once per run; animated background pictures (`webp` too).
+# Animated background pictures (`backdrop::movie`, `webp` too).
 image = { workspace = true, optional = true, features = ["webp"] }
 
-# `mprotect`, `process_vm_readv`, the stop-the-world signal (`linux`) and the IPC socket's peer
-# check (`pipe` on Unix, which the proxy uses too).
+# `mprotect`, `process_vm_readv` and the stop-the-world signal (`linux`).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -48,7 +40,7 @@ libc = "0.2"
 # `stdcall` / `fastcall` impls are rejected there), so the prologue is relocated with iced's block
 # encoder, the decoder `phoecord-sigs` already uses. `instr_info`: the profile's footer call is
 # found by following a stack slot through the render (3.4.4). On Windows the decoder alone, for
-# the same call (`hooks::profile`).
+# the settings sidebar's call sites.
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"], optional = true }
 
@@ -79,21 +71,16 @@ windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     # `MultiByteToWideChar`: an ANSI environment block a portable client passes on.
     "Win32_Globalization",
-    # A window class's background brush type; PictureInPicture's window (2.3.18).
+    # A window class's background brush type.
     "Win32_Graphics_Gdi",
-    # Whether a window is hidden by Windows (`hooks::go_live_source`).
+    # Whether a window is hidden by Windows.
     "Win32_Graphics_Dwm",
-    # `ScreenToClient`: ImageZoom's wheel hook turns a taken wheel into a mouse move (2.3.18).
+    # `ScreenToClient`.
     "Win32_Graphics_Gdi",
-    # The types of the socket calls the voice engine makes (`hooks::voice_flow`).
-    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Authorization",
     # `CREDENTIALW`: portable mode's credential redirect (M8).
     "Win32_Security_Credentials",
-    # The microphone for VoiceMessages' recording (P.14): winmm's waveIn.
-    "Win32_Media",
-    "Win32_Media_Audio",
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Environment",
@@ -102,7 +89,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Variant",
     "Win32_UI_Shell_PropertiesSystem",
-    # The clipboard, for the texts menu entries copy (CopyUserURLs, 2.4.14).
+    # The clipboard.
     "Win32_System_DataExchange",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Kernel",
@@ -112,7 +99,6 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_Pipes",
     # Whether the PC runs on battery (`search::put_off`).
     "Win32_System_Power",
-    # Finding the WebView2 runtime for PictureInPicture's window (2.3.18).
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_SystemServices",
@@ -123,9 +109,9 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_Controls_Dialogs",
     # The window's height in logical pixels, for the settings modal.
     "Win32_UI_HiDpi",
-    # Opening a picture's link in the browser (ViewIcons, 2.4.9).
+    # Opening a link in the browser.
     "Win32_UI_Shell",
-    # Showing an exported file in its folder (ExportMessages).
+    # Showing a file in its folder.
     "Win32_UI_Shell_Common",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -134,30 +120,27 @@ windows-sys = { version = "0.101", features = [
 
 
 [features]
-# The DLL itself: `DllMain`, export forwarding, hooks. The proxy depends on this crate without it,
-# for the IPC protocol and the pipe server only.
+# The DLL itself: `DllMain`, export forwarding, hooks, the settings section and the theme.
+# Without it the crate is the parts the CLI, the installer and the setup window use on disk:
+# signatures, locators, the theme format and the config-facing helpers.
 default = ["dll"]
 dll = [
     "dep:retour",
     "dep:iced-x86",
-    "dep:phoecord-plugin-runtime",
-    "dep:phoecord-plugins",
     "dep:phoecord-i18n",
-    "dep:phoecord-catalog",
     "links",
     "dep:image",
     "dep:windows",
     "dep:windows-numerics",
 ]
-# What menu entries do outside the client without the DLL (`shell`, `download`, `video_window`)
-# and the microphone they record from: the CLI's proxy runs the plugins on the proxy transport.
-player = ["dep:phoecord-plugins", "links"]
+# What the CLI needs of the loader outside the client: themes and icon packs from a link
+# (`theme::fetch`, `theme::icon_packs`), the theme looks and the file dialogs. The name is
+# kept for the CLI's `Cargo.toml`; there is no player left behind it.
+player = ["links"]
 # Themes and icon packs from a link (`theme::fetch`): the setup window, the CLI and the DLL.
 links = ["dep:ureq", "dep:zip", "dep:base64"]
 
 [dev-dependencies]
-phoecord-plugin-runtime.workspace = true
-phoecord-plugins.workspace = true
 tempfile = "3"
 
 [lints]

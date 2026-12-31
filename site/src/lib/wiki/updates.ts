@@ -6,14 +6,14 @@ export const PAGE: TPage = {
   title: ["Updates, backup and moving settings", "Обновления, резервная копия и перенос настроек", "Güncellemeler, yedekleme ve ayarları taşımak"],
   short: ["Updates and backup", "Обновления и копия", "Güncelleme ve yedek"],
   lead: [
-    "How PhoeCord keeps itself new, how to save your setup, and how to bring plugins over from Vencord.",
-    "Как PhoeCord обновляется, как сохранить свои настройки и как перенести плагины из Vencord.",
-    "PhoeCord kendini nasıl güncel tutar, kurulumunu nasıl kaydedersin ve eklentileri Vencord'dan nasıl getirirsin.",
+    "How PhoeCord keeps itself new, how to save your setup, and how to bring a theme over from Vencord.",
+    "Как PhoeCord обновляется, как сохранить свои настройки и как перенести тему из Vencord.",
+    "PhoeCord kendini nasıl güncel tutar, kurulumunu nasıl kaydedersin ve Vencord'dan temayı nasıl getirirsin.",
   ],
   description: [
-    "PhoeCord's automatic updates and how they are checked, backup and restore, sharing a plugin list, and importing plugins and themes from Vencord.",
-    "Автоматические обновления PhoeCord и их проверка, резервная копия и восстановление, список плагинов и перенос плагинов и тем из Vencord.",
-    "PhoeCord'un otomatik güncellemeleri ve nasıl doğrulandıkları, yedekleme ve geri yükleme, eklenti listesi, Vencord'dan eklenti ve tema aktarma.",
+    "PhoeCord's automatic updates and how they are checked, backup and restore, and importing a theme from Vencord or BetterDiscord.",
+    "Автоматические обновления PhoeCord и их проверка, резервная копия и восстановление и перенос темы из Vencord или BetterDiscord.",
+    "PhoeCord'un otomatik güncellemeleri ve nasıl doğrulandıkları, yedekleme ve geri yükleme, Vencord veya BetterDiscord'dan tema aktarma.",
   ],
   sections: [
     {
@@ -47,11 +47,6 @@ export const PAGE: TPage = {
             "**Kendiliğinden güncellenmeyenler:** komut satırı arşivleri ve kaynak koddan derlenen kopyalar.",
           ],
           [
-            "**Plugins you added** update apart from PhoeCord: **{gui-catalog-update-all}** on the plugins page or `phoecord update`. One that asks for something new asks you first.",
-            "**Добавленные вами плагины** обновляются отдельно от PhoeCord: кнопкой **{gui-catalog-update-all}** на странице плагинов или командой `phoecord update`. Если обновление просит новые права, сначала спросят вас.",
-            "**Eklediğin eklentiler** PhoeCord'dan ayrı güncellenir: eklentiler sayfasındaki **{gui-catalog-update-all}** düğmesiyle veya `phoecord update` komutuyla. Yeni bir izin isteyen güncelleme önce sana sorar.",
-          ],
-          [
             "**Discord's own builds** are another thing: [Which Phoenix starts](/wiki/launch#phoenix-builds).",
             "**Сборки самого Discord** это другое: [Какой Phoenix запускается](/wiki/launch#phoenix-builds).",
             "**Discord'un kendi sürümleri** ayrı bir konudur: [Hangi Phoenix başlar](/wiki/launch#phoenix-builds).",
@@ -70,22 +65,11 @@ export const PAGE: TPage = {
           "Discord ayarlarındaki **{phoenix-sidebar-backup}** sayfası tek bir dosya, `phoecord-backup.toml` yazar ve geri okur. Bir şey değişmeden önce nelerin değişeceğini görürsün.",
         ] },
         { ul: [
-          ["**In it:** which plugins are on and their settings, the active theme, PhoeCord's language, the upstream proxy and the loading of servers.", "**Внутри:** какие плагины включены и их настройки, действующая тема, язык PhoeCord, адрес прокси и загрузка серверов.", "**İçinde:** hangi eklentilerin açık olduğu ve ayarları, etkin tema, PhoeCord'un dili, üst proxy ve sunucuların yüklenmesi."],
-          ["**Never in it:** tokens and API keys. Also not: your other themes, Quick CSS, icon packs and what plugins have stored, such as kept messages.", "**Чего там нет никогда:** токенов и ключей API. Нет и других ваших тем, быстрого CSS, наборов иконок и того, что накопили плагины, например сохранённых сообщений.", "**İçinde asla olmayanlar:** token'lar ve API anahtarları. Diğer temaların, hızlı CSS, simge paketleri ve eklentilerin sakladıkları (örneğin tutulan mesajlar) da yoktur."],
-          ["**On import** a setting that the file does not mention goes back to its default; a plugin it does not mention stays as it is.", "**При импорте** настройка, о которой в файле ничего нет, возвращается к значению по умолчанию, а плагин, которого в файле нет, остаётся как был.", "**İçe aktarırken** dosyada geçmeyen bir ayar varsayılanına döner; dosyada geçmeyen bir eklenti olduğu gibi kalır."],
+          ["**In it:** your settings, the active theme and PhoeCord's language.", "**Внутри:** ваши настройки, действующая тема и язык PhoeCord.", "**İçinde:** ayarların, etkin tema ve PhoeCord'un dili."],
+          ["**Never in it:** tokens and API keys. Also not: your other themes, Quick CSS and icon packs.", "**Чего там нет никогда:** токенов и ключей API. Нет и других ваших тем, быстрого CSS и наборов иконок.", "**İçinde asla olmayanlar:** token'lar ve API anahtarları. Diğer temaların, hızlı CSS ve simge paketleri de yoktur."],
+          ["**On import** a setting that the file does not mention goes back to its default.", "**При импорте** настройка, о которой в файле ничего нет, возвращается к значению по умолчанию.", "**İçe aktarırken** dosyada geçmeyen bir ayar varsayılanına döner."],
         ] },
         { p: ["To move everything to another computer: [Moving your settings](/guides/move-settings).", "Перенести всё на другой компьютер: [Перенос настроек](/guides/move-settings).", "Her şeyi başka bir bilgisayara taşımak: [Ayarlarını taşımak](/guides/move-settings)."] },
-      ],
-    },
-    {
-      id: "plugin-list",
-      title: ["Only the plugins", "Только плагины", "Yalnızca eklentiler"],
-      blocks: [
-        { p: [
-          "**{gui-plugins-export}** and **{gui-plugins-import}** on the window's **{gui-tab-plugins}** tab save which plugins are on and their settings to `phoecord-plugins.toml`, handy to give to a friend. The same in a terminal: `phoecord plugins export` and `phoecord plugins import`. Before it is applied you see the changes.",
-          "**{gui-plugins-export}** и **{gui-plugins-import}** на вкладке **{gui-tab-plugins}** в окне сохраняют в `phoecord-plugins.toml`, какие плагины включены и как настроены; удобно передать другу. То же в терминале: `phoecord plugins export` и `phoecord plugins import`. Перед применением показаны изменения.",
-          "Penceredeki **{gui-tab-plugins}** sekmesinde **{gui-plugins-export}** ve **{gui-plugins-import}**, hangi eklentilerin açık olduğunu ve ayarlarını `phoecord-plugins.toml` dosyasına kaydeder; bir arkadaşına vermek için kullanışlıdır. Terminalde aynısı: `phoecord plugins export` ve `phoecord plugins import`. Uygulanmadan önce değişiklikleri görürsün.",
-        ] },
       ],
     },
     {
@@ -94,19 +78,9 @@ export const PAGE: TPage = {
       blocks: [
         { ul: [
           [
-            "**Plugins:** **{gui-plugins-vencord}** in the window, or `phoecord import-vencord`, reads the `settings.json` of Vencord, Vesktop or Equicord and switches on the PhoeCord plugins that match, with the settings of the same name and kind. It says how many it switched on and which have no match.",
-            "**Плагины:** **{gui-plugins-vencord}** в окне или `phoecord import-vencord` читает `settings.json` от Vencord, Vesktop или Equicord и включает подходящие плагины PhoeCord с настройками того же имени и вида. Потом сообщает, сколько включено и у каких пары нет.",
-            "**Eklentiler:** penceredeki **{gui-plugins-vencord}** veya `phoecord import-vencord`; Vencord, Vesktop ya da Equicord'un `settings.json` dosyasını okur ve eşleşen PhoeCord eklentilerini aynı ad ve türdeki ayarlarla açar. Kaç tanesini açtığını ve hangilerinin karşılığı olmadığını söyler.",
-          ],
-          [
             "**Themes:** a CSS theme keeps its colours and its rules on Discord's main parts: [A theme from a link](/wiki/themes#from-link).",
             "**Темы:** от темы CSS остаются цвета и правила для основных частей Discord: [Тема по ссылке](/wiki/themes#from-link).",
             "**Temalar:** bir CSS temasından renkleri ve Discord'un ana bölümlerine ait kuralları kalır: [Bağlantıdan tema](/wiki/themes#from-link).",
-          ],
-          [
-            "**What has no match:** plugins that work on the web page itself, such as DevTools helpers and CSS fixes. The [Plugins](/plugins) page lists them as not applicable.",
-            "**Чему нет пары:** плагинам, которые работают с самой веб-страницей, вроде помощников для DevTools и исправлений CSS. На странице [Плагины](/plugins) они отмечены как неприменимые.",
-            "**Karşılığı olmayanlar:** web sayfasının kendisiyle çalışan eklentiler, örneğin DevTools yardımcıları ve CSS düzeltmeleri. [Eklentiler](/plugins) sayfasında uygulanamaz olarak durur.",
           ],
         ] },
         { p: [

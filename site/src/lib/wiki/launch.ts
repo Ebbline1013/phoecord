@@ -5,14 +5,14 @@ export const PAGE: TPage = {
   group: "use",
   title: ["Starting Discord", "Запуск Discord", "Discord'u başlatmak"],
   lead: [
-    "How PhoeCord starts Discord, which Phoenix it starts, and the modes for when something is wrong: safe mode and gate-only.",
-    "Как PhoeCord запускает Discord, какой именно Phoenix, и какие есть режимы на случай проблем: безопасный и «только с обходом».",
-    "PhoeCord Discord'u nasıl başlatır, hangi Phoenix'i başlatır ve bir sorun olduğunda hangi modlar vardır: güvenli mod ve gate-only.",
+    "How PhoeCord starts Discord, which Phoenix it starts, and gate-only, the plain start for when something is wrong.",
+    "Как PhoeCord запускает Discord, какой именно Phoenix, и запуск «только с обходом» на случай проблем.",
+    "PhoeCord Discord'u nasıl başlatır, hangi Phoenix'i başlatır ve bir sorun olduğunda düz başlatma olan gate-only.",
   ],
   description: [
-    "Starting Discord through PhoeCord: the shortcut, Phoenix Stable and Canary builds, opening at startup, safe mode and gate-only start.",
-    "Запуск Discord через PhoeCord: ярлык, сборки Phoenix Stable и Canary, открытие при запуске системы, безопасный режим и запуск только с обходом.",
-    "Discord'u PhoeCord üzerinden başlatmak: kısayol, Phoenix Stable ve Canary sürümleri, sistem açılışında açılma, güvenli mod ve gate-only başlatma.",
+    "Starting Discord through PhoeCord: the shortcut, Phoenix Stable and Canary builds, opening at startup and gate-only start.",
+    "Запуск Discord через PhoeCord: ярлык, сборки Phoenix Stable и Canary, открытие при запуске системы и запуск только с обходом.",
+    "Discord'u PhoeCord üzerinden başlatmak: kısayol, Phoenix Stable ve Canary sürümleri, sistem açılışında açılma ve gate-only başlatma.",
   ],
   sections: [
     {
@@ -20,9 +20,9 @@ export const PAGE: TPage = {
       title: ["Through PhoeCord, always", "Всегда через PhoeCord", "Her zaman PhoeCord üzerinden"],
       blocks: [
         { p: [
-          "Plugins and themes are there only when PhoeCord started Discord. Close Discord completely first, also in the tray, then use one of these:",
-          "Плагины и темы есть, только если Discord запустил PhoeCord. Сначала полностью закройте Discord, в том числе в трее, а потом выберите любой способ:",
-          "Eklentiler ve temalar yalnızca Discord'u PhoeCord başlattığında vardır. Önce Discord'u sistem tepsisi dahil tamamen kapat, sonra bunlardan birini kullan:",
+          "Themes and PhoeCord's settings page are there only when PhoeCord started Discord. Close Discord completely first, also in the tray, then use one of these:",
+          "Темы и страница настроек PhoeCord есть, только если Discord запустил PhoeCord. Сначала полностью закройте Discord, в том числе в трее, а потом выберите любой способ:",
+          "Temalar ve PhoeCord ayar sayfası yalnızca Discord'u PhoeCord başlattığında vardır. Önce Discord'u sistem tepsisi dahil tamamen kapat, sonra bunlardan birini kullan:",
         ] },
         { ul: [
           [
@@ -47,9 +47,9 @@ export const PAGE: TPage = {
           "Discord'u içinden yeniden başlatmak da PhoeCord üzerinden olur: Windows'ta Ctrl+R veya Discord ayarlarındaki PhoeCord sayfasında **{phoenix-pc-restart}**. Discord'un kendi kısayolu, Dock ve Finder onu PhoeCord olmadan başlatır.",
         ] },
         { code: [
-          "phoecord launch                      # one client installed\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (default) | canary\nphoecord phoenix install             # no Phoenix yet\nphoecord launch --channel phoenix --transport proxy",
-          "phoecord launch                      # установлен один клиент\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (по умолчанию) | canary\nphoecord phoenix install             # Phoenix ещё нет\nphoecord launch --channel phoenix --transport proxy",
-          "phoecord launch                      # tek bir istemci kurulu\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (varsayılan) | canary\nphoecord phoenix install             # henüz Phoenix yoksa\nphoecord launch --channel phoenix --transport proxy",
+          "phoecord launch                      # one client installed\nphoecord launch --channel canary     # phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (default) | canary\nphoecord phoenix install             # no Phoenix yet",
+          "phoecord launch                      # установлен один клиент\nphoecord launch --channel canary     # phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (по умолчанию) | canary\nphoecord phoenix install             # Phoenix ещё нет",
+          "phoecord launch                      # tek bir istemci kurulu\nphoecord launch --channel canary     # phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (varsayılan) | canary\nphoecord phoenix install             # henüz Phoenix yoksa",
         ] },
         { ul: [
           [
@@ -61,11 +61,6 @@ export const PAGE: TPage = {
             "`phoecord setup --channel canary` adds a Start-menu shortcut \"Discord Canary (PhoeCord)\"; `uninstall` removes it.",
             "`phoecord setup --channel canary` добавляет ярлык в меню «Пуск» «Discord Canary (PhoeCord)»; `uninstall` его убирает.",
             "`phoecord setup --channel canary` Başlat menüsüne \"Discord Canary (PhoeCord)\" kısayolunu ekler, `uninstall` onu kaldırır.",
-          ],
-          [
-            "If the proxy already runs (autostart), `launch` just starts the client with the proxy flag.",
-            "Если прокси уже работает (автозапуск), `launch` просто запускает клиент с флагом прокси.",
-            "Proxy zaten çalışıyorsa (otomatik başlatma) `launch` yalnızca istemciyi proxy seçeneğiyle başlatır.",
           ],
           [
             "macOS needs 13 (Ventura) or later: the client is started with `open -n -a`.",
@@ -80,9 +75,9 @@ export const PAGE: TPage = {
       title: ["When the computer starts", "При включении компьютера", "Bilgisayar açılınca"],
       blocks: [
         { p: [
-          "On Windows PhoeCord takes the place of Discord's own start-up entry, so Discord opens through PhoeCord at startup. Switch it on the window's **{gui-tab-settings}** tab or with `phoecord autostart discord on|off`. Switched off, or after uninstalling, Discord's own entry is put back as it was. On every system PhoeCord's small local proxy starts at startup.",
-          "На Windows PhoeCord встаёт на место записи автозапуска самого Discord, поэтому при запуске Windows Discord открывается через PhoeCord. Переключается на вкладке **{gui-tab-settings}** в окне или командой `phoecord autostart discord on|off`. После выключения или удаления запись Discord возвращается такой, какой была. На любой системе вместе с системой запускается маленький локальный прокси PhoeCord.",
-          "Windows'ta PhoeCord, Discord'un kendi başlangıç girdisinin yerine geçer; Windows açılışında Discord PhoeCord üzerinden açılır. Penceredeki **{gui-tab-settings}** sekmesinden veya `phoecord autostart discord on|off` ile değiştir. Kapatınca veya PhoeCord'u kaldırınca Discord'un girdisi eski haline döner. Her sistemde PhoeCord'un küçük yerel proxy'si sistem açılışında başlar.",
+          "On Windows PhoeCord takes the place of Discord's own start-up entry, so Discord opens through PhoeCord at startup. Switch it on the window's **{gui-tab-settings}** tab or with `phoecord autostart discord on|off`. Switched off, or after uninstalling, Discord's own entry is put back as it was.",
+          "На Windows PhoeCord встаёт на место записи автозапуска самого Discord, поэтому при запуске Windows Discord открывается через PhoeCord. Переключается на вкладке **{gui-tab-settings}** в окне или командой `phoecord autostart discord on|off`. После выключения или удаления запись Discord возвращается такой, какой была.",
+          "Windows'ta PhoeCord, Discord'un kendi başlangıç girdisinin yerine geçer; Windows açılışında Discord PhoeCord üzerinden açılır. Penceredeki **{gui-tab-settings}** sekmesinden veya `phoecord autostart discord on|off` ile değiştir. Kapatınca veya PhoeCord'u kaldırınca Discord'un girdisi eski haline döner.",
         ] },
       ],
     },
@@ -102,9 +97,9 @@ export const PAGE: TPage = {
             "Discord'un verdiği **erken erişim Phoenix'i** Discord'un kendisi günceller. PhoeCord yalnızca en yenisini başlatır.",
           ],
           [
-            "**A Phoenix PhoeCord installed** (Windows): each start looks for a newer build and downloads it in the background, checked by Discord's own SHA-256. It is used once it passes PhoeCord's check. If none passes, the newest one opens without plugins.",
-            "**Phoenix, который поставил PhoeCord** (Windows): при каждом запуске ищется более новая сборка и скачивается в фоне, с проверкой по SHA-256 самого Discord. Она включается, когда пройдёт проверку PhoeCord. Если не прошла ни одна, самая новая открывается без плагинов.",
-            "**PhoeCord'un kurduğu Phoenix** (Windows): her başlatmada daha yeni bir sürüm aranır ve arka planda indirilir, Discord'un kendi SHA-256 değeriyle doğrulanır. PhoeCord'un denetiminden geçince kullanılır. Hiçbiri geçmezse en yenisi eklentisiz açılır.",
+            "**A Phoenix PhoeCord installed** (Windows): each start looks for a newer build and downloads it in the background, checked by Discord's own SHA-256. It is used once it passes PhoeCord's check. If none passes, the newest one opens without PhoeCord's themes and settings page.",
+            "**Phoenix, который поставил PhoeCord** (Windows): при каждом запуске ищется более новая сборка и скачивается в фоне, с проверкой по SHA-256 самого Discord. Она включается, когда пройдёт проверку PhoeCord. Если не прошла ни одна, самая новая открывается без тем и страницы настроек PhoeCord.",
+            "**PhoeCord'un kurduğu Phoenix** (Windows): her başlatmada daha yeni bir sürüm aranır ve arka planda indirilir, Discord'un kendi SHA-256 değeriyle doğrulanır. PhoeCord'un denetiminden geçince kullanılır. Hiçbiri geçmezse en yenisi PhoeCord temaları ve ayar sayfası olmadan açılır.",
           ],
           [
             "**One fixed build:** `build` under `[phoenix]` in `config.toml`, or `--build` for one start: `latest`, `installed` or a version.",
@@ -130,51 +125,13 @@ export const PAGE: TPage = {
       ],
     },
     {
-      id: "safe-mode",
-      title: ["Safe mode (since 1.6.0)", "Безопасный режим (с 1.6.0)", "Güvenli mod (1.6.0'dan beri)"],
-      blocks: [
-        { p: [
-          "If Discord Phoenix crashes or freezes twice in a row right after it starts, PhoeCord starts it once with every plugin off. PhoeCord's pages stay and your settings do not change.",
-          "Если Discord Phoenix два раза подряд падает или зависает сразу после запуска, PhoeCord один раз запускает его со всеми выключенными плагинами. Страницы PhoeCord остаются, настройки не меняются.",
-          "Discord Phoenix açıldıktan hemen sonra art arda iki kez çöker veya donarsa PhoeCord onu bir kez bütün eklentiler kapalı olarak başlatır. PhoeCord sayfaları kalır, ayarların değişmez.",
-        ] },
-        { ul: [
-          [
-            "**What counts:** a crash, or on Windows a window that does not answer for 30 seconds, within the first 75 seconds. Both on the same Discord build and PhoeCord version, at most 3 days old. Quitting quickly, Ctrl+R, an update or the Task Manager do not count.",
-            "**Что считается:** сбой, а на Windows и окно, которое не отвечает 30 секунд, в первые 75 секунд. Оба раза на одной сборке Discord и версии PhoeCord и не старше 3 дней. Быстрый выход, Ctrl+R, обновление и диспетчер задач не считаются.",
-            "**Neler sayılır:** ilk 75 saniye içinde bir çökme veya Windows'ta 30 saniye yanıt vermeyen pencere. İkisi de aynı Discord ve PhoeCord sürümünde, en çok 3 gün önce olmalı. Hemen çıkmak, Ctrl+R, güncelleme ve Görev Yöneticisi sayılmaz.",
-          ],
-          [
-            "**What you choose then:** turn your plugins back on, keep them off and pick the ones you want, or never do this again. The choice is in Discord and on the window's **{gui-tab-install}** tab.",
-            "**Что можно выбрать:** включить плагины снова, оставить выключенными и выбрать нужные или больше так не делать. Выбор есть и в Discord, и на вкладке **{gui-tab-install}** в окне.",
-            "**Sonra ne seçersin:** eklentileri yeniden açmak, kapalı bırakıp istediklerini seçmek veya bunu bir daha yapmamak. Seçim Discord'da ve penceredeki **{gui-tab-install}** sekmesindedir.",
-          ],
-          [
-            "**By hand:** `phoecord launch --channel phoenix --safe` starts one safe start. The **{phoenix-pc-safe-mode}** switch is on PhoeCord's page in Discord, in the window's settings and in `phoecord safe-mode on|off`.",
-            "**Вручную:** `phoecord launch --channel phoenix --safe` делает один безопасный запуск. Переключатель **{phoenix-pc-safe-mode}** есть на странице PhoeCord в Discord, в настройках окна и в команде `phoecord safe-mode on|off`.",
-            "**Elle:** `phoecord launch --channel phoenix --safe` bir kez güvenli başlatır. **{phoenix-pc-safe-mode}** anahtarı Discord'daki PhoeCord sayfasında, pencerenin ayarlarında ve `phoecord safe-mode on|off` komutundadır.",
-          ],
-          [
-            "**Its limits:** it turns off plugins, not themes or PhoeCord's own parts. On Macs crashes are not seen, so there it works only by hand.",
-            "**Границы:** выключаются плагины, а не темы и не части самого PhoeCord. На Mac сбои не видны, поэтому там режим работает только вручную.",
-            "**Sınırları:** eklentileri kapatır, temaları veya PhoeCord'un kendi bölümlerini değil. Mac'te çökmeler görülmez, orada yalnızca elle çalışır.",
-          ],
-        ] },
-        { p: [
-          "Still crashing? [Discord does not start](/guides/discord-does-not-start).",
-          "Всё равно падает? [Discord не запускается](/guides/discord-does-not-start).",
-          "Hâlâ çöküyor mu? [Discord açılmıyor](/guides/discord-does-not-start).",
-        ] },
-      ],
-    },
-    {
       id: "profiles",
       title: ["Profiles: two accounts at once", "Профили: два аккаунта сразу", "Profiller: aynı anda iki hesap"],
       blocks: [
         { p: [
-          "A profile is a second Discord Phoenix with its own account, plugins and data, open at the same time as the first: a main and an alt account side by side. It is the same Discord, started by PhoeCord with folders of its own.",
-          "Профиль это второй Discord Phoenix со своим аккаунтом, плагинами и данными, открытый одновременно с первым: основной и запасной аккаунт рядом. Это тот же Discord, который PhoeCord запускает со своими папками.",
-          "Profil, kendi hesabı, eklentileri ve verisi olan ve ilkiyle aynı anda açık duran ikinci bir Discord Phoenix'tir: ana ve yedek hesap yan yana. Aynı Discord'dur, PhoeCord onu kendi klasörleriyle başlatır.",
+          "A profile is a second Discord Phoenix with its own account, settings, themes and data, open at the same time as the first: a main and an alt account side by side. It is the same Discord, started by PhoeCord with folders of its own.",
+          "Профиль это второй Discord Phoenix со своим аккаунтом, настройками, темами и данными, открытый одновременно с первым: основной и запасной аккаунт рядом. Это тот же Discord, который PhoeCord запускает со своими папками.",
+          "Profil, kendi hesabı, ayarları, temaları ve verisi olan ve ilkiyle aynı anda açık duran ikinci bir Discord Phoenix'tir: ana ve yedek hesap yan yana. Aynı Discord'dur, PhoeCord onu kendi klasörleriyle başlatır.",
         ] },
         { ul: [
           [
@@ -183,9 +140,9 @@ export const PAGE: TPage = {
             "**Eklemek** için pencerede **{gui-tab-settings}** > **{gui-profiles}**, ya da `phoecord profiles add <ad>`. **Discord (PhoeCord, <ad>)** kısayolu ve görev çubuğunda kendi düğmesi olur; `phoecord launch --profile <ad>` ile de başlar.",
           ],
           [
-            "**It starts signed out.** Sign in there yourself. PhoeCord copies no token and no login, only its own settings and themes as they are at that moment. Plugins and their settings are separate from then on; added plugins have to be added again.",
-            "**Запускается без входа.** Войдите там сами. PhoeCord не копирует ни токен, ни вход, только свои настройки и темы на этот момент. Дальше плагины и их настройки у профиля отдельные; добавленные вами плагины нужно добавить заново.",
-            "**Oturum açılmamış olarak başlar.** Orada oturumu kendin aç. PhoeCord token veya giriş kopyalamaz, yalnızca kendi ayarlarını ve temalarını o anki haliyle alır. Sonrasında eklentiler ve ayarları ayrıdır; eklediğin eklentileri yeniden eklemen gerekir.",
+            "**It starts signed out.** Sign in there yourself. PhoeCord copies no token and no login, only its own settings and themes as they are at that moment. Settings and themes are separate from then on.",
+            "**Запускается без входа.** Войдите там сами. PhoeCord не копирует ни токен, ни вход, только свои настройки и темы на этот момент. Дальше настройки и темы у профиля отдельные.",
+            "**Oturum açılmamış olarak başlar.** Orada oturumu kendin aç. PhoeCord token veya giriş kopyalamaz, yalnızca kendi ayarlarını ve temalarını o anki haliyle alır. Sonrasında ayarlar ve temalar ayrıdır.",
           ],
           [
             "**What both share:** the Discord install and its build, so the Phoenix settings of the main one count for profiles too. `discord://` links open in the main one.",
@@ -210,9 +167,9 @@ export const PAGE: TPage = {
       title: "{gui-settings-gate-only}",
       blocks: [
         { p: [
-          "Discord Phoenix opens with PhoeCord's access-screen bypass only: no plugins, no pages, no proxy. PhoeCord does this by itself on a Discord build where it does not find what it needs, for example a very new Canary, so that Discord always opens. The next PhoeCord update usually brings the plugins back.",
-          "Discord Phoenix открывается только с обходом экрана доступа: без плагинов, страниц и прокси. PhoeCord сам так делает на сборке Discord, где не находит нужного, например на совсем новой Canary, чтобы Discord всегда открывался. Плагины обычно возвращает следующее обновление PhoeCord.",
-          "Discord Phoenix yalnızca PhoeCord'un erişim ekranını geçmesiyle açılır: eklenti, sayfa ve proxy yoktur. PhoeCord bunu, gerekeni bulamadığı bir Discord sürümünde, örneğin çok yeni bir Canary'de, Discord her zaman açılsın diye kendiliğinden yapar. Eklentileri genellikle bir sonraki PhoeCord güncellemesi geri getirir.",
+          "Discord Phoenix opens with PhoeCord's access-screen bypass only: no themes, no settings page. PhoeCord does this by itself on a Discord build where it does not find what it needs, for example a very new Canary, so that Discord always opens. The next PhoeCord update usually brings the themes and settings page back.",
+          "Discord Phoenix открывается только с обходом экрана доступа: без тем и страницы настроек. PhoeCord сам так делает на сборке Discord, где не находит нужного, например на совсем новой Canary, чтобы Discord всегда открывался. Темы и страницу настроек обычно возвращает следующее обновление PhoeCord.",
+          "Discord Phoenix yalnızca PhoeCord'un erişim ekranını geçmesiyle açılır: tema ve ayar sayfası yoktur. PhoeCord bunu, gerekeni bulamadığı bir Discord sürümünde, örneğin çok yeni bir Canary'de, Discord her zaman açılsın diye kendiliğinden yapar. Temaları ve ayar sayfasını genellikle bir sonraki PhoeCord güncellemesi geri getirir.",
         ] },
         { ul: [
           [
@@ -221,21 +178,10 @@ export const PAGE: TPage = {
             "Penceredeki **{gui-tab-settings}** sekmesindeki ayar: **{gui-settings-gate-only-auto}** (varsayılan), **{gui-settings-gate-only-on}** veya **{gui-settings-gate-only-off}**.",
           ],
           [
-            "For one start: `--gate-only`, or `--full` to try everything on an unknown build.",
-            "На один запуск: `--gate-only` или `--full`, чтобы попробовать всё на незнакомой сборке.",
-            "Tek bir başlatma için: `--gate-only` veya bilinmeyen bir sürümde her şeyi denemek için `--full`.",
+            "For one start: `--gate-only`.",
+            "На один запуск: `--gate-only`.",
+            "Tek bir başlatma için: `--gate-only`.",
           ],
-        ] },
-      ],
-    },
-    {
-      id: "transport",
-      title: ["Proxy or inside Discord", "Через прокси или внутри Discord", "Proxy üzerinden veya Discord'un içinde"],
-      blocks: [
-        { p: [
-          "PhoeCord can reach Discord's traffic through its local proxy or from inside the program. It picks by itself and says which in the terminal. On today's 2.0.x builds it is always the proxy, because they receive answers as a stream that the other way does not read. To force one: **{phoenix-pc-transport}** on PhoeCord's page, `transport` under `[phoenix]`, or `--transport proxy|in-process` for one start.",
-          "До трафика Discord PhoeCord добирается через локальный прокси или изнутри программы. Способ он выбирает сам и пишет о нём в терминале. На нынешних сборках 2.0.x это всегда прокси: ответы приходят потоком, который второй способ не читает. Выбрать самому: **{phoenix-pc-transport}** на странице PhoeCord, `transport` в `[phoenix]` или `--transport proxy|in-process` на один запуск.",
-          "PhoeCord, Discord'un trafiğine yerel proxy'siyle veya programın içinden ulaşabilir. Kendisi seçer ve terminalde yazar. Bugünkü 2.0.x sürümlerinde bu hep proxy'dir, çünkü yanıtlar öteki yolun okumadığı bir akış olarak gelir. Birini zorlamak için: PhoeCord sayfasındaki **{phoenix-pc-transport}**, `[phoenix]` altındaki `transport` veya tek başlatma için `--transport proxy|in-process`.",
         ] },
       ],
     },

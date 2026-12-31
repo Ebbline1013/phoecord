@@ -355,7 +355,7 @@ unsafe fn enter(call: &Call) -> Leave {
 }
 
 /// Writes `props` into the base style of the `Div` at `div`, as a rule that matched it would, before
-/// its layout reads it (the account panel buttons' room, [`crate::hooks::panel_buttons`]), with or
+/// its layout reads it, with or
 /// without a theme's rules in effect; a theme's own rules for the `Div` are written after and win.
 /// `false` when element rules were not located on this build or the `Div`'s style does not look
 /// like one.
@@ -604,29 +604,7 @@ unsafe fn style(found: &'static Found, window: usize, div: *mut u8, depth: usize
         }),
         None => [None, None],
     };
-    // PhoeCord's own, no rule's: the picture of the full profile's card, which goes in only where
-    // a theme added no `::before`, and the clear backgrounds of the containers over it.
-    // SAFETY: the caller's `Div`, whose style and children are not read yet.
-    let own = unsafe {
-        crate::hooks::full_profile_card::container(div as usize, depth, stack, before.is_none())
-    };
-    let before = match own {
-        crate::hooks::full_profile_card::Asked::First(element) => Some(element),
-        crate::hooks::full_profile_card::Asked::Clear => {
-            if let Some(base) = base.as_ref() {
-                let clear = Prop::BackgroundTint(crate::theme::Hsla {
-                    h: 0.0,
-                    s: 0.0,
-                    l: 1.0,
-                    a: 0.0,
-                });
-                write(&base.style, base.under, [&clear]);
-            }
-            before
-        }
-        crate::hooks::full_profile_card::Asked::Nothing => before,
-    };
-    let Some(builders) = builders().or_else(crate::hooks::full_profile_card::builders) else {
+    let Some(builders) = builders() else {
         return;
     };
     let present = [before.is_some(), after.is_some()];

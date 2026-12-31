@@ -8,8 +8,8 @@
 //!
 //! The bare prologue of its accessor is **not unique**: it matches 12 times in `.text`, one per
 //! monomorphized `App::global::<T>()` — a generic, byte-identical template shared by every
-//! `Global` type, differing only in which type's name the cold panic tail cites. So, same as
-//! [`crate::locators::gateway`], the prologue AOB alone cannot be the whole locator: [`find`]
+//! `Global` type, differing only in which type's name the cold panic tail cites. So the
+//! prologue AOB alone cannot be the whole locator: [`find`]
 //! intersects it with a `.text` reference to `ManaTheme`'s own name string, the one fact that
 //! does pick a single candidate.
 //!

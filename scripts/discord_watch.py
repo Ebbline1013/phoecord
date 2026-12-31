@@ -216,7 +216,7 @@ def cmd_needed(args):
 
 def cmd_report(args):
     text = open(args.sigs, encoding="utf-8", errors="replace").read()
-    # The total counts every locator, layout, plugin target, table name, view render and startup
+    # The total counts every locator, layout, table name, view render and startup
     # check the loader needs; an older `phoecord sigs` prints only the locators' "Found N of M".
     m = re.search(r"^Total: (\d+) of (\d+)", text, re.M) or re.search(r"Found (\d+) of (\d+)", text)
     found, total = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
@@ -241,7 +241,7 @@ def cmd_report(args):
         f"{args.platform or 'Windows'}), found by the build watch "
         f"(`.github/workflows/discord-watch.yml`).",
         "",
-        f"**{found} of {total}** needed locators, layouts, plugin targets and startup checks found.",
+        f"**{found} of {total}** needed locators, layouts and startup checks found.",
     ]
     if missed:
         body += ["", "Missed:", "", "```", *missed, "```"]
@@ -254,7 +254,7 @@ def cmd_report(args):
     body += [
         "",
         "What to do: RUNBOOK, \"A new Discord build\". A missed locator turns off only the "
-        "feature it serves; `phoecord check` on the build says whether it starts with plugins. "
+        "feature it serves; `phoecord check` on the build says whether PhoeCord starts on it. "
         "After a fix, run the watch by hand with `recheck` set to this version.",
     ]
     print(json.dumps({"title": title, "prefix": prefix, "body": "\n".join(body),

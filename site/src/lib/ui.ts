@@ -5,9 +5,22 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Lang } from "../i18n";
-import { idKey, parseFtl, pluginFtl } from "./settings.ts";
 
 const cache = new Map<Lang, Map<string, string>>();
+
+/** The messages of one .ftl file: id to its text, continuation lines joined. */
+function parseFtl(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  let key: string | null = null;
+  for (const line of text.split("\n")) {
+    const m = /^(-?[A-Za-z][\w-]*)[ \t]*=[ \t]?(.*)$/.exec(line);
+    if (m) { key = m[1]; out.set(key, m[2]); }
+    else if (key && /^[ \t]/.test(line)) out.set(key, `${out.get(key)} ${line.trim()}`);
+    else if (!line.trim()) continue;
+    else key = null;
+  }
+  return out;
+}
 
 function strings(lang: Lang): Map<string, string> {
   if (!cache.has(lang)) {
@@ -24,34 +37,7 @@ export function appText(lang: Lang, key: string, value = ""): string {
   return text.replace(/\{\s*\$[\w-]+\s*\}/g, value).trim();
 }
 
-/**
- * `text` with every `{key}` and `{key|value}` replaced by the app's words, and every `{Plugin:key}` by
- * the words of that plugin's own `.ftl`: its menu entries and settings.
- */
+/** `text` with every `{key}` and `{key|value}` replaced by the app's words. */
 export function withAppText(lang: Lang, text: string): string {
-  return text
-    .replace(/\{([A-Z]\w*):([a-z][\w-]*)\}/g, (_m, name: string, key: string) => pluginWord(name, key, lang))
-    .replace(/\{([a-z][\w-]*)(?:\|([^{}]*))?\}/g, (_m, key: string, value?: string) => appText(lang, key, value));
-}
-
-const descriptions = new Map<Lang, Map<string, string>>();
-
-/**
- * What the app says about a plugin in `lang` (`plugin-desc-<id>`), or null when it has no line. The
- * "(Phoenix)" some end with is left out: these pages are about Phoenix.
- */
-export function pluginText(lang: Lang, name: string): string | null {
-  if (!descriptions.has(lang)) {
-    const own = [...strings(lang)].filter(([k]) => k.startsWith("plugin-desc-"));
-    descriptions.set(lang, new Map(own.map(([k, v]) => [idKey(k.slice("plugin-desc-".length)), v.replace(/\s*\(Phoenix\)$/, "")])));
-  }
-  return descriptions.get(lang)!.get(idKey(name)) ?? null;
-}
-
-/** A message of the plugin's own `.ftl` in `lang`: the name of its menu entry, for example. */
-export function pluginWord(name: string, key: string, lang: Lang): string {
-  const text = pluginFtl(name, lang)?.get(key) ?? pluginFtl(name, "en")?.get(key);
-  if (text === undefined) throw new Error(`crates/phoecord-plugins/i18n: ${name} has no "${key}"`);
-  // An emoji in front of a button's name is its icon.
-  return text.replace(/^[^\p{L}\p{N}"]+/u, "").replace(/\s*[›:]\s*$/, "").trim();
+  return text.replace(/\{([a-z][\w-]*)(?:\|([^{}]*))?\}/g, (_m, key: string, value?: string) => appText(lang, key, value));
 }

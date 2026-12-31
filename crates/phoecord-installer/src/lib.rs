@@ -1,47 +1,38 @@
 //! PhoeCord installer: everything that changes the user's machine, in one auditable place.
 //!
-//! Planned (docs/ROADMAP.md, milestones 1.4–1.5): find installed clients (Stable / PTB / Canary, later
-//! Phoenix), create and trust the local CA, install or remove the loader DLL, import Vencord
-//! settings, and undo all of it. A GUI front end sits on top of this library; the CLI calls the
-//! same functions.
+//! Find Discord Phoenix, fetch and update it, start it through PhoeCord, make its shortcuts, and
+//! undo all of it. A GUI front end sits on top of this library; the CLI calls the same functions.
+//! What an older PhoeCord put on the machine (the local CA in the trust stores, the proxy's
+//! autostart entries, loader copies in Electron clients, the flow service) is still undone by
+//! [`uninstall`]; nothing here creates it any more.
 
-/// Discord release channels the installer knows how to find.
+/// The client the installer knows how to find. PhoeCord supports Discord Phoenix only; the type
+/// stays so a shortcut, a launch and a picked install still name what they start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
-    Stable,
-    Ptb,
-    Canary,
-    /// The native Rust/GPUI client, `%LOCALAPPDATA%\DiscordPhoenix\app` on Windows (found by
-    /// [`discover`]; Linux and macOS locations are not known yet).
+    /// The native Rust/GPUI client: Discord's early-access Phoenix, or PhoeCord's own install
+    /// (`%LOCALAPPDATA%\DiscordPhoenix\app` on Windows; see [`discover`]).
     Phoenix,
 }
 
 impl Channel {
     pub fn name(self) -> &'static str {
         match self {
-            Channel::Stable => "stable",
-            Channel::Ptb => "ptb",
-            Channel::Canary => "canary",
             Channel::Phoenix => "phoenix",
         }
     }
 }
 
 pub mod apply_lock;
-pub mod autostart;
-pub mod ca;
 pub mod discord_autostart;
 pub mod discord_build;
 pub mod discord_shortcuts;
 pub mod discover;
 pub mod early_access;
-pub mod flow;
-#[cfg(test)]
-#[path = "../../phoecord-flow/examples/test_sign.rs"]
-#[allow(dead_code)]
-mod flow_signer;
 pub mod install;
 pub mod launch;
+/// Removal-only cleanup of what removed parts of PhoeCord left on the machine.
+pub mod legacy;
 pub mod loader;
 pub mod log;
 /// The re-signed copy of Phoenix that `launch` starts on macOS (P.89).
@@ -50,9 +41,9 @@ pub mod mac_sign;
 pub mod pe_version;
 pub mod phoenix;
 pub mod phoenix_release;
-pub mod plugin_list;
-pub mod portable_ca;
 pub mod portable_phoenix_dir;
+/// Starting programs without a console window.
+pub mod process;
 pub mod profiles;
 pub mod redact;
 pub mod report;
@@ -63,5 +54,4 @@ pub mod terms;
 pub mod uninstall;
 pub mod update;
 pub mod update_splash;
-pub mod vencord;
 pub mod warm;

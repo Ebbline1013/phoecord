@@ -245,7 +245,7 @@ impl App {
                 c.phoenix.build = None;
             })
         {
-            let t = self.tr.f("gui-pkg-err-io", &[("why", &e)]);
+            let t = self.tr.f("gui-err-io", &[("why", &e)]);
             self.toast(ui.ctx(), t, Tone::Danger);
         }
     }
@@ -359,7 +359,7 @@ impl App {
         if let Some(build) = make_default
             && let Err(e) = self.save_config(|c| c.phoenix.build = Some(build))
         {
-            let t = self.tr.f("gui-pkg-err-io", &[("why", &e)]);
+            let t = self.tr.f("gui-err-io", &[("why", &e)]);
             self.toast(ui.ctx(), t, Tone::Danger);
         }
         if let Some(version) = remove {

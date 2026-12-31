@@ -1,15 +1,15 @@
 //! The files and shortcuts of profiles (`phoecord_core::profile`): a second Discord Phoenix with
-//! its own account, plugins and data. A new profile starts signed out; nothing of the main
+//! its own account, themes and data. A new profile starts signed out; nothing of the main
 //! account's is copied, only PhoeCord's own settings and themes.
 
-use crate::ca::create_dir_logged;
+use crate::log::create_dir_logged;
 use crate::log::{InstallLog, Step};
 use crate::shortcut;
 use crate::system::{Env, Os, System};
 use anyhow::{Context, Result};
 use phoecord_core::profile;
 use phoecord_loader::taskbar;
-use phoecord_proxy::config::Config;
+use phoecord_transport::config::Config;
 use std::path::{Path, PathBuf};
 
 /// Why a profile could not be made or removed.
@@ -65,8 +65,7 @@ pub fn exists(main_data: &Path, name: &str) -> bool {
     profile::valid_name(name) && profile::dir(main_data, name).join("config.toml").is_file()
 }
 
-/// Makes profile `name`: its folder, a copy of the main settings with a proxy port of its own, and
-/// a copy of the themes.
+/// Makes profile `name`: its folder, a copy of the main settings, and a copy of the themes.
 pub fn create(main_config: &Path, main_data: &Path, name: &str) -> Result<(), ProfileError> {
     if !profile::valid_name(name) {
         return Err(ProfileError::BadName);
@@ -75,42 +74,22 @@ pub fn create(main_config: &Path, main_data: &Path, name: &str) -> Result<(), Pr
     if list(main_data).iter().any(|n| n.to_lowercase() == low) {
         return Err(ProfileError::Exists);
     }
-    let mut config = if main_config.is_file() {
+    let config = if main_config.is_file() {
         Config::load(main_config)?
     } else {
         Config::default()
     };
-    config.listen = free_listen(&config.listen, main_data);
     let dir = profile::dir(main_data, name);
     copy_dir(&main_data.join("themes"), &dir.join("themes"))?;
     config.save(&dir.join("config.toml"))?;
     Ok(())
 }
 
-/// The main proxy's address with the first port after its own that no profile has.
-fn free_listen(main: &str, main_data: &Path) -> String {
-    let (host, port) = main
-        .rsplit_once(':')
-        .and_then(|(h, p)| Some((h, p.parse::<u16>().ok()?)))
-        .unwrap_or(("127.0.0.1", 18463));
-    let taken: Vec<String> = list(main_data)
-        .iter()
-        .filter_map(|n| Config::load(&profile::dir(main_data, n).join("config.toml")).ok())
-        .map(|c| c.listen)
-        .collect();
-    (1..=u16::MAX - port)
-        .map(|i| format!("{host}:{}", port + i))
-        .find(|a| !taken.contains(a))
-        .unwrap_or_else(|| format!("{host}:{port}"))
-}
-
-/// A profile starts the same Discord the same way as the main one: its `clients`, `[phoenix]` and
-/// `[bypass]` are the main config's, its plugins and address its own. `true` when `own` changed.
+/// A profile starts the same Discord the same way as the main one: its `[phoenix]` is the main
+/// config's, its language and themes its own. `true` when `own` changed.
 pub fn sync(main: &Config, own: &mut Config) -> bool {
     let before = toml::to_string(own).ok();
-    own.clients = main.clients.clone();
     own.phoenix = main.phoenix.clone();
-    own.bypass = main.bypass.clone();
     toml::to_string(own).ok() != before
 }
 
@@ -188,21 +167,21 @@ pub fn install_shortcut(
         Os::Windows => {
             sys.shortcut_create(
                 &file,
-                &env.proxy_exe,
+                &env.phoecord_exe,
                 &format!("launch --profile \"{name}\""),
                 &format!("Start {title} through PhoeCord"),
             )?;
             let id = taskbar::app_id(Some(name));
-            if let Err(e) = sys.shortcut_brand(&file, Some(&env.proxy_exe), &id) {
+            if let Err(e) = sys.shortcut_brand(&file, Some(&env.phoecord_exe), &id) {
                 tracing::warn!("{}: taskbar icon not set: {e:#}", file.display());
             }
         }
         Os::Linux => std::fs::write(
             &file,
-            shortcut::desktop_entry(&title, &env.proxy_exe, &args, Some("discord")),
+            shortcut::desktop_entry(&title, &env.phoecord_exe, &args, Some("discord")),
         )
         .with_context(|| format!("writing {}", file.display()))?,
-        Os::MacOs => shortcut::write_macos_bundle(&file, &env.proxy_exe, &title, &args)?,
+        Os::MacOs => shortcut::write_macos_bundle(&file, &env.phoecord_exe, &title, &args)?,
     }
     if !existed {
         log.record(Step::File { path: file.clone() })?;
@@ -243,20 +222,14 @@ mod tests {
     }
 
     #[test]
-    fn profiles_get_ports_of_their_own_and_the_themes() {
+    fn profiles_get_the_settings_and_the_themes() {
         let (t, config) = main_folder();
         std::fs::create_dir_all(t.path().join("themes/a")).unwrap();
         std::fs::write(t.path().join("themes/a/theme.json"), "{}").unwrap();
         create(&config, t.path(), "work").unwrap();
         create(&config, t.path(), "alt").unwrap();
         assert_eq!(list(t.path()), ["alt", "work"]);
-        let listen = |n: &str| {
-            Config::load(&profile::dir(t.path(), n).join("config.toml"))
-                .unwrap()
-                .listen
-        };
-        assert_eq!(listen("work"), "127.0.0.1:18464");
-        assert_eq!(listen("alt"), "127.0.0.1:18465");
+        assert!(profile::dir(t.path(), "work").join("config.toml").is_file());
         assert!(
             profile::dir(t.path(), "alt")
                 .join("themes/a/theme.json")
@@ -312,18 +285,16 @@ mod tests {
     }
 
     #[test]
-    fn sync_takes_the_client_settings_and_keeps_the_plugins() {
+    fn sync_takes_the_phoenix_settings_and_keeps_the_language() {
         let mut main = Config::default();
         main.phoenix.no_tray = true;
         let mut own = Config {
-            listen: "127.0.0.1:1".into(),
+            language: Some("ja".into()),
             ..Config::default()
         };
-        own.plugins_off = vec!["x".into()];
         assert!(sync(&main, &mut own));
         assert!(own.phoenix.no_tray);
-        assert_eq!(own.listen, "127.0.0.1:1");
-        assert_eq!(own.plugins_off, ["x"]);
+        assert_eq!(own.language.as_deref(), Some("ja"));
         assert!(!sync(&main, &mut own));
     }
 }

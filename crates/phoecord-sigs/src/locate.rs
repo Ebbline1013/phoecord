@@ -690,15 +690,9 @@ mod rep_movs_tests {
 pub enum Family {
     /// `libdiscord/desktop`: Windows, Linux and macOS Desktop Phoenix.
     Desktop,
-    /// `libdiscord/crates` behind the wasm host: Android and iOS.
-    Mobile,
 }
 
-pub mod mobile;
-
 const DESKTOP: &[Family] = &[Family::Desktop];
-const MOBILE: &[Family] = &[Family::Mobile];
-const ALL: &[Family] = &[Family::Desktop, Family::Mobile];
 
 /// A locator, the families it reads, and what it found as text.
 pub struct Locator {
@@ -1179,23 +1173,12 @@ pub const LOCATORS: &[Locator] = &[
     },
     Locator {
         name: "staff flag",
-        families: ALL,
+        families: DESKTOP,
         run: |ix| staff::staff(ix).map(|staff| staff.to_string()),
     },
     Locator {
-        name: "viewer star",
-        families: MOBILE,
-        run: |ix| {
-            if ix.isa != crate::index::Isa::Aarch64 {
-                return Ok("arm64 only".to_owned());
-            }
-            mobile::viewer_star(ix)
-                .map(|patches| patches.map(|patch| format!("{:#x}", patch.site)).join(", "))
-        },
-    },
-    Locator {
         name: "emoji check",
-        families: ALL,
+        families: DESKTOP,
         run: |ix| {
             emoji_check(ix)
                 .map(|check| format!("{:#x}, intention +{:#x}", check.func, check.intention))

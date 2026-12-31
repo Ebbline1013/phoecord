@@ -1,18 +1,16 @@
 //! The **PhoeCord** page of PhoeCord's settings section (task 2.3.24) as plain data: quick
 //! actions and PhoeCord's own settings from `config.toml`.
 //!
-//! Only settings that are safe to change from inside the client are here: the language, the
-//! upstream proxy and `[phoenix] full_ready`. `listen` and `intercept` stay in the file (they
-//! decide what the proxy opens up), and so do `[phoenix] also_inject` (DLLs loaded into the
-//! client), `clients` (paths of this computer) and `[phoenix] transport` (for debugging).
+//! Only settings that are safe to change from inside the client are here: the language,
+//! `[phoenix] no_expiry` and `no_tray`, and `[update] auto`. `[phoenix] also_inject` (DLLs
+//! loaded into the client) stays in the file.
 //!
-//! An [`Edit`] is checked and written the way the Plugins tab writes its edits
-//! ([`super::settings`]): [`engine_commit`] in an in-process launch, [`file_commit`] on the proxy
-//! transport. A [`QuickAction`] runs with [`run`].
+//! An [`Edit`] is checked and written straight to `config.toml` ([`file_commit`]), which the
+//! loader reads itself. A [`QuickAction`] runs with [`run`].
 
 use super::settings::persist_file;
 use super::system::{RestartError, System};
-use phoecord_transport::config::{Config, Paths, PhoenixTransport, upstream_is_valid};
+use phoecord_transport::config::{Config, Paths};
 use std::path::Path;
 
 /// Where PhoeCord's source code is.
@@ -48,24 +46,14 @@ pub const KEYS: &[&str] = &[
     "phoenix-pc-settings",
     "phoenix-pc-language",
     "phoenix-pc-language-system",
-    "phoenix-pc-upstream",
-    "phoenix-pc-upstream-hint",
-    "phoenix-pc-safe-mode",
-    "phoenix-pc-safe-mode-hint",
-    "phoenix-pc-full-ready",
-    "phoenix-pc-full-ready-hint",
-    "phoenix-pc-analytics",
-    "phoenix-pc-analytics-hint",
     "phoenix-pc-updates",
     "phoenix-pc-updates-hint",
-    "phoenix-pc-transport",
-    "phoenix-pc-transport-hint",
-    "phoenix-pc-transport-auto",
-    "phoenix-pc-transport-proxy",
-    "phoenix-pc-transport-in-process",
+    "phoenix-pc-no-expiry",
+    "phoenix-pc-no-expiry-hint",
+    "phoenix-pc-discord-tray",
+    "phoenix-pc-discord-tray-hint",
     "phoenix-pc-needs-restart",
     "phoenix-pc-err-language",
-    "phoenix-pc-err-upstream",
     "phoenix-pc-err-open",
     "phoenix-pc-err-no-launcher",
     "phoenix-pc-err-restart",
@@ -145,31 +133,14 @@ pub fn run(action: QuickAction, paths: &Paths, system: &dyn System) -> Result<()
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Language,
-    Upstream,
-    FullReady,
-    /// `[phoenix] safe_mode` ([`crate::safe_mode`]).
-    SafeMode,
     /// `[phoenix] no_expiry`.
     NoExpiry,
     /// `[phoenix] no_tray`, shown the other way round: on means Discord's icon shows.
     DiscordTray,
-    /// NoTrack on or off: Vencord's "Block Discord Analytics".
-    Analytics,
     /// `[update] auto`, as the installer window's switch.
     AutoUpdate,
-    /// `[phoenix] transport`.
-    Transport,
 }
 
-/// The transports the page offers, in its order, with their strings.
-pub const TRANSPORTS: [(PhoenixTransport, &str); 3] = [
-    (PhoenixTransport::Auto, "phoenix-pc-transport-auto"),
-    (PhoenixTransport::Proxy, "phoenix-pc-transport-proxy"),
-    (
-        PhoenixTransport::InProcess,
-        "phoenix-pc-transport-in-process",
-    ),
-];
 
 /// Whether automatic updates are on: `[update] auto` in `config.toml`, on unless set off (the
 /// installer's `update::auto_enabled`, read the same way).
@@ -206,10 +177,6 @@ pub enum Input {
     Choice {
         options: Vec<(String, String)>,
         selected: usize,
-    },
-    /// Empty means unset.
-    Text {
-        value: String,
     },
 }
 
@@ -253,12 +220,6 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
             None => (0, true),
         },
     };
-    let upstream = config.upstream.clone().unwrap_or_default();
-    let bad_upstream = !upstream.trim().is_empty() && !upstream_is_valid(&upstream);
-    let transport = TRANSPORTS
-        .iter()
-        .position(|(t, _)| *t == config.phoenix.transport)
-        .unwrap_or(0);
     let fields = vec![
         Field {
             setting: Setting::Language,
@@ -269,26 +230,6 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
             warning: bad_language.then(|| ui("phoenix-pc-err-language")),
         },
         Field {
-            setting: Setting::SafeMode,
-            label: ui("phoenix-pc-safe-mode"),
-            hint: Some(ui("phoenix-pc-safe-mode-hint")),
-            input: Input::Switch {
-                on: config.phoenix.safe_mode,
-            },
-            restart_note: None,
-            warning: None,
-        },
-        Field {
-            setting: Setting::Analytics,
-            label: ui("phoenix-pc-analytics"),
-            hint: Some(ui("phoenix-pc-analytics-hint")),
-            input: Input::Switch {
-                on: config.switched_on("no_track"),
-            },
-            restart_note: None,
-            warning: None,
-        },
-        Field {
             setting: Setting::AutoUpdate,
             label: ui("phoenix-pc-updates"),
             hint: Some(ui("phoenix-pc-updates-hint")),
@@ -296,38 +237,6 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
                 on: auto_update(config),
             },
             restart_note: None,
-            warning: None,
-        },
-        Field {
-            setting: Setting::Transport,
-            label: ui("phoenix-pc-transport"),
-            hint: Some(ui("phoenix-pc-transport-hint")),
-            input: Input::Choice {
-                options: TRANSPORTS
-                    .iter()
-                    .map(|(t, key)| (t.name().to_string(), ui(key)))
-                    .collect(),
-                selected: transport,
-            },
-            restart_note: Some(ui("phoenix-pc-needs-restart")),
-            warning: None,
-        },
-        Field {
-            setting: Setting::Upstream,
-            label: ui("phoenix-pc-upstream"),
-            hint: Some(ui("phoenix-pc-upstream-hint")),
-            input: Input::Text { value: upstream },
-            restart_note: None,
-            warning: bad_upstream.then(|| ui("phoenix-pc-err-upstream")),
-        },
-        Field {
-            setting: Setting::FullReady,
-            label: ui("phoenix-pc-full-ready"),
-            hint: Some(ui("phoenix-pc-full-ready-hint")),
-            input: Input::Switch {
-                on: config.phoenix.full_ready,
-            },
-            restart_note: Some(ui("phoenix-pc-needs-restart")),
             warning: None,
         },
         Field {
@@ -366,16 +275,10 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
 pub enum Edit {
     /// `None`: the system's language.
     Language(Option<String>),
-    /// The text of the field; blank unsets it.
-    Upstream(String),
-    FullReady(bool),
     NoExpiry(bool),
     /// Discord's own tray icon shows.
     DiscordTray(bool),
-    SafeMode(bool),
-    Analytics(bool),
     AutoUpdate(bool),
-    Transport(PhoenixTransport),
     /// From the Themes page.
     ThemeSchedule(super::theme_schedule::Edit),
     /// From the Themes page: the animated background.
@@ -387,7 +290,6 @@ pub enum Edit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditError {
     Language,
-    Upstream,
     /// `config.toml` could not be read or written.
     Config(String),
 }
@@ -396,7 +298,6 @@ impl EditError {
     pub fn text(&self, ui: &dyn Fn(&str) -> String) -> String {
         match self {
             EditError::Language => ui("phoenix-pc-err-language"),
-            EditError::Upstream => ui("phoenix-pc-err-upstream"),
             EditError::Config(e) => e.clone(),
         }
     }
@@ -411,9 +312,6 @@ pub fn is_language(lang: &str) -> bool {
 pub fn validate(edit: &Edit) -> Result<(), EditError> {
     match edit {
         Edit::Language(Some(l)) if !is_language(l) => Err(EditError::Language),
-        Edit::Upstream(s) if !s.trim().is_empty() && !upstream_is_valid(s) => {
-            Err(EditError::Upstream)
-        }
         _ => Ok(()),
     }
 }
@@ -423,19 +321,9 @@ pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
     validate(edit)?;
     match edit {
         Edit::Language(l) => config.language = l.clone(),
-        Edit::Upstream(s) => {
-            let s = s.trim();
-            config.upstream = (!s.is_empty()).then(|| s.to_string());
-        }
-        Edit::FullReady(on) => config.phoenix.full_ready = *on,
         Edit::NoExpiry(on) => config.phoenix.no_expiry = *on,
         Edit::DiscordTray(on) => config.phoenix.no_tray = !*on,
-        Edit::SafeMode(on) => config.phoenix.safe_mode = *on,
-        Edit::Analytics(on) => config
-            .set_enabled("no_track", *on)
-            .map_err(|e| EditError::Config(format!("{e:#}")))?,
         Edit::AutoUpdate(on) => set_auto_update(config, *on),
-        Edit::Transport(t) => config.phoenix.transport = *t,
         Edit::ThemeSchedule(edit) => super::theme_schedule::Schedule::apply(config, edit),
         Edit::Backdrop(edit) => crate::backdrop::settings::Settings::apply(config, edit),
         Edit::Looks(edit) => crate::theme::looks::apply(config, edit),
@@ -443,19 +331,8 @@ pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
     Ok(())
 }
 
-/// `edit` written to `config.toml` and applied to the running `engine`.
-pub fn engine_commit(engine: &phoecord_transport::Engine, edit: &Edit) -> Result<(), EditError> {
-    validate(edit)?;
-    let saved = engine
-        .shared
-        .persist(|c| apply(c, edit).map_err(|e| format!("{e:?}")))
-        .map_err(EditError::Config)?;
-    engine.apply(saved);
-    Ok(())
-}
 
-/// `edit` written to the `config.toml` at `path` on the proxy transport, where the proxy reloads
-/// the file live. Returns the saved config, for the next page.
+/// `edit` written to the `config.toml` at `path`. Returns the saved config, for the next page.
 pub fn file_commit(path: &Path, edit: &Edit) -> Result<Config, EditError> {
     validate(edit)?;
     persist_file(path, |c| apply(c, edit).map_err(|e| format!("{e:?}"))).map_err(EditError::Config)
@@ -480,24 +357,20 @@ mod tests {
         assert_eq!(p.actions.len(), 3);
         assert!(matches!(
             &field(&p, Setting::Language).input,
-            Input::Choice { options, selected: 0 } if options.len() == 1 + LANGUAGES.len() && options[0].0.is_empty()
+            Input::Choice {
+                options,
+                selected: 0
+            } if options.len() == 1 + LANGUAGES.len() && options[0].0.is_empty()
         ));
         assert_eq!(
-            field(&p, Setting::Upstream).input,
-            Input::Text {
-                value: String::new()
-            }
-        );
-        assert_eq!(
-            field(&p, Setting::FullReady).input,
+            field(&p, Setting::AutoUpdate).input,
             Input::Switch { on: true }
         );
-        assert!(field(&p, Setting::FullReady).restart_note.is_some());
+        assert!(field(&p, Setting::NoExpiry).restart_note.is_some());
         assert!(p.fields.iter().all(|f| f.warning.is_none()));
 
         let mut c = Config {
             language: Some("ru-RU".into()),
-            upstream: Some("nonsense".into()),
             ..Config::default()
         };
         let p = page(&c, &ui);
@@ -505,7 +378,6 @@ mod tests {
             field(&p, Setting::Language).input,
             Input::Choice { selected: 2, .. }
         ));
-        assert!(field(&p, Setting::Upstream).warning.is_some());
         c.language = Some("xx".into());
         assert!(field(&page(&c, &ui), Setting::Language).warning.is_some());
     }
@@ -516,11 +388,9 @@ mod tests {
         let path = t.path().join("config.toml");
         std::fs::write(&path, "future = 1\n").unwrap();
         file_commit(&path, &Edit::Language(Some("ru".into()))).unwrap();
-        file_commit(&path, &Edit::Upstream(" socks5://127.0.0.1:1080 ".into())).unwrap();
-        let c = file_commit(&path, &Edit::FullReady(false)).unwrap();
+        let c = file_commit(&path, &Edit::NoExpiry(true)).unwrap();
         assert_eq!(c.language.as_deref(), Some("ru"));
-        assert_eq!(c.upstream.as_deref(), Some("socks5://127.0.0.1:1080"));
-        assert!(!Config::load(&path).unwrap().phoenix.full_ready);
+        assert!(Config::load(&path).unwrap().phoenix.no_expiry);
 
         let before = std::fs::read_to_string(&path).unwrap();
         assert!(before.contains("future = 1"));
@@ -528,79 +398,34 @@ mod tests {
             file_commit(&path, &Edit::Language(Some("de".into()))).err(),
             Some(EditError::Language)
         );
-        assert_eq!(
-            file_commit(&path, &Edit::Upstream("http://user:pw@h:1".into())).err(),
-            Some(EditError::Upstream)
-        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 
-        let c = file_commit(&path, &Edit::Upstream("  ".into())).unwrap();
-        assert_eq!(c.upstream, None);
         let c = file_commit(&path, &Edit::Language(None)).unwrap();
         assert_eq!(c.language, None);
     }
 
     #[test]
-    fn analytics_updates_and_the_transport_are_shown_and_set() {
+    fn updates_and_the_tray_are_shown_and_set() {
         let mut config = Config::default();
+        apply(&mut config, &Edit::AutoUpdate(false)).unwrap();
+        apply(&mut config, &Edit::DiscordTray(false)).unwrap();
+        assert!(!auto_update(&config));
+        assert!(config.phoenix.no_tray);
         let p = page(&config, &ui);
-        assert_eq!(
-            field(&p, Setting::Analytics).input,
-            Input::Switch { on: true }
-        );
         assert_eq!(
             field(&p, Setting::AutoUpdate).input,
-            Input::Switch { on: true }
-        );
-        assert!(matches!(
-            &field(&p, Setting::Transport).input,
-            Input::Choice { options, selected: 0 } if options.len() == 3 && options[1].0 == "proxy"
-        ));
-        apply(&mut config, &Edit::Analytics(false)).unwrap();
-        apply(&mut config, &Edit::AutoUpdate(false)).unwrap();
-        assert_eq!(
-            field(&p, Setting::SafeMode).input,
-            Input::Switch { on: true }
-        );
-        apply(&mut config, &Edit::SafeMode(false)).unwrap();
-        assert!(!config.phoenix.safe_mode);
-        apply(&mut config, &Edit::Transport(PhoenixTransport::Proxy)).unwrap();
-        assert!(!config.is_enabled("no_track"));
-        assert!(!auto_update(&config));
-        assert_eq!(config.phoenix.transport, PhoenixTransport::Proxy);
-        let p = page(&config, &ui);
-        assert_eq!(
-            field(&p, Setting::Analytics).input,
             Input::Switch { on: false }
         );
-        assert!(matches!(
-            &field(&p, Setting::Transport).input,
-            Input::Choice { selected: 1, .. }
-        ));
+        assert_eq!(
+            field(&p, Setting::DiscordTray).input,
+            Input::Switch { on: false }
+        );
         // `[update]` that is not a table is replaced, not an error.
         config
             .extra
             .insert("update".into(), toml::Value::Integer(1));
         apply(&mut config, &Edit::AutoUpdate(true)).unwrap();
         assert!(auto_update(&config));
-    }
-
-    #[test]
-    fn the_engine_commit_applies_live() {
-        let t = tempfile::tempdir().unwrap();
-        let mut shared = phoecord_transport::host::Shared::new(t.path().join("plugins"));
-        shared.config_path = t.path().join("config.toml");
-        let engine = phoecord_transport::Engine::new(
-            phoecord_plugin_runtime::Chain::new(phoecord_plugins::builtin()),
-            shared,
-            Config::default(),
-        );
-        engine_commit(&engine, &Edit::Language(Some("ru".into()))).unwrap();
-        assert_eq!(engine.cfg().language.as_deref(), Some("ru"));
-        assert_eq!(
-            engine_commit(&engine, &Edit::Upstream("x".into())),
-            Err(EditError::Upstream)
-        );
     }
 
     #[test]

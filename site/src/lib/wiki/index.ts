@@ -1,32 +1,26 @@
 // The wiki: one page (`/wiki/`) of topics, each a file here, in English, Russian and Turkish. A link
 // names a topic as `/wiki/config` or a section as `/wiki/config#files`; ../links.ts makes it the anchor.
-// Facts come from the code and the repository's docs (ARCHITECTURE, RUNBOOK, SECURITY, BYPASS,
-// plugins/*); lists that the code knows (plugins, settings, commands) are read from it at build
-// time. Steps to follow belong in a guide, the wiki links there.
+// Facts come from the code and the repository's docs (ARCHITECTURE, RUNBOOK, SECURITY); lists that
+// the code knows (settings, commands) are read from it at build time. Steps to follow belong in a
+// guide, the wiki links there.
 //
 // In a text: `code`, **bold**, [text](url); a link to `/wiki/config#files` gets the language's prefix;
-// `{gui-tab-plugins}` is the app's own word (../ui.ts); `{#built}` and `{#network}` are the number of
-// plugins.
+// `{gui-tab-themes}` is the app's own word (../ui.ts).
 import { LANGS, t, type Lang } from "../../i18n.ts";
-import { loadPlugins } from "../plugins.ts";
 import type { Block } from "../richtext.ts";
 import { withAppText } from "../ui.ts";
 import { PAGE as start } from "./start.ts";
 import { PAGE as launch } from "./launch.ts";
 import { PAGE as window } from "./window.ts";
 import { PAGE as settings } from "./settings.ts";
-import { PAGE as plugins } from "./plugins.ts";
 import { PAGE as themes } from "./themes.ts";
 import { PAGE as updates } from "./updates.ts";
-import { PAGE as android } from "./android.ts";
-import { PAGE as bypass } from "./bypass.ts";
 import { PAGE as commands } from "./commands.ts";
 import { PAGE as config } from "./config.ts";
 import { PAGE as files } from "./files.ts";
 import { PAGE as troubleshooting } from "./troubleshooting.ts";
 import { PAGE as howItWorks } from "./how-it-works.ts";
 import { PAGE as privacy } from "./privacy.ts";
-import { PAGE as pluginDev } from "./plugin-dev.ts";
 import { PAGE as development } from "./development.ts";
 import { PAGE as glossary } from "./glossary.ts";
 import type { Page, T, TBlock, TPage } from "./types.ts";
@@ -34,8 +28,8 @@ import type { Page, T, TBlock, TPage } from "./types.ts";
 export type { Page, Section } from "./types.ts";
 
 export const PAGES: TPage[] = [
-  start, launch, window, settings, plugins, themes, updates, android, bypass,
-  commands, config, files, troubleshooting, howItWorks, privacy, pluginDev, development, glossary,
+  start, launch, window, settings, themes, updates,
+  commands, config, files, troubleshooting, howItWorks, privacy, development, glossary,
 ];
 
 /** The address of the wiki, or of a topic of it. */
@@ -48,14 +42,9 @@ export function ownLinks(lang: Lang, text: string): string {
   return text.replace(/\]\(\/(?!(?:ru|tr)\/)/g, `](${t(lang).prefix}/`);
 }
 
-const counts = (() => {
-  const built = loadPlugins().filter((p) => p.status === "done" || p.status === "partial");
-  return { built: built.length, network: built.filter((p) => p.layer === "network").length, mixed: built.filter((p) => p.layer === "network+ui").length };
-})();
-
 export function text(value: T, lang: Lang): string {
   const own = typeof value === "string" ? value : value[LANGS.indexOf(lang)];
-  return withAppText(lang, ownLinks(lang, own.replace(/\{#(built|network|mixed)\}/g, (_m, k: keyof typeof counts) => String(counts[k]))));
+  return withAppText(lang, ownLinks(lang, own));
 }
 
 function block(b: TBlock, lang: Lang): Block {

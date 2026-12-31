@@ -1,6 +1,6 @@
 //! Saving the theme project as a PhoeCord theme (task 3.1.3): a `theme.toml` of Phoenix palette
 //! tokens (2.3.1) next to the project's own CSS, so the same look applies to the native client
-//! too, not only to Electron ones.
+//! too, not only as exported CSS.
 //!
 //! Phoenix's palette is 749 named colours (`phoecord_loader::theme::tokens`), not a stylesheet,
 //! so only PDSTheme's colours have anywhere to go: [`color_tokens`]
@@ -8,14 +8,14 @@
 //! `phoecord_loader::theme::import::MAP`) already uses for the same surfaces, so a theme saved
 //! here and one imported from a Vencord CSS file land on the same Phoenix colours. Everything
 //! else PDSTheme can do — fonts, radius, button/avatar/message shape, scrollbars, a gradient or
-//! solid background, animation, custom CSS — has no Phoenix token at all; [`electron_only`]
+//! solid background, animation, custom CSS — has no Phoenix token at all; [`not_in_phoenix`]
 //! reports which of those are in use, for the tab to show.
 //!
 //! The background picture is Phoenix's own `[background]` (task 3.1.4): [`baked_background`]
 //! bakes the blur and brightness the editor applies as a CSS filter into the picture's own
 //! pixels first, since Phoenix draws a `[background]` picture as it is and cannot blur
 //! (`docs/phase-3/ai/ledger.md`'s 3.1.4 progress entry calls this out as 3.1.3's job). A solid
-//! or gradient background has no picture to bake and stays Electron only.
+//! or gradient background has no picture to bake and does not reach Phoenix.
 //!
 //! An animated picture cannot be baked: the loader plays the file itself (Windows), so it is
 //! copied as it is, without blur or brightness ([`moving`]).
@@ -68,7 +68,7 @@ const LEFT_OUT: &[&str] = &[
 
 /// Adds every other token the editor has a colour for. Without them Phoenix keeps its own values
 /// there, which are the light ones when Discord itself is light: a white activity card and dark
-/// names on a dark theme. The stylesheet for Electron clients ([`cssgen::variables`]) names most
+/// names on a dark theme. The exported stylesheet ([`cssgen::variables`]) names most
 /// of them already; the few after it are Phoenix's alone.
 fn fill(s: &Settings, ui: &cssgen::Derived, out: &mut Vec<(&'static str, String)>) {
     let vars = cssgen::variables(s, ui);
@@ -275,24 +275,24 @@ fn put_text(s: &mut Settings, key: &str, value: &str) -> bool {
 
 /// Fluent keys naming what PDSTheme can do that Phoenix's palette has no token for at all, for
 /// the tab to list after a save (`docs/phase-3/ai/plan.md`'s 3.1.3: "values with no token listed
-/// as Electron only, shown in the tab"). The first four are always true: nothing in 2.3.1's
+/// as not in Phoenix, shown in the tab"). The first four are always true: nothing in 2.3.1's
 /// palette can set a font, a shape (radius, button, avatar or message style), a scrollbar style
 /// or run an animation. The rest depend on the project: `customCss` only when it holds something,
 /// and the background only when it is not a decodable picture — a solid or gradient background
 /// has no token, but a picture is Phoenix's own `[background]` (3.1.4) and drops off the list,
 /// the way that task's ruling said it would once it landed.
-pub fn electron_only(s: &Settings) -> Vec<&'static str> {
+pub fn not_in_phoenix(s: &Settings) -> Vec<&'static str> {
     let mut keys = vec![
-        "gui-theme-electron-only-font",
-        "gui-theme-electron-only-shape",
-        "gui-theme-electron-only-scrollbar",
-        "gui-theme-electron-only-animation",
+        "gui-theme-not-in-phoenix-font",
+        "gui-theme-not-in-phoenix-shape",
+        "gui-theme-not-in-phoenix-scrollbar",
+        "gui-theme-not-in-phoenix-animation",
     ];
     if !s.custom_css.trim().is_empty() {
-        keys.push("gui-theme-electron-only-custom-css");
+        keys.push("gui-theme-not-in-phoenix-custom-css");
     }
     if s.bg_type != "image" || s.bg_image.trim().is_empty() {
-        keys.push("gui-theme-electron-only-background");
+        keys.push("gui-theme-not-in-phoenix-background");
     }
     keys
 }
@@ -385,7 +385,7 @@ pub fn remove_pictures(dir: &Path, id: &str) {
 }
 
 /// The project's background picture with its blur and brightness baked into its own pixels
-/// ([`electron_only`]'s doc; 3.1.4's ledger entry on background blur). `None` when there is no
+/// ([`not_in_phoenix`]'s doc; 3.1.4's ledger entry on background blur). `None` when there is no
 /// picture to bake (`bgType` is not `"image"`, or the field is empty); `Some(Err(_))` when the
 /// file cannot be read or decoded, the same two faults the editor's own preview reports
 /// (`tabs/themes.rs`'s `PicFault`), carrying the path so the caller can say which file failed.
@@ -439,7 +439,7 @@ pub fn save_picture(dir: &Path, id: &str, s: &Settings, picture: &Saved) -> Resu
 
 /// `filter: brightness(pct%)` baked into the pixels: every colour channel scaled by
 /// `pct / 100` and clamped, alpha untouched — the same CSS filter `cssgen::build_css` writes
-/// for an Electron client (`filter: blur(…) brightness(…)` on the wallpaper layer), applied here
+/// in the exported CSS (`filter: blur(…) brightness(…)` on the wallpaper layer), applied here
 /// to the pixels themselves since Phoenix's `[background]` cannot filter at render time.
 fn brightened(mut img: RgbaImage, pct: i64) -> RgbaImage {
     let factor = pct as f32 / 100.0;
@@ -615,22 +615,22 @@ mod tests {
     }
 
     #[test]
-    fn electron_only_always_lists_what_has_no_token_and_adds_custom_css_and_background() {
+    fn not_in_phoenix_always_lists_what_has_no_token_and_adds_custom_css_and_background() {
         let mut s = Settings {
             bg_type: "solid".into(),
             ..Settings::default()
         };
-        let base = electron_only(&s);
-        assert!(base.contains(&"gui-theme-electron-only-font"));
-        assert!(base.contains(&"gui-theme-electron-only-background"));
-        assert!(!base.contains(&"gui-theme-electron-only-custom-css"));
+        let base = not_in_phoenix(&s);
+        assert!(base.contains(&"gui-theme-not-in-phoenix-font"));
+        assert!(base.contains(&"gui-theme-not-in-phoenix-background"));
+        assert!(!base.contains(&"gui-theme-not-in-phoenix-custom-css"));
 
         s.custom_css = "body { color: red; }".into();
-        assert!(electron_only(&s).contains(&"gui-theme-electron-only-custom-css"));
+        assert!(not_in_phoenix(&s).contains(&"gui-theme-not-in-phoenix-custom-css"));
 
         s.bg_type = "image".into();
         s.bg_image = "wall.png".into();
-        assert!(!electron_only(&s).contains(&"gui-theme-electron-only-background"));
+        assert!(!not_in_phoenix(&s).contains(&"gui-theme-not-in-phoenix-background"));
     }
 
     #[test]

@@ -23,7 +23,7 @@ impl App {
             if widgets::switch(ui, on, &label).clicked()
                 && let Err(e) = set_verbose(&data, !on)
             {
-                let t = self.tr.f("gui-pkg-err-io", &[("why", &e)]);
+                let t = self.tr.f("gui-err-io", &[("why", &e)]);
                 self.toast(ui.ctx(), t, Tone::Danger);
             }
             ui.add_space(theme::S2);

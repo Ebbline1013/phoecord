@@ -41,7 +41,6 @@ pub const KEYS: &[&str] = &[
     "theme-link-err-nothing",
     "theme-link-err-download",
     "theme-link-err-private",
-    "theme-link-err-upstream",
     "theme-link-err-save",
     "theme-link-err-unknown",
     "theme-link-by",
@@ -81,8 +80,6 @@ pub enum LinkError {
     Download(String),
     /// The link, or where it leads, is an address of the user's own network.
     Private,
-    /// An upstream proxy is set, and links are not fetched past it.
-    Upstream,
     /// The themes folder: why.
     Save(String),
     /// The theme was not installed from a link.
@@ -103,7 +100,6 @@ impl LinkError {
             LinkError::Nothing => say("theme-link-err-nothing", &[]),
             LinkError::Download(why) => say("theme-link-err-download", &[("why", why)]),
             LinkError::Private => say("theme-link-err-private", &[]),
-            LinkError::Upstream => say("theme-link-err-upstream", &[]),
             LinkError::Save(why) => say("theme-link-err-save", &[("why", why)]),
             LinkError::Unknown => say("theme-link-err-unknown", &[]),
         }

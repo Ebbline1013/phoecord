@@ -4,7 +4,7 @@
 //! `docs/phase-2/README.md`'s scoping note (confirmed, 2026-11-27) stands: this page is
 //! PhoeCord's own, drawn by the same native settings page `ui::settings` already builds
 //! (task 2.3.3) — it needs no Phoenix function of its own, only data. Like `ui::settings`
-//! and `ui::packages`, everything here is plain data; the native page only draws it.
+//! everything here is plain data; the native page only draws it.
 //!
 //! * [`page`]: every `*.toml` in a themes directory, each with a short colour preview and
 //!   whether it is the active one — the one whose contents are what the active file (the file

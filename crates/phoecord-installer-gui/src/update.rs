@@ -4,9 +4,8 @@
 //! `phoecord_installer::update`; nothing here runs in `--dry-run`.
 
 use crate::backend::{Backend, Mode, Msg};
-use phoecord_installer::system::{Env, RealSystem};
 use phoecord_installer::update::{self, Checked, HttpFetch, Updater, Who};
-use phoecord_proxy::config::Config;
+use phoecord_transport::config::Config;
 
 /// What the window tells the user about updates (a toast, and the Settings line).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,7 +92,7 @@ pub fn check_now(backend: &Backend) {
     let data = backend.mode.paths().data;
     backend.spawn_job("update-check-now", move || {
         let fetch = HttpFetch;
-        let u = Updater::system(&data, &proxy_exe(), &fetch);
+        let u = Updater::system(&data, &phoecord_exe(), &fetch);
         let r = u.check(update::now(), true).map_err(|e| format!("{e:#}"));
         Some(Msg::UpdateChecked(check_state(r, &current)))
     });
@@ -108,7 +107,7 @@ fn this_exe() -> std::path::PathBuf {
 }
 
 /// The `phoecord` binary next to this window decides the install kind, like the CLI's own check.
-fn proxy_exe() -> std::path::PathBuf {
+fn phoecord_exe() -> std::path::PathBuf {
     this_exe().with_file_name(format!("phoecord{}", std::env::consts::EXE_SUFFIX))
 }
 
@@ -119,7 +118,7 @@ pub fn at_start(mode: &Mode) -> Vec<Note> {
     }
     let fetch = HttpFetch;
     let data = mode.paths().data;
-    let u = Updater::system(&data, &proxy_exe(), &fetch);
+    let u = Updater::system(&data, &phoecord_exe(), &fetch);
     let mut notes = Vec::new();
     if let Ok(Some(a)) = u.settle() {
         let _ = u.mark_shown();
@@ -158,22 +157,15 @@ fn apply_ready(u: &Updater<'_>, by_hand: bool) -> Result<Option<String>, String>
     if !update::apply_at_start(by_hand, update::discord_running) {
         return Ok(Some(p.version));
     }
-    let autostart = Env::system()
-        .as_ref()
-        .is_ok_and(phoecord_installer::autostart::is_installed);
-    let Some(actions) = update::plan(&u.kind, &file, Who::Window, &this_exe(), autostart) else {
+    let Some(actions) = update::plan(&u.kind, &file, Who::Window, &this_exe()) else {
         return Ok(None);
-    };
-    let restart = || {
-        let env = Env::system()?;
-        phoecord_installer::uninstall::restart_proxies(&env, &RealSystem)
     };
     // Another start is installing it: this window waits for it or opens as it is ([`at_start`]).
     let Some(lock) = u.lock(&p) else {
         return Ok(None);
     };
     let _ = u.begin_apply();
-    match update::execute(&actions, lock, &restart) {
+    match update::execute(&actions, lock) {
         Ok(true) => std::process::exit(0),
         Ok(false) => Ok(None),
         Err(e) => {
@@ -191,7 +183,7 @@ pub fn install_now(mode: &Mode) -> Result<(), String> {
     }
     let fetch = HttpFetch;
     apply_ready(
-        &Updater::system(&mode.paths().data, &proxy_exe(), &fetch),
+        &Updater::system(&mode.paths().data, &phoecord_exe(), &fetch),
         true,
     )
     .map(|_| ())
@@ -213,11 +205,13 @@ pub fn check_in_background(backend: &Backend) {
         return;
     }
     let data = backend.mode.paths().data;
-    let clients =
-        Config::load(&backend.mode.paths().config).map_or_else(|_| Vec::new(), |c| c.clients);
+    let clients = Config::load(&backend.mode.paths().config)
+        .map_or_else(|_| Vec::new(), |c| {
+            phoecord_installer::discover::picked_clients(&c)
+        });
     backend.spawn_job("update-check", move || {
         let fetch = HttpFetch;
-        let u = Updater::system(&data, &proxy_exe(), &fetch);
+        let u = Updater::system(&data, &phoecord_exe(), &fetch);
         match u.check(update::now(), false) {
             Ok(Checked::Ready(p)) => {
                 read_ahead(&u, &clients);
@@ -239,7 +233,7 @@ pub fn last_error(mode: &Mode) -> Option<String> {
         return None;
     }
     let fetch = HttpFetch;
-    Updater::system(&mode.paths().data, &proxy_exe(), &fetch)
+    Updater::system(&mode.paths().data, &phoecord_exe(), &fetch)
         .state()
         .error
 }

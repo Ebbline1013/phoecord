@@ -12,9 +12,9 @@ export const PAGE: TPage = {
     "PhoeCord neyi görebilir, bilgisayarından ne çıkar ve nereye gider, hesabın nasıl korunur.",
   ],
   description: [
-    "What PhoeCord sends over the network and to whom, which plugins contact other sites, the local certificate, your Discord token, and how to report a leak.",
-    "Что и кому PhoeCord отправляет по сети, какие плагины обращаются к другим сайтам, локальный сертификат, токен Discord и как сообщить об утечке.",
-    "PhoeCord ağ üzerinden neyi kime gönderir, hangi eklentiler başka sitelere bağlanır, yerel sertifika, Discord token'ın ve bir sızıntı nasıl bildirilir.",
+    "What PhoeCord sends over the network and to whom, why it never touches your traffic or token, and how to report a leak.",
+    "Что и кому PhoeCord отправляет по сети, почему он никогда не трогает ваш трафик и токен и как сообщить об утечке.",
+    "PhoeCord ağ üzerinden neyi kime gönderir, trafiğine ve token'ına neden hiç dokunmaz ve bir sızıntı nasıl bildirilir.",
   ],
   sections: [
     {
@@ -22,65 +22,19 @@ export const PAGE: TPage = {
       title: ["What goes over the network", "Что уходит в сеть", "Ağa ne çıkar"],
       blocks: [
         { p: [
-          "PhoeCord has no telemetry, no account and no server of its own. It works on your computer, between you and Discord. Besides Discord it contacts only these:",
-          "У PhoeCord нет телеметрии, аккаунта и своего сервера. Он работает на вашем компьютере, между вами и Discord. Кроме Discord он обращается только сюда:",
-          "PhoeCord'un telemetrisi, hesabı ve kendi sunucusu yoktur. Bilgisayarında, seninle Discord arasında çalışır. Discord dışında yalnızca bunlara bağlanır:",
-        ] },
-        { p: [
-          "On Android there is no proxy and no certificate: PhoeCord runs inside a patched copy of Discord, made on your side from Discord's own files and signed with your own key.",
-          "На Android нет ни прокси, ни сертификата: PhoeCord работает внутри пропатченной копии Discord. Копия собирается на вашей стороне из файлов самого Discord и подписывается вашим ключом.",
-          "Android'de proxy de sertifika da yoktur: PhoeCord, Discord'un yamalanmış bir kopyasının içinde çalışır. Kopya senin tarafında, Discord'un kendi dosyalarından hazırlanır ve senin anahtarınla imzalanır.",
+          "PhoeCord has no telemetry, no account and no server of its own, and it never sits in your traffic: no proxy, no certificate. It works on your computer, inside Discord Phoenix. Besides Discord it contacts only these:",
+          "У PhoeCord нет телеметрии, аккаунта и своего сервера, и в ваш трафик он никогда не встаёт: ни прокси, ни сертификата. Он работает на вашем компьютере, внутри Discord Phoenix. Кроме Discord он обращается только сюда:",
+          "PhoeCord'un telemetrisi, hesabı ve kendi sunucusu yoktur ve trafiğine hiç girmez: proxy de yok, sertifika da. Bilgisayarında, Discord Phoenix'in içinde çalışır. Discord dışında yalnızca bunlara bağlanır:",
         ] },
         { table: {
           head: [["Where", "Куда", "Nereye"], ["When", "Когда", "Ne zaman"], ["What they learn", "Что там узнают", "Ne öğrenirler"]],
           rows: [
-            ["GitHub", ["At most once an hour, to look for a new PhoeCord, and to download it. Also for the plugin catalog, and every few hours for signed plugin data and plugin updates while automatic plugin updates are on. A plugin list you added yourself is read from its own site", "Не чаще раза в час, чтобы найти новый PhoeCord и скачать его. И для каталога плагинов, а пока включено автообновление плагинов, раз в несколько часов за подписанными данными и обновлениями плагинов. Список плагинов, который вы добавили сами, читается с его сайта", "En çok saatte bir, yeni PhoeCord aramak ve indirmek için. Eklenti kataloğu için de; otomatik eklenti güncellemesi açıkken birkaç saatte bir imzalı eklenti verileri ve güncellemeleri için de. Kendin eklediğin bir eklenti listesi kendi sitesinden okunur"], IP],
-            [["GitHub, for [PhoeCord badges](/badge)", "GitHub, за [значками PhoeCord](/badge)", "GitHub, [PhoeCord rozetleri](/badge) için"], ["Once an hour while GlobalBadges is on. The whole list is downloaded; whose profile you open stays on your computer", "Раз в час, пока включён GlobalBadges. Скачивается весь список, а чей профиль вы открыли, остаётся на вашем компьютере", "GlobalBadges açıkken saatte bir. Tüm liste indirilir; kimin profilini açtığın bilgisayarında kalır"], IP],
-            [["GitHub, for [PhoeCord banners](/plugins/USRBG)", "GitHub, за [баннерами PhoeCord](/plugins/USRBG)", "GitHub, [PhoeCord afişleri](/plugins/USRBG) için"], ["Every 5 minutes while USRBG is on. The whole list is downloaded; a picture is loaded when you open that person's profile", "Раз в 5 минут, пока включён USRBG. Скачивается весь список, а картинка загружается, когда вы открываете профиль этого человека", "USRBG açıkken 5 dakikada bir. Tüm liste indirilir; resim, o kişinin profilini açtığında yüklenir"], IP],
-            [["PhoeCord's bot on our Discord server", "Бот PhoeCord на нашем сервере Discord", "Discord sunucumuzdaki PhoeCord botu"], ["Only when you press a button on the **PhoeCord banner** page: the picture you picked goes from your account in a direct message, or a request to take your banner off", "Только когда вы нажимаете кнопку на странице **Баннер PhoeCord**: выбранная картинка уходит с вашего аккаунта личным сообщением, или просьба убрать баннер", "Yalnızca **PhoeCord afişi** sayfasında bir düğmeye bastığında: seçtiğin resim hesabından direkt mesajla gider, ya da afişi kaldırma isteği"], ["Your Discord name and ID, and the picture", "Ваши имя и ID в Discord и картинку", "Discord adın, kimliğin ve resim"]],
+            ["GitHub", ["At most once an hour, to look for a new PhoeCord, and to download it", "Не чаще раза в час, чтобы найти новый PhoeCord и скачать его", "En çok saatte bir, yeni PhoeCord aramak ve indirmek için"], IP],
             [["Discord's download servers", "Серверы загрузки Discord", "Discord'un indirme sunucuları"], ["For builds of Discord Phoenix that PhoeCord keeps", "За сборками Discord Phoenix, которые держит PhoeCord", "PhoeCord'un tuttuğu Discord Phoenix sürümleri için"], IP],
             [["The site a theme or icon pack came from", "Сайт, откуда взята тема или набор иконок", "Temanın veya simge paketinin geldiği site"], ["When you install it, and when you let it update", "Когда вы их ставите и когда разрешили обновляться", "Kurduğunda ve güncellenmesine izin verdiğinde"], IP],
             [["The picture host of a theme", "Сайт с картинкой темы", "Temanın resminin olduğu site"], ["Only with themes whose picture is a link, such as ClearVision and Discord+", "Только у тем, где картинка по ссылке, например ClearVision и Discord+", "Yalnızca resmi bağlantı olan temalarda, örneğin ClearVision ve Discord+"], IP],
-            [["Cloudflare, Google or AdGuard DNS", "DNS от Cloudflare, Google или AdGuard", "Cloudflare, Google veya AdGuard DNS"], ["Only with the bypass on, when your network gives false addresses for Discord", "Только с включённым обходом, если сеть выдаёт для Discord ложные адреса", "Yalnızca engel aşma açıkken, ağın Discord için yanlış adres verdiğinde"], ["That somebody at your address looks for Discord", "Что с вашего адреса ищут Discord", "Adresinden birinin Discord'u aradığını"]],
-            [["The sites of some plugins", "Сайты некоторых плагинов", "Bazı eklentilerin siteleri"], ["Only while that plugin is on", "Только пока плагин включён", "Yalnızca o eklenti açıkken"], ["See the next table", "См. следующую таблицу", "Sonraki tabloya bak"]],
           ],
         } },
-      ],
-    },
-    {
-      id: "plugin-sites",
-      title: ["Plugins that contact other sites", "Плагины, которые обращаются к другим сайтам", "Başka sitelere bağlanan eklentiler"],
-      blocks: [
-        { p: [
-          "All of them are off until you switch them on. The site also sees your IP address. None of them gets your Discord token.",
-          "Все они выключены, пока вы их не включите. Сайт видит и ваш IP-адрес. Токен Discord не получает никто.",
-          "Hepsi sen açana kadar kapalıdır. Site IP adresini de görür. Hiçbiri Discord token'ını almaz.",
-        ] },
-        { table: {
-          head: [["Plugin", "Плагин", "Eklenti"], ["Site", "Сайт", "Site"], ["What it is asked", "О чём спрашивают", "Ne sorulur"]],
-          rows: [
-            ["[Translate](/plugins/Translate)", "Google", ["The text you translate, and all new messages of the chats you switch automatic translation on for (since 1.6.13)", "Текст, который вы переводите, и все новые сообщения чатов, где вы включили автоперевод (с 1.6.13)", "Çevirdiğin metin ve otomatik çeviriyi açtığın sohbetlerdeki tüm yeni mesajlar (1.6.13'ten beri)"]],
-            ["[GrammarCheck](/plugins/GrammarCheck)", "`api.languagetool.org`", ["The text you ask it to check, only when you click, and your IP address", "Текст, который вы просите проверить, только по нажатию, и ваш IP-адрес", "Denetlemesini istediğin metin, yalnızca tıkladığında, ve IP adresin"]],
-            ["[TimezoneDB](/plugins/TimezoneDB)", "`timezonedb.catvibers.me`", ["The user IDs of message authors and of people you look at", "ID авторов сообщений и людей, которых вы смотрите", "Mesaj yazarlarının ve baktığın kişilerin kullanıcı kimlikleri"]],
-            ["[ReviewDB](/plugins/ReviewDB)", "`manti.vendicated.dev`", ["The user ID of everybody whose profile you open", "ID каждого, чей профиль вы открываете", "Profilini açtığın herkesin kullanıcı kimliği"]],
-            ["[Decor](/plugins/Decor)", "`decor.fieryflames.dev`", ["The user IDs of people you see. If you sign in to Decor to pick a decoration, it also sees your Discord name, ID and avatar", "ID людей, которых вы видите. Если войти в Decor, чтобы выбрать украшение, он видит и ваши имя, ID и аватар в Discord", "Gördüğün kişilerin kullanıcı kimlikleri. Süsleme seçmek için Decor'a giriş yaparsan Discord adını, kimliğini ve avatarını da görür"]],
-            ["[USRBG](/plugins/USRBG)", "`usrbg.is-hardly.online`", ["The whole list of banners and the pictures you see, only with the USRBG banners switched on", "Весь список баннеров и картинки, которые вы видите, только если включены баннеры USRBG", "Afişlerin tüm listesi ve gördüğün resimler, yalnızca USRBG afişleri açıksa"]],
-            ["[GlobalBadges](/plugins/GlobalBadges)", "`badges.equicord.org`", ["The whole list of badges, only with badges of other mods switched on", "Весь список значков, только если включены значки других модов", "Rozetlerin tüm listesi, yalnızca diğer modların rozetleri açıksa"]],
-            ["[Dearrow](/plugins/Dearrow)", "`sponsor.ajay.app`", ["The IDs of YouTube videos in the messages you receive", "ID видео YouTube из сообщений, которые вам приходят", "Aldığın mesajlardaki YouTube videolarının kimlikleri"]],
-            ["[GifProviderSwitcher](/plugins/GifProviderSwitcher)", "Tenor, Giphy", ["What you search for in the GIF picker", "Что вы ищете среди GIF", "GIF seçicide aradıkların"]],
-            ["[MusicRichPresence](/plugins/MusicRichPresence)", "Last.fm, ListenBrainz, MusicBrainz", ["What the user name you wrote is listening to; MusicBrainz is asked about the song to find its cover", "Что слушает указанный вами пользователь; MusicBrainz спрашивают о песне, чтобы найти обложку", "Yazdığın kullanıcı adının ne dinlediği; kapağını bulmak için şarkı MusicBrainz'e sorulur"]],
-            ["[SpotifyControls](/plugins/SpotifyControls)", "Spotify", ["Your clicks on the player's buttons", "Ваши нажатия на кнопки плеера", "Oynatıcı düğmelerine tıklamaların"]],
-            ["[FixEmbeds](/plugins/FixEmbeds)", ["mirrors of X, Instagram and TikTok", "зеркала X, Instagram и TikTok", "X, Instagram ve TikTok aynaları"], ["The links you receive, only with the preview setting for other people's links on (since 1.6.0)", "Ссылки, которые вам прислали, только если включены превью чужих ссылок (с 1.6.0)", "Aldığın bağlantılar, yalnızca başkalarının bağlantıları için önizleme ayarı açıksa (1.6.0'dan beri)"]],
-            ["[petpet](/plugins/petpet), [oneko](/plugins/oneko)", "GitHub", ["Their pictures", "Их картинки", "Resimleri"]],
-            ["[FontLoader](/plugins/FontLoader)", "`fonts.google.com`, `fonts.googleapis.com`, `fonts.gstatic.com`", ["Your search text and the font name, only when you search or apply, and your IP address", "Текст вашего поиска и название шрифта, только когда вы ищете или применяете, и ваш IP-адрес", "Arama yazın ve yazı tipinin adı, yalnızca aradığında veya uyguladığında, ve IP adresin"]],
-            ["[FileUpload](/plugins/FileUpload)", "`litterbox.catbox.moe`, `catbox.moe`", ["The file you pick and its name, only after you say yes in its window (or turn the question off). Anyone with the link can open the file", "Выбранный вами файл и его имя, только после вашего согласия в его окне (или если выключить вопрос). Открыть файл может любой, у кого есть ссылка", "Seçtiğin dosya ve adı, yalnızca penceresinde evet dedikten sonra (ya da soruyu kapatırsan). Bağlantıya sahip herkes dosyayı açabilir"]],
-          ],
-        } },
-        { p: [
-          "Plugins other people wrote name the sites they contact before you install them.",
-          "Плагины других людей перед установкой называют сайты, к которым обращаются.",
-          "Başkalarının yazdığı eklentiler, kurmadan önce bağlandıkları siteleri söyler.",
-        ] },
       ],
     },
     {
@@ -88,16 +42,6 @@ export const PAGE: TPage = {
       title: ["What stays on your computer", "Что хранится на вашем компьютере", "Bilgisayarında ne kalır"],
       blocks: [
         { ul: [
-          [
-            "**Messages:** MessageLogger, when you turn it on, also writes the deleted and edited messages it catches to `messages.jsonl` on this computer. `write_log = false` under `[plugins.message_logger]` in `config.toml` turns that off. ExportMessages writes a file when you ask.",
-            "**Сообщения:** MessageLogger, если его включить, ещё и записывает пойманные удалённые и изменённые сообщения в `messages.jsonl` на этом компьютере. Это выключает `write_log = false` в разделе `[plugins.message_logger]` файла `config.toml`. ExportMessages пишет файл, когда вы попросите.",
-            "**Mesajlar:** MessageLogger, açtığında yakaladığı silinen ve düzenlenen mesajları bu bilgisayardaki `messages.jsonl` dosyasına da yazar. Bunu `config.toml` dosyasında `[plugins.message_logger]` altındaki `write_log = false` kapatır. ExportMessages sen isteyince dosya yazar.",
-          ],
-          [
-            "**Sound:** VoiceTimeMachine keeps the last seconds of a call in memory and writes them only when you save.",
-            "**Звук:** VoiceTimeMachine держит последние секунды звонка в памяти и записывает их, только когда вы сохраняете.",
-            "**Ses:** VoiceTimeMachine aramanın son saniyelerini bellekte tutar ve yalnızca sen kaydedince yazar.",
-          ],
           [
             "**Logs** have no token in them. The zip from **{gui-logs-collect}** also hides cookies, e-mails and IDs. Look through it before you give it to anybody.",
             "**В логах** нет токена. Zip от **{gui-logs-collect}** скрывает и cookie, почту и ID. Просмотрите его, прежде чем кому-то отдавать.",
@@ -115,49 +59,13 @@ export const PAGE: TPage = {
           head: ["", ""],
           rows: [
             [[
-              "**Local CA**",
-              "**Локальный CA**",
-              "**Yerel CA**",
-            ], [
-              "Created on your computer on first run; unique to each install; the private key is never sent anywhere; 10-year life; limited by an X.509 name constraint to `discord.com`, `discordapp.com`, `discord.gg` and subdomains. `ca.key` is readable by its owner only",
-              "Создаётся на вашем компьютере при первом запуске; уникален для каждой установки; закрытый ключ никуда не отправляется; срок жизни 10 лет; ограничением имён X.509 привязан к `discord.com`, `discordapp.com`, `discord.gg` и поддоменам. `ca.key` читается только владельцем",
-              "İlk çalıştırmada bilgisayarında oluşturulur; her kurulumda farklıdır; özel anahtarı hiçbir yere gönderilmez; ömrü 10 yıl; X.509 ad kısıtlaması sayesinde yalnızca `discord.com`, `discordapp.com`, `discord.gg` ve alt alan adlarında geçerlidir. `ca.key` dosyasını yalnızca sahibi okuyabilir",
-            ]],
-            [[
-              "**Proxy**",
-              "**Прокси**",
-              "**Proxy**",
-            ], [
-              "Accepts `127.0.0.1` only; the one exception is `phoecord dev phone`, a trial you start yourself, which lets one iPhone on your network in. Decrypts only Discord's API and Gateway",
-              "Принимает только `127.0.0.1`. Исключение одно: пока работает `phoecord dev phone` (эксперимент, вы запускаете его сами), внутрь пускается один iPhone из вашей сети. Расшифровывает только API и Gateway Discord",
-              "Yalnızca `127.0.0.1` adresini kabul eder; tek istisna, kendin başlattığın deneme komutu `phoecord dev phone`: ağındaki tek bir iPhone'u içeri alır. Yalnızca Discord'un API ve Gateway trafiğinin şifresini çözer",
-            ]],
-            [[
-              "**Your session**",
-              "**Ваша сессия**",
-              "**Oturumun**",
-            ], [
-              "The `Authorization` header is held in memory only, never written, never given to plugins; dropped after 30 minutes idle or on a 401. Calls go only to the Discord API host your client uses",
-              "Заголовок `Authorization` хранится только в памяти, не записывается и не передаётся плагинам; сбрасывается через 30 минут простоя или при 401. Вызовы идут только на хост API Discord, который использует ваш клиент",
-              "`Authorization` başlığı yalnızca bellekte tutulur, hiçbir yere yazılmaz, eklentilere verilmez; 30 dakika trafik olmazsa veya 401 yanıtında silinir. Çağrılar yalnızca istemcinin kullandığı Discord API sunucusuna gider",
-            ]],
-            [[
               "**IPC pipe**",
               "**IPC-канал**",
               "**IPC kanalı**",
             ], [
-              `The Windows named pipe \`\\\\.\\pipe\\phoecord-<SID>\` accepts only your user, only from this computer; through it the loader reads and sets \`[loader]\` keys, clicks plugins' menu entries and windows, and reads what plugins show on screen (profiles, member counts, MessageLogger's marks). It cannot read your token. Details: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
-              `Именованный канал Windows \`\\\\.\\pipe\\phoecord-<SID>\` принимает только вашего пользователя и только с этого компьютера; через него загрузчик читает и меняет ключи \`[loader]\`, нажимает пункты меню и кнопки в окнах плагинов и читает то, что плагины показывают на экране (профили, число участников, отметки MessageLogger). Прочитать токен через него нельзя. Подробнее: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
-              `Windows'taki \`\\\\.\\pipe\\phoecord-<SID>\` adlı kanal yalnızca senin kullanıcını ve yalnızca bu bilgisayardan kabul eder. Yükleyici bu kanal üzerinden \`[loader]\` anahtarlarını okur ve ayarlar, eklentilerin menü girdilerine ve pencerelerine tıklar, eklentilerin ekranda gösterdiklerini okur (profiller, üye sayıları, MessageLogger'ın işaretleri). Token'ını okuyamaz. Ayrıntılar: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
-            ]],
-            [[
-              "**WASM plugins**",
-              "**WASM-плагины**",
-              "**WASM eklentileri**",
-            ], [
-              "No files, no process, network only to the sites it names; only the `rights` it asks for (none by default); 50 ms soft / 1 s hard time limit per event and 32 MiB of memory",
-              "Без файлов и доступа к процессу, сеть только до названных им сайтов; только те права (`rights`), которые он просит (по умолчанию никаких); лимит времени на событие 50 мс мягкий / 1 с жёсткий и 32 МиБ памяти",
-              "Dosya ve süreç yok, ağ yalnızca adını verdiği sitelere; yalnızca istediği `rights` (varsayılan olarak hiçbiri); olay başına 50 ms yumuşak / 1 sn kesin süre sınırı ve 32 MiB bellek",
+              `The Windows named pipe \`\\\\.\\pipe\\phoecord-<SID>\` accepts only your user, only from this computer; through it the loader reads and sets its own keys and draws PhoeCord's pages and themes. It cannot read your token. Details: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
+              `Именованный канал Windows \`\\\\.\\pipe\\phoecord-<SID>\` принимает только вашего пользователя и только с этого компьютера; через него загрузчик читает и меняет свои ключи и рисует страницы и темы PhoeCord. Прочитать токен через него нельзя. Подробнее: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
+              `Windows'taki \`\\\\.\\pipe\\phoecord-<SID>\` adlı kanal yalnızca senin kullanıcını ve yalnızca bu bilgisayardan kabul eder. Yükleyici bu kanal üzerinden kendi anahtarlarını okur ve ayarlar, PhoeCord sayfalarını ve temalarını çizer. Token'ını okuyamaz. Ayrıntılar: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
             ]],
             [[
               "**Updates**",
@@ -180,9 +88,9 @@ export const PAGE: TPage = {
           ],
         } },
         { p: [
-          `Remove the CA with \`phoecord untrust\`, then delete the data folder. A leaked \`ca.key\` only ever endangered Discord's domains. More: [SECURITY.md](${REPO}/blob/main/SECURITY.md) (it includes the security audit).`,
-          `Убрать CA: \`phoecord untrust\`, затем удалить папку данных. Утёкший \`ca.key\` угрожал бы только доменам Discord. Подробнее: [SECURITY.md](${REPO}/blob/main/SECURITY.md) (там же аудит безопасности).`,
-          `CA'yı \`phoecord untrust\` ile kaldır, sonra veri klasörünü sil. Sızan bir \`ca.key\` yalnızca Discord'un alan adlarını tehlikeye atar. Daha fazlası: [SECURITY.md](${REPO}/blob/main/SECURITY.md) (güvenlik denetimi de içinde).`,
+          `There is no certificate to remove and no token is ever read or kept. More: [SECURITY.md](${REPO}/blob/main/SECURITY.md) (it includes the security audit).`,
+          `Сертификата, который нужно убирать, нет, а токен никогда не читается и не хранится. Подробнее: [SECURITY.md](${REPO}/blob/main/SECURITY.md) (там же аудит безопасности).`,
+          `Kaldırılacak sertifika yok ve token hiç okunmaz, saklanmaz. Daha fazlası: [SECURITY.md](${REPO}/blob/main/SECURITY.md) (güvenlik denetimi de içinde).`,
         ] },
         { note: [
           "Found a vulnerability or a leak? Report it privately by DM to `nandak070` on Discord, never in a public issue.",

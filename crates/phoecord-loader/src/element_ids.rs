@@ -18,7 +18,7 @@
 //! has a place, so [`tree`] shows the boxes between the named ones.
 //!
 //! Both ends live in PhoeCord's data folder (`Paths::resolve().data`), so the CLI reaches the
-//! loader on every transport: the in-process launch has no pipe to the CLI at all.
+//! loader through the files alone.
 //!
 //! | File | Written by | What |
 //! |:---|:---|:---|

@@ -1,17 +1,14 @@
 //! `phoecord launch --channel phoenix` on Linux (task 3.4.3) and macOS (P.89, the same steps with
 //! `DYLD_INSERT_LIBRARIES` into PhoeCord's re-signed copy, `phoecord_installer::mac_copy`): Discord Phoenix started with
 //! PhoeCord's loader preloaded (`LD_PRELOAD`), the same `PHOECORD_*` variables as the Windows
-//! launch, and the proxy in front of it.
+//! launch.
 //!
 //! The client itself (`Client { exe, root }`) is what discovery found (task 3.4.5); this module only
 //! starts it. The pieces are plain functions, tested on every OS; `main.rs` calls them on Linux.
 //!
 //! - **Loader.** `libphoecord_loader.so` where `phoecord_installer::loader::default_source` finds
 //!   it (beside the `phoecord` binary, in its `loader` folder, or where the `.deb` / `.rpm` put it).
-//! - **Transport.** `auto` and `proxy` are the proxy (`--proxy-server`, `HTTPS_PROXY` and
-//!   `ALL_PROXY`); the loader's in-process transport needs the network detours' System V entries
-//!   (3.4.4), so `auto` does not pick it yet. `in-process`, asked for explicitly, is passed on as
-//!   on Windows and the loader logs that it cannot run it.
+//! - **Transport.** In-process only, as on Windows: there is no proxy any more.
 //! - **No gate-only.** Linux Phoenix has no access screen to pass, so every start is a full one;
 //!   `PHOECORD_GATE_ONLY` inherited from a Windows-style restart is removed from the client's
 //!   environment.
@@ -21,49 +18,28 @@
 
 use anyhow::{Context, Result};
 use phoecord_installer::phoenix::{Choice, Injected, Why};
-use phoecord_loader::choice::{ENV_GATE_ONLY, ENV_LAUNCHER, Mode};
-use phoecord_proxy::config::PhoenixTransport;
+use phoecord_loader::choice::{ENV_GATE_ONLY, ENV_LAUNCHER};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// The transport of a full Linux start: `None` when in-process was asked for and there is no
-/// loader to run it.
-pub fn mode(requested: PhoenixTransport, has_loader: bool) -> Option<Mode> {
-    match requested {
-        PhoenixTransport::InProcess if !has_loader => None,
-        PhoenixTransport::InProcess => Some(Mode::InProcess),
-        PhoenixTransport::Proxy | PhoenixTransport::Auto => Some(Mode::Proxy),
-    }
-}
-
 /// The start of a full launch: [`phoecord_installer::phoenix::injected`]'s variables
-/// (`PHOECORD_TRANSPORT`, the proxy's address in `--proxy-server` and `HTTPS_PROXY`, or the check
-/// cache in-process), with `ALL_PROXY` on top for clients that only read that one.
+/// (the check cache) for an in-process start.
 pub fn full(
     client: &phoecord_installer::discover::Client,
-    mode: Mode,
     loader: &Path,
-    proxy: Option<&str>,
     cache: &Path,
     also: &[PathBuf],
 ) -> Option<Injected> {
     let choice = Choice {
-        mode,
         why: Why::Forced,
         missing: Vec::new(),
         loader: Some(loader.to_path_buf()),
         signatures_hash: None,
         cache_error: None,
     };
-    let mut s = phoecord_installer::phoenix::injected(client, &choice, proxy, cache, also)?;
-    if let (Mode::Proxy, Some(addr)) = (mode, proxy) {
-        for k in ["ALL_PROXY", "all_proxy"] {
-            s.env.push((k.to_string(), format!("http://{addr}")));
-        }
-    }
-    Some(s)
+    phoecord_installer::phoenix::injected(client, &choice, cache, also)
 }
 
 /// `LD_PRELOAD` for a start: PhoeCord's loader first, then the user's other libraries, then what
@@ -107,7 +83,7 @@ pub fn preloadable(loader: &Path, data: &Path) -> PathBuf {
         Ok(()) => link,
         Err(e) => {
             tracing::warn!(
-                "Discord will start without plugins: LD_PRELOAD cannot hold {} (a space or a \
+                "Discord will start without PhoeCord: LD_PRELOAD cannot hold {} (a space or a \
                  colon in it): {e}",
                 loader.display()
             );
@@ -125,11 +101,6 @@ pub fn work_dir(exe: &Path) -> Option<PathBuf> {
         _ => Some(dir.to_path_buf()),
     }
 }
-
-/// The variable that names the certificates Phoenix trusts instead of the system's
-/// (`rustls-native-certs`, under its `rustls-platform-verifier`).
-#[cfg(target_os = "linux")]
-pub const CERT_FILE_VAR: &str = "SSL_CERT_FILE";
 
 /// The variable the dynamic linker reads the libraries to insert from: `LD_PRELOAD` on Linux,
 /// `DYLD_INSERT_LIBRARIES` on macOS (colon-separated there).
@@ -161,8 +132,7 @@ pub fn command(
 }
 
 /// Bakes `s`'s variables into the copy's bundle as `LSEnvironment` (`mac_copy::bake_run_env`), so a
-/// relaunch through LaunchServices (Phoenix's Cmd+R / "Restart Discord") carries the loader and the
-/// proxy and does not fall to "No Access". The same set [`command`] applies: `s.env`, the loader in
+/// relaunch through LaunchServices (Phoenix's Cmd+R / "Restart Discord") carries the loader and does not fall to "No Access". The same set [`command`] applies: `s.env`, the loader in
 /// [`PRELOAD_VAR`], and the launcher. Best-effort — a failure is logged, never fatal.
 #[cfg(target_os = "macos")]
 fn bake_macos_restart_env(s: &Injected, existing: Option<&str>, launcher: Option<&Path>) {
@@ -179,7 +149,7 @@ fn bake_macos_restart_env(s: &Injected, existing: Option<&str>, launcher: Option
     }
 }
 
-/// macOS: starts the copy in `s.exe` with `open -n`. The loader and the proxy variables travel in
+/// macOS: starts the copy in `s.exe` with `open -n`. The loader variables travel in
 /// the bundle's `LSEnvironment` ([`bake_macos_restart_env`]), the arguments through `--args`.
 /// Returns the new process id (found by its executable's path), or `None` when `open` fails or the
 /// process never shows up, so the caller falls back to a direct start.
@@ -321,65 +291,18 @@ mod tests {
     }
 
     #[test]
-    fn auto_is_the_proxy_on_linux() {
-        assert_eq!(mode(PhoenixTransport::Auto, true), Some(Mode::Proxy));
-        assert_eq!(mode(PhoenixTransport::Proxy, true), Some(Mode::Proxy));
-        assert_eq!(
-            mode(PhoenixTransport::InProcess, true),
-            Some(Mode::InProcess)
-        );
-        assert_eq!(mode(PhoenixTransport::InProcess, false), None);
-    }
-
-    #[test]
-    fn a_proxy_start_gets_the_windows_variables_and_all_proxy() {
+    fn a_full_start_is_in_process() {
         let so = Path::new("/opt/phoecord/loader/libphoecord_loader.so");
-        let s = full(
-            &client(),
-            Mode::Proxy,
-            so,
-            Some("127.0.0.1:8080"),
-            Path::new("/data/phoenix-check.json"),
-            &[],
-        )
-        .unwrap();
+        let s = full(&client(), so, Path::new("/data/phoenix-check.json"), &[]).unwrap();
         let env: HashMap<_, _> = s.env.iter().cloned().collect();
-        assert_eq!(
-            env.get("PHOECORD_TRANSPORT").map(String::as_str),
-            Some("proxy")
-        );
-        assert_eq!(
-            env.get("HTTPS_PROXY").map(String::as_str),
-            Some("http://127.0.0.1:8080")
-        );
-        assert_eq!(
-            env.get("ALL_PROXY").map(String::as_str),
-            Some("http://127.0.0.1:8080")
-        );
-        assert!(
-            s.args
-                .contains(&"--proxy-server=http://127.0.0.1:8080".to_string())
-        );
-        assert_eq!(s.dll, so);
-        let inproc = full(
-            &client(),
-            Mode::InProcess,
-            so,
-            None,
-            Path::new("/c.json"),
-            &[],
-        )
-        .unwrap();
-        let env: HashMap<_, _> = inproc.env.iter().cloned().collect();
-        assert_eq!(
-            env.get("PHOECORD_TRANSPORT").map(String::as_str),
-            Some("in-process")
-        );
+        assert!(!env.contains_key("PHOECORD_TRANSPORT"), "no transport variable");
         assert_eq!(
             env.get("PHOECORD_CHECK_CACHE").map(String::as_str),
-            Some("/c.json")
+            Some("/data/phoenix-check.json")
         );
         assert!(!env.contains_key("ALL_PROXY"));
+        assert!(!env.contains_key("HTTPS_PROXY"));
+        assert_eq!(s.dll, so);
     }
 
     #[test]
@@ -426,15 +349,7 @@ mod tests {
             work_dir(Path::new("/p/phoenix-2.0.1/Discord")),
             Some(PathBuf::from("/p/phoenix-2.0.1"))
         );
-        let s = full(
-            &client(),
-            Mode::Proxy,
-            Path::new("/a/l.so"),
-            Some("127.0.0.1:1"),
-            Path::new("/c"),
-            &[],
-        )
-        .unwrap();
+        let s = full(&client(), Path::new("/a/l.so"), Path::new("/c"), &[]).unwrap();
         let c = command(&s, Some("/x.so"), Some(Path::new("/usr/bin/phoecord")));
         let envs: HashMap<String, Option<String>> = c
             .get_envs()

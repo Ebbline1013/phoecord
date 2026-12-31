@@ -1,7 +1,7 @@
 //! `phoecord sigs <exe> [--no-addresses]` (task 2.4.22): runs every structural locator on a client
-//! exe read from disk, without running it, and prints each as found or missed. The in-process
-//! transport's targets (`http_send`, `rust_alloc`, `gateway_frame`, `frame_schedule`, ...) are
-//! printed with the RVAs they resolve to; the other locators by name and status. Fails (exit
+//! exe read from disk, without running it, and prints each as found or missed. The loader's
+//! targets (`rust_alloc`, `frame_schedule`, ...) are printed with the RVAs they resolve to;
+//! the other locators by name and status. Fails (exit
 //! code 1) unless every locator finds its target. Read-only, and needs no signature table: this
 //! is how a new Phoenix build is checked before a table exists for it.
 
@@ -11,7 +11,7 @@ use phoecord_i18n::Localizer;
 use phoecord_sigs::{check, file::BinaryFile, index::Index};
 use std::path::Path;
 
-/// The names printed with their RVAs or values: the transport's targets, the table names found
+/// The names printed with their RVAs or values: the loader's targets, the table names found
 /// structurally, the layouts and the view renders.
 fn is_target(name: &str) -> bool {
     phoecord_sigs::targets::NAMES.contains(&name)
@@ -63,7 +63,7 @@ pub fn run(exe: &Path, addresses: bool, l10n: &Localizer) -> Result<()> {
     for line in rows(&layouts, addresses, l10n) {
         println!("{line}");
     }
-    // What the loader needs besides (plugin targets, the table names and view renders a build
+    // What the loader needs besides (the table names and view renders a build
     // cannot do without, the startup checks): counted with the locators and layouts, so "every
     // locator found" means every feature has what it needs. What a build may do without is listed
     // apart and fails nothing.

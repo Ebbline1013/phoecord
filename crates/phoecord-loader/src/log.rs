@@ -1,6 +1,6 @@
 //! Append-only log file of the loader: `%LOCALAPPDATA%\PhoeCord\loader.log` on Windows,
-//! `loader.log` in PhoeCord's data folder on Linux and macOS ([`linux_data_dir`], [`mac_data_dir`]: where the proxy and the
-//! CLI keep `ca.pem` and the plugins, `~/.local/share/phoecord` by default).
+//! `loader.log` in PhoeCord's data folder on Linux and macOS ([`linux_data_dir`],
+//! [`mac_data_dir`]: `~/.local/share/phoecord` by default on Linux).
 //!
 //! Plain `std::fs`, no logging framework: the loader lives inside someone else's process and must
 //! not install global state (a `tracing` subscriber, a panic hook) the client could trip over.
@@ -41,7 +41,7 @@ pub fn linux_data_dir(
     Some(base.join("phoecord"))
 }
 
-/// PhoeCord's data folder on macOS (P.89), as the proxy finds it: `$PHOECORD_DATA`, else
+/// PhoeCord's data folder on macOS (P.89): `$PHOECORD_DATA`, else
 /// `$HOME/Library/Application Support/phoecord`.
 pub fn mac_data_dir(phoecord_data: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
     let set = |v: Option<OsString>| v.filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -104,7 +104,7 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 /// What the new log takes over at most, in whole sessions (one is some 30 KB, a long one 300 KB).
 const KEEP_BYTES: u64 = 2 * 1024 * 1024;
 
-/// `loader.log.old`, beside the log, as `proxy.log.old` is.
+/// `loader.log.old`, beside the log.
 fn old_path(path: &Path) -> PathBuf {
     path.with_extension("log.old")
 }
@@ -242,9 +242,6 @@ impl Logger {
     }
 
     pub fn log(&self, msg: &str) {
-        // A line that says a hook stayed out may mean a card for the user.
-        #[cfg(feature = "dll")]
-        crate::lost_hooks::heard(msg);
         if let Some(p) = &self.0 {
             let _ = append(p, msg);
         }

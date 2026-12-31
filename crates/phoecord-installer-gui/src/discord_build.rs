@@ -36,7 +36,7 @@ pub struct Found {
 }
 
 impl Found {
-    /// Whether the build of `version` on this PC starts with no plugins.
+    /// Whether the build of `version` on this PC starts gate-only, with no themes.
     pub fn starts_gate_only(&self, version: &str) -> bool {
         self.gate_only.iter().any(|v| v == version)
     }
@@ -381,10 +381,10 @@ fn install_phoenix_in(
         .map_err(other)?,
     };
     // PhoeCord's own install is no longer found by itself (the early-access Phoenix in
-    // `Discord\phoenix-*` is the default): list it among the config's clients, as the CLI does.
+    // `Discord\phoenix-*` is the default): list it among the picked folders, as the CLI does.
     let config = mode.paths().config;
-    let mut cfg = phoecord_proxy::config::Config::load_or_init(&config).map_err(other)?;
-    if phoecord_installer::early_access::list_phoecord_install(app, &mut cfg.clients) {
+    let mut cfg = phoecord_transport::config::Config::load_or_init(&config).map_err(other)?;
+    if phoecord_installer::discover::add_picked_client(&mut cfg, app) {
         cfg.save(&config).map_err(other)?;
     }
     let env = mode.env().map_err(other)?;
@@ -394,7 +394,9 @@ fn install_phoenix_in(
         rules::create_shortcuts(&env, mode.system().as_ref(), desktop.as_deref()).map_err(other)?;
     } else {
         // Linux: the `.desktop` entries for every Phoenix found, ours included.
-        let clients = phoecord_installer::discover::discover_with(&cfg.clients);
+        let clients = phoecord_installer::discover::discover_with(
+            &phoecord_installer::discover::picked_clients(&cfg),
+        );
         phoecord_installer::early_access::linux_shortcuts(&env, &clients).map_err(other)?;
     }
     Ok(version)
@@ -464,7 +466,7 @@ mod tests {
         std::fs::write(&exe, b"exe").unwrap();
         let config = mode.paths().config;
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        std::fs::write(&config, "clients = [").unwrap();
+        std::fs::write(&config, "phoenix_clients = [").unwrap();
         let run = || {
             install_phoenix_in(
                 &Offline,
@@ -478,8 +480,11 @@ mod tests {
         assert!(matches!(run(), Err(Fail::Other(_))));
         std::fs::write(&config, "").unwrap();
         assert!(run().is_ok(), "{:?}", run());
-        let cfg = phoecord_proxy::config::Config::load(&config).unwrap();
-        assert_eq!(cfg.clients, std::slice::from_ref(&app));
+        let cfg = phoecord_transport::config::Config::load(&config).unwrap();
+        assert_eq!(
+            phoecord_installer::discover::picked_clients(&cfg),
+            std::slice::from_ref(&app)
+        );
         if cfg!(windows) {
             assert!(t.path().join("desktop").read_dir().unwrap().count() == 1);
         }

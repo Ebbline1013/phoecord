@@ -7,7 +7,7 @@
 //! already there without a log line is someone else's: it is replaced (that is what was asked for)
 //! but stays after `uninstall`.
 
-use crate::ca::create_dir_logged;
+use crate::log::create_dir_logged;
 use crate::log::{InstallLog, Step};
 use anyhow::{Context, Result, bail};
 use phoecord_loader::signatures::SignatureSet;

@@ -1,9 +1,0 @@
-setting-formatting-bar-bold = 太字
-setting-formatting-bar-italic = 斜体
-setting-formatting-bar-underline = 下線
-setting-formatting-bar-strikethrough = 取り消し線
-setting-formatting-bar-quote = 引用
-setting-formatting-bar-code = コード
-setting-formatting-bar-code-block = コードブロック（PhoeCordが追加）
-setting-formatting-bar-spoiler = スポイラー
-formatting-bar-code-block = コードブロック

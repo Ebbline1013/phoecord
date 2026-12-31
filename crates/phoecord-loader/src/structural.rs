@@ -1,6 +1,7 @@
-//! The structural locators (task 2.4.22) as the loader uses them: the in-process transport's hook
-//! targets and layouts found from code flow ([`phoecord_sigs::targets::Targets`]), first, with the
-//! AOB table of `signatures/*.toml` as the fallback ([`crate::found::Scan`]).
+//! The structural locators (task 2.4.22) as the loader uses them: the theme, background and
+//! settings hook targets and layouts found from code flow
+//! ([`phoecord_sigs::targets::Targets`]), first, with the AOB table of `signatures/*.toml` as the
+//! fallback ([`crate::found::Scan`]).
 //!
 //! Building the function index takes seconds on a 300 MB exe, so what it finds is kept per build
 //! in `%LOCALAPPDATA%\PhoeCord\locators.json` ([`Cache`]), keyed by the build (version and `.text`
@@ -18,7 +19,6 @@ use crate::pe::Pe;
 use phoecord_sigs::{
     image::{DataHits, Format, Image, Pdata, Segment},
     index::{Index, Isa},
-    locate::http::ResponseLayout,
     targets::Targets,
 };
 use serde::{Deserialize, Serialize};
@@ -92,41 +92,8 @@ pub fn alert_hold(pe: &Pe<'_>, base: usize) -> Result<usize, String> {
         .ok_or_else(|| format!("{hold:#x} is below the image"))
 }
 
-/// Where `send`'s request keeps its fields and how `poll` hands back its answer, as the REST
-/// detours read them (`hooks::abi`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HttpLayout {
-    /// The body tag; the body's `Bytes` follows it at `+8`.
-    pub body: usize,
-    /// The URL `String`.
-    pub url: usize,
-    /// The `http::Method`.
-    pub method: usize,
-    pub response: Response,
-}
 
-/// How `poll` hands back an answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Response {
-    /// The whole body in a `Vec<u8>`, in a `0x80`-byte output (`hooks::abi::RESP_BODY`, ...).
-    Buffered,
-    /// The body as a boxed stream read after `poll` returns; only the status offset is known.
-    /// The REST response hook leaves such answers untouched (no plugin sees them, no local reply).
-    Streamed { status: usize },
-    /// `poll` writes something neither shape explains: answers are left untouched.
-    Unknown,
-}
 
-impl HttpLayout {
-    /// The layout read live on the build the compiled-in AOB table was written for (0.1.0.2208).
-    /// Used only when `send` was found by that table and the structural locator missed.
-    pub const AOB_TABLE: HttpLayout = HttpLayout {
-        body: 0x60,
-        url: 0x98,
-        method: 0xc0,
-        response: Response::Buffered,
-    };
-}
 
 /// What the structural locators found on the running build, once the loader ran them.
 static CURRENT: std::sync::OnceLock<Structural> = std::sync::OnceLock::new();
@@ -188,28 +155,12 @@ impl Structural {
         rva_in(&self.targets, name)
     }
 
-    /// The HTTP layout decoded from `send` and `poll`, or why not.
-    pub fn http_layout(&self) -> Result<HttpLayout, String> {
-        let http = self.targets.http.as_ref().map_err(Clone::clone)?;
-        Ok(HttpLayout {
-            body: http.request.body,
-            url: http.request.url,
-            method: http.request.method,
-            response: match &http.response {
-                Ok(ResponseLayout::Buffered) => Response::Buffered,
-                Ok(ResponseLayout::Streamed { status }) => Response::Streamed { status: *status },
-                Err(_) => Response::Unknown,
-            },
-        })
-    }
 
-    /// One log line per target, then one per tweak (`hooks::tweaks`).
+    /// One log line per target.
     pub fn report(&self) -> Vec<String> {
         self.targets
             .report()
             .into_iter()
-            .chain(self.targets.tweaks.report())
-            .chain(self.targets.calls_report())
             .map(|(name, r)| match r {
                 Ok(v) => format!("structural {name}: {v}"),
                 Err(e) => format!("structural {name}: missed ({e})"),
@@ -222,37 +173,15 @@ impl Structural {
 fn rva_in(t: &Targets, name: &str) -> Option<Result<u32, String>> {
     use crate::found as f;
     let found: Result<usize, String> = match name {
-        f::HTTP_SEND => t.http.as_ref().map(|h| h.send).map_err(Clone::clone),
-        f::HTTP_POLL => t.http.as_ref().map(|h| h.poll_vtable).map_err(Clone::clone),
         f::RUST_ALLOC => t.allocator.as_ref().map(|a| a.alloc).map_err(Clone::clone),
         f::RUST_DEALLOC => t
             .allocator
             .as_ref()
             .map(|a| a.dealloc)
             .map_err(Clone::clone),
-        f::GATEWAY_INFLATE => t
-            .gateway_frames
-            .as_ref()
-            .map(|g| g.inflate)
-            .map_err(Clone::clone),
-        f::GATEWAY_FRAME => t
-            .gateway_frames
-            .as_ref()
-            .map(|g| g.frame)
-            .map_err(Clone::clone),
-        f::GATEWAY_SEND => t.gateway_send.clone(),
-        f::GATEWAY_SEND_TEXT => t.gateway_send_text.clone(),
         f::FRAME_SCHEDULE => t.frames.as_ref().map(|f| f.schedule).map_err(Clone::clone),
         f::APP_NOTIFY => t.frames.as_ref().map(|f| f.notify).map_err(Clone::clone),
-        f::BYTES_STATIC => t.bytes_static.clone(),
-        f::CLIENT_STATE => t
-            .client_state
-            .as_ref()
-            .map(|c| c.func)
-            .map_err(Clone::clone),
-        f::USER_BUILDER => t.user_menu.clone(),
-        // 2.4.30: a view render found from its type name; a miss falls back to the table.
-        // A render that is no view of `VIEW_TYPES` (`avatar_render`) is a table name.
+        // A view render found from its type name; a miss falls back to the table.
         render if render.ends_with("_render") => {
             match t.view_renders.iter().find(|(n, _)| n == render) {
                 Some((_, found)) => found.clone(),
@@ -271,6 +200,7 @@ fn rva_in(t: &Targets, name: &str) -> Option<Result<u32, String>> {
     }))
 }
 
+
 /// The PhoeCord release that wrote a cache entry: an entry of another release is stale (#1160),
 /// so a PhoeCord update runs the locators once more even when their code hash stayed the same.
 pub const PHOECORD: &str = env!("CARGO_PKG_VERSION");
@@ -284,13 +214,8 @@ pub const PROBE_SKIP: u32 = 16;
 
 /// The code names whose bytes the fingerprint keeps (functions only: data may change at run time).
 const PROBED: &[&str] = &[
-    crate::found::HTTP_SEND,
     crate::found::RUST_ALLOC,
-    crate::found::GATEWAY_SEND,
-    crate::found::GATEWAY_SEND_TEXT,
     crate::found::FRAME_SCHEDULE,
-    crate::found::CLIENT_STATE,
-    crate::found::USER_BUILDER,
 ];
 
 /// A cheap check that a cached entry still describes the code it is used on (#1160): `bytes` (hex)
@@ -683,30 +608,21 @@ pub fn cached_or(
 pub(crate) mod tests {
     use super::*;
 
-    pub(crate) fn targets(send: usize) -> Targets {
+    pub(crate) fn targets(alloc: usize) -> Targets {
         fn miss<T>() -> Result<T, String> {
             Err("not in this test".to_string())
         }
         Targets {
-            http: Ok(phoecord_sigs::targets::Http {
-                send,
-                poll_vtable: 0x9000,
-                poll: 0x2000,
-                request: phoecord_sigs::locate::http::RequestLayout {
-                    body: 0x78,
-                    empty_tag: 2,
-                    url: 0xb0,
-                    method: 0xf8,
-                    size: 0x168,
-                },
-                response: Ok(ResponseLayout::Streamed { status: 0x1c0 }),
+            http: miss(),
+            allocator: Ok(phoecord_sigs::targets::Allocator {
+                alloc,
+                dealloc: 0x2000,
             }),
-            allocator: miss(),
             gateway_frames: miss(),
-            gateway_send: Ok(0x4000),
+            gateway_send: miss(),
             gateway_send_text: miss(),
             frames: miss(),
-            bytes_static: Ok(0x5000),
+            bytes_static: miss(),
             client_state: miss(),
             mana_theme: miss(),
             overlay_render: miss(),
@@ -782,22 +698,12 @@ pub(crate) mod tests {
         let s = Structural {
             targets: targets(0x1000),
         };
-        assert_eq!(s.rva(crate::found::HTTP_SEND), Some(Ok(0x1000)));
-        assert_eq!(s.rva(crate::found::HTTP_POLL), Some(Ok(0x9000)));
-        assert_eq!(s.rva(crate::found::GATEWAY_SEND), Some(Ok(0x4000)));
-        assert_eq!(s.rva(crate::found::BYTES_STATIC), Some(Ok(0x5000)));
-        assert!(matches!(s.rva(crate::found::CLIENT_STATE), Some(Err(_))));
-        assert!(matches!(s.rva(crate::found::RUST_ALLOC), Some(Err(_))));
+        assert_eq!(s.rva(crate::found::RUST_ALLOC), Some(Ok(0x1000)));
+        assert_eq!(s.rva(crate::found::RUST_DEALLOC), Some(Ok(0x2000)));
+        assert!(matches!(s.rva(crate::found::FRAME_SCHEDULE), Some(Err(_))));
+        assert!(matches!(s.rva(crate::found::APP_NOTIFY), Some(Err(_))));
         assert_eq!(s.rva("message_menu_push"), None);
-        assert_eq!(
-            s.http_layout(),
-            Ok(HttpLayout {
-                body: 0x78,
-                url: 0xb0,
-                method: 0xf8,
-                response: Response::Streamed { status: 0x1c0 },
-            })
-        );
+        assert_eq!(s.rva("http_send"), None);
     }
 
     #[test]
@@ -864,8 +770,8 @@ pub(crate) mod tests {
         assert_eq!(now.len(), 5);
         assert_eq!(now[1..4], foreign, "as they were");
         let c = Cache::load(&path);
-        for (build, send) in [("2.0.1+aa", 0x1000), ("2.0.2+bb", 0x2000)] {
-            assert_eq!(c.get(build, phoecord_sigs::SOURCE), Some(&targets(send)));
+        for (build, alloc) in [("2.0.1+aa", 0x1000), ("2.0.2+bb", 0x2000)] {
+            assert_eq!(c.get(build, phoecord_sigs::SOURCE), Some(&targets(alloc)));
         }
         // They count, and go when they are the oldest.
         for i in 0..KEEP - 3 {
@@ -902,8 +808,8 @@ pub(crate) mod tests {
         })
         .unwrap();
         let c = Cache::load(&path);
-        for (build, send) in [("2.0.1+aa", 0x1000), ("2.0.2+bb", 0x2000)] {
-            assert_eq!(c.get(build, phoecord_sigs::SOURCE), Some(&targets(send)));
+        for (build, alloc) in [("2.0.1+aa", 0x1000), ("2.0.2+bb", 0x2000)] {
+            assert_eq!(c.get(build, phoecord_sigs::SOURCE), Some(&targets(alloc)));
         }
     }
 
@@ -940,9 +846,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// `DllMain` on 0.1.0.2208 with the compiled-in table: `client_state` and `gateway_send_text`
-    /// come from the table, cold cache or warm; on a build without a table only a cached result
-    /// places them.
+    /// `DllMain` on 0.1.0.2208 with the compiled-in table: its entries come from the table,
+    /// cold cache or warm; on a build without a table only a cached result places anything.
     #[test]
     fn the_dllmain_hooks_find_their_entries_on_a_build_with_a_table() {
         use crate::signatures::{BUILTIN, SignatureSet};
@@ -952,7 +857,7 @@ pub(crate) mod tests {
             |sigs: &[crate::signatures::Signature], name: &str| sigs.iter().any(|s| s.name == name);
         let (sigs, structural) = early_tables(&set, &v, None, &no_probes).unwrap();
         assert!(structural.is_none());
-        for name in [crate::found::CLIENT_STATE, crate::found::GATEWAY_SEND_TEXT] {
+        for name in [crate::found::ELEMENT_DIV, crate::found::SIDEBAR_LIST] {
             assert!(has(sigs, name), "{name}");
         }
         let mut warm = Cache::default();
@@ -963,15 +868,14 @@ pub(crate) mod tests {
         );
         let (sigs, structural) = early_tables(&set, &v, Some(&warm), &no_probes).unwrap();
         assert!(structural.is_some());
-        assert!(has(sigs, crate::found::CLIENT_STATE) && sigs.len() > 80);
+        assert!(has(sigs, crate::found::ELEMENT_DIV) && sigs.len() > 20);
         // The table's own entries resolve whatever the structural result covers.
         let scan_names = sigs
             .iter()
-            .filter(|s| s.name == "message_menu_push")
+            .filter(|s| s.name == crate::found::ELEMENT_DIV)
             .count();
         assert_eq!(scan_names, 1);
-        // No table: only the cache places anything. (0.1.0.2498 has one since 2.4.21, with the
-        // owners' entries as they come in; a build that has none is a future one.)
+        // No table: only the cache places anything.
         let v = hashless("0.1.0.9999");
         assert!(early_tables(&set, &v, None, &no_probes).is_err());
         let mut warm = Cache::default();
@@ -985,7 +889,7 @@ pub(crate) mod tests {
         // 0.1.0.2498 has a table, cold cache or warm.
         let v = hashless("0.1.0.2498");
         let (sigs, structural) = early_tables(&set, &v, None, &no_probes).unwrap();
-        assert!(structural.is_none() && has(sigs, "message_menu_push"));
+        assert!(structural.is_none() && has(sigs, crate::found::ELEMENT_DIV));
     }
 
     /// With structural targets on, every entry of a full table is still asked of the table: a
@@ -1046,23 +950,23 @@ pub(crate) mod tests {
         }
     }
 
-    fn with_theme(send: usize) -> Targets {
-        let mut t = targets(send);
+    fn with_theme(alloc: usize) -> Targets {
+        let mut t = targets(alloc);
         t.access_gate = Ok(0x7000);
         t
     }
 
-    /// #1160: the fingerprint keeps the code RVAs only (not `bytes_static`'s data).
+    /// #1160: the fingerprint keeps the code RVAs only.
     #[test]
     fn the_fingerprint_probes_code_only() {
         let t = with_theme(0x1000);
-        assert_eq!(probe_rvas(&t), vec![0x1000, 0x4000, 0x7000]);
+        assert_eq!(probe_rvas(&t), vec![0x1000, 0x7000]);
         let fp = fingerprint(&t, &image(&[], u32::MAX));
-        assert_eq!(fp.len(), 3);
+        assert_eq!(fp.len(), 2);
         assert_eq!(fp[0].rva, 0x1000);
         assert_eq!(fp[0].bytes, "00".repeat(PROBE_LEN));
         // An unreadable RVA is left out, not guessed.
-        assert_eq!(fingerprint(&t, &image(&[], 0x5000)).len(), 2);
+        assert_eq!(fingerprint(&t, &image(&[], 0x5000)).len(), 1);
     }
 
     /// #1160: hit, miss (new build), stale (locator code, PhoeCord update, changed code).
@@ -1092,8 +996,8 @@ pub(crate) mod tests {
         ));
         // The code under one cached RVA changed: stale, and so is an unreadable one.
         assert!(matches!(
-            c.lookup("2.0.1+aa", "s", &image(&[0x4000], u32::MAX)),
-            Lookup::Stale(why) if why.contains("0x4000")
+            c.lookup("2.0.1+aa", "s", &image(&[0x7000], u32::MAX)),
+            Lookup::Stale(why) if why.contains("0x7000")
         ));
         assert!(matches!(
             c.lookup("2.0.1+aa", "s", &image(&[], 0x5000)),

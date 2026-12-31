@@ -3,14 +3,14 @@
 //! The accepted version is a one-line file in the data folder, recorded in `install.log` so
 //! `uninstall` removes it. Nothing is installed before [`needs_acceptance`] is false.
 
-use crate::ca::create_dir_logged;
+use crate::log::create_dir_logged;
 use crate::log::{InstallLog, Step};
 use crate::system::Env;
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 
 /// The version of the terms in the files; keep in step with the `Version:` line in each.
-pub const TERMS_VERSION: u32 = 3;
+pub const TERMS_VERSION: u32 = 4;
 /// File in the data folder holding the accepted version.
 pub const FILE_NAME: &str = "terms-accepted";
 

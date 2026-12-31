@@ -6,8 +6,6 @@ out=$1
 rm -rf "$out"
 mkdir -p "$out"
 cp target/release/phoecord target/release/phoecord-installer target/release/libphoecord_loader.so "$out/"
-# Without libpcl.so the window has no Android page, like the other packages of a local build.
-if [ -f target/android/libpcl.so ]; then cp target/android/libpcl.so "$out/"; fi
 cp LICENSE NOTICE docs/TERMS.md docs/TERMS.ru.md "$out/"
 cp -R LICENSES "$out/"
 cp packaging/linux/unpack.sh "$out/"

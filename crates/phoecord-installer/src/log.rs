@@ -16,10 +16,11 @@ pub const FILE_NAME: &str = "install.log";
 pub enum Step {
     /// A folder the installer created (removed again only while empty).
     Dir { path: PathBuf },
-    /// A file the installer created (`ca.pem`, `ca.key`, a unit file, a plist).
+    /// A file the installer created (a shortcut, a unit file, a plist).
     File { path: PathBuf },
-    /// The local CA was added to the OS trust stores. `fingerprint` is the SHA-256 (hex) of the
-    /// certificate that was trusted; old logs have none, which means "unknown": trust again.
+    /// An older PhoeCord added its local CA to the OS trust stores. Nothing logs this any more;
+    /// it stays so `uninstall` takes that CA back out. `fingerprint` is the SHA-256 (hex) of the
+    /// certificate that was trusted; old logs have none.
     CaTrusted {
         ca_pem: PathBuf,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -31,15 +32,16 @@ pub enum Step {
     LaunchAgent { label: String, plist: PathBuf },
     /// Linux systemd user unit enabled (the file itself is a separate `File` step).
     SystemdUnit { unit: String },
-    /// `phoecord setup --loader`: the user wants the loader DLL in the client whose channel folder
-    /// (holding the `app-x.y.z` builds) is `client_dir`. Changes nothing by itself; it tells
-    /// [`crate::loader::ensure_loader`] what to keep in place after Discord updates.
+    /// An older PhoeCord's `setup --loader` opt-in: the loader DLL in the Electron client whose
+    /// channel folder (holding the `app-x.y.z` builds) is `client_dir`. Nothing logs this any
+    /// more; it stays so `uninstall` sweeps the copies an older build placed.
     LoaderWanted {
         channel: String,
         client_dir: PathBuf,
     },
-    /// The loader DLL was copied to `path` (`<app-x.y.z>\version.dll`); `sha256` (hex) is the hash
-    /// of what was written. Uninstall removes the file only while it still has that hash.
+    /// An older PhoeCord copied the loader DLL to `path` (`<app-x.y.z>\version.dll`); `sha256`
+    /// (hex) is the hash of what was written. Uninstall removes the file only while it still has
+    /// that hash.
     LoaderCopy { path: PathBuf, sha256: String },
     /// Windows: PhoeCord's own Run value that opens Discord through PhoeCord at sign-in
     /// (`HKCU\...\Run\<name>`, the command of the "Discord (PhoeCord)" shortcut).
@@ -216,6 +218,29 @@ impl InstallLog {
             .with_context(|| format!("writing {}", self.path.display()))?;
         Ok(())
     }
+}
+
+/// Create `dir` and every missing parent, logging each folder that did not exist (outermost
+/// first), so `uninstall` removes exactly the folders the installer made.
+pub(crate) fn create_dir_logged(log: &InstallLog, dir: &Path) -> Result<()> {
+    let mut missing: Vec<&Path> = dir
+        .ancestors()
+        .take_while(|p| !p.exists())
+        .filter(|p| !p.as_os_str().is_empty())
+        .collect();
+    missing.reverse();
+    // Create first, log after: the log itself lives in the data folder that may be one of these.
+    let mut made = Vec::new();
+    for p in missing {
+        std::fs::create_dir(p).with_context(|| format!("creating {}", p.display()))?;
+        made.push(p);
+    }
+    for p in made {
+        log.record(Step::Dir {
+            path: p.to_path_buf(),
+        })?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

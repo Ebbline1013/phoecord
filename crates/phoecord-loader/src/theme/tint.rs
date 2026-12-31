@@ -146,7 +146,6 @@ mod tests {
             assert_eq!(Tint::parse(bad), None, "{bad}");
         }
         assert!(Tint::parse(DEFAULT_COLOR).is_some());
-        assert_eq!(DEFAULT_COLOR, phoecord_plugins::client_theme::DEFAULT_COLOR);
     }
 
     #[test]

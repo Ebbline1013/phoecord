@@ -1,20 +1,20 @@
-//! Install step: a menu shortcut that starts one Discord channel through the proxy.
+//! Install step: a menu shortcut that starts Discord Phoenix through PhoeCord.
 //!
-//! The client's own shortcut does not pass `--proxy-server`, so a proxy that runs at login is not
-//! used by it. This shortcut runs `phoecord launch --channel <c>` instead (which reuses the running
-//! proxy).
+//! Discord's own shortcut starts Phoenix without PhoeCord. This shortcut runs
+//! `phoecord launch --channel phoenix` instead.
 //!
-//! * Windows: `<Start Menu>\Programs\Discord Canary (PhoeCord).lnk`, made through [`System`].
-//! * Linux: `$XDG_DATA_HOME/applications/Discord Canary (PhoeCord).desktop`.
-//! * macOS: `~/Applications/Discord Canary (PhoeCord).app`, a tiny bundle whose executable runs
-//!   `phoecord launch --channel <c>`, so the user starts Discord through PhoeCord from Launchpad,
-//!   Spotlight or the Dock without a Terminal. `LSUIElement` keeps it out of the Dock while it runs.
+//! * Windows: `<Start Menu>\Programs\Discord Phoenix (PhoeCord).lnk`, made through [`System`].
+//! * Linux: `$XDG_DATA_HOME/applications/Discord Phoenix (PhoeCord).desktop`.
+//! * macOS: `~/Applications/Discord Phoenix (PhoeCord).app`, a tiny bundle whose executable runs
+//!   `phoecord launch --channel phoenix`, so the user starts Discord through PhoeCord from
+//!   Launchpad, Spotlight or the Dock without a Terminal. `LSUIElement` keeps it out of the Dock
+//!   while it runs.
 //!
-//! The file (on macOS, the `.app` folder) is logged as a `File` step, so `uninstall` removes it like
-//! any other file.
+//! The file (on macOS, the `.app` folder) is logged as a `File` step, so `uninstall` removes it
+//! like any other file.
 
 use crate::Channel;
-use crate::ca::create_dir_logged;
+use crate::log::create_dir_logged;
 use crate::discover::Client;
 use crate::log::{InstallLog, Step};
 use crate::system::{Env, Os, System};
@@ -32,19 +32,15 @@ pub enum Outcome {
     Unsupported(Os),
 }
 
-/// `Discord Canary (PhoeCord)`.
+/// `Discord Phoenix (PhoeCord)`: its own name, so it is never taken for Discord's own Phoenix
+/// shortcut (2.2.8).
 pub fn name(channel: Channel) -> String {
-    let client = match channel {
-        Channel::Stable => "Discord",
-        Channel::Ptb => "Discord PTB",
-        Channel::Canary => "Discord Canary",
-        // Its own name, so it is never taken for Discord's own Phoenix shortcut (2.2.8).
-        Channel::Phoenix => "Discord Phoenix",
-    };
-    format!("{client} (PhoeCord)")
+    match channel {
+        Channel::Phoenix => "Discord Phoenix (PhoeCord)".to_string(),
+    }
 }
 
-/// The arguments the shortcut passes: `launch --channel canary`.
+/// The arguments the shortcut passes: `launch --channel phoenix`.
 pub fn arguments(channel: Channel) -> String {
     format!("launch --channel {}", channel.name())
 }
@@ -210,7 +206,7 @@ pub(crate) fn desktop_entry(name: &str, exe: &Path, args: &[String], icon: Optio
     let icon = icon.map(|i| format!("Icon={i}\n")).unwrap_or_default();
     format!(
         "[Desktop Entry]\nType=Application\nName={name}\n\
-         Comment=Start Discord through the PhoeCord proxy\n\
+         Comment=Start Discord Phoenix through PhoeCord\n\
          Exec={exec}\n{icon}Terminal=false\nCategories=Network;InstantMessaging;\n"
     )
 }
@@ -314,7 +310,7 @@ fn make_executable(_path: &Path) -> Result<()> {
 
 pub(crate) fn desktop_text(exe: &Path, t: &Target) -> String {
     // Phoenix has no icon of its own to name here; the theme's `discord` is the nearest.
-    let icon = (t.channel == Channel::Phoenix).then_some("discord");
+    let icon = Some("discord");
     desktop_entry(&target_name(t), exe, &target_args(t), icon)
 }
 
@@ -359,17 +355,17 @@ pub fn install_target_shortcut(
         Os::Windows => {
             sys.shortcut_create(
                 &file,
-                &env.proxy_exe,
+                &env.phoecord_exe,
                 &target_arguments(t),
                 &format!("Start {name} through PhoeCord"),
             )?;
             if t.channel == Channel::Phoenix {
                 // The client's own icon replaces this one when `phoecord launch` starts.
-                brand(sys, &file, Some(&env.proxy_exe));
+                brand(sys, &file, Some(&env.phoecord_exe));
             }
         }
-        Os::MacOs => write_macos_bundle(&file, &env.proxy_exe, &target_name(t), &target_args(t))?,
-        Os::Linux => std::fs::write(&file, desktop_text(&env.proxy_exe, t))
+        Os::MacOs => write_macos_bundle(&file, &env.phoecord_exe, &target_name(t), &target_args(t))?,
+        Os::Linux => std::fs::write(&file, desktop_text(&env.phoecord_exe, t))
             .with_context(|| format!("writing {}", file.display()))?,
     }
     if !existed {
@@ -795,10 +791,6 @@ pub(crate) mod tests {
 
     #[test]
     fn names_follow_the_channel() {
-        assert_eq!(name(Channel::Canary), "Discord Canary (PhoeCord)");
-        assert_eq!(name(Channel::Stable), "Discord (PhoeCord)");
-        assert_eq!(name(Channel::Ptb), "Discord PTB (PhoeCord)");
-        assert_eq!(arguments(Channel::Ptb), "launch --channel ptb");
         assert_eq!(name(Channel::Phoenix), "Discord Phoenix (PhoeCord)");
         assert_eq!(arguments(Channel::Phoenix), "launch --channel phoenix");
     }
@@ -821,7 +813,7 @@ pub(crate) mod tests {
             sys.calls().contains(&format!(
                 "shortcut_create {} {} launch --channel phoenix",
                 lnk.display(),
-                e.proxy_exe.display()
+                e.phoecord_exe.display()
             )),
             "{:?}",
             sys.calls()
@@ -843,20 +835,20 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Windows, t.path());
         let sys = FakeSystem::default();
-        let r = install_with(&e, &sys, Some(Channel::Canary)).unwrap();
-        let lnk = e.start_menu.join("Discord Canary (PhoeCord).lnk");
+        let r = install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
+        let lnk = e.start_menu.join("Discord Phoenix (PhoeCord).lnk");
         assert_eq!(
             r.shortcut,
             Outcome::Created {
-                name: "Discord Canary (PhoeCord)".into(),
+                name: "Discord Phoenix (PhoeCord)".into(),
                 path: lnk.clone()
             }
         );
         assert!(
             sys.calls().contains(&format!(
-                "shortcut_create {} {} launch --channel canary",
+                "shortcut_create {} {} launch --channel phoenix",
                 lnk.display(),
-                e.proxy_exe.display()
+                e.phoecord_exe.display()
             )),
             "{:?}",
             sys.calls()
@@ -872,14 +864,14 @@ pub(crate) mod tests {
     fn linux_writes_a_desktop_file_that_runs_launch() {
         let t = tempfile::tempdir().unwrap();
         let mut e = env(Os::Linux, t.path());
-        e.proxy_exe = "/opt/phoecord/phoecord".into();
+        e.phoecord_exe = "/opt/phoecord/phoecord".into();
         let sys = FakeSystem::default();
-        install_with(&e, &sys, Some(Channel::Stable)).unwrap();
-        let f = e.applications_dir.join("Discord (PhoeCord).desktop");
+        install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
+        let f = e.applications_dir.join("Discord Phoenix (PhoeCord).desktop");
         let text = std::fs::read_to_string(&f).unwrap();
-        assert!(text.contains("Name=Discord (PhoeCord)"), "{text}");
+        assert!(text.contains("Name=Discord Phoenix (PhoeCord)"), "{text}");
         assert!(
-            text.contains("Exec=\"/opt/phoecord/phoecord\" launch --channel stable"),
+            text.contains("Exec=\"/opt/phoecord/phoecord\" launch --channel phoenix"),
             "{text}"
         );
         assert!(!sys.calls().iter().any(|c| c.starts_with("shortcut_create")));
@@ -985,7 +977,7 @@ pub(crate) mod tests {
     fn macos_makes_a_launcher_bundle_that_runs_launch() {
         let t = tempfile::tempdir().unwrap();
         let mut e = env(Os::MacOs, t.path());
-        e.proxy_exe = "/Applications/PhoeCord.app/Contents/MacOS/phoecord".into();
+        e.phoecord_exe = "/Applications/PhoeCord.app/Contents/MacOS/phoecord".into();
         let sys = FakeSystem::default();
         let r = install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
         let app = e.home.join("Applications/Discord Phoenix (PhoeCord).app");
@@ -1021,7 +1013,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(bundle.join("Resources")).unwrap();
         std::fs::write(bundle.join("Resources/icon.icns"), b"icns").unwrap();
         let mut e = env(Os::MacOs, t.path());
-        e.proxy_exe = bundle.join("MacOS/phoecord");
+        e.phoecord_exe = bundle.join("MacOS/phoecord");
         install_with(&e, &FakeSystem::default(), Some(Channel::Phoenix)).unwrap();
         let app = e
             .home
@@ -1061,8 +1053,8 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Windows, t.path());
         let sys = FakeSystem::default();
-        install_with(&e, &sys, Some(Channel::Canary)).unwrap();
-        let again = install_with(&e, &sys, Some(Channel::Canary)).unwrap();
+        install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
+        let again = install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
         assert_eq!(again.added, 0);
         let lnks = again
             .log
@@ -1078,7 +1070,7 @@ pub(crate) mod tests {
             let t = tempfile::tempdir().unwrap();
             let e = env(os, t.path());
             let sys = FakeSystem::default();
-            let r = install_with(&e, &sys, Some(Channel::Canary)).unwrap();
+            let r = install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
             let Outcome::Created { path, .. } = r.shortcut else {
                 panic!("{os:?}")
             };
@@ -1169,7 +1161,7 @@ pub(crate) mod tests {
         let e = env(Os::Windows, t.path());
         let sys = FakeSystem::default();
         install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
-        install_with(&e, &sys, Some(Channel::Canary)).unwrap();
+        install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
         let brands: Vec<_> = sys
             .calls()
             .into_iter()
@@ -1255,11 +1247,11 @@ pub(crate) mod tests {
         let s = lnk_script(
             Path::new(r"C:\Users\O'Neil\Start Menu\Discord (PhoeCord).lnk"),
             Path::new(r"C:\Program Files\phoecord.exe"),
-            "launch --channel canary",
+            "launch --channel phoenix",
             "Start $(evil) through PhoeCord",
         );
         assert!(s.contains(r"'C:\Users\O''Neil\Start Menu\Discord (PhoeCord).lnk'"));
-        assert!(s.contains("$s.Arguments = 'launch --channel canary'"));
+        assert!(s.contains("$s.Arguments = 'launch --channel phoenix'"));
         assert!(s.contains("'Start $(evil) through PhoeCord'"));
     }
 }

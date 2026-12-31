@@ -667,7 +667,7 @@ pub struct Composed<'a> {
     pub below: &'a [Child],
     /// Pinned over the element at this place (a hover button).
     pub pinned: Option<(&'a [Child], Placement)>,
-    /// A tint behind the element and the children (MessageLogger's red overlay on a deleted
+    /// A tint behind the element and the children (a red overlay on a deleted
     /// message): an absolutely placed `div` that covers the root, the root's first child, so the
     /// client's element and its floating children (the hover toolbar, which lay under a tint
     /// painted last: live on 2.0.101321, 2026-12-13) are drawn over it. It has no handler, so
@@ -1206,8 +1206,8 @@ impl Builders {
     }
 
     /// A new `div` of the client's own whose base `StyleRefinement` `style` writes, named `id`
-    /// when given, holding `children` in order, as an element: the server list in a row
-    /// ([`crate::hooks::server_row`]). `None`, with nothing made, without the style functions, or
+    /// when given, holding `children` in order, as an element. `None`, with nothing made,
+    /// without the style functions, or
     /// a name asked for without the click functions.
     ///
     /// # Safety
@@ -1807,8 +1807,8 @@ impl Builders {
     /// whatever shares the parent (the chat input's text field) gets narrower and wraps before the
     /// children, as before the client's own buttons (it was an absolutely placed row on the
     /// element's left edge, which took no width, so long text ran under the children). For the
-    /// chat bar's plugin buttons beside the client's own input buttons: they follow the client's
-    /// row wherever the chat input puts it. `Ok(false)`, with the element left as it was, when
+    /// buttons beside the client's own: they follow the client's row wherever it puts it.
+    /// `Ok(false)`, with the element left as it was, when
     /// there is nothing to add, no styling, or a fresh `Div` does not look as expected.
     ///
     /// # Safety
@@ -2459,7 +2459,7 @@ impl Builders {
     }
 
     /// The pinned `div` of [`Builders::backdrop`] as an element's words, for a container whose
-    /// children are not read yet (the full profile's card, `hooks::full_profile_card`): `None`
+    /// children are not read yet: `None`
     /// as [`Builders::backdrop_element`] says.
     ///
     /// # Safety

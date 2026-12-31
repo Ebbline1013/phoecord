@@ -1,4 +1,4 @@
-//! One value type for both gateway encodings (JSON and Erlang ETF), so plugins are written once.
+//! One value type for Discord's payloads, in both gateway encodings (JSON and Erlang ETF).
 //!
 //! ETF keeps details JSON doesn't have (atoms vs binaries, 64-bit integers instead of string snowflakes).
 //! Values remember those details, so a payload decoded from ETF encodes back to the same shape.

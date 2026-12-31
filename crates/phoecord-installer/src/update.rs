@@ -308,7 +308,7 @@ pub fn verify_sums(
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    phoecord_proxy::trust::sha256_hex(bytes)
+    crate::system::sha256_hex(bytes)
 }
 
 /// One HTTP GET of at most `limit` bytes.
@@ -1019,14 +1019,13 @@ impl<'a> Updater<'a> {
     }
 }
 
-/// Who applies the update: the installer window, `phoecord run` (autostart), or `phoecord launch`
-/// (the "Discord Phoenix (PhoeCord)" shortcut) before it starts the client.
+/// Who applies the update: the installer window, or `phoecord launch` (the "Discord Phoenix
+/// (PhoeCord)" shortcut) before it starts the client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
     Window,
-    Proxy,
-    /// Like `Proxy`, and the new build then starts the client the click asked for
-    /// ([`NSIS_RUN_CLIENT`], [`save_relaunch`]).
+    /// The new build then starts the client the click asked for ([`NSIS_RUN_CLIENT`],
+    /// [`save_relaunch`]).
     Launch,
 }
 
@@ -1041,18 +1040,15 @@ pub enum Action {
     ReplaceApp { dmg: PathBuf, app: PathBuf },
     /// Linux: put the downloaded AppImage `new` in place of `file`.
     ReplaceFile { new: PathBuf, file: PathBuf },
-    /// Stop PhoeCord's proxies so the autostart service starts the new binary.
-    RestartProxy,
     /// Start this window again (the new build) and exit.
     Relaunch { program: PathBuf },
 }
 
 /// The NSIS switches PhoeCord's template understands (`assets/installer/nsis/installer.nsi`):
-/// `/S` silent, `/R` start the window afterwards, `/LAUNCHPROXY` start `phoecord run` afterwards
-/// (no flag of its own may start with `P`, `R` or `S`: NSIS `GetOptions` matches prefixes).
+/// `/S` silent, `/R` start the window afterwards (no flag of its own may start with `P`, `R` or
+/// `S`: NSIS `GetOptions` matches prefixes).
 pub const NSIS_SILENT: &str = "/S";
 pub const NSIS_RELAUNCH: &str = "/R";
-pub const NSIS_RUN_PROXY: &str = "/LAUNCHPROXY";
 /// Start `phoecord resume-launch` afterwards (and after a failed install too): the launch that
 /// handed over to the setup, with the arguments [`save_relaunch`] kept.
 pub const NSIS_RUN_CLIENT: &str = "/LAUNCHCLIENT";
@@ -1073,17 +1069,9 @@ pub fn nsis_install_dir(window: &Path) -> Option<String> {
     Some(format!("/D={}", dir.display()))
 }
 
-/// How to install `file` from `who`. `window` is the installer window binary; `autostart` says
-/// whether the proxy starts at login (so it is started again after the update). `None`: this
-/// install cannot be updated from here (Linux packages from `phoecord run`: no one to type the
-/// password), the window does it.
-pub fn plan(
-    kind: &Kind,
-    file: &Path,
-    who: Who,
-    window: &Path,
-    autostart: bool,
-) -> Option<Vec<Action>> {
+/// How to install `file` from `who`. `window` is the installer window binary. `None`: this
+/// install cannot be updated from here, the window does it.
+pub fn plan(kind: &Kind, file: &Path, who: Who, window: &Path) -> Option<Vec<Action>> {
     // NSIS `/D=` must be the last argument and is not quoted ([`add_args`]). It pins the setup to the folder
     // of the running install: without it the setup takes the folder from the registry, and a
     // stale entry (an install that was moved or removed) sends the update to the wrong place.
@@ -1097,36 +1085,20 @@ pub fn plan(
             .collect(),
     };
     Some(match (kind, who) {
-        // The setup stops PhoeCord's proxies (`phoecord stop`) and the window before it copies
-        // anything (ruling Q7): the files of a running program are locked on Windows.
-        (Kind::Nsis, Who::Window) if autostart => {
-            vec![spawn(&[NSIS_SILENT, NSIS_RELAUNCH, NSIS_RUN_PROXY])]
-        }
+        // The setup stops PhoeCord's processes (`phoecord stop`) and the window before it copies
+        // anything: the files of a running program are locked on Windows.
         (Kind::Nsis, Who::Window) => vec![spawn(&[NSIS_SILENT, NSIS_RELAUNCH])],
-        (Kind::Nsis, Who::Proxy) => vec![spawn(&[NSIS_SILENT, NSIS_RUN_PROXY])],
-        // The proxy first (when it starts at login), so the client's launch finds it.
-        (Kind::Nsis, Who::Launch) if autostart => {
-            vec![spawn(&[NSIS_SILENT, NSIS_RUN_PROXY, NSIS_RUN_CLIENT])]
-        }
         (Kind::Nsis, Who::Launch) => vec![spawn(&[NSIS_SILENT, NSIS_RUN_CLIENT])],
-        // macOS and Linux replace the files of a running program without trouble; the proxy is
-        // stopped after the new files are in place, so launchd / systemd start the new binary.
+        // macOS and Linux replace the files of a running program without trouble.
         (Kind::MacApp { app }, Who::Window) => vec![
             Action::ReplaceApp {
                 dmg: file.to_path_buf(),
                 app: app.clone(),
             },
-            Action::RestartProxy,
             Action::Relaunch {
                 program: window.to_path_buf(),
             },
         ],
-        // `phoecord run` is the LaunchAgent with KeepAlive: it exits after this and launchd
-        // starts the new binary.
-        (Kind::MacApp { app }, Who::Proxy) => vec![Action::ReplaceApp {
-            dmg: file.to_path_buf(),
-            app: app.clone(),
-        }],
         (Kind::Deb | Kind::Rpm, Who::Window) => {
             let file = file.display().to_string();
             let args = if *kind == Kind::Deb {
@@ -1144,14 +1116,13 @@ pub fn plan(
                     program: PathBuf::from("pkexec"),
                     args,
                 },
-                Action::RestartProxy,
                 Action::Relaunch {
                     program: window.to_path_buf(),
                 },
             ]
         }
         // The new file in place of the old one, then its programs out into the data folder, where
-        // the window and the proxy run from. No password: the file is the user's.
+        // the window runs from. No password: the file is the user's.
         (Kind::AppImage { file: old }, Who::Window) => vec![
             Action::ReplaceFile {
                 new: file.to_path_buf(),
@@ -1161,16 +1132,12 @@ pub fn plan(
                 program: old.clone(),
                 args: vec![APPIMAGE_UNPACK.to_string()],
             },
-            Action::RestartProxy,
             Action::Relaunch {
                 program: window.to_path_buf(),
             },
         ],
-        // A launch on macOS and Linux leaves it to the proxy (launchd / systemd restart it) and
-        // the window: the client starts at once instead.
-        (Kind::Deb | Kind::Rpm | Kind::MacApp { .. }, Who::Launch)
-        | (Kind::Deb | Kind::Rpm, Who::Proxy)
-        | (Kind::AppImage { .. }, Who::Launch | Who::Proxy)
+        // A launch on macOS and Linux leaves it to the window: the client starts at once instead.
+        (Kind::Deb | Kind::Rpm | Kind::MacApp { .. } | Kind::AppImage { .. }, Who::Launch)
         | (Kind::Portable, _) => return None,
     })
 }
@@ -1190,15 +1157,10 @@ fn add_args(cmd: &mut Command, args: &[String]) {
     }
 }
 
-/// Carry out [`plan`]'s actions, holding `lock` ([`Updater::lock`]); a spawned setup keeps it until
-/// it is done. `restart_proxy` stops PhoeCord's proxies (the autostart service
-/// starts them again). Returns `true` when the caller must exit now (a spawned installer or a
+/// Carry out [`plan`]'s actions, holding `lock` ([`Updater::lock`]); a spawned setup keeps it
+/// until it is done. Returns `true` when the caller must exit now (a spawned installer or a
 /// relaunched window takes over).
-pub fn execute(
-    actions: &[Action],
-    lock: ApplyLock,
-    restart_proxy: &dyn Fn() -> Result<()>,
-) -> Result<bool> {
+pub fn execute(actions: &[Action], lock: ApplyLock) -> Result<bool> {
     let mut exit = false;
     let mut lock = Some(lock);
     for a in actions {
@@ -1230,11 +1192,6 @@ pub fn execute(
             }
             Action::ReplaceApp { dmg, app } => replace_app(dmg, app)?,
             Action::ReplaceFile { new, file } => replace_file(new, file)?,
-            Action::RestartProxy => {
-                if let Err(e) = restart_proxy() {
-                    tracing::warn!("the proxy was not restarted after the update: {e:#}");
-                }
-            }
             Action::Relaunch { program } => {
                 lock = None;
                 Command::new(program)
@@ -1400,7 +1357,7 @@ pub enum LaunchSkip {
     AutoOff,
     /// No verified download waits ([`Updater::ready`] said none).
     NothingReady,
-    /// A Discord client already runs: the setup would stop the proxy under it, and the click
+    /// A Discord client already runs: the setup would replace files under it, and the click
     /// only brings that client forward.
     ClientRunning,
 }
@@ -1419,18 +1376,10 @@ pub fn apply_at_launch(auto: bool, ready: bool, client_running: bool) -> Result<
     }
 }
 
-/// Whether the window or `phoecord run` installs a waiting update as it starts: not under a running
-/// Discord, whose proxy the setup would stop. Then it waits for the client to close
-/// ([`proxy_may_apply`]) or for the next start. `by_hand`: the user pressed "Update to X".
+/// Whether the window installs a waiting update as it starts: not under a running Discord. Then
+/// it waits for the next start. `by_hand`: the user pressed "Update to X".
 pub fn apply_at_start(by_hand: bool, client_running: impl FnOnce() -> bool) -> bool {
     by_hand || !client_running()
-}
-
-/// Whether a running `phoecord run` may install a download now: nobody uses it. `loaders` is the
-/// loader IPC connections it serves (one per Phoenix through PhoeCord), `client_running` whether
-/// any Discord client runs (an Electron client through the proxy has no loader).
-pub fn proxy_may_apply(auto: bool, loaders: usize, client_running: bool) -> bool {
-    auto && loaders == 0 && !client_running
 }
 
 /// Whether the process names in `listing` include a Discord client: one name per line, as
@@ -1456,11 +1405,11 @@ pub fn discord_in(listing: &str) -> bool {
 /// doubt, nothing is installed under a client.
 pub fn discord_running() -> bool {
     let out = if cfg!(windows) {
-        phoecord_proxy::process::command("tasklist")
+        crate::process::command("tasklist")
             .args(["/FO", "CSV", "/NH"])
             .output()
     } else {
-        phoecord_proxy::process::command("ps")
+        crate::process::command("ps")
             .args(["-A", "-o", "comm="])
             .output()
     };
@@ -2132,7 +2081,7 @@ mod tests {
 
         let kind = Kind::AppImage { file: file.clone() };
         let new = Path::new("/d/PhoeCord_2.0.0_x86_64.AppImage");
-        let steps = plan(&kind, new, Who::Window, exe, true).unwrap();
+        let steps = plan(&kind, new, Who::Window, exe).unwrap();
         assert_eq!(
             steps[..2],
             [
@@ -2146,8 +2095,7 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(plan(&kind, new, Who::Launch, exe, true), None);
-        assert_eq!(plan(&kind, new, Who::Proxy, exe, true), None);
+        assert_eq!(plan(&kind, new, Who::Launch, exe), None);
     }
 
     #[test]
@@ -2621,30 +2569,17 @@ mod tests {
             Action::Spawn { args, .. } => args.clone(),
             other => panic!("{other:?}"),
         };
-        let w = plan(&Kind::Nsis, file, Who::Window, win, true).unwrap();
-        assert_eq!(
-            args(&w),
-            ["/S", "/R", "/LAUNCHPROXY", "/NODESKTOP", "/D=/app"]
-        );
-        let w = plan(&Kind::Nsis, file, Who::Window, win, false).unwrap();
+        let w = plan(&Kind::Nsis, file, Who::Window, win).unwrap();
         assert_eq!(args(&w), ["/S", "/R", "/NODESKTOP", "/D=/app"]);
-        let p = plan(&Kind::Nsis, file, Who::Proxy, win, true).unwrap();
-        assert_eq!(args(&p), ["/S", "/LAUNCHPROXY", "/NODESKTOP", "/D=/app"]);
 
         let app = Kind::MacApp {
             app: PathBuf::from("/Applications/PhoeCord.app"),
         };
-        let m = plan(&app, file, Who::Window, win, true).unwrap();
+        let m = plan(&app, file, Who::Window, win).unwrap();
         assert!(matches!(m[0], Action::ReplaceApp { .. }));
-        assert_eq!(
-            m[1],
-            Action::RestartProxy,
-            "after the files, so launchd starts the new one"
-        );
-        let m = plan(&app, file, Who::Proxy, win, true).unwrap();
-        assert_eq!(m.len(), 1);
+        assert!(matches!(m[1], Action::Relaunch { .. }));
 
-        let d = plan(&Kind::Deb, file, Who::Window, win, true).unwrap();
+        let d = plan(&Kind::Deb, file, Who::Window, win).unwrap();
         assert_eq!(
             d[0],
             Action::Run {
@@ -2652,47 +2587,36 @@ mod tests {
                 args: vec!["dpkg".into(), "-i".into(), file.display().to_string()]
             }
         );
-        let r = plan(&Kind::Rpm, file, Who::Window, win, true).unwrap();
+        let r = plan(&Kind::Rpm, file, Who::Window, win).unwrap();
         let file_arg = file.display().to_string();
         assert!(matches!(
             &r[0],
             Action::Run { args, .. }
                 if *args == ["rpm", "-U", "--replacepkgs", "--nosignature", &file_arg]
         ));
-        assert_eq!(plan(&Kind::Deb, file, Who::Proxy, win, true), None);
-        assert_eq!(plan(&Kind::Portable, file, Who::Window, win, true), None);
+        assert_eq!(plan(&Kind::Portable, file, Who::Window, win), None);
 
-        // A launch: the setup starts the proxy (login autostart) first, then the client again.
-        let l = plan(&Kind::Nsis, file, Who::Launch, win, true).unwrap();
+        // A launch: the setup starts the client again afterwards.
+        let l = plan(&Kind::Nsis, file, Who::Launch, win).unwrap();
         assert_eq!(
             args(&l),
-            [
-                "/S",
-                "/LAUNCHPROXY",
-                "/LAUNCHCLIENT",
-                "/NODESKTOP",
-                "/D=/app"
-            ]
+            ["/S", "/LAUNCHCLIENT", "/NODESKTOP", "/D=/app"]
         );
-        let l = plan(&Kind::Nsis, file, Who::Launch, win, false).unwrap();
-        assert_eq!(args(&l), ["/S", "/LAUNCHCLIENT", "/NODESKTOP", "/D=/app"]);
         // /D= is last, and the folder is not quoted (a space stays inside the one argument).
         let spaced = Path::new("/My Apps/PhoeCord/phoecord-installer");
-        let l = plan(&Kind::Nsis, file, Who::Launch, spaced, false).unwrap();
+        let l = plan(&Kind::Nsis, file, Who::Launch, spaced).unwrap();
         assert_eq!(args(&l).last().unwrap(), "/D=/My Apps/PhoeCord");
         assert_eq!(nsis_install_dir(Path::new("phoecord-installer")), None);
-        assert_eq!(plan(&app, file, Who::Launch, win, true), None);
-        assert_eq!(plan(&Kind::Deb, file, Who::Launch, win, true), None);
-        assert_eq!(plan(&Kind::Portable, file, Who::Launch, win, true), None);
+        assert_eq!(plan(&app, file, Who::Launch, win), None);
+        assert_eq!(plan(&Kind::Deb, file, Who::Launch, win), None);
+        assert_eq!(plan(&Kind::Portable, file, Who::Launch, win), None);
     }
-
     #[test]
     fn no_nsis_switch_is_a_prefix_of_another() {
         // NSIS `GetOptions` matches the start of a switch.
         let all = [
             NSIS_SILENT,
             NSIS_RELAUNCH,
-            NSIS_RUN_PROXY,
             NSIS_RUN_CLIENT,
             NSIS_WARM,
             NSIS_NO_DESKTOP,
@@ -2709,7 +2633,6 @@ mod tests {
         let nsi = include_str!("../../phoecord-installer-gui/assets/installer/nsis/installer.nsi");
         for switch in [
             NSIS_RELAUNCH,
-            NSIS_RUN_PROXY,
             NSIS_RUN_CLIENT,
             NSIS_WARM,
             NSIS_NO_DESKTOP,
@@ -2721,7 +2644,6 @@ mod tests {
         }
         // The console programs are started hidden (a plain `Exec` opens a visible console).
         assert!(nsi.contains("phoecord.exe' 'resume-launch' SW_HIDE"));
-        assert!(nsi.contains("phoecord.exe' 'run' SW_HIDE"));
         assert!(nsi.contains("phoecord.exe' 'warm-client' SW_HIDE"));
         // Reading ahead ends the setup before anything else of it runs, the lock of a setup too.
         let init = &nsi[nsi.find("Function .onInit").unwrap()..];
@@ -2752,20 +2674,6 @@ mod tests {
         assert_eq!(
             apply_at_launch(true, true, true),
             Err(LaunchSkip::ClientRunning)
-        );
-    }
-
-    #[test]
-    fn the_running_proxy_installs_only_when_nobody_uses_it() {
-        assert!(proxy_may_apply(true, 0, false));
-        assert!(!proxy_may_apply(false, 0, false), "auto off");
-        assert!(
-            !proxy_may_apply(true, 1, false),
-            "a Phoenix through PhoeCord"
-        );
-        assert!(
-            !proxy_may_apply(true, 0, true),
-            "a client without the loader"
         );
     }
 

@@ -4,7 +4,7 @@ name: Discord build watch
 # Canary build for Windows x64, Linux x64 and macOS arm64, and run `phoecord sigs` on any
 # build not checked before. A macOS build is held to `signatures/macos-needed.txt`, as many hooks
 # have no arm64 locator, and gets its issue only: nothing about macOS goes to #discord-builds.
-# The count is `phoecord sigs`'s "Total: N of M needed" (locators, layouts, plugin targets,
+# The count is `phoecord sigs`'s "Total: N of M needed" (locators, layouts,
 # required table names and view renders, startup checks; optional misses fail nothing).
 # When locators miss, opens one issue per build and platform, "Discord build <version>[ (Linux)]:
 # N/M locators (<release>)", and only edits or reopens it later when the result changed; when

@@ -47,7 +47,7 @@ impl App {
             return;
         };
         let ctx = ui.ctx().clone();
-        if !status.proxy_exe_found {
+        if !status.phoecord_exe_found {
             widgets::banner(
                 ui,
                 Tone::Danger,
@@ -55,7 +55,7 @@ impl App {
                 &self.tr.t("gui-missing-binary-title"),
                 &self.tr.f(
                     "gui-missing-binary",
-                    &[("path", &status.proxy_exe.display().to_string())],
+                    &[("path", &status.phoecord_exe.display().to_string())],
                 ),
                 None,
             );
@@ -101,7 +101,6 @@ impl App {
         });
         ui.add_space(theme::S5);
 
-        self.safe_mode_cards(ui);
         if status.phoenix_blocked {
             self.phoenix_blocked_card(ui);
             ui.add_space(theme::S4);
@@ -135,7 +134,7 @@ impl App {
             } else {
                 icon::DOWNLOAD_SIMPLE
             };
-            let ready = status.proxy_exe_found && sel.is_some();
+            let ready = status.phoecord_exe_found && sel.is_some();
             let mut buttons = vec![
                 Button::new(&main, Kind::Primary)
                     .icon(main_icon)
@@ -374,8 +373,9 @@ impl App {
         );
     }
 
-    /// "Choose folder…": a Discord installed outside the default folders. The folder is kept in
-    /// `clients` in `config.toml` only when it holds a client, so `launch` finds it too.
+    /// "Choose folder…": a Discord Phoenix installed outside the default folders. The folder is
+    /// kept in `phoenix_clients` in `config.toml` only when it holds a client, so `launch` finds
+    /// it too.
     pub fn choose_client_folder(&mut self, ctx: &egui::Context) {
         let Some(dir) = rfd::FileDialog::new()
             .set_title(self.tr.t("gui-choose-folder-title"))
@@ -406,9 +406,8 @@ impl App {
         }
         let config_path = self.backend.mode.paths().config;
         let saved = (|| -> anyhow::Result<()> {
-            let mut cfg = phoecord_proxy::config::Config::load_or_init(&config_path)?;
-            if !cfg.clients.contains(&dir) {
-                cfg.clients.push(dir.clone());
+            let mut cfg = phoecord_transport::config::Config::load_or_init(&config_path)?;
+            if phoecord_installer::discover::add_picked_client(&mut cfg, &dir) {
                 cfg.save(&config_path)?;
             }
             Ok(())
@@ -742,15 +741,6 @@ impl App {
         channel: Option<Channel>,
     ) -> (String, String) {
         match ph {
-            Phase::Certificate => (self.tr.t("gui-phase-cert"), self.tr.t("gui-phase-cert-sub")),
-            Phase::Autostart => (
-                self.tr.t("gui-phase-autostart"),
-                self.tr.t(if skipped {
-                    "gui-phase-autostart-none"
-                } else {
-                    "gui-phase-autostart-sub"
-                }),
-            ),
             Phase::DiscordAutostart => (
                 self.tr.t("gui-phase-discord-autostart"),
                 self.tr.t(if skipped {
@@ -867,7 +857,7 @@ impl App {
             let s = self
                 .status
                 .as_ref()
-                .map(|s| s.proxy_exe.display().to_string())
+                .map(|s| s.phoecord_exe.display().to_string())
                 .unwrap_or_default();
             return (
                 self.tr.t("gui-missing-binary-title"),
@@ -875,8 +865,6 @@ impl App {
             );
         }
         let key = match failed {
-            Some(Phase::Certificate) => "gui-err-cert",
-            Some(Phase::Autostart) => "gui-err-autostart",
             Some(Phase::Shortcut) => "gui-err-shortcut",
             Some(Phase::DiscordAutostart) => "gui-err-discord-autostart",
             None => "gui-err-generic",
@@ -1091,14 +1079,36 @@ fn looked_in() -> Vec<String> {
         Os::Windows => roots
             .local_app_data
             .iter()
-            .flat_map(|d| ["Discord", "DiscordPTB", "DiscordCanary"].map(|c| show(&d.join(c))))
+            .flat_map(|d| {
+                [
+                    "Discord\\phoenix-*",
+                    "DiscordPTB\\phoenix-*",
+                    "DiscordCanary\\phoenix-*",
+                    "DiscordPhoenix\\app",
+                ]
+                .map(|c| show(&d.join(c)))
+            })
             .collect(),
-        Os::MacOs => roots.applications.iter().map(|p| show(p)).collect(),
+        Os::MacOs => roots
+            .mac_support_dirs
+            .iter()
+            .map(|p| show(&p.join("discord*/phoenix-*")))
+            .collect(),
         _ => {
-            let mut v = vec!["$PATH".to_string()];
-            v.extend(roots.config_dirs.iter().map(|p| show(&p.join("discord*"))));
-            v.extend(roots.flatpak_roots.iter().map(|p| show(p)));
-            v.extend(roots.snap_roots.iter().map(|p| show(p)));
+            let mut v: Vec<String> = roots
+                .config_dirs
+                .iter()
+                .map(|p| show(&p.join("discord*/phoenix-*")))
+                .collect();
+            v.extend(
+                roots
+                    .flatpak_config_dirs
+                    .iter()
+                    .map(|p| show(&p.join("discord*/phoenix-*"))),
+            );
+            if let Some(p) = &roots.portable_phoenix_app {
+                v.push(show(p));
+            }
             v
         }
     }
@@ -1137,7 +1147,6 @@ pub(crate) fn pick_target(pick: Option<&Pick>, status: &Status, only_on: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::Proxy;
     use phoecord_installer::discover::Source;
 
     fn phoenix(root: &str, version: &str) -> Client {
@@ -1168,16 +1177,11 @@ mod tests {
                 .collect(),
             installed: true,
             portable: false,
-            trusted: Some(true),
-            proxy: Proxy::Stopped,
-            listen: String::new(),
-            proxy_exe: PathBuf::new(),
-            proxy_exe_found: true,
+            phoecord_exe: PathBuf::new(),
+            phoecord_exe_found: true,
             discord_autostart: false,
             discord_shortcuts: false,
             phoenix_blocked: false,
-            safe: Vec::new(),
-            flow_driver: None,
         }
     }
 

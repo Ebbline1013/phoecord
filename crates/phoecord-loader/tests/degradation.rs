@@ -1,7 +1,8 @@
-//! Task 2.3.7: the three degradation scenarios, automated with fake locator results and a fake `.text`. What these do not cover is the run
-//! inside a real Phoenix process; that stays a manual check on Windows.
+//! The degradation scenarios, automated with fake locator results and a fake `.text`. What
+//! these do not cover is the run inside a real Phoenix process; that stays a manual check on
+//! Windows.
 
-use phoecord_loader::plan::{EntryPoint, Plan, Reason, Route, Target, UiFeature};
+use phoecord_loader::plan::{Plan, Reason, Target, UiFeature};
 use phoecord_loader::signatures::{ResolveError, SignatureSet, resolve_all};
 use phoecord_loader::version::{ClientKind, ClientVersion};
 
@@ -27,27 +28,23 @@ fn text() -> Vec<u8> {
 
 const TABLE: &str = r#"
 [build."0.1.0.2208"]
-http_send = { aob = "48 89 5C 24" }
-gateway_registry = { aob = "55 41 57 41" }
+element_div = { aob = "48 89 5C 24" }
+settings_sidebar_list = { aob = "55 41 57 41" }
 theme_palette = { aob = "56 57 48 83" }
 "#;
 
-/// Scenario 1: no table for this build. Every entry point stays with the proxy (network plugins
-/// keep working there) and the UI layer is off; nothing runs in-process.
+/// Scenario 1: no table for this build. The UI layer is off; only the access gate still runs.
 #[test]
-fn scenario_1_unknown_build_is_proxy_only() {
+fn scenario_1_unknown_build_has_no_ui() {
     let set = SignatureSet::parse(TABLE).unwrap();
     assert!(set.select(&version("0.1.0.9999")).is_none());
 
     let plan = Plan::unknown_build();
-    assert!(plan.proxy_only());
-    assert!(!plan.all_in_process());
-    for p in EntryPoint::ALL {
-        assert_eq!(plan.route(p), &Route::Proxy(Reason::UnknownBuild));
-    }
+    assert!(!plan.all_on());
     for f in UiFeature::ALL {
         assert_eq!(plan.ui_off(f), Some(&Reason::UnknownBuild));
     }
+    assert_eq!(plan.report().len(), UiFeature::ALL.len());
 }
 
 /// Scenario 2, signature level: a table for this build with one pattern that matches nothing
@@ -69,56 +66,35 @@ fn scenario_2_one_broken_signature_fails_alone() {
     assert_eq!(failed[0].1, Err(ResolveError::NotFound));
     for (name, r) in &results {
         match *name {
-            "http_send" => assert_eq!(*r, Ok(TEXT_RVA + 0x10)),
-            "gateway_registry" => assert_eq!(*r, Ok(TEXT_RVA + 0x40)),
+            "element_div" => assert_eq!(*r, Ok(TEXT_RVA + 0x10)),
+            "settings_sidebar_list" => assert_eq!(*r, Ok(TEXT_RVA + 0x40)),
             "theme_palette" => assert_eq!(*r, Ok(TEXT_RVA + 0x80)),
             _ => {}
         }
     }
 }
 
-/// Scenario 2, plan level: one missing locator turns off its own feature or entry point (and
-/// what cannot work without it), nothing else. Because the transport is all or nothing per
-/// launch, any missing network locator sends the whole launch to the proxy.
+/// Scenario 2, plan level: one missing locator turns off its own UI feature, nothing else.
 #[test]
 fn scenario_2_one_missing_locator_costs_only_its_feature() {
-    let only = |missing: Target| {
-        move |t: Target| -> Result<(), String> {
-            if t == missing {
+    for missing in UiFeature::ALL {
+        let plan = Plan::resolve(|t| {
+            if t == Target::Ui(missing) {
                 Err("signature missing_on_purpose: no match".into())
             } else {
                 Ok(())
             }
+        });
+        assert!(!plan.all_on());
+        for f in UiFeature::ALL {
+            assert_eq!(plan.ui_off(f).is_some(), f == missing, "{}", f.name());
         }
-    };
-
-    // A UI feature: only that feature is off, the network stays in-process.
-    let plan = Plan::resolve(only(Target::Ui(UiFeature::ContextMenu)));
-    assert!(plan.all_in_process());
-    for f in UiFeature::ALL {
-        assert_eq!(
-            plan.ui_off(f).is_some(),
-            f == UiFeature::ContextMenu,
-            "{}",
-            f.name()
-        );
+        assert_eq!(plan.report().len(), 1);
     }
 
-    // The gateway registry: dispatch and send (which needs it) leave, REST and the UI stay.
-    let plan = Plan::resolve(only(Target::Net(EntryPoint::Dispatch)));
-    assert_eq!(plan.route(EntryPoint::Request), &Route::InProcess);
-    assert_eq!(plan.route(EntryPoint::Response), &Route::InProcess);
-    assert!(matches!(
-        plan.route(EntryPoint::Dispatch),
-        Route::Proxy(Reason::Locator(_))
-    ));
-    assert_eq!(
-        plan.route(EntryPoint::Send),
-        &Route::Proxy(Reason::Needs(EntryPoint::Dispatch))
-    );
-    assert!(UiFeature::ALL.iter().all(|&f| plan.ui_off(f).is_none()));
-    assert!(!plan.all_in_process());
-    assert!(!plan.proxy_only());
+    let plan = Plan::resolve(|_| Ok(()));
+    assert!(plan.all_on());
+    assert!(plan.report().is_empty());
 }
 
 /// Scenario 3: the loader beside an Electron client recognises it is not Phoenix, so no Phoenix

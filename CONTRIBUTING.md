@@ -2,7 +2,7 @@
 
 We use GitHub Flow: every change is its own branch and Pull Request. The rules (branch prefixes, commits, who merges, checks, living docs) live in [`docs/AGENTS.md`](docs/AGENTS.md), the single source of truth; this page only lists the steps for a human. Which document to read for which task: [`docs/README.md`](docs/README.md).
 
-Branch prefixes: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/` (example: `feat/proxy-gateway`). Commits follow [Conventional Commits](https://www.conventionalcommits.org/); the scope is the crate name without `phoecord-`: `feat(proxy): wire gateway into plugin chain`, `fix(loader): reject ambiguous AOB matches`.
+Branch prefixes: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/` (example: `feat/theme-elements`). Commits follow [Conventional Commits](https://www.conventionalcommits.org/); the scope is the crate name without `phoecord-`: `feat(loader): draw the themes page`, `fix(loader): reject ambiguous AOB matches`.
 
 ## Task cycle
 
@@ -18,7 +18,7 @@ Branch prefixes: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/` (example: `feat
 
    ```bash
    git add <files>
-   git commit -m "feat(plugins): port silent_typing to Plugin API v1"
+   git commit -m "feat(loader): add a Quick CSS editor"
    ```
 
 3. **Sync with `main` before pushing.**
@@ -42,29 +42,12 @@ Branch prefixes: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/` (example: `feat
 
 ## Testing
 
-Network plugins are checked without a person by the scenario tests in
-`crates/phoecord-proxy/tests/scenarios`:
+Tests never call Discord and never need a token. What the loader draws needs the real
+client; the rest is covered by the workspace tests:
 
 ```
-cargo test -p phoecord-proxy --test scenarios
+cargo test --workspace
 ```
-
-Each test starts the real proxy with the built-in plugin chain, a stand-in Discord on loopback
-(REST and the gateway) behind it and a stand-in client in front. Only the plugins the test names are
-on. It asserts what reaches the client and what goes to Discord; the plugins' own requests
-(LanguageTool, Google Fonts and so on) stay on loopback too, so the tests need no account and no
-network. To add one:
-
-- start with `plugin("id")`, add `.set("key = value")`, `.ready(json!({...}))` or `.kv(..)`,
-  then `.start().await`;
-- drive it with `gets` / `told` (a dispatch from Discord), `says` / `request` (the client's REST),
-  `send` / `upstream` (the gateway), `command` (`/phoecord`), `click` and `modal` (menus, windows);
-- take ids from `id()` or `snowflake(ms_ago)`: tests share one process, and some plugins keep state
-  in it by id.
-
-What a plugin draws is the loader's job and needs the real client: these tests say nothing about it.
-In [`docs/PLUGINS.md`](docs/PLUGINS.md), "checked by test" means a scenario covers the plugin's
-traffic; it is not the same as seen live.
 
 ## Before a Pull Request
 
@@ -78,17 +61,14 @@ It runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and check
 
 ## Code rules
 
-- **Crate boundaries.** `phoecord-core` depends on none of our crates and does no I/O. Plugins never open sockets or files, only through `Host`. The loader (`phoecord-loader`) is not needed by network plugins and must never become their dependency.
-- **Plugin API.** A change to `Event`, `Verdict`, `Host` or `Manifest` is its own PR, labelled `api`, with an entry in [`docs/CHANGELOG.md`](docs/CHANGELOG.md). A new variant of a `#[non_exhaustive]` Rust enum is a minor change, but the WIT is stricter (a new case or field breaks built `.wasm` files; only new host functions, UI event names and dispatch names are minor, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) "Plugin API v1"); changing an existing item bumps `API_VERSION`.
-- **`unsafe`.** It belongs in the loaders (`phoecord-loader`, `phoecord-loader-android`). Elsewhere only for a call into the system that has no safe way (there are a few, in `phoecord-cli`, `phoecord-flow` and `phoecord-proxy` for example). Always with a `// SAFETY:` comment above every block.
-- **Tests without network.** Tests never call Discord and never need a token. Gateway tests use recorded payloads with personal data removed.
-- **Plugins.** Port or write them by [`docs/PORTING_PLUGINS.md`](docs/PORTING_PLUGINS.md); adapted Vencord code is fine with its attribution header. Every plugin has a unique `snake_case` id, tests next to its code, and a row in [`docs/PLUGINS.md`](docs/PLUGINS.md).
-- **User-facing text.** Every string a user sees goes through the localization layer (`phoecord-i18n`, Fluent: `crates/phoecord-i18n/i18n/<lang>` for the app, `crates/phoecord-plugins/i18n/<lang>` for plugins). English (`en`) is the source language and Russian (`ru`) must be complete: `scripts/check_i18n.py` fails when a key has no Russian translation. Polish (`pl`), Spanish (`es`), Turkish (`tr`), Indonesian (`id`), Arabic (`ar`) and Japanese (`ja`) may be partial: a missing key falls back to English.
-- **Plugin catalog.** A community plugin is added by pull request to [phoecord/phoecord-plugins](https://github.com/phoecord/phoecord-plugins), which holds its source and builds the file people install; how, and what the review looks at: [the guide](https://phoecord.dev/guides/share-a-plugin) and the README of that repository.
-- **License.** PhoeCord is GPL-3.0-or-later ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)); by contributing you license your work under it. The plugin SDK and templates are MIT. Never remove the notices in [`LICENSES/`](LICENSES/).
+- **Crate boundaries.** `phoecord-core` depends on none of our crates and does no I/O. The loader (`phoecord-loader`) runs inside Discord Phoenix; everything else stays outside the client.
+- **`unsafe`.** It belongs in the loader (`phoecord-loader`). Elsewhere only for a call into the system that has no safe way (there are a few, in `phoecord-cli` for example). Always with a `// SAFETY:` comment above every block.
+- **Tests without network.** Tests never call Discord and never need a token.
+- **User-facing text.** Every string a user sees goes through the localization layer (`phoecord-i18n`, Fluent: `crates/phoecord-i18n/i18n/<lang>/main.ftl`). English (`en`) is the source language and Russian (`ru`) must be complete: `scripts/check_i18n.py` fails when a key has no Russian translation. Polish (`pl`), Spanish (`es`), Turkish (`tr`), Indonesian (`id`), Arabic (`ar`) and Japanese (`ja`) may be partial: a missing key falls back to English.
+- **License.** PhoeCord is GPL-3.0-or-later ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)); by contributing you license your work under it. Never remove the notices in [`LICENSES/`](LICENSES/).
 
 ## What not to send
 
-- Discord tokens, `ca.key`, `ca.pem`, traffic dumps with personal data, Discord client binaries or disassembled pieces of them.
+- Discord tokens, traffic dumps with personal data, Discord client binaries or disassembled pieces of them.
 
 Problems go into [Issues](https://github.com/Nanda070/phoecord/issues). Leaks of personal data or secrets, and vulnerabilities, go privately, never into an issue: [DM `nandak070` on Discord](https://discord.com/users/1219803151180370021) (user ID `1219803151180370021`), see [`SECURITY.md`](SECURITY.md).

@@ -273,22 +273,18 @@ mod tests {
     #[test]
     fn the_installed_phoenix_and_the_last_started_one_are_searched_once_each() {
         let t = tempfile::tempdir().unwrap();
-        let [app, electron, kept, older] =
-            ["app.exe", "electron.exe", "kept.exe", "older.exe"].map(|n| t.path().join(n));
-        for f in [&app, &electron, &kept, &older] {
+        let [app, kept, older] = ["app.exe", "kept.exe", "older.exe"].map(|n| t.path().join(n));
+        for f in [&app, &kept, &older] {
             std::fs::write(f, b"x").unwrap();
         }
-        let installed = [
-            client(Channel::Stable, &electron),
-            client(Channel::Phoenix, &app),
-        ];
+        let installed = [client(Channel::Phoenix, &app)];
         let gone = t.path().join("gone.exe");
         assert_eq!(
             clients(&installed, &[gone, kept.clone(), older]),
             [app.clone(), kept]
         );
         assert_eq!(clients(&installed, std::slice::from_ref(&app)), [app]);
-        assert!(clients(&installed[..1], &[]).is_empty());
+        assert!(clients(&[], &[]).is_empty());
     }
 
     #[test]

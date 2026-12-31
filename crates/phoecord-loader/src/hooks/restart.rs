@@ -7,15 +7,15 @@
 //! (`GPUI_RESTART_…` from Canary 2.0.101722 on), then quits; the script waits for that process to be gone and `Start-Process`es the exe again (the
 //! script's text is in the exe, next to "failed to restart: PowerShell is unavailable"). The new
 //! process is started by PowerShell, not by `phoecord launch`, so it came back without the loader:
-//! without the access gate's bypass (2.4.26), the UI layer and, on the proxy transport, the proxy
-//! variables (tester, 2026-12-08, on 0.1.0.2498).
+//! without the access gate's bypass (2.4.26) and the UI layer (tester, 2026-12-08, on
+//! 0.1.0.2498).
 //!
 //! The detour on kernelbase's `CreateProcessInternalW` (where `CreateProcessW`, Rust's
 //! `std::process::Command` and `ShellExecuteExW` all end up) recognises that one spawn by its variables and starts
 //! `phoecord launch --channel phoenix --after-exit <this process>` in its place, without a window,
 //! exactly as the settings page's "Restart Discord" does (`ui::system`, 2.3.24): the new launch
-//! waits for this process (and its launch's proxy) to be gone, picks the transport from
-//! `config.toml` and injects the loader before Phoenix runs. Every other spawn passes through
+//! waits for this process to be gone and injects the loader before Phoenix runs. Every other
+//! spawn passes through
 //! untouched, except in portable mode, where a program of the PC (the browser) gets the PC's own
 //! folders ([`super::portable_env`]). Phoenix's own restart arguments are not repeated (as with
 //! "Restart Discord").
@@ -47,9 +47,9 @@ pub(crate) fn restart_var(name: &str, var: &str) -> bool {
     })
 }
 
-/// The variables a relaunch does not pass on: the restart script's own, the ones the first launch
-/// set for the loader (the new launch sets its own), and on the proxy transport the proxy ones
-/// (the same list as `ui::system::relaunch`).
+/// The variables a relaunch does not pass on: the restart script's own and the ones the first
+/// launch set for the loader (the new launch sets its own; the same list as
+/// `ui::system::relaunch`).
 fn dropped(name: &str, proxy: bool) -> bool {
     let restart = [RESTART_PID, RESTART_EXECUTABLE, RESTART_ARGUMENTS];
     let always = [ENV_MODE, ENV_CACHE, ENV_SIGNATURES_HASH, ENV_LAUNCHER];

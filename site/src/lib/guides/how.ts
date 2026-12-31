@@ -31,7 +31,7 @@ const HOW: InThree<Guide>[] = [
       "PhoeCord'u Windows'a adım adım kur: hangi dosya, Windows uyarısı ne demek, indirme nasıl denetlenir ve Linux ile Mac'te ne farklı.",
     ],
     lead: [
-      "From the download to Discord with plugins, on Windows. Linux and Mac have pages of their own.",
+      "From the download to Discord with themes, on Windows. Linux and Mac have pages of their own.",
       "От загрузки до Discord с плагинами на Windows. Для Linux и Mac есть отдельные страницы.",
       "İndirmeden eklentili Discord'a kadar, Windows için. Linux ve Mac'in kendi sayfaları var.",
     ],
@@ -68,11 +68,11 @@ const HOW: InThree<Guide>[] = [
           { ol: [
             ["[Download](/download) the setup file and run it.", "[Скачайте](/download) установщик и запустите его.", "Kurulum dosyasını [indir](/download) ve çalıştır."],
             ["Windows says \"Windows protected your PC\"? Press **More info**, then **Run anyway**.", "Windows пишет «Система Windows защитила ваш компьютер»? Нажмите **Подробнее**, затем **Выполнить в любом случае**.", "Windows \"Windows bilgisayarınızı korudu\" mu diyor? **Ek bilgi**, sonra **Yine de çalıştır** düğmesine bas."],
-            ["Open PhoeCord. On the **{gui-tab-install}** tab press **{gui-install-action}** and confirm the certificate when Windows asks.", "Откройте PhoeCord. На вкладке **{gui-tab-install}** нажмите **{gui-install-action}** и подтвердите сертификат, когда спросит Windows.", "PhoeCord'u aç. **{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas ve Windows sorunca sertifikayı onayla."],
+            ["Open PhoeCord. On the **{gui-tab-install}** tab press **{gui-install-action}** and let it finish.", "Откройте PhoeCord. На вкладке **{gui-tab-install}** нажмите **{gui-install-action}** и дождитесь завершения.", "PhoeCord'u aç. **{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas ve bitmesini bekle."],
             ["No Discord Phoenix on this PC? Press **{gui-phoenix-install-action|Stable}** on the same tab. More: [getting Discord Phoenix](/guides/get-discord-phoenix).", "На компьютере нет Discord Phoenix? На той же вкладке нажмите **{gui-phoenix-install-action|Stable}**. Подробнее: [как получить Discord Phoenix](/guides/get-discord-phoenix).", "Bu bilgisayarda Discord Phoenix yok mu? Aynı sekmede **{gui-phoenix-install-action|Stable}** düğmesine bas. Daha fazlası: [Discord Phoenix'i kurmak](/guides/get-discord-phoenix)."],
             CLOSE_ALL,
             [`Open it with the ${SHORTCUT} shortcut, from now on always. Discord's own shortcut starts it without PhoeCord.`, `Откройте его ярлыком ${SHORTCUT} и дальше открывайте только так. Собственный ярлык Discord запускает его без PhoeCord.`, `Onu ${SHORTCUT} kısayoluyla aç, bundan sonra hep böyle. Discord'un kendi kısayolu onu PhoeCord olmadan başlatır.`],
-            ["In Discord's settings, at the end of the list on the left, open **{phoenix-sidebar-plugins}** and switch on what you like.", "В настройках Discord, в конце списка слева, откройте **{phoenix-sidebar-plugins}** и включите, что нравится.", "Discord ayarlarında, soldaki listenin sonunda **{phoenix-sidebar-plugins}** sayfasını aç ve beğendiklerini aç."],
+            ["In Discord's settings, at the end of the list on the left, open PhoeCord's **{phoenix-sidebar-themes}** page and pick a theme you like.", "В настройках Discord, в конце списка слева, откройте страницу **{phoenix-sidebar-themes}** в разделе PhoeCord и выберите тему по вкусу.", "Discord ayarlarında, soldaki listenin sonunda PhoeCord'un **{phoenix-sidebar-themes}** sayfasını aç ve beğendiğin bir temayı seç."],
           ] },
         ],
       },
@@ -97,17 +97,17 @@ const HOW: InThree<Guide>[] = [
       {
         q: ["Can I use PhoeCord without installing it?", "Можно ли пользоваться PhoeCord без установки?", "PhoeCord'u kurmadan kullanabilir miyim?"],
         a: [
-          "On Windows, yes: [PhoeCord Portable](/download#portable) is one folder with everything in it. Only the local certificate is kept outside.",
-          "На Windows да: [PhoeCord Portable](/download#portable) это одна папка, где есть всё. Вне её остаётся только локальный сертификат.",
-          "Windows'ta evet: [PhoeCord Portable](/download#portable) her şeyi içeren tek bir klasördür. Yalnızca yerel sertifika dışında kalır.",
+          "On Windows, yes: [PhoeCord Portable](/download#portable) is one folder with everything in it, and its data stays in that folder.",
+          "На Windows да: [PhoeCord Portable](/download#portable) это одна папка, где есть всё, и её данные остаются в этой папке.",
+          "Windows'ta evet: [PhoeCord Portable](/download#portable) her şeyi içeren tek bir klasördür ve verileri o klasörde kalır.",
         ],
       },
       {
-        q: ["Why does it need a certificate?", "Зачем ему сертификат?", "Neden sertifika gerekiyor?"],
+        q: ["Does it touch my Discord traffic?", "Касается ли он моего трафика Discord?", "Discord trafiğime dokunuyor mu?"],
         a: [
-          "So that PhoeCord can read Discord's own traffic on your computer. It is made on your PC, never leaves it and works for Discord's addresses only: [privacy and security](/wiki/privacy#security).",
-          "Чтобы PhoeCord мог читать трафик самого Discord на вашем компьютере. Он создаётся у вас, никуда не уходит и действует только для адресов Discord: [приватность и безопасность](/wiki/privacy#security).",
-          "PhoeCord'un bilgisayarında Discord'un kendi trafiğini okuyabilmesi için. Bilgisayarında oluşturulur, oradan hiç çıkmaz ve yalnızca Discord'un adreslerinde geçerlidir: [gizlilik ve güvenlik](/wiki/privacy#security).",
+          "No. PhoeCord never sits in your traffic and installs no certificate: [privacy and security](/wiki/privacy#security).",
+          "Нет. PhoeCord никогда не встаёт в ваш трафик и не устанавливает никаких сертификатов: [приватность и безопасность](/wiki/privacy#security).",
+          "Hayır. PhoeCord trafiğine hiç girmez ve sertifika kurmaz: [gizlilik ve güvenlik](/wiki/privacy#security).",
         ],
       },
     ],
@@ -192,9 +192,9 @@ const HOW: InThree<Guide>[] = [
       {
         q: ["Do themes work in the ordinary Discord?", "Работают ли темы в обычном Discord?", "Temalar normal Discord'da çalışır mı?"],
         a: [
-          "No, they need Discord Phoenix. In the ordinary Discord PhoeCord runs only the plugins that work on Discord's traffic.",
-          "Нет, им нужен Discord Phoenix. В обычном Discord у PhoeCord работают только плагины, которые меняют трафик Discord.",
-          "Hayır, Discord Phoenix gerekir. Normal Discord'da PhoeCord yalnızca Discord trafiğiyle çalışan eklentileri çalıştırır.",
+          "No, they need Discord Phoenix. PhoeCord does not work in the ordinary Discord at all.",
+          "Нет, им нужен Discord Phoenix. В обычном Discord PhoeCord не работает вообще.",
+          "Hayır, Discord Phoenix gerekir. PhoeCord normal Discord'da hiç çalışmaz.",
         ],
       },
     ],
@@ -203,9 +203,9 @@ const HOW: InThree<Guide>[] = [
     slug: "discord-does-not-start",
     title: ["Discord with PhoeCord does not start", "Discord с PhoeCord не запускается", "PhoeCord'lu Discord açılmıyor"],
     description: [
-      "Discord with PhoeCord does not open, crashes, stays on Starting or connects forever: what to try, in order, and how to open it without any plugins.",
-      "Discord с PhoeCord не открывается, падает, висит на Starting или вечно подключается: что попробовать по порядку и как открыть его без плагинов.",
-      "PhoeCord'lu Discord açılmıyor, çöküyor, Starting ekranında kalıyor veya bağlanamıyor: sırayla ne denenir ve eklentisiz nasıl açılır.",
+      "Discord with PhoeCord does not open, crashes, stays on Starting or connects forever: what to try, in order, and how to open it the plain way.",
+      "Discord с PhoeCord не открывается, падает, висит на Starting или вечно подключается: что попробовать по порядку и как открыть его обычным способом.",
+      "PhoeCord'lu Discord açılmıyor, çöküyor, Starting ekranında kalıyor veya bağlanamıyor: sırayla ne denenir ve düz haliyle nasıl açılır.",
     ],
     lead: [
       "Go from the top down and stop as soon as Discord opens. Your settings stay in every step.",
@@ -221,7 +221,7 @@ const HOW: InThree<Guide>[] = [
             CLOSE_ALL,
             ["Open the PhoeCord window. If an update is ready, it is installed now.", "Откройте окно PhoeCord. Если обновление готово, оно сейчас установится.", "PhoeCord penceresini aç. Hazır bir güncelleme varsa şimdi kurulur."],
             ["Start Discord from the PhoeCord window, not from Discord's own shortcut.", "Запустите Discord из окна PhoeCord, а не собственным ярлыком Discord.", "Discord'u kendi kısayolundan değil, PhoeCord penceresinden başlat."],
-            ["Since 1.6.0: if Discord crashes twice in a row, the next start is in [safe mode](/wiki/launch#safe-mode), with every plugin off. Then switch the plugins on again a few at a time.", "С 1.6.0: если Discord упал два раза подряд, следующий запуск будет в [безопасном режиме](/wiki/launch#safe-mode), со всеми выключенными плагинами. Потом включайте их снова по несколько.", "1.6.0'dan beri: Discord art arda iki kez çökerse sonraki açılış [güvenli modda](/wiki/launch#safe-mode), bütün eklentiler kapalı olur. Sonra eklentileri azar azar yeniden aç."],
+            ["If Discord crashes twice in a row, start it once the plain way from the next sections, then try the usual way again.", "Если Discord упал два раза подряд, один раз запустите его обычным способом из следующих разделов, а потом снова попробуйте как обычно.", "Discord art arda iki kez çökerse bir kez sonraki bölümlerdeki düz yolla başlat, sonra her zamanki yolu yeniden dene."],
           ] },
         ],
       },
@@ -231,30 +231,30 @@ const HOW: InThree<Guide>[] = [
           { table: {
             head: [["What you see", "Что видно", "Ne görüyorsun"], ["What to do", "Что делать", "Ne yapmalı"]],
             rows: [
-              [["\"Starting\" or \"Connecting\" without end", "Бесконечное «Starting» или подключение", "Bitmeyen \"Starting\" veya bağlanma"], ["Usually the certificate is not trusted. Run `phoecord trust` and start Discord again. On Linux `certutil` must be installed", "Обычно системе не доверен сертификат. Выполните `phoecord trust` и запустите Discord снова. На Linux нужна программа `certutil`", "Çoğunlukla sertifikaya güvenilmiyordur. `phoecord trust` çalıştır ve Discord'u yeniden başlat. Linux'ta `certutil` kurulu olmalı"]],
+              [["\"Starting\" or \"Connecting\" without end", "Бесконечное «Starting» или подключение", "Bitmeyen \"Starting\" veya bağlanma"], ["Close Discord completely and start it from the PhoeCord window. If it stays, [collect the logs](/guides/collect-logs)", "Полностью закройте Discord и запустите его из окна PhoeCord. Если не проходит, [соберите логи](/guides/collect-logs)", "Discord'u tamamen kapat ve PhoeCord penceresinden başlat. Sürerse [günlükleri topla](/guides/collect-logs)"]],
               [["Nothing connects, and other sites do not open either", "Не подключается ничего, и другие сайты тоже не открываются", "Hiçbir şey bağlanmıyor, başka siteler de açılmıyor"], ["This is your internet, not PhoeCord", "Дело в вашем интернете, а не в PhoeCord", "Sorun PhoeCord'da değil, internetinde"]],
-              [["Only Discord is not reachable", "Недоступен только Discord", "Yalnızca Discord'a ulaşılamıyor"], ["Your network may block it: [Discord is blocked](/guides/discord-blocked)", "Возможно, его блокирует ваша сеть: [Discord заблокирован](/guides/discord-blocked)", "Ağın engelliyor olabilir: [Discord engelli](/guides/discord-blocked)"]],
-              [["The window opens and closes again", "Окно открывается и сразу закрывается", "Pencere açılıp kapanıyor"], ["Start it without plugins: the next section", "Запустите без плагинов: следующий раздел", "Eklentisiz başlat: sonraki bölüm"]],
+              [["Only Discord is not reachable", "Недоступен только Discord", "Yalnızca Discord'a ulaşılamıyor"], ["Your network may block Discord itself; PhoeCord does not change your connection", "Возможно, ваша сеть блокирует сам Discord; PhoeCord ваше соединение не меняет", "Ağın Discord'un kendisini engelliyor olabilir; PhoeCord bağlantını değiştirmez"]],
+              [["The window opens and closes again", "Окно открывается и сразу закрывается", "Pencere açılıp kapanıyor"], ["Start it the plain way: the next section", "Запустите обычным способом: следующий раздел", "Düz yolla başlat: sonraki bölüm"]],
               [["\"This app isn't available for your account\"", "«This app isn't available for your account»", "\"This app isn't available for your account\""], ["Phoenix was started without PhoeCord. Close it and open it from the PhoeCord window", "Phoenix запустили без PhoeCord. Закройте его и откройте из окна PhoeCord", "Phoenix, PhoeCord olmadan başlatıldı. Kapat ve PhoeCord penceresinden aç"]],
-              [["Discord opens but without PhoeCord", "Discord открывается, но без PhoeCord", "Discord açılıyor ama PhoeCord yok"], ["Either it was started from its own shortcut, or PhoeCord does not know this Discord build yet: [gate-only start](/wiki/launch#gate-only)", "Либо его открыли собственным ярлыком, либо PhoeCord ещё не знает эту сборку Discord: [запуск только с обходом](/wiki/launch#gate-only)", "Ya kendi kısayolundan açıldı ya da PhoeCord bu Discord sürümünü henüz tanımıyor: [gate-only başlatma](/wiki/launch#gate-only)"]],
+              [["Discord opens but without PhoeCord", "Discord открывается, но без PhoeCord", "Discord açılıyor ama PhoeCord yok"], ["Either it was started from its own shortcut, or PhoeCord does not know this Discord build yet: [starting Phoenix](/wiki/launch#phoenix-builds)", "Либо его открыли собственным ярлыком, либо PhoeCord ещё не знает эту сборку Discord: [запуск Phoenix](/wiki/launch#phoenix-builds)", "Ya kendi kısayolundan açıldı ya da PhoeCord bu Discord sürümünü henüz tanımıyor: [Phoenix'i başlatmak](/wiki/launch#phoenix-builds)"]],
               [["On Linux nothing happens at all", "На Linux не происходит совсем ничего", "Linux'ta hiçbir şey olmuyor"], ["Install `libxkbcommon-x11`: [Linux](/guides/discord-phoenix-linux)", "Установите `libxkbcommon-x11`: [Linux](/guides/discord-phoenix-linux)", "`libxkbcommon-x11` kur: [Linux](/guides/discord-phoenix-linux)"]],
             ],
           } },
         ],
       },
       {
-        title: ["Start without plugins", "Запуск без плагинов", "Eklentisiz başlat"],
+        title: ["Start the plain way", "Запуск обычным способом", "Düz yolla başlat"],
         blocks: [
           { p: [
-            "In a terminal (on Windows: PowerShell), after closing Discord. The first line needs 1.6.0 and keeps PhoeCord's pages, the second leaves out everything but the way past Discord's access screen:",
-            "В терминале (на Windows это PowerShell), закрыв Discord. Первая строка работает с 1.6.0 и оставляет страницы PhoeCord, вторая убирает всё, кроме обхода экрана доступа Discord:",
-            "Discord'u kapattıktan sonra terminalde (Windows'ta PowerShell). İlk satır 1.6.0 ister ve PhoeCord sayfalarını bırakır, ikincisi Discord'un erişim ekranını geçmek dışında her şeyi çıkarır:",
+            "In a terminal (on Windows: PowerShell), after closing Discord. This starts Phoenix with nothing of PhoeCord on screen:",
+            "В терминале (на Windows это PowerShell), закрыв Discord. Так Phoenix запускается без ничего от PhoeCord на экране:",
+            "Discord'u kapattıktan sonra terminalde (Windows'ta PowerShell). Bu, Phoenix'i ekranda PhoeCord'dan hiçbir şey olmadan başlatır:",
           ] },
-          { code: "phoecord launch --channel phoenix --safe\nphoecord launch --channel phoenix --gate-only" },
+          { code: "phoecord launch --channel phoenix --gate-only" },
           { p: [
-            `Discord opens this way but not the usual way? A plugin or a part of PhoeCord is at fault. [Collect the logs](/guides/collect-logs) and tell us in [Discord](${DC}): then it can be fixed for everybody.`,
-            `Так Discord открывается, а обычным способом нет? Значит, виноват плагин или часть PhoeCord. [Соберите логи](/guides/collect-logs) и напишите нам в [Discord](${DC}): тогда это можно починить для всех.`,
-            `Discord böyle açılıyor ama her zamanki gibi açılmıyor mu? Sorun bir eklentide veya PhoeCord'un bir bölümündedir. [Günlükleri topla](/guides/collect-logs) ve bize [Discord](${DC}) üzerinden yaz: böylece herkes için düzeltilebilir.`,
+            `Discord opens this way but not the usual way? A part of PhoeCord is at fault. [Collect the logs](/guides/collect-logs) and tell us in [Discord](${DC}): then it can be fixed for everybody.`,
+            `Так Discord открывается, а обычным способом нет? Значит, виновата часть PhoeCord. [Соберите логи](/guides/collect-logs) и напишите нам в [Discord](${DC}): тогда это можно починить для всех.`,
+            `Discord böyle açılıyor ama her zamanki gibi açılmıyor mu? Sorun PhoeCord'un bir bölümündedir. [Günlükleri topla](/guides/collect-logs) ve bize [Discord](${DC}) üzerinden yaz: böylece herkes için düzeltilebilir.`,
           ] },
         ],
       },
@@ -271,9 +271,9 @@ const HOW: InThree<Guide>[] = [
       {
         q: ["Where are the other problems?", "Где другие проблемы?", "Diğer sorunlar nerede?"],
         a: [
-          "Plugins, themes, sound and notifications are in the wiki: [troubleshooting](/wiki/troubleshooting).",
-          "Плагины, темы, звук и уведомления описаны в вики: [решение проблем](/wiki/troubleshooting).",
-          "Eklentiler, temalar, ses ve bildirimler wiki'de: [sorun giderme](/wiki/troubleshooting).",
+          "Themes, sound and notifications are in the wiki: [troubleshooting](/wiki/troubleshooting).",
+          "Темы, звук и уведомления описаны в вики: [решение проблем](/wiki/troubleshooting).",
+          "Temalar, ses ve bildirimler wiki'de: [sorun giderme](/wiki/troubleshooting).",
         ],
       },
     ],
@@ -321,8 +321,8 @@ const HOW: InThree<Guide>[] = [
         title: ["What is in the zip", "Что внутри архива", "Zip'in içinde ne var"],
         blocks: [
           { ul: [
-            ["PhoeCord's logs, which plugins are on and, on Windows, Discord Phoenix's own logs.", "Логи PhoeCord, список включённых плагинов и, на Windows, логи самого Discord Phoenix.", "PhoeCord günlükleri, hangi eklentilerin açık olduğu ve Windows'ta Discord Phoenix'in kendi günlükleri."],
-            ["Hidden: tokens, cookies, e-mails and IDs. The settings of your plugins are not in it.", "Скрыто: токены, cookie, адреса почты и ID. Настроек плагинов там нет.", "Gizlenenler: token'lar, çerezler, e-postalar ve kimlikler. Eklentilerinin ayarları içinde yoktur."],
+            ["PhoeCord's logs and, on Windows, Discord Phoenix's own logs.", "Логи PhoeCord и, на Windows, логи самого Discord Phoenix.", "PhoeCord günlükleri ve Windows'ta Discord Phoenix'in kendi günlükleri."],
+            ["Hidden: tokens, cookies, e-mails and IDs.", "Скрыто: токены, cookie, адреса почты и ID.", "Gizlenenler: token'lar, çerezler, e-postalar ve kimlikler."],
             ["What each log is for and what its lines mean: [files and logs](/wiki/files#logs).", "Зачем нужен каждый лог и что значат строки: [файлы и логи](/wiki/files#logs).", "Her günlük ne işe yarar ve satırları ne demek: [dosyalar ve günlükler](/wiki/files#logs)."],
           ] },
         ],
@@ -370,9 +370,9 @@ const HOW: InThree<Guide>[] = [
         title: ["By hand", "Вручную", "Elle"],
         blocks: [
           { p: [
-            "[Download](/download) the new file and install it over the old one. You do not have to uninstall first, and your settings, plugins and themes stay.",
-            "[Скачайте](/download) новый файл и установите поверх старого. Удалять ничего не нужно, настройки, плагины и темы останутся.",
-            "Yeni dosyayı [indir](/download) ve eskisinin üstüne kur. Önce kaldırman gerekmez; ayarların, eklentilerin ve temaların kalır.",
+            "[Download](/download) the new file and install it over the old one. You do not have to uninstall first, and your settings and themes stay.",
+            "[Скачайте](/download) новый файл и установите поверх старого. Удалять ничего не нужно, настройки и темы останутся.",
+            "Yeni dosyayı [indir](/download) ve eskisinin üstüne kur. Önce kaldırman gerekmez; ayarların ve temaların kalır.",
           ] },
           { ul: [
             ["**Windows:** close Discord and PhoeCord, then run the new setup file.", "**Windows:** закройте Discord и PhoeCord и запустите новый установщик.", "**Windows:** Discord'u ve PhoeCord'u kapat, sonra yeni kurulum dosyasını çalıştır."],
@@ -416,14 +416,14 @@ const HOW: InThree<Guide>[] = [
     slug: "move-settings",
     title: ["Move PhoeCord to another computer", "Перенос PhoeCord на другой компьютер", "PhoeCord'u başka bilgisayara taşımak"],
     description: [
-      "Take your PhoeCord plugins, their settings and your theme to another computer with one backup file, and what you have to copy by hand.",
-      "Как перенести плагины PhoeCord, их настройки и тему на другой компьютер одним файлом резервной копии и что придётся скопировать вручную.",
-      "PhoeCord eklentilerini, ayarlarını ve temanı tek bir yedek dosyasıyla başka bir bilgisayara taşı; elle kopyalaman gerekenler de burada.",
+      "Take your PhoeCord settings and your theme to another computer with one backup file, and what you have to copy by hand.",
+      "Как перенести настройки PhoeCord и тему на другой компьютер одним файлом резервной копии и что придётся скопировать вручную.",
+      "PhoeCord ayarlarını ve temanı tek bir yedek dosyasıyla başka bir bilgisayara taşı; elle kopyalaman gerekenler de burada.",
     ],
     lead: [
-      "One file carries your plugins, their settings and the active theme. It is good as a backup too.",
-      "Один файл переносит плагины, их настройки и действующую тему. Он же годится как резервная копия.",
-      "Tek bir dosya eklentilerini, ayarlarını ve etkin temayı taşır. Yedek olarak da işe yarar.",
+      "One file carries your settings and the active theme. It is good as a backup too.",
+      "Один файл переносит настройки и действующую тему. Он же годится как резервная копия.",
+      "Tek bir dosya ayarlarını ve etkin temayı taşır. Yedek olarak da işe yarar.",
     ],
     sections: [
       {
@@ -451,31 +451,30 @@ const HOW: InThree<Guide>[] = [
             ["your other themes: the `themes` folder,", "другие ваши темы: папка `themes`,", "diğer temaların: `themes` klasörü,"],
             ["your own rules: `quick.css`,", "свои правила: файл `quick.css`,", "kendi kuralların: `quick.css`,"],
             ["icon packs: the `icon-packs` folder,", "наборы иконок: папка `icon-packs`,", "simge paketleri: `icon-packs` klasörü,"],
-            ["plugins you added and what plugins remember: the `plugins` folder.", "добавленные плагины и то, что плагины помнят: папка `plugins`.", "eklediğin eklentiler ve eklentilerin hatırladıkları: `plugins` klasörü."],
           ] },
           { p: [
-            "Where these are on your system: [files and logs](/wiki/files#folders). Do not copy `ca.pem` and `ca.key`: every computer makes its own certificate.",
-            "Где они лежат на вашей системе: [файлы и логи](/wiki/files#folders). Не копируйте `ca.pem` и `ca.key`: каждый компьютер создаёт свой сертификат.",
-            "Bunların sistemindeki yeri: [dosyalar ve günlükler](/wiki/files#folders). `ca.pem` ve `ca.key` dosyalarını kopyalama: her bilgisayar kendi sertifikasını oluşturur.",
+            "Where these are on your system: [files and logs](/wiki/files#folders).",
+            "Где они лежат на вашей системе: [файлы и логи](/wiki/files#folders).",
+            "Bunların sistemindeki yeri: [dosyalar ve günlükler](/wiki/files#folders).",
           ] },
         ],
       },
     ],
     questions: [
       {
-        q: ["Can I give a friend only my plugin list?", "Можно ли дать другу только список плагинов?", "Bir arkadaşıma yalnızca eklenti listemi verebilir miyim?"],
+        q: ["Can I give a friend only my theme?", "Можно ли дать другу только мою тему?", "Bir arkadaşıma yalnızca temamı verebilir miyim?"],
         a: [
-          "Yes: **{gui-plugins-export}** on the PhoeCord window's **{gui-tab-plugins}** tab. Your friend presses **{gui-plugins-import}**.",
-          "Да: кнопка **{gui-plugins-export}** на вкладке **{gui-tab-plugins}** в окне PhoeCord. Друг нажимает **{gui-plugins-import}**.",
-          "Evet: PhoeCord penceresinin **{gui-tab-plugins}** sekmesinde **{gui-plugins-export}**. Arkadaşın **{gui-plugins-import}** düğmesine basar.",
+          "Yes: send them the theme file from your `themes` folder, or its link. They add it on the **{phoenix-sidebar-themes}** page.",
+          "Да: отправьте файл темы из папки `themes` или ссылку на него. Друг добавит её на странице **{phoenix-sidebar-themes}**.",
+          "Evet: `themes` klasöründeki tema dosyasını veya bağlantısını gönder. Arkadaşın **{phoenix-sidebar-themes}** sayfasından ekler.",
         ],
       },
       {
         q: ["Does it work between Windows, Linux and Mac?", "Работает ли это между Windows, Linux и Mac?", "Windows, Linux ve Mac arasında çalışır mı?"],
         a: [
-          "Yes, the file is the same everywhere. A plugin that does not exist on the other system stays off there; its [page](/plugins) says where it works.",
-          "Да, файл везде одинаковый. Плагин, которого на другой системе нет, там не заработает; где он работает, написано на [его странице](/plugins).",
-          "Evet, dosya her yerde aynıdır. Diğer sistemde olmayan bir eklenti orada çalışmaz; nerede çalıştığı [kendi sayfasında](/plugins) yazar.",
+          "Yes, the file is the same everywhere. A theme rule that only works on Windows simply does nothing on the other systems.",
+          "Да, файл везде одинаковый. Правило темы, которое работает только в Windows, на других системах просто ничего не сделает.",
+          "Evet, dosya her yerde aynıdır. Yalnızca Windows'ta çalışan bir tema kuralı diğer sistemlerde bir şey yapmaz.",
         ],
       },
     ],
@@ -501,7 +500,7 @@ const HOW: InThree<Guide>[] = [
           { ol: [
             ["Close Discord completely, also in the tray, and the PhoeCord window.", "Полностью закройте Discord, в том числе в трее, и окно PhoeCord.", "Discord'u sistem tepsisi dahil tamamen, PhoeCord penceresini de kapat."],
             ["Open Windows' **Settings → Apps → Installed apps**.", "Откройте **Параметры → Приложения → Установленные приложения**.", "Windows'ta **Ayarlar → Uygulamalar → Yüklü uygulamalar** bölümünü aç."],
-            ["Find PhoeCord and press **Uninstall**. The certificate, the shortcuts and the startup entry go with it.", "Найдите PhoeCord и нажмите **Удалить**. Вместе с ним уйдут сертификат, ярлыки и автозапуск.", "PhoeCord'u bul ve **Kaldır** düğmesine bas. Sertifika, kısayollar ve açılışta başlatma da onunla gider."],
+            ["Find PhoeCord and press **Uninstall**. The shortcuts and the startup entry go with it.", "Найдите PhoeCord и нажмите **Удалить**. Вместе с ним уйдут ярлыки и автозапуск.", "PhoeCord'u bul ve **Kaldır** düğmesine bas. Kısayollar ve açılışta başlatma da onunla gider."],
           ] },
         ],
       },
@@ -510,7 +509,7 @@ const HOW: InThree<Guide>[] = [
         blocks: [
           { ol: [
             CLOSE_ALL,
-            ["In the PhoeCord window press **{gui-uninstall}** first (or run `phoecord uninstall`). This removes the certificate, the shortcuts and the startup entry.", "Сначала в окне PhoeCord нажмите **{gui-uninstall}** (или выполните `phoecord uninstall`). Так удалятся сертификат, ярлыки и автозапуск.", "Önce PhoeCord penceresinde **{gui-uninstall}** düğmesine bas (veya `phoecord uninstall` çalıştır). Bu, sertifikayı, kısayolları ve açılışta başlatmayı kaldırır."],
+            ["In the PhoeCord window press **{gui-uninstall}** first (or run `phoecord uninstall`). This removes the shortcuts and the startup entry.", "Сначала в окне PhoeCord нажмите **{gui-uninstall}** (или выполните `phoecord uninstall`). Так удалятся ярлыки и автозапуск.", "Önce PhoeCord penceresinde **{gui-uninstall}** düğmesine bas (veya `phoecord uninstall` çalıştır). Bu, kısayolları ve açılışta başlatmayı kaldırır."],
             ["Then remove the program. Mac: move PhoeCord to the Bin. Debian, Ubuntu, Mint: `sudo apt remove phoecord`. Fedora, openSUSE: `sudo dnf remove phoecord`.", "Потом удалите саму программу. Mac: переместите PhoeCord в корзину. Debian, Ubuntu, Mint: `sudo apt remove phoecord`. Fedora, openSUSE: `sudo dnf remove phoecord`.", "Sonra programı kaldır. Mac: PhoeCord'u Çöp Sepeti'ne taşı. Debian, Ubuntu, Mint: `sudo apt remove phoecord`. Fedora, openSUSE: `sudo dnf remove phoecord`."],
           ] },
         ],
@@ -519,9 +518,9 @@ const HOW: InThree<Guide>[] = [
         title: ["What stays", "Что остаётся", "Ne kalır"],
         blocks: [
           { p: [
-            "`config.toml`, your themes and the plugins you added stay, in case you come back. If you do not need them, delete PhoeCord's folders: [where they are](/wiki/files#folders).",
-            "`config.toml`, ваши темы и добавленные плагины остаются на случай, если вы вернётесь. Не нужны? Удалите папки PhoeCord: [где они лежат](/wiki/files#folders).",
-            "Geri dönersin diye `config.toml`, temaların ve eklediğin eklentiler kalır. Gerekmiyorlarsa PhoeCord'un klasörlerini sil: [nerede oldukları](/wiki/files#folders).",
+            "`config.toml` and your themes stay, in case you come back. If you do not need them, delete PhoeCord's folders: [where they are](/wiki/files#folders).",
+            "`config.toml` и ваши темы остаются на случай, если вы вернётесь. Не нужны? Удалите папки PhoeCord: [где они лежат](/wiki/files#folders).",
+            "Geri dönersin diye `config.toml` ve temaların kalır. Gerekmiyorlarsa PhoeCord'un klasörlerini sil: [nerede oldukları](/wiki/files#folders).",
           ] },
           { p: [
             "Discord Phoenix stays too. Without PhoeCord it opens only if Discord has given your account early access.",
@@ -541,373 +540,11 @@ const HOW: InThree<Guide>[] = [
         ],
       },
       {
-        q: ["I only want Discord without plugins for a while.", "Мне просто нужен Discord без плагинов на время.", "Yalnızca bir süre eklentisiz Discord istiyorum."],
+        q: ["I only want Discord without PhoeCord for a while.", "Мне просто нужен Discord без PhoeCord на время.", "Yalnızca bir süre PhoeCord'suz Discord istiyorum."],
         a: [
-          "You do not have to uninstall. Start Discord with its own shortcut, or switch the plugins off on the **{phoenix-sidebar-plugins}** page.",
-          "Удалять ничего не нужно. Запустите Discord его собственным ярлыком или выключите плагины на странице **{phoenix-sidebar-plugins}**.",
-          "Kaldırman gerekmez. Discord'u kendi kısayoluyla başlat veya **{phoenix-sidebar-plugins}** sayfasında eklentileri kapat.",
-        ],
-      },
-    ],
-  },
-  {
-    slug: "phoecord-android",
-    title: ["PhoeCord on Android: install and update", "PhoeCord на Android: установка и обновление", "Android'de PhoeCord: kurulum ve güncelleme"],
-    description: [
-      "PhoeCord in Discord on an Android phone, with or without a computer: the steps, what is removed, updating and going back.",
-      "PhoeCord в Discord на Android-телефоне, с компьютером или без: шаги, что удаляется, обновление и возврат.",
-      "Android telefondaki Discord'da PhoeCord, bilgisayarla veya bilgisayarsız: adımlar, neler silinir, güncelleme ve geri dönüş.",
-    ],
-    lead: [
-      "A beta. PhoeCord goes into Discord on the phone itself, or from a computer.",
-      "Бета. PhoeCord добавляется в Discord прямо на телефоне или с компьютера.",
-      "Beta. PhoeCord Discord'a telefonun kendisinde ya da bir bilgisayardan eklenir.",
-    ],
-    sections: [
-      {
-        title: ["Read this first: a beta", "Сначала прочитайте: это бета", "Önce bunu oku: bu bir beta"],
-        blocks: [
-          { note: [
-            "**Android support is in beta.**",
-            "**Поддержка Android в бете.**",
-            "**Android desteği beta aşamasında.**",
-          ] },
-          { ul: [
-            ["It needs Phoenix, and so Nitro for now (more below).", "Нужен Phoenix, а значит пока и Nitro (подробнее ниже).", "Phoenix gerekiyor, yani şimdilik Nitro da (ayrıntılar aşağıda)."],
-            ["Installed beside the normal Discord, nothing is removed. The other ways remove Discord from the phone first. Either way you sign in again.", "При установке рядом с обычным Discord ничего не удаляется. Остальные способы сначала удаляют Discord с телефона. Войти заново придётся в любом случае.", "Normal Discord'un yanına kurulunca hiçbir şey silinmez. Diğer yollar önce Discord'u telefondan kaldırır. Her durumda yeniden giriş yaparsın."],
-            ["Much of PhoeCord on a computer is not there: no Themes page, no profile menus, nothing in the lists of chats and servers.", "Многого из того, что есть на компьютере, здесь нет: ни страницы тем, ни меню профилей, ничего в списках чатов и серверов.", "Bilgisayardaki PhoeCord'un çoğu burada yok: Temalar sayfası, profil menüleri ve sohbet ile sunucu listelerinde hiçbir şey yok."],
-            ["It was checked in an emulator (Android 15) with Discord 359.24. On phones the installer has been used (install and update, Galaxy S24+, Android 17); Phoenix with Nitro has not been run on a phone yet.", "Проверено в эмуляторе (Android 15) с Discord 359.24. На телефонах пользовались установщиком (установка и обновление, Galaxy S24+, Android 17); Phoenix с Nitro на телефоне ещё не запускали.", "Bir emülatörde (Android 15) Discord 359.24 ile denendi. Telefonlarda kurulum programı kullanıldı (kurulum ve güncelleme, Galaxy S24+, Android 17); Nitro'lu Phoenix henüz bir telefonda çalıştırılmadı."],
-          ] },
-          { note: [
-            "**PhoeCord works only in Phoenix, Discord's new client. For now Phoenix on a phone needs an account with Nitro.** I have seen it start on an account with Nitro, and it did not start on an account without it.",
-            "**PhoeCord работает только в Phoenix, новом клиенте Discord. Пока что для Phoenix на телефоне нужен аккаунт с Nitro.** На аккаунте с Nitro он запускался, а на аккаунте без Nitro не запустился.",
-            "**PhoeCord yalnızca Discord'un yeni istemcisi Phoenix içinde çalışır. Telefonda Phoenix için şimdilik Nitro'lu bir hesap gerekiyor.** Nitro'lu bir hesapta açıldığını gördüm, Nitro'su olmayan bir hesapta ise açılmadı.",
-          ] },
-          { p: [
-            "Check this on the phone before you install: open Discord's settings, look for a **Phoenix** page and press **Switch to Phoenix** there. If there is no such page, Phoenix does not start or your account has no Nitro, do not install yet. You would have to sign in again, and nothing of PhoeCord would show.",
-            "Проверьте это на телефоне до установки: откройте настройки Discord, найдите страницу **Phoenix** и нажмите там **Switch to Phoenix**. Если такой страницы нет, Phoenix не запускается или у аккаунта нет Nitro, пока не устанавливайте. Пришлось бы входить заново, а PhoeCord всё равно не будет виден.",
-            "Kurmadan önce telefonda bunu kontrol et: Discord'un ayarlarını aç, **Phoenix** sayfasını bul ve orada **Switch to Phoenix** düğmesine bas. Böyle bir sayfa yoksa, Phoenix açılmıyorsa ya da hesabında Nitro yoksa henüz kurma. Yeniden giriş yapman gerekir ve PhoeCord yine de görünmez.",
-          ] },
-          { p: [
-            "I am working on Phoenix without Nitro. There is no date yet.",
-            "Я работаю над тем, чтобы Phoenix работал без Nitro. Срока пока нет.",
-            "Phoenix'in Nitro olmadan çalışması üzerinde çalışıyorum. Henüz bir tarih yok.",
-          ] },
-        ],
-      },
-      {
-        title: ["Without a computer: on the phone", "Без компьютера: прямо на телефоне", "Bilgisayarsız: telefonun kendisinde"],
-        howto: true,
-        blocks: [
-          { p: [
-            "Start with this way. A page takes Discord's own files, adds PhoeCord in the phone's browser and gives you one APK. Nothing is uploaded. It needs Android 9 or later on a 64-bit ARM phone, about 1 GB of free space and Nitro. In an emulator it was tried beside the normal Discord, up to the welcome screen. Not tried yet: **Instead of the normal Discord** on this page, and Android's questions about unknown apps and Play Protect.",
-            "Начните с этого способа. Страница берёт файлы самого Discord, добавляет PhoeCord прямо в браузере телефона и отдаёт один APK. Никуда ничего не загружается. Нужны Android 9 или новее, телефон с 64-битным ARM, около 1 ГБ свободного места и Nitro. В эмуляторе этот способ проверяли рядом с обычным Discord, до экрана приветствия. Ещё не пробовали: **Вместо обычного Discord** на этой странице, а также вопросы Android о неизвестных приложениях и Play Защиту.",
-            "Bu yolla başla. Bir sayfa Discord'un kendi dosyalarını alır, PhoeCord'u telefonun tarayıcısında ekler ve sana tek bir APK verir. Hiçbir şey yüklenmez. Android 9 veya üstü, 64 bit ARM bir telefon, yaklaşık 1 GB boş alan ve Nitro gerekir. Bir emülatörde normal Discord'un yanına, karşılama ekranına kadar denendi. Henüz denenmeyenler: bu sayfadaki **Normal Discord'un yerine** seçeneği ile Android'in bilinmeyen uygulamalar ve Play Protect soruları.",
-          ] },
-          { ol: [
-            ["On the phone, open [phoecord.dev/android](/android).", "Откройте на телефоне [phoecord.dev/android](/android).", "Telefonda [phoecord.dev/android](/android) adresini aç."],
-            ["Under **Where should it go?** keep **Beside the normal Discord** (recommended): a second app named PhoeCord (`dev.phoecord.discord`), and your normal Discord stays as it is. **Instead of the normal Discord** means uninstalling that first.", "Под заголовком **Куда поставить?** оставьте **Рядом с обычным Discord** (советую): это второе приложение с именем PhoeCord (`dev.phoecord.discord`), а обычный Discord останется как был. Для варианта **Вместо обычного Discord** его придётся сначала удалить.", "**Nereye kurulsun?** altında **Normal Discord'un yanına** seçili kalsın (önerilen): PhoeCord adında ikinci bir uygulama (`dev.phoecord.discord`) olur, normal Discord olduğu gibi kalır. **Normal Discord'un yerine** seçeneği için önce onu kaldırman gerekir."],
-            ["Press **Make the APK** and keep the page open.", "Нажмите **Собрать APK** и не закрывайте страницу.", "**APK'yı hazırla** düğmesine bas ve sayfayı kapatma."],
-            ["Press **Save the APK** and open the saved file from the notification or from Downloads.", "Нажмите **Сохранить APK** и откройте сохранённый файл из уведомления или из папки «Загрузки».", "**APK'yı kaydet** düğmesine bas ve kaydedilen dosyayı bildirimden veya İndirilenler'den aç."],
-            ["Android asks whether this browser may install unknown apps: allow it. You can take that back afterwards. Play Protect may warn that it does not know the app, because it was signed on your phone.", "Android спросит, можно ли этому браузеру устанавливать неизвестные приложения: разрешите. Потом разрешение можно забрать. Play Защита может предупредить, что не знает это приложение: оно подписано на вашем телефоне.", "Android bu tarayıcının bilinmeyen uygulamalar yükleyip yükleyemeyeceğini sorar: izin ver. Sonra bu izni geri alabilirsin. Play Protect uygulamayı tanımadığını söyleyebilir, çünkü senin telefonunda imzalandı."],
-            ["Open the app and sign in. Then go to **Settings → Phoenix** and press **Switch to Phoenix**.", "Откройте приложение и войдите. Затем зайдите в **Настройки → Phoenix** и нажмите **Switch to Phoenix**.", "Uygulamayı aç ve giriş yap. Sonra **Ayarlar → Phoenix** sayfasına git ve **Switch to Phoenix** düğmesine bas."],
-            ["On the page, press **Save the key** and keep the file somewhere safe.", "На странице нажмите **Сохранить ключ** и положите файл в надёжное место.", "Sayfada **Anahtarı kaydet** düğmesine bas ve dosyayı güvenli bir yerde sakla."],
-          ] },
-          { p: [
-            "**The key.** Each user has a signing key of their own, made and kept by the browser. Without it the next version cannot be installed over this one. If you clear the browser or change it, press **Load a saved key** there. Do not give the file to anybody.",
-            "**Ключ.** У каждого свой ключ подписи, его создаёт и хранит браузер. Без него следующую версию нельзя поставить поверх этой. Если вы очистите браузер или смените его, нажмите в новом **Загрузить сохранённый ключ**. Никому не отдавайте этот файл.",
-            "**Anahtar.** Herkesin kendi imza anahtarı vardır; onu tarayıcı oluşturur ve saklar. O olmadan sonraki sürüm bunun üzerine kurulamaz. Tarayıcıyı temizler veya değiştirirsen orada **Kayıtlı anahtarı yükle** düğmesine bas. Dosyayı kimseye verme.",
-          ] },
-          { p: [
-            "**Updating.** Open the page in the same browser, choose the same place as before and install the new APK over the old one. You stay signed in. The Play Store does not update this app.",
-            "**Обновление.** Откройте страницу в том же браузере, выберите то же место, что и раньше, и поставьте новый APK поверх старого. Входить заново не придётся. Play Маркет это приложение не обновляет.",
-            "**Güncelleme.** Sayfayı aynı tarayıcıda aç, önceki yerle aynısını seç ve yeni APK'yı eskisinin üzerine kur. Oturumun açık kalır. Play Store bu uygulamayı güncellemez.",
-          ] },
-          { p: [
-            "**Going back.** Beside the normal Discord: uninstall the PhoeCord app. Instead of it: uninstall it, install Discord from the Play Store and sign in.",
-            "**Возврат.** Если ставили рядом с обычным Discord, удалите приложение PhoeCord. Если вместо него, удалите его, установите Discord из Play Маркета и войдите.",
-            "**Geri dönüş.** Normal Discord'un yanına kurduysan PhoeCord uygulamasını kaldır. Yerine kurduysan onu kaldır, Discord'u Play Store'dan kur ve giriş yap.",
-          ] },
-          { p: [
-            "**What may not work:** notifications while the app is closed, signing in with a passkey, and links to discord.com may open in the normal Discord or in the browser.",
-            "**Что может не работать:** уведомления при закрытом приложении, вход по ключу доступа (passkey), а ссылки на discord.com могут открываться в обычном Discord или в браузере.",
-            "**Neler çalışmayabilir:** uygulama kapalıyken bildirimler, geçiş anahtarıyla (passkey) giriş; discord.com bağlantıları da normal Discord'da veya tarayıcıda açılabilir.",
-          ] },
-        ],
-      },
-      {
-        title: ["With a computer and a USB cable", "С компьютером и USB-кабелем", "Bilgisayar ve USB kablosuyla"],
-        blocks: [
-          { ul: [
-            ["A phone with Android 9 or later and a 64-bit ARM processor and system.", "Телефон с Android 9 или новее, с 64-битным процессором ARM и 64-битной системой.", "Android 9 veya üstü, 64 bit ARM işlemcili ve 64 bit sistemli bir telefon."],
-            ["Discord from the Play Store on that phone, opened at least once.", "Discord из Play Маркета на этом телефоне, открытый хотя бы раз.", "O telefonda Play Store'dan kurulmuş ve en az bir kez açılmış Discord."],
-            ["Discord Phoenix on the phone: PhoeCord works only inside it. For now it needs an account with Nitro (see above).", "Discord Phoenix на телефоне: PhoeCord работает только в нём. Пока что для него нужен аккаунт с Nitro (см. выше).", "Telefonda Discord Phoenix: PhoeCord yalnızca onun içinde çalışır. Şimdilik Nitro'lu bir hesap gerekiyor (yukarıya bak)."],
-            ["A computer with PhoeCord and about 1 GB of free disk space. You do not need Google's tools or Java.", "Компьютер с PhoeCord и примерно 1 ГБ свободного места. Инструменты Google и Java не нужны.", "PhoeCord kurulu ve yaklaşık 1 GB boş disk alanı olan bir bilgisayar. Google'ın araçları ve Java gerekmez."],
-            ["A USB cable that carries data, not only power.", "USB-кабель, который передаёт данные, а не только заряжает.", "Yalnızca şarj etmeyen, veri de taşıyan bir USB kablosu."],
-            ["Your Discord password and two-factor codes: the first install signs you out.", "Пароль Discord и коды двухфакторной аутентификации: при первой установке вы выйдете из аккаунта.", "Discord parolan ve iki aşamalı doğrulama kodların: ilk kurulumda oturumun kapanır."],
-          ] },
-        ],
-      },
-      {
-        title: ["What the first install from a computer removes", "Что пропадёт при первой установке с компьютера", "Bilgisayardan ilk kurulumda neler gider"],
-        blocks: [
-          { p: [
-            "Discord's own copy is signed with Discord's key, so Android does not let the copy with PhoeCord take its place. Discord has to be uninstalled first. PhoeCord asks before it does that.",
-            "Обычный Discord подписан ключом Discord, поэтому Android не даёт копии с PhoeCord занять его место. Сначала Discord нужно удалить. Перед этим PhoeCord спросит вас.",
-            "Discord'un kendi kopyası Discord'un anahtarıyla imzalıdır, bu yüzden Android PhoeCord'lu kopyanın onun yerine geçmesine izin vermez. Önce Discord'un kaldırılması gerekir. PhoeCord bunu yapmadan önce sorar.",
-          ] },
-          { ul: [
-            ["You are signed out of Discord on this phone.", "Вы выйдете из Discord на этом телефоне.", "Bu telefonda Discord oturumun kapanır."],
-            ["Everything the app keeps on the phone is deleted, such as its settings and drafts.", "Всё, что приложение хранит на телефоне, удалится: например, настройки и черновики.", "Uygulamanın telefonda tuttuğu her şey silinir; örneğin ayarları ve taslakları."],
-            ["Discord in a work profile or a cloned app on this phone is removed as well.", "Discord в рабочем профиле или в клоне приложения на этом телефоне тоже удалится.", "İş profilindeki veya klonlanmış uygulamadaki Discord da kaldırılır."],
-            ["The Play Store can no longer update Discord on this phone.", "Play Маркет больше не сможет обновлять Discord на этом телефоне.", "Play Store bu telefondaki Discord'u artık güncelleyemez."],
-          ] },
-          { p: [
-            "Your messages and servers are in your account and stay. The original Discord is kept on your computer.",
-            "Сообщения и серверы хранятся в аккаунте и останутся. Обычный Discord сохраняется на вашем компьютере.",
-            "Mesajların ve sunucuların hesabındadır ve kalır. Orijinal Discord bilgisayarında saklanır.",
-          ] },
-        ],
-      },
-      {
-        title: ["Install it from the computer", "Установка с компьютера", "Bilgisayardan kurulum"],
-        howto: true,
-        blocks: [
-          { ol: [
-            ["On the phone, open Settings, About phone, and tap **Build number** seven times.", "На телефоне откройте «Настройки», «О телефоне» и семь раз нажмите на **Номер сборки**.", "Telefonda Ayarlar, Telefon hakkında bölümünü aç ve **Yapı numarası**na yedi kez dokun."],
-            ["Find **Developer options** in Settings and switch on **USB debugging**.", "Найдите в настройках раздел **Для разработчиков** и включите **Отладку по USB**.", "Ayarlar'da **Geliştirici seçenekleri**ni bul ve **USB hata ayıklama**yı aç."],
-            ["On the computer, open PhoeCord and go to the **Android** tab.", "На компьютере откройте PhoeCord и перейдите на вкладку **Android**.", "Bilgisayarda PhoeCord'u aç ve **Android** sekmesine geç."],
-            ["Connect the phone to the computer. When the phone asks whether to allow USB debugging, tick **Always allow from this computer** and confirm.", "Подключите телефон к компьютеру. Когда телефон спросит, разрешить ли отладку по USB, отметьте **Всегда разрешать с этого компьютера** и подтвердите.", "Telefonu bilgisayara bağla. Telefon USB hata ayıklamaya izin verilsin mi diye sorunca **Bu bilgisayardan her zaman izin ver**i işaretle ve onayla."],
-            ["Wait until PhoeCord has found the phone and Discord, then press **Install PhoeCord**. Discord on the phone is not replaced yet.", "Дождитесь, пока PhoeCord найдёт телефон и Discord, и нажмите **Установить PhoeCord**. Discord на телефоне пока не заменяется.", "PhoeCord'un telefonu ve Discord'u bulmasını bekle, sonra **PhoeCord'u kur** düğmesine bas. Telefondaki Discord henüz değiştirilmez."],
-            ["PhoeCord then asks whether to uninstall Discord on the phone. Read what you lose and press **Uninstall Discord and install PhoeCord**; **Replace Discord…** brings the question back if you closed it. Confirm on the phone if it asks, and do not unplug it.", "Затем PhoeCord спросит, удалить ли Discord с телефона. Прочитайте, что пропадёт, и нажмите **Удалить Discord и поставить PhoeCord**; если вы закрыли вопрос, его вернёт кнопка **Заменить Discord…**. Если телефон что-то спросит, подтвердите на нём, и не отключайте его.", "Ardından PhoeCord telefondaki Discord kaldırılsın mı diye sorar. Neleri kaybedeceğini oku ve **Discord'u kaldır ve PhoeCord'u kur** düğmesine bas; soruyu kapattıysan **Discord'u değiştir…** onu geri getirir. Telefon sorarsa onayla ve bağlantıyı kesme."],
-            ["Under **Signing key**, press **Save a copy** and keep the file somewhere safe.", "В разделе **Ключ подписи** нажмите **Сохранить копию** и положите файл в надёжное место.", "**İmza anahtarı** bölümünde **Kopyasını kaydet** düğmesine bas ve dosyayı güvenli bir yerde sakla."],
-            ["Open Discord on the phone and sign in. If you see the old Discord, open **Settings → Phoenix** and press **Switch to Phoenix**.", "Откройте Discord на телефоне и войдите. Если открылся старый Discord, откройте **Настройки → Phoenix** и нажмите **Switch to Phoenix**.", "Telefonda Discord'u aç ve giriş yap. Eski Discord'u görüyorsan **Ayarlar → Phoenix** sayfasını aç ve **Switch to Phoenix** düğmesine bas."],
-          ] },
-          { p: [
-            "Before anything changes on the phone, PhoeCord checks that it fits this version of Discord. If it does not, it stops and names what is missing.",
-            "Прежде чем что-то менять на телефоне, PhoeCord проверяет, подходит ли он к этой версии Discord. Если нет, он останавливается и называет, чего не хватает.",
-            "Telefonda bir şey değiştirmeden önce PhoeCord bu Discord sürümüne uyup uymadığını denetler. Uymuyorsa durur ve neyin eksik olduğunu söyler.",
-          ] },
-          { p: [
-            "The phone does not show up? On Windows, install the USB driver from the phone's maker. On Linux, your system may need the udev rules for Android phones. Close Android Studio, scrcpy or the phone maker's program if one of them is using the phone.",
-            "Телефон не появляется? На Windows установите USB-драйвер от производителя телефона. На Linux системе могут быть нужны правила udev для Android-телефонов. Если телефон занят Android Studio, scrcpy или программой производителя, закройте её.",
-            "Telefon görünmüyor mu? Windows'ta üreticisinin USB sürücüsünü kur. Linux'ta sistemin Android telefonlar için udev kurallarına ihtiyaç duyabilir. Android Studio, scrcpy veya üreticinin programı telefonu kullanıyorsa kapat.",
-          ] },
-          { p: [
-            "The phone refuses the install? If Play Protect asks, choose to install anyway. On a Xiaomi, Redmi or POCO, also switch on **Install via USB** in Developer options.",
-            "Телефон отказывается устанавливать? Если спросит Play Защита, выберите **Всё равно установить**. На Xiaomi, Redmi и POCO включите ещё **Установку через USB** в разделе «Для разработчиков».",
-            "Telefon kurmayı reddediyor mu? Play Protect sorarsa yine de yüklemeyi seç. Xiaomi, Redmi veya POCO'da Geliştirici seçenekleri'nden **USB üzerinden yükle**yi de aç.",
-          ] },
-          { p: [
-            "What is inside Discord after that, and how to switch plugins on: [PhoeCord on Android](/wiki/android).",
-            "Что появится в Discord после этого и как включать плагины: [PhoeCord на Android](/wiki/android).",
-            "Bundan sonra Discord'da neler olduğu ve eklentilerin nasıl açıldığı: [Android'de PhoeCord](/wiki/android).",
-          ] },
-        ],
-      },
-      {
-        title: ["If the install stops halfway", "Если установка прервалась", "Kurulum yarıda kalırsa"],
-        blocks: [
-          { p: [
-            "If the old Discord is already gone and the new one is not in, connect the phone to the same computer again. The **Android** tab offers **Finish installing PhoeCord** and **Put the original Discord back**.",
-            "Если старый Discord уже удалён, а новый не поставился, снова подключите телефон к тому же компьютеру. На вкладке **Android** будут кнопки **Закончить установку PhoeCord** и **Вернуть обычный Discord**.",
-            "Eski Discord kaldırılmış ama yenisi kurulmamışsa telefonu aynı bilgisayara yeniden bağla. **Android** sekmesi **PhoeCord kurulumunu bitir** ve **Orijinal Discord'u geri koy** düğmelerini sunar.",
-          ] },
-        ],
-      },
-      {
-        title: ["The signing key", "Ключ подписи", "İmza anahtarı"],
-        blocks: [
-          { p: [
-            "PhoeCord signs your copy of Discord with a key made on your computer at the first install. Android takes an update only if it is signed with the same key. Without the key, the next update means uninstalling Discord and signing in again.",
-            "PhoeCord подписывает вашу копию Discord ключом, который создаётся на вашем компьютере при первой установке. Android принимает обновление, только если оно подписано тем же ключом. Без ключа для следующего обновления придётся удалить Discord и войти заново.",
-            "PhoeCord, Discord kopyanı ilk kurulumda bilgisayarında oluşturulan bir anahtarla imzalar. Android bir güncellemeyi yalnızca aynı anahtarla imzalanmışsa kabul eder. Anahtar olmadan sonraki güncelleme, Discord'u kaldırıp yeniden giriş yapmak demektir.",
-          ] },
-          { p: [
-            "Keep a copy and do not give it to anyone. The **Android** tab shows where the file is. To update from another computer, first put the key there in the same place. That computer also needs the original Discord files: if they are missing, PhoeCord names the folder to copy them into. You can also press **Choose files…** and give it Discord's own APK files of the version on the phone or a newer one.",
-            "Храните копию и никому её не давайте. Где лежит файл, видно на вкладке **Android**. Чтобы обновлять с другого компьютера, сначала положите ключ там в то же место. Тому компьютеру нужны и файлы обычного Discord: если их нет, PhoeCord назовёт папку, куда их скопировать. Ещё можно нажать **Выбрать файлы…** и указать APK-файлы самого Discord той же версии, что на телефоне, или новее.",
-            "Bir kopyasını sakla ve kimseye verme. Dosyanın yeri **Android** sekmesinde yazar. Başka bir bilgisayardan güncellemek için önce anahtarı orada aynı yere koy. O bilgisayara orijinal Discord dosyaları da gerekir: yoksa PhoeCord onları hangi klasöre kopyalayacağını söyler. **Dosya seç…** düğmesine basıp telefondaki sürümün veya daha yenisinin, Discord'un kendi APK dosyalarını da verebilirsin.",
-          ] },
-        ],
-      },
-      {
-        title: ["Update PhoeCord", "Обновить PhoeCord", "PhoeCord'u güncellemek"],
-        howto: true,
-        blocks: [
-          { ol: [
-            ["Update PhoeCord on your computer.", "Обновите PhoeCord на компьютере.", "Bilgisayarındaki PhoeCord'u güncelle."],
-            ["Connect the phone and open the **Android** tab.", "Подключите телефон и откройте вкладку **Android**.", "Telefonu bağla ve **Android** sekmesini aç."],
-            ["Press **Update PhoeCord**. You stay signed in.", "Нажмите **Обновить PhoeCord**. Входить заново не нужно.", "**PhoeCord'u güncelle** düğmesine bas. Oturumun açık kalır."],
-          ] },
-        ],
-      },
-      {
-        title: ["A newer Discord", "Discord поновее", "Daha yeni bir Discord"],
-        blocks: [
-          { p: [
-            "The Play Store can no longer update the Discord with PhoeCord. There are two ways to get a newer version.",
-            "Play Маркет больше не может обновить Discord с PhoeCord. Получить новую версию можно двумя способами.",
-            "Play Store, PhoeCord'lu Discord'u artık güncelleyemez. Yeni sürümü almanın iki yolu var.",
-          ] },
-          { p: [
-            "**If you have the APK files of a newer Discord,** connect the phone, open the **Android** tab and press **Choose files…** under **A newer Discord**. Choose `base.apk` with all its splits, or one `.apks`, `.xapk` or `.apkm` archive. They have to be Discord's own files, unchanged. You stay signed in.",
-            "**Если у вас есть APK-файлы более новой версии,** подключите телефон, откройте вкладку **Android** и под заголовком **Discord поновее** нажмите **Выбрать файлы…**. Выберите `base.apk` со всеми его частями (split) или один архив `.apks`, `.xapk` или `.apkm`. Это должны быть файлы самого Discord, без изменений. Входить заново не нужно.",
-            "**Daha yeni bir sürümün APK dosyaları sende varsa** telefonu bağla, **Android** sekmesini aç ve **Daha yeni bir Discord** başlığının altındaki **Dosya seç…** düğmesine bas. `base.apk` dosyasını tüm parçalarıyla (split) ya da tek bir `.apks`, `.xapk` veya `.apkm` arşivini seç. Bunlar Discord'un kendi, değiştirilmemiş dosyaları olmalı. Oturumun açık kalır.",
-          ] },
-          { p: [
-            "**From the Play Store:** uninstall Discord on the phone, install it from the Play Store, open it once and install PhoeCord again. You are signed out again, and what the app kept on the phone is deleted.",
-            "**Из Play Маркета:** удалите Discord на телефоне, установите его из Play Маркета, откройте один раз и поставьте PhoeCord снова. Вы опять выйдете из аккаунта, а всё, что приложение хранило на телефоне, удалится.",
-            "**Play Store'dan:** telefondaki Discord'u kaldır, Play Store'dan kur, bir kez aç ve PhoeCord'u yeniden kur. Oturumun yine kapanır ve uygulamanın telefonda tuttukları silinir.",
-          ] },
-          { p: [
-            "PhoeCord may not know a brand new version of Discord yet. Then Discord starts, but PhoeCord or parts of it are missing.",
-            "Совсем новую версию Discord PhoeCord может ещё не знать. Тогда Discord запустится, но PhoeCord или какой-то его части в нём не будет.",
-            "PhoeCord, Discord'un yepyeni bir sürümünü henüz tanımıyor olabilir. O zaman Discord açılır ama PhoeCord ya da bazı parçaları görünmez.",
-          ] },
-        ],
-      },
-      {
-        title: ["Discord without PhoeCord", "Discord без PhoeCord", "PhoeCord'suz Discord"],
-        howto: true,
-        blocks: [
-          { p: [
-            "PhoeCord can put the original Discord back. It uses the copy it kept on your computer.",
-            "PhoeCord может вернуть обычный Discord. Для этого он берёт копию, сохранённую на вашем компьютере.",
-            "PhoeCord orijinal Discord'u geri koyabilir. Bunun için bilgisayarında sakladığı kopyayı kullanır.",
-          ] },
-          { ol: [
-            ["Connect the phone and open the **Android** tab.", "Подключите телефон и откройте вкладку **Android**.", "Telefonu bağla ve **Android** sekmesini aç."],
-            ["Under **Discord without PhoeCord**, press **Put the original back…**.", "Под заголовком **Discord без PhoeCord** нажмите **Вернуть обычный Discord…**.", "**PhoeCord'suz Discord** başlığının altındaki **Orijinali geri koy…** düğmesine bas."],
-            ["PhoeCord asks before it uninstalls the copy with PhoeCord. Read what you lose and press **Uninstall and put the original back**. Confirm on the phone if it asks, and do not unplug it.", "Перед удалением копии с PhoeCord программа спросит вас. Прочитайте, что пропадёт, и нажмите **Удалить и вернуть обычный Discord**. Если телефон что-то спросит, подтвердите на нём, и не отключайте его.", "PhoeCord, PhoeCord'lu kopyayı kaldırmadan önce sorar. Neleri kaybedeceğini oku ve **Kaldır ve orijinali geri koy** düğmesine bas. Telefon sorarsa onayla ve bağlantıyı kesme."],
-            ["Open Discord on the phone and sign in again.", "Откройте Discord на телефоне и войдите заново.", "Telefonda Discord'u aç ve yeniden giriş yap."],
-          ] },
-          { p: [
-            "You are signed out, and everything the app kept on the phone is deleted: its settings and drafts, PhoeCord's switches and what its plugins saved. Discord in a work profile or a cloned app on this phone is removed as well. Your messages and servers are in your account and stay.",
-            "Вы выйдете из аккаунта, а всё, что приложение хранило на телефоне, удалится: настройки и черновики, переключатели PhoeCord и то, что сохранили его плагины. Discord в рабочем профиле или в клоне приложения на этом телефоне тоже удалится. Сообщения и серверы хранятся в аккаунте и останутся.",
-            "Oturumun kapanır ve uygulamanın telefonda tuttuğu her şey silinir: ayarları ve taslakları, PhoeCord'un anahtarları ve eklentilerinin kaydettikleri. Bu telefondaki iş profilinde veya klonlanmış uygulamada bulunan Discord da kaldırılır. Mesajların ve sunucuların hesabındadır ve kalır.",
-          ] },
-          { p: [
-            "You can also do it by hand: uninstall Discord on the phone, install it from the Play Store and sign in.",
-            "Можно сделать это и вручную: удалите Discord на телефоне, установите его из Play Маркета и войдите.",
-            "Bunu elle de yapabilirsin: telefondaki Discord'u kaldır, Play Store'dan kur ve giriş yap.",
-          ] },
-        ],
-      },
-      {
-        title: ["With files you download yourself", "С файлами, которые вы скачаете сами", "Kendi indirdiğin dosyalarla"],
-        blocks: [
-          { p: [
-            "This is the third way, on the same page, for when it cannot download Discord's files by itself. Press **Download the files myself**: the page shows three links. Then press **Choose the files** and pick them all at once. The page checks Discord's signature on each one, and the rest goes as above.",
-            "Это третий способ, на той же странице, для случая, когда она не может сама скачать файлы Discord. Нажмите **Скачать файлы самому**: страница покажет три ссылки. Затем нажмите **Выбрать файлы** и отметьте все сразу. Страница проверит подпись Discord на каждом, дальше всё как выше.",
-            "Bu üçüncü yol, aynı sayfada: sayfa Discord'un dosyalarını kendisi indiremediğinde kullanılır. **Dosyaları kendim indireyim** düğmesine bas: sayfa üç bağlantı gösterir. Sonra **Dosyaları seç** düğmesine bas ve hepsini tek seferde seç. Sayfa her birinde Discord'un imzasını kontrol eder, gerisi yukarıdaki gibi.",
-          ] },
-        ],
-      },
-    ],
-    questions: [
-      {
-        q: ["Do I need a computer?", "Нужен ли компьютер?", "Bilgisayar gerekli mi?"],
-        a: [
-          "No. The page on the phone does it. If you use the computer way, it is needed only to install and update.",
-          "Нет. Всё делает страница на телефоне. Если ставите с компьютера, он нужен только для установки и обновления.",
-          "Hayır. Telefondaki sayfa bunu yapar. Bilgisayar yolunu kullanırsan yalnızca kurmak ve güncellemek için gerekir.",
-        ],
-      },
-      {
-        q: ["Are my messages deleted?", "Удалятся ли мои сообщения?", "Mesajlarım silinir mi?"],
-        a: [
-          "No. Messages and servers are in your account. What is deleted is what the app kept on the phone, such as its settings and drafts.",
-          "Нет. Сообщения и серверы хранятся в аккаунте. Удаляется то, что приложение хранило на телефоне, например настройки и черновики.",
-          "Hayır. Mesajlar ve sunucular hesabındadır. Silinen, uygulamanın telefonda tuttuklarıdır; örneğin ayarlar ve taslaklar.",
-        ],
-      },
-    ],
-  },
-  {
-    slug: "share-a-plugin",
-    title: ["How to share a PhoeCord plugin", "Как поделиться плагином для PhoeCord", "PhoeCord eklentisi nasıl paylaşılır?"],
-    description: [
-      "Put your plugin into PhoeCord's catalog: the code on GitHub, one button on Discord, a review. How updates work and how a plugin gets built in.",
-      "Как добавить плагин в каталог PhoeCord: код на GitHub, одна кнопка в Discord и проверка. Как выходят обновления и как плагин становится встроенным.",
-      "Eklentini PhoeCord kataloğuna ekle: GitHub'da kod, Discord'da bir düğme ve inceleme. Güncellemeler ve yerleşik eklenti olmak nasıl işler.",
-    ],
-    lead: [
-      "One catalog for everybody's plugins. A copy of your code goes into it, and GitHub builds from that copy what people install: exactly the code that was read.",
-      "Один каталог для плагинов от всех. В него попадает копия вашего кода, и GitHub собирает плагин именно из неё: люди ставят ровно то, что мы прочитали.",
-      "Herkesin eklentileri için tek katalog. Kodunun bir kopyası kataloğa girer ve GitHub eklentiyi o kopyadan derler: herkes tam olarak okunan kodu kurar.",
-    ],
-    sections: [
-      {
-        title: ["Before you start", "Что понадобится", "Başlamadan önce"],
-        blocks: [
-          { ul: [
-            ["A plugin that works on your computer. How to write one: [plugin development](/wiki/plugin-dev).", "Плагин, который работает у вас. Как его написать: [разработка плагинов](/wiki/plugin-dev).", "Bilgisayarında çalışan bir eklenti. Nasıl yazılır: [eklenti geliştirme](/wiki/plugin-dev)."],
-            ["A public repository on GitHub with its code, a `README.md` and a `LICENSE`.", "Открытый репозиторий на GitHub с кодом, `README.md` и `LICENSE`.", "GitHub'da kodu, `README.md` ve `LICENSE` dosyası olan herkese açık bir depo."],
-            ["Only the rights the plugin needs. Everybody sees them before installing.", "Только те права, которые плагину нужны. Их видит каждый перед установкой.", "Yalnızca eklentinin ihtiyaç duyduğu izinler. Herkes kurmadan önce onları görür."],
-          ] },
-        ],
-      },
-      {
-        title: ["Add it to the catalog", "Добавить в каталог", "Kataloğa ekle"],
-        howto: true,
-        blocks: [
-          { ol: [
-            ["Put the code on GitHub: one `.js` file, or `plugin.toml` with the source beside it. In Rust commit `Cargo.lock` too, in TypeScript `package-lock.json`. You don't have to build anything.", "Выложите код на GitHub: один файл `.js` или `plugin.toml` с исходниками рядом. Для Rust добавьте и `Cargo.lock`, для TypeScript `package-lock.json`. Собирать ничего не нужно.", "Kodu GitHub'a koy: tek bir `.js` dosyası veya yanında kaynak kodu olan `plugin.toml`. Rust için `Cargo.lock`, TypeScript için `package-lock.json` dosyasını da ekle. Hiçbir şey derlemen gerekmez."],
-            ["On [PhoeCord's Discord](https://discord.gg/dV3pVd2aDY) go to **#plugins** and press **Add a plugin**.", "В [Discord PhoeCord](https://discord.gg/dV3pVd2aDY) зайдите в **#plugins** и нажмите **Add a plugin**.", "[PhoeCord'un Discord sunucusunda](https://discord.gg/dV3pVd2aDY) **#plugins** kanalına gir ve **Add a plugin** düğmesine bas."],
-            ["Paste the link to the repository, or to one folder in it. The bot shows what it found: the name, the version and the rights.", "Вставьте ссылку на репозиторий или на папку в нём. Бот покажет, что нашёл: название, версию и права.", "Deponun veya içindeki bir klasörün bağlantısını yapıştır. Bot ne bulduğunu gösterir: ad, sürüm ve izinler."],
-            ["Press **Send it**. The team reads the code, and then the plugin is in the catalog and has its own post in **#unofficial-plugins**.", "Нажмите **Send it**. Команда прочитает код, после этого плагин появится в каталоге и получит свой пост в **#unofficial-plugins**.", "**Send it** düğmesine bas. Ekip kodu okur; ardından eklenti katalogda yer alır ve **#unofficial-plugins** içinde kendi gönderisi olur."],
-          ] },
-          { p: [
-            "Without Discord: open a pull request with the folder `plugins/<id>/` in [phoecord-plugins](https://github.com/phoecord/phoecord-plugins).",
-            "Без Discord: откройте pull request с папкой `plugins/<id>/` в [phoecord-plugins](https://github.com/phoecord/phoecord-plugins).",
-            "Discord olmadan: [phoecord-plugins](https://github.com/phoecord/phoecord-plugins) deposunda `plugins/<id>/` klasörüyle bir pull request aç.",
-          ] },
-        ],
-      },
-      {
-        title: ["New versions", "Новые версии", "Yeni sürümler"],
-        blocks: [
-          { p: [
-            "Raise `version` on GitHub, and make a release if you use them. The bot finds it within a few hours. After the review people get it with the other plugin updates. A version that asks for more rights is asked about separately.",
-            "Увеличьте `version` на GitHub, а если делаете релизы, выпустите новый. Бот найдёт его за несколько часов. После проверки люди получат его вместе с другими обновлениями плагинов. Если версия просит больше прав, PhoeCord спросит о ней отдельно.",
-            "GitHub'da `version` değerini yükselt; sürüm yayımlıyorsan yenisini de yayımla. Bot onu birkaç saat içinde bulur. İncelemeden sonra herkes onu diğer eklenti güncellemeleriyle alır. Daha fazla izin isteyen bir sürüm ayrıca sorulur.",
-          ] },
-        ],
-      },
-      {
-        title: ["From the catalog into PhoeCord", "Из каталога в сам PhoeCord", "Katalogdan PhoeCord'un içine"],
-        blocks: [
-          { p: [
-            "A good plugin can become a built-in one. After a week in the catalog press **Make it built-in** in **#plugins** and say in the issue on GitHub that you agree. The team decides. Your name stays on the plugin, its code becomes part of PhoeCord under GPL-3.0-or-later, and it leaves the catalog.",
-            "Хороший плагин может стать встроенным. Через неделю в каталоге нажмите **Make it built-in** в **#plugins** и подтвердите согласие в issue на GitHub. Решает команда. Ваше имя остаётся у плагина, код становится частью PhoeCord под GPL-3.0-or-later, а из каталога плагин уходит.",
-            "İyi bir eklenti yerleşik olabilir. Katalogda bir hafta geçtikten sonra **#plugins** kanalında **Make it built-in** düğmesine bas ve GitHub'daki issue'da kabul ettiğini yaz. Kararı ekip verir. Adın eklentide kalır, kodu GPL-3.0-or-later ile PhoeCord'un parçası olur ve eklenti katalogdan çıkar.",
-          ] },
-        ],
-      },
-    ],
-    questions: [
-      {
-        q: ["Why was my plugin not taken?", "Почему мой плагин не взяли?", "Eklentim neden alınmadı?"],
-        a: [
-          "The reason is in the pull request on GitHub. The usual ones: a right it does not need, data sent somewhere the description does not name, or code copied without its licence. Fix it and send in a new version.",
-          "Причина написана в pull request на GitHub. Чаще всего это лишнее право, отправка данных туда, о чём описание молчит, или чужой код без лицензии. Исправьте и пришлите новую версию.",
-          "Nedeni GitHub'daki pull request'te yazar. En sık görülenler: gereksiz bir izin, açıklamada geçmeyen bir yere veri gönderme veya lisansı olmadan kopyalanan kod. Düzelt ve yeni bir sürüm gönder.",
-        ],
-      },
-      {
-        q: ["Is a checked plugin safe?", "Проверенный плагин безопасен?", "Kontrol edilmiş bir eklenti güvenli mi?"],
-        a: [
-          "Somebody of the team read the code of that version, GitHub built the file from it, and the plugin runs in a sandbox with only the rights it names. That is not a guarantee: look at the rights before you install.",
-          "Кто-то из команды прочитал код этой версии, GitHub собрал из него файл, и плагин работает в песочнице только с теми правами, которые назвал. Это не гарантия: смотрите на права перед установкой.",
-          "Ekipten biri o sürümün kodunu okudu, GitHub dosyayı ondan derledi ve eklenti yalnızca belirttiği izinlerle korumalı alanda çalışır. Bu bir garanti değildir: kurmadan önce izinlere bak.",
-        ],
-      },
-      {
-        q: ["Can I share a plugin without the catalog?", "Можно поделиться плагином без каталога?", "Katalog olmadan eklenti paylaşabilir miyim?"],
-        a: [
-          "Yes. Give people the file or a link to it: `phoecord install <link>`. They see a warning that PhoeCord has not checked it.",
-          "Да. Дайте людям файл или ссылку на него: `phoecord install <ссылка>`. Они увидят предупреждение, что PhoeCord его не проверял.",
-          "Evet. İnsanlara dosyayı veya bağlantısını ver: `phoecord install <bağlantı>`. PhoeCord'un onu kontrol etmediğine dair bir uyarı görürler.",
+          "You do not have to uninstall. Start Discord with its own shortcut: Phoenix opens without PhoeCord if your account has early access.",
+          "Удалять ничего не нужно. Запустите Discord его собственным ярлыком: если у аккаунта есть ранний доступ, Phoenix откроется без PhoeCord.",
+          "Kaldırman gerekmez. Discord'u kendi kısayoluyla başlat: hesabında erken erişim varsa Phoenix, PhoeCord olmadan açılır.",
         ],
       },
     ],

@@ -1,4 +1,4 @@
-// The guides exist in all their languages with the same parts, name only buttons and plugins that
+// The guides exist in all their languages with the same parts, name only buttons that
 // exist, and link only to pages that do.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,15 +9,12 @@ import { guideSchema } from "./guides/schema.ts";
 import { FAQ } from "./faq.ts";
 import { wikiPages, wikiPath } from "./wiki/index.ts";
 import { page } from "./links.ts";
-import { loadPlugins, searchText } from "./plugins.ts";
-import { appText, pluginText, withAppText } from "./ui.ts";
+import { appText, withAppText } from "./ui.ts";
 import { STABLE } from "./builds.ts";
 
 const shape = (b: GuideBlock): string => {
   const [kind, v] = Object.entries(b)[0];
   if (kind === "table") return `table${v.head.length}x${v.rows.length}`;
-  if (kind === "plugins") return v.map((p: { name: string }) => p.name).join();
-  if (kind === "matches") return v.map((m: { theirs: string; ours: string[] }) => `${m.theirs}:${m.ours}`).join();
   return Array.isArray(v) ? `${kind}${v.length}` : kind;
 };
 const outline = (g: Guide) => [g.slug, g.questions.length, g.sections.map((s) => [!!s.howto, s.blocks.map(shape)])];
@@ -52,25 +49,11 @@ test("the names of buttons come from the app, in the page's language", () => {
   }
 });
 
-test("every plugin a guide names has a page and a line in the page's language", () => {
-  const names = new Set(loadPlugins().map((p) => p.name));
-  for (const lang of LANGS) {
-    for (const b of GUIDES[lang].flatMap((g) => g.sections.flatMap((s) => s.blocks))) {
-      const used = "plugins" in b ? b.plugins.map((p) => p.name) : "matches" in b ? b.matches.flatMap((m) => m.ours) : [];
-      for (const n of used) {
-        assert.ok(names.has(n), n);
-        assert.ok(pluginText(lang, n), `${n} (${lang})`);
-      }
-    }
-  }
-});
-
 test("links in the guides, the FAQ and the wiki lead to pages and sections that exist", () => {
   /** Every page and the anchors on it; `null` where this test does not know them (check-dist.mjs does). */
   const pages = new Map<string, Set<string> | null>();
   for (const l of LANGS) {
-    for (const p of ["/", "/plugins", "/download", "/android", "/credits", "/about", "/badge", "/banners"]) pages.set(page(t(l).prefix + p), null);
-    for (const p of loadPlugins()) pages.set(page(`${t(l).prefix}/plugins/${p.slug}`), new Set());
+    for (const p of ["/", "/download", "/credits", "/about", "/badge", "/banners"]) pages.set(page(t(l).prefix + p), null);
     pages.set(page(guidePath(l)), new Set(["faq", ...FAQ[l].flatMap((c) => [c.id, ...c.items.map((i) => i.id)])]));
     for (const g of GUIDES[l]) pages.set(page(guidePath(l, g.slug)), new Set());
     pages.set(page(wikiPath(l)), new Set(["install", ...wikiPages(l).flatMap((w) => [w.slug, ...w.sections.map((s) => s.id)])]));
@@ -124,16 +107,3 @@ test("steps and questions become structured data without formatting", () => {
   }
 });
 
-test("a plugin's search text says what it does and whether PhoeCord has it", () => {
-  const all = loadPlugins();
-  const by = (n: string) => all.find((p) => p.name === n)!;
-  assert.match(searchText(by("ClearURLs"), "Clean links", "en").description, /^ClearURLs for Discord Phoenix: Clean links\. Free, in PhoeCord since 1\.0\.0\. Off by default\./);
-  assert.match(searchText(by("NoTrack"), "Block analytics", "en").description, /On from the start/);
-  assert.match(searchText(by("ConsoleJanitor"), "Silence", "en").description, /does not have this plugin/);
-  for (const lang of LANGS) {
-    for (const p of all) {
-      const { description } = searchText(p, pluginText(lang, p.name) ?? (lang === "en" ? p.description : null), lang);
-      assert.ok(description.length <= 162 && description.length > 40, `${description.length}: ${description}`);
-    }
-  }
-});

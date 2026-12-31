@@ -16,21 +16,19 @@
 //! }
 //!
 //! let mut hooks = ViewHooks::new();
-//! hooks.add(View::MemberRow, MySurface);
-//! assert_eq!(hooks.views(), [View::MemberRow]);
+//! hooks.add(View::App, MySurface);
+//! assert_eq!(hooks.views(), [View::App]);
 //! ```
 //!
-//! The loader's one registry is built in its worker (`view_surfaces` in `entry.rs`): a surface
-//! adds its callbacks there and never installs a detour itself. `prepare` (Windows x64) puts one
+//! The loader's one registry is built for the background hook: it adds its callback there and
+//! never installs a detour itself. `prepare` puts one
 //! inline detour on each hooked view's render, located by
 //! [`Scan::view_render`](crate::found::Scan::view_render); a view whose
 //! signature misses, or whose prologue the detour refuses, stays off on its own. A view with no
 //! callback is not touched.
 //!
-//! Every view's render takes the same four arguments in Rust's own order, read statically on
-//! 0.1.0.2208 (`RowView` and `ProfileView`): the output, the view (`&mut self`), the window and the
-//! app context; [`RenderCall`] has them. An older pass of the recon notes had the window and the
-//! view the other way round.
+//! The root view's render takes four arguments in Rust's own order: the output, the view
+//! (`&mut self`), the window and the app context; [`RenderCall`] has them.
 //!
 //! **Appending a child** is the callback's job, in [`ViewHook::after`]: what a render writes into
 //! `out` can differ per view type, and the wrap neither reads nor changes it. The notes do not
@@ -56,8 +54,7 @@ pub struct RenderCall {
     pub cx: usize,
 }
 
-/// Which views' renders were found as traced renders (Canary 2.0.102293 on,
-/// `phoecord_sigs::locate::views::view_traced_render`): a short function that runs the view's
+/// Which views' renders were found as traced renders: a short function that runs the view's
 /// body inside a tracing span and returns the finished `AnyElement` through `out`. There
 /// [`RenderCall::out`] holds that element itself, where other builds put the view's own element,
 /// in which a surface finds the element at an offset of its own.
@@ -145,6 +142,8 @@ impl ViewHooks {
 
 #[cfg(native_hooks)]
 pub use install::{Render, WORDS, prepare, set_args};
+#[cfg(test)]
+pub(crate) use install::{prepare_at, set_args_at};
 
 #[cfg(native_hooks)]
 mod install {
@@ -164,13 +163,9 @@ mod install {
     /// detour only reads them and copies them into its own call of the original, never writes
     /// them. A target that takes fewer never reads the extra words.
     ///
-    /// Sixteen covers every target found so far with room: four arguments for a view's render,
-    /// six for the chat input's button row, eleven for the reference mod `MessageRow::render` (2.0.x),
-    /// thirteen for Stable 2.0.101321's roles section builder (its window and context the last
-    /// two, `phoecord_sigs::locate::profile_roles::roles_section`). The locators refuse a target
-    /// that reads more ([`phoecord_sigs::locate::profile_roles::VIEW_WRAP_ARGS`]).
+    /// Sixteen covers the root render's four arguments with room to pass the caller's frame
+    /// words on unchanged.
     pub const WORDS: usize = 16;
-    const _: () = assert!(WORDS == phoecord_sigs::locate::profile_roles::VIEW_WRAP_ARGS);
 
     /// A wrapped function as the detour sees it: [`WORDS`] integer arguments, returning what the
     /// client's function leaves in `rax` (a render's `out`).
@@ -198,13 +193,17 @@ mod install {
     static ARGS: [AtomicUsize; SLOTS_LEN] = [const { AtomicUsize::new(0) }; SLOTS_LEN];
 
     /// Says that `view`'s render takes the window and the app as its arguments `window` and `cx`
-    /// (counted from 0, the output first), as the reference mod `MessageRow::render` does. Call before
-    /// [`prepare`].
+    /// (counted from 0, the output first). Call before [`prepare`].
     pub fn set_args(view: View, window: usize, cx: usize) {
-        if let Some(index) = View::ALL.iter().position(|v| *v == view)
-            && window < WORDS
-            && cx < WORDS
-        {
+        if let Some(index) = View::ALL.iter().position(|v| *v == view) {
+            set_args_at(index, window, cx);
+        }
+    }
+
+    /// [`set_args`] for one detour slot (tests use slots of their own: the one production view
+    /// is prepared once per process).
+    pub(crate) fn set_args_at(index: usize, window: usize, cx: usize) {
+        if index < SLOTS_LEN && window < WORDS && cx < WORDS {
             ARGS[index].store(window | cx << 8, Ordering::Release);
         }
     }
@@ -351,6 +350,36 @@ mod install {
             .collect()
     }
 
+    /// [`prepare`] for one detour slot (tests: see [`set_args_at`]).
+    ///
+    /// # Safety
+    /// As [`prepare`].
+    pub(crate) unsafe fn prepare_at(
+        set: &mut HookSet,
+        index: usize,
+        hooks: ViewHooks,
+        mut locate: impl FnMut(View) -> Result<usize, String>,
+        log: &LogFn,
+    ) -> Vec<(View, Result<(), String>)> {
+        hooks
+            .views()
+            .into_iter()
+            .map(|view| {
+                let of_view = hooks
+                    .list
+                    .iter()
+                    .filter(|(v, _)| *v == view)
+                    .map(|(_, hook)| hook.clone())
+                    .collect();
+                let result = locate(view).and_then(|target| {
+                    // SAFETY: forwarded from the caller's contract.
+                    unsafe { prepare_one_at(set, index, view, target, of_view, log.clone()) }
+                });
+                (view, result)
+            })
+            .collect()
+    }
+
     /// # Safety
     /// As [`prepare`], for the one `target`.
     unsafe fn prepare_one(
@@ -364,6 +393,23 @@ mod install {
             .iter()
             .position(|v| *v == view)
             .ok_or("the view is not in View::ALL")?;
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { prepare_one_at(set, index, view, target, hooks, log) }
+    }
+
+    /// # Safety
+    /// As [`prepare_one`], in detour slot `index`.
+    unsafe fn prepare_one_at(
+        set: &mut HookSet,
+        index: usize,
+        view: View,
+        target: usize,
+        hooks: Vec<Arc<dyn ViewHook>>,
+        log: LogFn,
+    ) -> Result<(), String> {
+        if index >= SLOTS_LEN {
+            return Err("the view is not in View::ALL".into());
+        }
         let slot = &SLOTS[index];
         if slot.wrap.get().is_some() {
             return Err("the render is already wrapped".into());
@@ -427,11 +473,10 @@ mod tests {
     fn the_registry_names_each_hooked_view_once() {
         let mut hooks = ViewHooks::new();
         assert!(hooks.is_empty());
-        hooks.add(View::MemberRow, Nothing);
-        hooks.add(View::Composer, Nothing);
-        hooks.add(View::MemberRow, Nothing);
+        hooks.add(View::App, Nothing);
+        hooks.add(View::App, Nothing);
         assert!(!hooks.is_empty());
-        assert_eq!(hooks.views(), [View::MemberRow, View::Composer]);
+        assert_eq!(hooks.views(), [View::App]);
     }
 }
 
@@ -443,7 +488,7 @@ mod detour_tests {
     use std::hint::black_box;
     use std::sync::Mutex;
 
-    // Each test uses views of its own: a view is prepared once per process.
+    // Each test uses a detour slot of its own: a view is prepared once per process.
 
     type Journal = Arc<Mutex<Vec<String>>>;
 
@@ -580,13 +625,13 @@ mod detour_tests {
         render
     }
 
-    stand_in!(composer, 1000);
+    stand_in!(app, 1000);
     stand_in!(panel, 2000);
     stand_in!(viewer, 3000);
     #[cfg(target_arch = "x86_64")]
     stand_in!(tile, 4000);
 
-    /// The reference mod `MessageRow::render` shape: eleven words, the window and the app the last two
+    /// A render shape of eleven words, the window and the app the last two
     /// (x86-64: arm64 passes the last ones on the stack, which the arm64 entry does not reach).
     #[cfg(target_arch = "x86_64")]
     #[inline(never)]
@@ -619,19 +664,20 @@ mod detour_tests {
     fn a_render_with_eleven_arguments_gets_them_all_and_names_its_window_and_app() {
         let journal = Journal::default();
         let mut hooks = ViewHooks::new();
-        hooks.add(View::ServerTooltip, Recorder::new("w", &journal));
-        set_args(View::ServerTooltip, 9, 10);
+        hooks.add(View::App, Recorder::new("w", &journal));
+        set_args_at(1, 9, 10);
         let mut set = HookSet::new();
         // SAFETY: the target is a function of this test with the wide render's ABI.
         let results = unsafe {
-            prepare(
+            prepare_at(
                 &mut set,
+                1,
                 hooks,
                 |_| Ok(wide as Render as usize),
                 &logger(&journal),
             )
         };
-        assert_eq!(results, [(View::ServerTooltip, Ok(()))]);
+        assert_eq!(results, [(View::App, Ok(()))]);
         set.install_all().unwrap();
         let mut out = 0usize;
         let at = &raw mut out as usize;
@@ -641,7 +687,7 @@ mod detour_tests {
         assert_eq!(
             take(&journal),
             [
-                "w before ServerTooltip",
+                "w before App",
                 "w after out=5873 state=1 window=7 cx=8",
             ]
         );
@@ -684,8 +730,8 @@ mod detour_tests {
     }
 
     #[cfg(target_arch = "x86_64")]
-    /// Stable 2.0.101321's roles section builder's shape: thirteen words, the window and the
-    /// context the last two. It writes every argument it got to `out[0..13]` and whether its stack
+    /// A builder shape of thirteen words, the window and the context the last two. It writes
+    /// every argument it got to `out[0..13]` and whether its stack
     /// was aligned to `out[13]`.
     type Render13 = unsafe extern "C-unwind" fn(
         usize,
@@ -811,19 +857,20 @@ mod detour_tests {
     fn a_builder_of_thirteen_arguments_gets_every_one_on_an_aligned_stack() {
         let journal = Journal::default();
         let mut hooks = ViewHooks::new();
-        hooks.add(View::ProfileRoles, Named(journal.clone()));
-        set_args(View::ProfileRoles, 11, 12);
+        hooks.add(View::App, Named(journal.clone()));
+        set_args_at(2, 11, 12);
         let mut set = HookSet::new();
         // SAFETY: the target is a function of this test that takes thirteen words.
         let results = unsafe {
-            prepare(
+            prepare_at(
                 &mut set,
+                2,
                 hooks,
                 |_| Ok(thirteen as Render13 as usize),
                 &logger(&journal),
             )
         };
-        assert_eq!(results, [(View::ProfileRoles, Ok(()))]);
+        assert_eq!(results, [(View::App, Ok(()))]);
         let mut want = [0usize; 17];
         for (slot, word) in want.iter_mut().enumerate().take(13).skip(1) {
             *word = sentinel(slot);
@@ -836,7 +883,7 @@ mod detour_tests {
             assert_eq!(call_thirteen(depth), want, "depth {depth}");
         }
         let line = format!(
-            "ProfileRoles state={:#x} window={:#x} cx={:#x}",
+            "App state={:#x} window={:#x} cx={:#x}",
             sentinel(1),
             sentinel(11),
             sentinel(12)
@@ -854,19 +901,20 @@ mod detour_tests {
         assert_eq!(WORDS, 16);
         let journal = Journal::default();
         let mut hooks = ViewHooks::new();
-        hooks.add(View::Typing, Named(journal.clone()));
-        set_args(View::Typing, 14, 15);
+        hooks.add(View::App, Named(journal.clone()));
+        set_args_at(3, 14, 15);
         let mut set = HookSet::new();
         // SAFETY: the target is a function of this test that takes sixteen words.
         let results = unsafe {
-            prepare(
+            prepare_at(
                 &mut set,
+                3,
                 hooks,
                 |_| Ok(sixteen as Render as usize),
                 &logger(&journal),
             )
         };
-        assert_eq!(results, [(View::Typing, Ok(()))]);
+        assert_eq!(results, [(View::App, Ok(()))]);
         set.install_all().unwrap();
         let mut out = [0usize; 17];
         let at = out.as_mut_ptr() as usize;
@@ -901,7 +949,7 @@ mod detour_tests {
         assert_eq!(
             take(&journal),
             [format!(
-                "Typing state={:#x} window={:#x} cx={:#x}",
+                "App state={:#x} window={:#x} cx={:#x}",
                 s(1),
                 s(14),
                 s(15)
@@ -939,62 +987,61 @@ mod detour_tests {
     fn callbacks_run_around_the_render_in_the_order_added() {
         let journal = Journal::default();
         let mut hooks = ViewHooks::new();
-        hooks.add(View::Composer, Recorder::new("a", &journal));
-        hooks.add(View::Composer, Recorder::new("b", &journal));
+        hooks.add(View::App, Recorder::new("a", &journal));
+        hooks.add(View::App, Recorder::new("b", &journal));
         let mut set = HookSet::new();
         // SAFETY: the target is a function of this test with a render's ABI.
         let results = unsafe {
-            prepare(
+            prepare_at(
                 &mut set,
+                4,
                 hooks,
-                |_| Ok(composer as Render as usize),
+                |_| Ok(app as Render as usize),
                 &logger(&journal),
             )
         };
-        assert_eq!(results, [(View::Composer, Ok(()))]);
+        assert_eq!(results, [(View::App, Ok(()))]);
         set.install_all().unwrap();
-        assert_eq!(render(composer), 1006);
+        assert_eq!(render(app), 1006);
         assert_eq!(
             take(&journal),
             [
-                "a before Composer",
-                "b before Composer",
+                "a before App",
+                "b before App",
                 "a after out=1006 state=1 window=2 cx=3",
                 "b after out=1006 state=1 window=2 cx=3",
             ]
         );
         // The fifth and sixth arguments (on the stack) reach the original through the detour.
-        assert_eq!(render_with(composer, 40, 5), 1546);
+        assert_eq!(render_with(app, 40, 5), 1546);
         take(&journal);
         set.uninstall_all().unwrap();
-        assert_eq!(render(composer), 1006);
+        assert_eq!(render(app), 1006);
         assert!(take(&journal).is_empty());
     }
 
     #[test]
     fn a_panic_turns_off_only_its_view_and_the_render_still_runs() {
         let journal = Journal::default();
-        let mut hooks = ViewHooks::new();
-        hooks.add(
-            View::AccountPanel,
+        let mut set = HookSet::new();
+        let mut bad = ViewHooks::new();
+        bad.add(
+            View::App,
             Recorder {
                 panics: true,
                 ..Recorder::new("bad", &journal)
             },
         );
-        hooks.add(View::MediaViewer, Recorder::new("good", &journal));
-        let mut set = HookSet::new();
+        let mut good = ViewHooks::new();
+        good.add(View::App, Recorder::new("good", &journal));
         // SAFETY: both targets are functions of this test with a render's ABI.
         unsafe {
-            prepare(
+            prepare_at(&mut set, 5, bad, |_| Ok(panel as Render as usize), &logger(&journal));
+            prepare_at(
                 &mut set,
-                hooks,
-                |view| {
-                    Ok(match view {
-                        View::AccountPanel => panel as Render as usize,
-                        _ => viewer as Render as usize,
-                    })
-                },
+                6,
+                good,
+                |_| Ok(viewer as Render as usize),
                 &logger(&journal),
             );
         }
@@ -1002,9 +1049,9 @@ mod detour_tests {
         assert_eq!(render(panel), 2006);
         let lines = take(&journal);
         assert_eq!(lines.len(), 2, "no `after`: {lines:?}");
-        assert_eq!(lines[0], "bad before AccountPanel");
+        assert_eq!(lines[0], "bad before App");
         assert!(
-            lines[1].contains("account_panel_render") && lines[1].contains("boom"),
+            lines[1].contains("app_render") && lines[1].contains("boom"),
             "{lines:?}"
         );
         assert_eq!(render(panel), 2006);
@@ -1021,27 +1068,52 @@ mod detour_tests {
         // Not code: retour refuses it.
         static NOT_CODE: [u8; 64] = [0; 64];
         let journal = Journal::default();
-        let mut hooks = ViewHooks::new();
-        for view in [View::Video, View::Rail, View::RailTile] {
-            hooks.add(view, Recorder::new("r", &journal));
-        }
         let mut set = HookSet::new();
-        let locate = |view| match view {
-            View::Video => Err("video_view_render: no signature for this build".to_string()),
-            View::Rail => Ok(NOT_CODE.as_ptr() as usize),
-            _ => Ok(tile as Render as usize),
+        let hooks = || {
+            let mut hooks = ViewHooks::new();
+            hooks.add(View::App, Recorder::new("r", &journal));
+            hooks
         };
         // SAFETY: the one executable target is a function of this test with a render's ABI.
-        let results = unsafe { prepare(&mut set, hooks, locate, &logger(&journal)) };
+        let results = unsafe {
+            prepare_at(
+                &mut set,
+                7,
+                hooks(),
+                |_| Err("app_render: no signature for this build".to_string()),
+                &logger(&journal),
+            )
+        };
         assert_eq!(
             results[0],
             (
-                View::Video,
-                Err("video_view_render: no signature for this build".to_string())
+                View::App,
+                Err("app_render: no signature for this build".to_string())
             )
         );
-        assert!(matches!(results[1], (View::Rail, Err(_))), "{results:?}");
-        assert_eq!(results[2], (View::RailTile, Ok(())));
+        // SAFETY: as above.
+        let results = unsafe {
+            prepare_at(
+                &mut set,
+                7,
+                hooks(),
+                |_| Ok(NOT_CODE.as_ptr() as usize),
+                &logger(&journal),
+            )
+        };
+        assert!(matches!(results[0], (View::App, Err(_))), "{results:?}");
+        assert_eq!(set.len(), 0);
+        // SAFETY: as above.
+        let results = unsafe {
+            prepare_at(
+                &mut set,
+                7,
+                hooks(),
+                |_| Ok(tile as Render as usize),
+                &logger(&journal),
+            )
+        };
+        assert_eq!(results[0], (View::App, Ok(())));
         assert_eq!(set.len(), 1);
         set.install_all().unwrap();
         assert_eq!(render(tile), 4006);
@@ -1049,13 +1121,18 @@ mod detour_tests {
 
         // A view is prepared once: a second registry cannot replace its callbacks.
         let mut again = ViewHooks::new();
-        again.add(View::RailTile, Recorder::new("late", &journal));
+        again.add(View::App, Recorder::new("late", &journal));
         // SAFETY: as above.
-        let results = unsafe { prepare(&mut set, again, locate, &logger(&journal)) };
-        assert!(
-            matches!(results[0], (View::RailTile, Err(_))),
-            "{results:?}"
-        );
+        let results = unsafe {
+            prepare_at(
+                &mut set,
+                7,
+                again,
+                |_| Ok(tile as Render as usize),
+                &logger(&journal),
+            )
+        };
+        assert!(matches!(results[0], (View::App, Err(_))), "{results:?}");
         set.uninstall_all().unwrap();
     }
 }

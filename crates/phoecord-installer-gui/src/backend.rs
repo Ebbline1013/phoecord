@@ -6,12 +6,11 @@ use anyhow::{Context as _, Result, bail};
 use phoecord_installer::Channel;
 use phoecord_installer::discover::{Client, Source};
 use phoecord_installer::install::{Phase, PhaseState};
-use phoecord_installer::launch::Occupant;
 use phoecord_installer::log::{InstallLog, Step};
 use phoecord_installer::shortcut::Target;
 use phoecord_installer::system::{Env, Os, RealSystem, System};
 use phoecord_installer::uninstall::UninstallReport;
-use phoecord_proxy::config::{Config, Paths};
+use phoecord_transport::config::{Config, Paths};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -19,16 +18,13 @@ use std::time::{Duration, Instant};
 /// How the window was started.
 #[derive(Clone, Debug, Default)]
 pub struct Mode {
-    /// `--dry-run`: every folder lives under `sandbox`, and the trust store, registry, launchd
-    /// and systemd are simulated. Nothing outside `sandbox` changes.
+    /// `--dry-run`: every folder lives under `sandbox`, and the registry, launchd and systemd
+    /// are simulated. Nothing outside `sandbox` changes.
     pub sandbox: Option<PathBuf>,
-    /// `--demo`: show two made-up Discord installs (with `--dry-run`, for screenshots).
+    /// `--demo`: show made-up Discord Phoenix installs (with `--dry-run`, for screenshots).
     pub demo: bool,
     /// `--demo-empty`: like `--demo`, but no Discord is found (the empty state, for screenshots).
     pub demo_empty: bool,
-    /// `--open <path>`: offer this plugin package for install on start (a file or folder
-    /// association can use it too).
-    pub open: Option<PathBuf>,
 }
 
 impl Mode {
@@ -39,16 +35,10 @@ impl Mode {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| std::env::temp_dir().join("phoecord-gui-dry-run"))
         });
-        let open = args
-            .iter()
-            .position(|a| a == "--open")
-            .and_then(|i| args.get(i + 1))
-            .map(PathBuf::from);
         Mode {
             demo: (has("--demo") || has("--demo-empty")) && sandbox.is_some(),
             demo_empty: has("--demo-empty") && sandbox.is_some(),
             sandbox,
-            open,
         }
     }
 
@@ -85,8 +75,8 @@ impl Mode {
         }
     }
 
-    /// Where the installer works. `proxy_exe` is the `phoecord` binary next to this window's
-    /// binary (autostart and the shortcut run it), not the window itself.
+    /// Where the installer works. `phoecord_exe` is the `phoecord` binary next to this window's
+    /// binary (the shortcut runs it), not the window itself.
     pub fn env(&self) -> Result<Env> {
         let mut env = match &self.sandbox {
             Some(s) => Env {
@@ -94,7 +84,7 @@ impl Mode {
                 data_dir: self.paths().data,
                 home: s.join("home"),
                 config_home: s.join("config"),
-                proxy_exe: PathBuf::new(),
+                phoecord_exe: PathBuf::new(),
                 start_menu: s.join("start-menu"),
                 applications_dir: s.join("applications"),
                 portable: false,
@@ -102,7 +92,7 @@ impl Mode {
             },
             None => Env::system()?,
         };
-        env.proxy_exe = proxy_exe();
+        env.phoecord_exe = phoecord_exe();
         Ok(env)
     }
 
@@ -111,25 +101,9 @@ impl Mode {
         self.sandbox.as_ref().map_or(real, |s| s.join("desktop"))
     }
 
-    /// Stands for the Flow driver in a dry run, where nothing real is installed.
-    fn flow_sandbox(&self) -> Option<PathBuf> {
-        self.sandbox.as_ref().map(|s| s.join("flow-driver.txt"))
-    }
-
-    /// The installed Flow service's version.
-    pub fn flow_driver(&self) -> Option<String> {
-        match self.flow_sandbox() {
-            Some(f) => std::fs::read_to_string(f).ok(),
-            None => phoecord_installer::flow::installed(),
-        }
-    }
-
     pub fn system(&self) -> Box<dyn System> {
         match &self.sandbox {
-            Some(s) => Box::new(DrySystem {
-                store: s.join("trust-store.txt"),
-                root: s.clone(),
-            }),
+            Some(s) => Box::new(DrySystem { root: s.clone() }),
             None => Box::new(RealSystem),
         }
     }
@@ -142,14 +116,14 @@ impl Mode {
             return demo_clients();
         }
         let extra = Config::load(&self.paths().config)
-            .map(|c| c.clients)
+            .map(|c| phoecord_installer::discover::picked_clients(&c))
             .unwrap_or_default();
         phoecord_installer::discover::discover_with(&extra)
     }
 }
 
 /// The `phoecord` binary: `PHOECORD_BIN`, else next to this executable.
-pub fn proxy_exe() -> PathBuf {
+pub fn phoecord_exe() -> PathBuf {
     if let Some(p) = std::env::var_os("PHOECORD_BIN") {
         return PathBuf::from(p);
     }
@@ -169,34 +143,25 @@ fn demo_clients() -> Vec<Client> {
         version: Some(version.into()),
     };
     vec![
-        c(Channel::Stable, "1.0.9172", "/demo/Discord"),
-        c(Channel::Canary, "1.0.1355", "/demo/Discord Canary"),
+        c(
+            Channel::Phoenix,
+            "2.0.101321",
+            "/demo/Discord/phoenix-2.0.101321",
+        ),
         c(Channel::Phoenix, "0.1.0.2208", "/demo/DiscordPhoenix/app"),
     ]
 }
 
-/// Simulated trust store and services for `--dry-run`: the trusted fingerprint lives in a file in
-/// the sandbox, everything else succeeds without doing anything.
+/// Simulated services for `--dry-run`: everything succeeds without doing anything, and no file
+/// is written outside the sandbox.
 struct DrySystem {
-    store: PathBuf,
     /// The sandbox: no file is written outside it.
     root: PathBuf,
 }
 
 impl System for DrySystem {
-    fn trust_ca(&self, ca_pem: &Path) -> Result<()> {
-        std::thread::sleep(Duration::from_millis(700)); // what a system prompt costs, roughly
-        let fp = phoecord_proxy::trust::fingerprint(ca_pem)?;
-        std::fs::write(&self.store, fp)?;
-        Ok(())
-    }
     fn untrust_ca(&self) -> Result<()> {
-        let _ = std::fs::remove_file(&self.store);
         Ok(())
-    }
-    fn is_trusted(&self, ca_pem: &Path) -> Result<bool> {
-        let fp = phoecord_proxy::trust::fingerprint(ca_pem)?;
-        Ok(std::fs::read_to_string(&self.store).is_ok_and(|s| s.trim() == fp))
     }
     fn run_key_set(&self, _: &str, _: &str) -> Result<()> {
         Ok(())
@@ -216,22 +181,13 @@ impl System for DrySystem {
     fn startup_approved_delete(&self, _: &str) -> Result<()> {
         Ok(())
     }
-    fn launchctl_load(&self, _: &Path) -> Result<()> {
-        Ok(())
-    }
     fn launchctl_unload(&self, _: &Path) -> Result<()> {
-        Ok(())
-    }
-    fn systemd_enable(&self, _: &str) -> Result<()> {
         Ok(())
     }
     fn systemd_disable(&self, _: &str) -> Result<()> {
         Ok(())
     }
-    fn systemd_restart(&self, _: &str) -> Result<()> {
-        Ok(())
-    }
-    fn stop_proxies(&self, _: &[PathBuf]) -> Result<Vec<u32>> {
+    fn stop_phoecord(&self, _: &[PathBuf]) -> Result<Vec<u32>> {
         Ok(Vec::new())
     }
     fn shortcut_create(&self, lnk: &Path, _: &Path, _: &str, _: &str) -> Result<()> {
@@ -255,14 +211,6 @@ impl System for DrySystem {
 // Status
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Proxy {
-    Running(String),
-    Stopped,
-    /// Another program holds the port.
-    PortTaken,
-}
-
 /// One Discord install and what PhoeCord has done for it.
 #[derive(Clone, Debug)]
 pub struct ClientStatus {
@@ -270,7 +218,7 @@ pub struct ClientStatus {
     /// The PhoeCord shortcut for this channel exists (always true on macOS, which has none).
     pub shortcut: bool,
     /// A Phoenix build PhoeCord has no hooks for (no signature table and the structural locators
-    /// do not find the core targets): it starts gate-only, with no plugins.
+    /// do not find the core targets): it starts gate-only, with no themes.
     pub gate_only: bool,
 }
 
@@ -318,14 +266,10 @@ impl Pick {
 #[derive(Clone, Debug)]
 pub struct Status {
     pub clients: Vec<ClientStatus>,
-    /// The CA was trusted by an install (the log says so).
+    /// An install was done (the log says so).
     pub installed: bool,
-    /// `Some(false)`: installed, but the CA in the data folder is not trusted now (Repair).
-    pub trusted: Option<bool>,
-    pub proxy: Proxy,
-    pub listen: String,
-    pub proxy_exe: PathBuf,
-    pub proxy_exe_found: bool,
+    pub phoecord_exe: PathBuf,
+    pub phoecord_exe_found: bool,
     /// PhoeCord's Run value that opens Discord at sign-in is in place (Windows).
     pub discord_autostart: bool,
     /// Discord's own shortcuts start it through PhoeCord (Windows, `discord_shortcuts`).
@@ -335,10 +279,6 @@ pub struct Status {
     pub portable: bool,
     /// macOS hides Discord's data folder from this program, so a Phoenix in it is not listed.
     pub phoenix_blocked: bool,
-    /// Safe starts of Discord Phoenix that wait for the user's choice, by client.
-    pub safe: Vec<(String, phoecord_loader::safe_mode::Safe)>,
-    /// The version of the installed Flow service (Windows, `phoecord_installer::flow`).
-    pub flow_driver: Option<String>,
 }
 
 impl Status {
@@ -370,35 +310,21 @@ impl Status {
         self.client_of(p).map(|c| Target::of(&listed, &c.client))
     }
 
+    /// Installed, but no listed client's shortcut is there any more (deleted by hand).
     pub fn needs_repair(&self) -> bool {
-        !self.portable && self.installed && self.trusted == Some(false)
+        !self.portable
+            && self.installed
+            && !self.clients.is_empty()
+            && self.clients.iter().all(|c| !c.shortcut)
     }
 }
 
 pub fn read_status(mode: &Mode) -> Status {
     let paths = mode.paths();
-    let listen = Config::load(&paths.config)
-        .map(|c| c.listen)
-        .unwrap_or_else(|_| Config::default().listen);
-    let proxy = match phoecord_installer::launch::probe_proxy(&listen) {
-        Occupant::PhoeCord(v) => Proxy::Running(v),
-        Occupant::Nobody => Proxy::Stopped,
-        Occupant::Other => Proxy::PortTaken,
-    };
     let env = mode.env().ok();
     let log = InstallLog::in_dir(&paths.data).read().unwrap_or_default();
     let portable = mode.portable();
-    let installed = portable || log.iter().any(|e| matches!(e.step, Step::CaTrusted { .. }));
-    let trusted = match (&env, installed) {
-        // Portable mode never asks the PC's trust store (the launcher trusts the CA per session).
-        _ if portable => None,
-        (Some(env), true) => {
-            let pem = env.data_dir.join("ca.pem");
-            let sys = mode.system();
-            Some(!phoecord_installer::ca::is_untrusted(sys.as_ref(), &pem))
-        }
-        _ => None,
-    };
+    let installed = portable || !log.is_empty();
     let listed = mode.clients();
     let mut clients: Vec<ClientStatus> = listed
         .iter()
@@ -421,15 +347,12 @@ pub fn read_status(mode: &Mode) -> Status {
         && !mode.is_dry()
         && !clients.iter().any(|c| c.client.channel == Channel::Phoenix)
         && phoecord_installer::discover::mac_phoenix_blocked();
-    let proxy_exe = proxy_exe();
+    let phoecord_exe = phoecord_exe();
     Status {
         clients,
         installed,
-        trusted,
-        proxy,
-        listen,
-        proxy_exe_found: mode.is_dry() || proxy_exe.is_file(),
-        proxy_exe,
+        phoecord_exe_found: mode.is_dry() || phoecord_exe.is_file(),
+        phoecord_exe,
         // Off too when the user switched PhoeCord's entry off in Task Manager (StartupApproved).
         discord_autostart: !portable
             && log
@@ -446,17 +369,12 @@ pub fn read_status(mode: &Mode) -> Status {
             .is_some_and(phoecord_installer::discord_shortcuts::is_on),
         portable,
         phoenix_blocked,
-        safe: phoecord_loader::safe_mode::waiting(&paths.data),
-        flow_driver: mode.flow_driver(),
     }
 }
 
 pub fn channel_rank(c: Channel) -> u8 {
     match c {
-        Channel::Stable => 0,
-        Channel::Ptb => 1,
-        Channel::Canary => 2,
-        Channel::Phoenix => 3,
+        Channel::Phoenix => 0,
     }
 }
 
@@ -477,7 +395,6 @@ pub enum Msg {
     /// [`Backend::set_discord_shortcuts`] finished.
     DiscordShortcuts(Result<(), String>),
     Launched(Result<(), Box<LaunchFailure>>),
-    Plugin(crate::packages::Msg),
     /// A theme's link was fetched (`tabs/theme_link.rs`).
     Theme(crate::tabs::theme_link::Done),
     /// PhoeCord's own update (`crate::update`).
@@ -488,24 +405,8 @@ pub enum Msg {
     DiscordBuild(crate::discord_build::Event),
     /// "Collect logs" finished: the zip, or why there is none.
     LogsCollected(Result<std::path::PathBuf, String>),
-    /// The Flow driver is being installed or removed (`tabs/bypass.rs`).
-    FlowDriver(FlowEvent),
-    /// The Android page (`crate::android`).
-    Android(crate::android::Event),
     /// A job on a profile (`tabs/profiles.rs`).
     Profile(crate::tabs::profiles::Done),
-}
-
-/// How the job on the Flow driver goes.
-#[derive(Debug)]
-pub enum FlowEvent {
-    /// 0 to 100.
-    Progress(u8),
-    /// The size of the download in bytes, when it is known.
-    Size(Option<u64>),
-    /// How it went, and the version installed now.
-    Installed(Result<(), crate::bypass::Failure>, Option<String>),
-    Removed(Result<(), String>, Option<String>),
 }
 
 /// The window's handle on background work. Every job is a thread that ends by sending a message
@@ -598,7 +499,7 @@ impl Backend {
                 let paths = b.mode.paths();
                 Config::load_or_init(&paths.config)?;
                 let env = b.mode.env()?;
-                if !b.mode.is_dry() && !env.proxy_exe.is_file() {
+                if !b.mode.is_dry() && !env.phoecord_exe.is_file() {
                     bail!("missing-binary");
                 }
                 let sys = b.mode.system();
@@ -659,54 +560,6 @@ impl Backend {
         });
     }
 
-    /// Ask how big the Flow download is ([`FlowEvent::Size`]).
-    pub fn flow_size(&self) {
-        let dry = self.mode.is_dry();
-        self.spawn_job("flow-size", move || {
-            let size = if dry {
-                Some(2_100_000)
-            } else {
-                phoecord_installer::flow::package_size()
-            };
-            Some(Msg::FlowDriver(FlowEvent::Size(size)))
-        });
-    }
-
-    /// Download and install Flow: one administrator question, then [`FlowEvent`]s.
-    pub fn flow_install(&self) {
-        self.spawn("flow-install", move |b| {
-            let progress = |p: u8| b.send(Msg::FlowDriver(FlowEvent::Progress(p)));
-            let r = match b.mode.flow_sandbox() {
-                Some(f) => {
-                    for p in (0..=100).step_by(5) {
-                        progress(p);
-                        std::thread::sleep(Duration::from_millis(150));
-                    }
-                    std::fs::write(f, "0.0.0").map_err(Into::into)
-                }
-                None => phoecord_installer::flow::install(&progress),
-            };
-            b.send(Msg::FlowDriver(FlowEvent::Installed(
-                r.map_err(|e| crate::bypass::install_failure(&e)),
-                b.mode.flow_driver(),
-            )));
-        });
-    }
-
-    /// Take the Flow service, its driver and its folder off this PC.
-    pub fn flow_remove(&self) {
-        self.spawn("flow-remove", move |b| {
-            let r = match b.mode.flow_sandbox() {
-                Some(f) => std::fs::remove_file(f).map_err(Into::into),
-                None => phoecord_installer::flow::uninstall(),
-            };
-            b.send(Msg::FlowDriver(FlowEvent::Removed(
-                r.map_err(|e| format!("{e:#}")),
-                b.mode.flow_driver(),
-            )));
-        });
-    }
-
     pub fn uninstall(&self) {
         self.spawn("uninstall", move |b| {
             let r = (|| -> Result<UninstallReport> {
@@ -745,7 +598,7 @@ impl Backend {
             } else {
                 start_client(
                     &b.mode.paths(),
-                    &proxy_exe(),
+                    &phoecord_exe(),
                     channel,
                     client.as_deref(),
                     build.as_deref(),
@@ -770,7 +623,7 @@ impl Backend {
                 };
                 start_client(
                     &paths,
-                    &proxy_exe(),
+                    &phoecord_exe(),
                     Channel::Phoenix,
                     None,
                     None,
@@ -782,13 +635,6 @@ impl Backend {
         });
     }
 
-    pub fn plugin_job(
-        &self,
-        name: &str,
-        f: impl FnOnce() -> crate::packages::Msg + Send + 'static,
-    ) {
-        self.spawn(name, move |b| b.send(Msg::Plugin(f())));
-    }
 }
 
 /// Why "Open Discord" failed.
@@ -803,28 +649,13 @@ pub struct LaunchFailure {
 
 /// How long the window watches `phoecord launch` at most before calling the start a success.
 const LAUNCH_WATCH: Duration = Duration::from_secs(8);
-/// Once the proxy answers, this long alive is enough.
-const LAUNCH_SETTLE: Duration = Duration::from_secs(2);
-/// Once `launch` has already exited cleanly (so there is nothing left to watch but the proxy),
-/// this long without it answering is a failure: shorter than [`LAUNCH_WATCH`], since by then the
-/// hidden process it handed off to (`detach::relaunch_hidden`) has had the usual antivirus- or
-/// disk-caused first-run delay to get there, and no longer.
-const EXIT_GRACE: Duration = Duration::from_secs(3);
 /// Lines of `launch.log` shown in the window.
 const LAUNCH_TAIL_LINES: usize = 4;
 
 /// Run `exe launch --channel <c>` with no console window, its output in `<data>/launch.log`, and
-/// watch it until the proxy answers or [`LAUNCH_WATCH`] passes. A `launch` that exits on its own is a
-/// failure, unless it only handed the client to a proxy that already runs (it exits 0 then), or it
-/// started Phoenix in-process, with no proxy at all (2.2.8; it exits 0 then too).
-///
-/// Started from this window (no console of its own), `launch` itself re-execs hidden and exits at
-/// once (`detach::relaunch_hidden`), writing nothing to `log` either way: the real work, and
-/// whatever it has to say, is the hidden copy's. For every channel but Phoenix that leaves a few
-/// hundred milliseconds in which the exit is already seen but the proxy is not up yet, which this
-/// loop used to call a silent failure on the spot. It instead keeps watching for the proxy the same
-/// way it would a `launch` that stayed alive, for the same [`LAUNCH_WATCH`]: the only thing a clean
-/// exit decides right away is Phoenix's own fast path, unaffected by the proxy at all.
+/// watch its first seconds: a clean exit is a success (Phoenix was started in-process, or the
+/// hidden copy `launch` re-execs into took over), a failed exit reports what it said, and one
+/// still running after [`LAUNCH_WATCH`] is a success too.
 fn start_client(
     paths: &Paths,
     exe: &Path,
@@ -837,7 +668,7 @@ fn start_client(
         said: format!("{e:#}"),
         log: None,
     };
-    let listen = Config::load_or_init(&paths.config).map_err(early)?.listen;
+    Config::load_or_init(&paths.config).map_err(early)?;
     let log = paths.data.join("launch.log");
     let out = std::fs::create_dir_all(&paths.data)
         .and_then(|()| std::fs::File::create(&log))
@@ -858,7 +689,7 @@ fn start_client(
     if let Some(build) = build {
         args.extend(["--build", build]);
     }
-    let mut child = phoecord_proxy::process::command(exe)
+    let mut child = phoecord_installer::process::command(exe)
         .args(args)
         .env("NO_COLOR", "1")
         .stdin(std::process::Stdio::null())
@@ -867,67 +698,34 @@ fn start_client(
         .spawn()
         .with_context(|| format!("starting {}", exe.display()))
         .map_err(early)?;
-    let up = || {
-        matches!(
-            phoecord_installer::launch::probe_proxy(&listen),
-            Occupant::PhoeCord(_)
-        )
-    };
     let started = Instant::now();
-    // Once `child` has exited cleanly, it has nothing left to say or wait on: `exited` is when
-    // that happened, so a repeat `try_wait` on it (not something `Child` promises to answer the
-    // same way twice) is never made, and the proxy gets its own [`EXIT_GRACE`] window instead of
-    // this loop's usual [`LAUNCH_WATCH`] — the module doc's race, fixed by not deciding anything
-    // off the single check `up()` happens to get right when the exit is first seen.
-    let mut exited: Option<Instant> = None;
     loop {
         std::thread::sleep(Duration::from_millis(200));
-        if exited.is_none() {
-            match child.try_wait() {
-                Ok(Some(status)) if status.success() && channel == Channel::Phoenix => {
-                    return Ok(());
-                }
-                Ok(Some(status)) if status.success() => exited = Some(Instant::now()),
-                Ok(Some(status)) => {
-                    let said = std::fs::read_to_string(&log)
-                        .map(|t| log_tail(&t, LAUNCH_TAIL_LINES))
-                        .unwrap_or_default();
-                    let said = if said.is_empty() && !status.success() {
-                        status.to_string()
-                    } else {
-                        said
-                    };
-                    return Err(LaunchFailure {
-                        said,
-                        log: Some(log),
-                    });
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    return Err(LaunchFailure {
-                        said: e.to_string(),
-                        log: Some(log),
-                    });
-                }
-            }
-        }
-        if let Some(exited) = exited {
-            if up() {
-                return Ok(());
-            }
-            if exited.elapsed() >= EXIT_GRACE {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
                 let said = std::fs::read_to_string(&log)
                     .map(|t| log_tail(&t, LAUNCH_TAIL_LINES))
                     .unwrap_or_default();
+                let said = if said.is_empty() {
+                    status.to_string()
+                } else {
+                    said
+                };
                 return Err(LaunchFailure {
                     said,
                     log: Some(log),
                 });
             }
-            continue;
+            Ok(None) => {}
+            Err(e) => {
+                return Err(LaunchFailure {
+                    said: e.to_string(),
+                    log: Some(log),
+                });
+            }
         }
-        let t = started.elapsed();
-        if t >= LAUNCH_WATCH || (t >= LAUNCH_SETTLE && up()) {
+        if started.elapsed() >= LAUNCH_WATCH {
             return Ok(());
         }
     }
@@ -1006,15 +804,13 @@ mod tests {
         assert_eq!(strip_ansi("\u{1b}[1;31mred\u{1b}[0m!"), "red!");
     }
 
-    /// A fake `phoecord` (a shell script) that runs `body`, with the proxy address on a port nobody
-    /// listens on.
+    /// A fake `phoecord` (a shell script) that runs `body`.
     #[cfg(unix)]
     fn fake_launch(dir: &Path, body: &str) -> (Paths, PathBuf) {
         let paths = Paths {
             config: dir.join("config.toml"),
             data: dir.join("data"),
         };
-        std::fs::write(&paths.config, "listen = \"127.0.0.1:1\"\n").unwrap();
         let exe = dir.join("phoecord");
         write_script(&exe, &format!("#!/bin/sh\n{body}\n"));
         (paths, exe)
@@ -1042,61 +838,19 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let (paths, exe) = fake_launch(
             t.path(),
-            "echo \"listening\"; echo \"phoecord: error: Discord canary is not installed ($*)\" >&2; exit 1",
+            "echo \"starting\"; echo \"phoecord: error: Discord Phoenix is not installed ($*)\" >&2; exit 1",
         );
-        let f = start_client(&paths, &exe, Channel::Canary, None, None, None).unwrap_err();
+        let f = start_client(&paths, &exe, Channel::Phoenix, None, None, None).unwrap_err();
         assert_eq!(
             f.said,
-            "listening\nphoecord: error: Discord canary is not installed (launch --channel canary)"
+            "starting\nphoecord: error: Discord Phoenix is not installed (launch --channel phoenix)"
         );
         assert_eq!(f.log, Some(paths.data.join("launch.log")));
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_launch_that_quits_without_a_proxy_is_a_failure() {
-        let t = tempfile::tempdir().unwrap();
-        let (paths, exe) = fake_launch(t.path(), "exit 0");
-        let f = start_client(&paths, &exe, Channel::Stable, None, None, None).unwrap_err();
-        assert_eq!(f.said, "");
-        let (paths, exe) = fake_launch(t.path(), "exit 3");
-        let f = start_client(&paths, &exe, Channel::Stable, None, None, None).unwrap_err();
-        assert!(f.said.contains('3'), "{}", f.said);
-    }
-
-    /// The race the module doc describes: `launch` re-execs hidden and exits at once
-    /// (`detach::relaunch_hidden`), and the proxy it handed off to only answers a moment later —
-    /// still well inside [`EXIT_GRACE`], so this is not the silent failure it used to be.
-    #[cfg(unix)]
-    #[test]
-    fn a_clean_exit_whose_proxy_shows_up_during_the_grace_is_not_a_failure() {
-        use std::io::{Read, Write};
-        let t = tempfile::tempdir().unwrap();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let paths = Paths {
-            config: t.path().join("config.toml"),
-            data: t.path().join("data"),
-        };
-        std::fs::write(&paths.config, format!("listen = \"{addr}\"\n")).unwrap();
-        let exe = t.path().join("phoecord");
-        write_script(&exe, "#!/bin/sh\nexit 0\n");
-        std::thread::spawn(move || {
-            // After `launch` has already exited (the loop polls every 200ms) but well before
-            // `EXIT_GRACE` runs out.
-            std::thread::sleep(Duration::from_millis(500));
-            if let Ok((mut s, _)) = listener.accept() {
-                let mut buf = [0u8; 512];
-                let _ = s.read(&mut buf);
-                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nphoecord test");
-            }
-        });
-        start_client(&paths, &exe, Channel::Stable, None, None, None).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn phoenix_started_in_process_quits_without_a_proxy_and_that_is_fine() {
+    fn phoenix_started_in_process_quits_cleanly_and_that_is_fine() {
         let t = tempfile::tempdir().unwrap();
         let (paths, exe) = fake_launch(t.path(), "exit 0");
         start_client(&paths, &exe, Channel::Phoenix, None, None, None).unwrap();
@@ -1114,7 +868,7 @@ mod tests {
         let f = start_client(
             &paths,
             &t.path().join("missing"),
-            Channel::Stable,
+            Channel::Phoenix,
             None,
             None,
             None,
@@ -1129,7 +883,6 @@ mod tests {
             sandbox: Some(dir.to_path_buf()),
             demo: true,
             demo_empty: false,
-            open: None,
         }
     }
 
@@ -1163,32 +916,15 @@ mod tests {
         let env = m.env().unwrap();
         let sys = m.system();
         assert!(!read_status(&m).installed);
-        phoecord_installer::install::install_with(&env, sys.as_ref(), Some(Channel::Canary))
+        phoecord_installer::install::install_with(&env, sys.as_ref(), Some(Channel::Phoenix))
             .unwrap();
         let s = read_status(&m);
         assert!(s.installed);
-        assert_eq!(s.trusted, Some(true));
-        // Every OS: only the install made for Canary has its shortcut.
-        assert!(
-            s.clients
-                .iter()
-                .all(|c| !s.is_client_on(c) || c.client.channel == Channel::Canary)
-        );
-        assert!(
-            s.clients
-                .iter()
-                .any(|c| c.client.channel == Channel::Canary && s.is_client_on(c))
-                || !s
-                    .clients
-                    .iter()
-                    .any(|c| c.client.channel == Channel::Canary)
-        );
         assert!(!s.needs_repair());
         let r = phoecord_installer::uninstall::uninstall_all(&env, sys.as_ref()).unwrap();
         assert!(r.is_clean());
         assert!(!read_status(&m).installed);
     }
-
     #[test]
     fn a_portable_status_opens_everything_and_repairs_nothing() {
         let t = tempfile::tempdir().unwrap();
@@ -1197,7 +933,6 @@ mod tests {
         // A dry run is never portable, whatever the exe sits beside.
         assert!(!dry(t.path()).portable());
         s.portable = true;
-        s.trusted = Some(false);
         s.installed = true;
         assert!(!s.needs_repair());
         let c = ClientStatus {

@@ -11,7 +11,6 @@ AOB (array-of-bytes) signatures that let the PhoeCord loader find functions in a
 ## The other files here
 
 - `macos-needed.txt`: the locators a macOS build must have; only the build watch reads it.
-- `android-tried.txt`: the versions of Discord for Android PhoeCord was tried on. `phoecord-android-check`, the site's `/android` page and the Android build watch read it.
 
 ## Where the loader looks
 
@@ -61,8 +60,8 @@ Resolved addresses are RVAs (relative to the exe's module base). The loader adds
 
 ## Builds without a table (Discord 2.0.x Stable and Canary)
 
-A build no table names still gets every target the structural locators find (`crates/phoecord-sigs`, `phoecord sigs <exe>`): the in-process transport's, the view renders (`locate::views`), and the table names of `phoecord_sigs::table` (GPUI element builders, the text input, the dismiss stack, the settings layer, header, title and sidebar, the member row builder, the message menu's push, anchor and build call, and more as they are added). Each of those was checked on 0.1.0.2498 to give the same RVA as this table. The struct layouts the hooks read (switch row, settings page byte, text input size, menu record size, sidebar row closure) are decoded from the code too (`table::Layouts`), so the hooks' per-build tables fall back to them on such a build.
+A build no table names still gets every target the structural locators find (`crates/phoecord-sigs`, `phoecord sigs <exe>`): the view renders (`locate::views`) and the table names of `phoecord_sigs::table` (GPUI element builders, the text input, the dismiss stack, the settings layer, header, title and sidebar, the member row builder, the message menu's push, anchor and build call, and more as they are added). Each of those was checked on 0.1.0.2498 to give the same RVA as this table. The struct layouts the hooks read (switch row, settings page byte, text input size, menu record size, sidebar row closure) are decoded from the code too (`table::Layouts`), so the hooks' per-build tables fall back to them on such a build.
 
-`phoecord sigs` prints the layouts and the table names after the locators ("Struct layouts the hooks read", "Signature-table names found structurally: N of M"); the build watch (twice an hour) posts the same output. With `[phoenix] gate_only = "auto"` a build without a table starts with every hook when the transport and the settings layouts are found (`phoecord_loader::check::structurally_ready`), and gate-only otherwise.
+`phoecord sigs` prints the layouts and the table names after the locators ("Struct layouts the hooks read", "Signature-table names found structurally: N of M"); the build watch (twice an hour) posts the same output. With `[phoenix] gate_only = "auto"` a build without a table starts with every hook when the settings layouts are found (`phoecord_loader::check::structurally_ready`), and gate-only otherwise.
 
 Per-build results: the issues the build watch opens, and [`docs/RUNBOOK.md`](../docs/RUNBOOK.md) §3h.

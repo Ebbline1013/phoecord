@@ -10,7 +10,7 @@ import "../styles/global.css";
 
 interface Props {
   lang: Lang;
-  /** Path without the language prefix, e.g. "/plugins". */
+  /** Path without the language prefix, e.g. "/download". */
   path: string;
   title?: string;
   /** The page's own description; the site's by default. */
@@ -41,7 +41,6 @@ const desc = description ?? s.description;
 // The surfaces, text and flame, generated from theme.rs and assets/logo.svg at build time.
 const tokens = generatedTokensCss();
 const links = [
-  { path: "/plugins", href: link("/plugins"), label: s.nav.plugins },
   { path: "/download", href: link("/download"), label: s.nav.download },
   { path: "/guides", href: page(guidePath(lang)), label: s.nav.guides },
   { path: "/wiki", href: link("/wiki"), label: s.nav.wiki },
@@ -49,7 +48,6 @@ const links = [
 ];
 const tabs = [
   { href: "/", label: s.nav.home, icon: "home" },
-  { href: "/plugins", label: s.nav.plugins, icon: "plugins" },
   { href: "/download", label: s.nav.download, icon: "download" },
   { href: "/guides", label: s.nav.guides, icon: "guides" },
   { href: "/wiki", label: s.nav.wiki, icon: "wiki" },
@@ -159,7 +157,7 @@ const switcher = LANGS.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLa
       // The light under the mouse on cards: two numbers for global.css.
       if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
         document.addEventListener("pointermove", (e) => {
-          const card = (e.target as Element).closest<HTMLElement>(".plugin, .os, .step");
+          const card = (e.target as Element).closest<HTMLElement>(".os, .step");
           if (!card) return;
           const box = card.getBoundingClientRect();
           card.style.setProperty("--mx", `${((e.clientX - box.left) / box.width) * 100}%`);

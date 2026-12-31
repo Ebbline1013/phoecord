@@ -150,9 +150,9 @@ export const PAGE: TPage = {
             "Sınırlar: zip için 8 MB, tek SVG için 64 KB. Her dosya denetlenir; içinde resim, betik, metin veya bağlantı olan alınmaz.",
           ],
           [
-            `How to make a pack: [themes.md](${DOCS}/plugins/themes.md) (in English).`,
-            `Как сделать набор: [themes.md](${DOCS}/plugins/themes.md) (на английском).`,
-            `Paket nasıl yapılır: [themes.md](${DOCS}/plugins/themes.md) (İngilizce).`,
+            `How to make a pack: [themes.md](${DOCS}/themes.md) (in English).`,
+            `Как сделать набор: [themes.md](${DOCS}/themes.md) (на английском).`,
+            `Paket nasıl yapılır: [themes.md](${DOCS}/themes.md) (İngilizce).`,
           ],
         ] },
       ],
@@ -215,20 +215,9 @@ export const PAGE: TPage = {
           ],
         } },
         { p: [
-          `A wrong line is left out and named in \`loader.log\`, the rest still works. The whole format: [themes.md](${DOCS}/plugins/themes.md) (in English).`,
-          `Неверная строка пропускается и называется в \`loader.log\`, остальное работает. Весь формат: [themes.md](${DOCS}/plugins/themes.md) (на английском).`,
-          `Yanlış bir satır atlanır ve \`loader.log\` dosyasında yazılır, gerisi çalışır. Biçimin tamamı: [themes.md](${DOCS}/plugins/themes.md) (İngilizce).`,
-        ] },
-      ],
-    },
-    {
-      id: "look-plugins",
-      title: ["Plugins that change the look", "Плагины, которые меняют вид", "Görünümü değiştiren eklentiler"],
-      blocks: [
-        { p: [
-          "[ClientTheme](/plugins/ClientTheme) tints Discord's greys with one colour, [RadialStatus](/plugins/RadialStatus) draws the status as a ring, [HorizontalServerList](/plugins/HorizontalServerList) moves the servers to the top or the bottom, [AppIcon](/plugins/AppIcon) changes the program's icon. More: [Look and window](/wiki/plugins#plugins-look).",
-          "[ClientTheme](/plugins/ClientTheme) окрашивает серые тона Discord в один цвет, [RadialStatus](/plugins/RadialStatus) рисует статус кольцом, [HorizontalServerList](/plugins/HorizontalServerList) переносит серверы наверх или вниз, [AppIcon](/plugins/AppIcon) меняет значок программы. Ещё: [Внешний вид и окно](/wiki/plugins#plugins-look).",
-          "[ClientTheme](/plugins/ClientTheme) Discord'un grilerini tek renkle boyar, [RadialStatus](/plugins/RadialStatus) durumu halka olarak çizer, [HorizontalServerList](/plugins/HorizontalServerList) sunucuları üste veya alta taşır, [AppIcon](/plugins/AppIcon) programın simgesini değiştirir. Daha fazlası: [Görünüm ve pencere](/wiki/plugins#plugins-look).",
+          `A wrong line is left out and named in \`loader.log\`, the rest still works. The whole format: [themes.md](${DOCS}/themes.md) (in English).`,
+          `Неверная строка пропускается и называется в \`loader.log\`, остальное работает. Весь формат: [themes.md](${DOCS}/themes.md) (на английском).`,
+          `Yanlış bir satır atlanır ve \`loader.log\` dosyasında yazılır, gerisi çalışır. Biçimin tamamı: [themes.md](${DOCS}/themes.md) (İngilizce).`,
         ] },
       ],
     },

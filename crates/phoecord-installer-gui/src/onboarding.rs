@@ -235,8 +235,8 @@ impl App {
             widgets::muted(c, self.tr.t("gui-onboard-welcome-sub"));
             c.add_space(theme::S6);
             let points = [
-                (icon::SHIELD_CHECK, "gui-onboard-point-proxy"),
-                (icon::PUZZLE_PIECE, "gui-onboard-point-plugins"),
+                (icon::SHIELD_CHECK, "gui-onboard-point-phoenix"),
+                (icon::PALETTE, "gui-onboard-point-themes"),
                 (icon::ARROW_COUNTER_CLOCKWISE, "gui-onboard-point-undo"),
             ];
             for (i, (glyph, key)) in points.into_iter().enumerate() {

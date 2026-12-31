@@ -1,70 +1,48 @@
 //! The window: header with tabs, the tab content with its transition, dialogs, toasts, the terms
 //! gate, and the messages coming back from background jobs.
 
-use crate::backend::{Backend, Msg, Pick, Proxy, Status};
+use crate::backend::{Backend, Msg, Pick, Status};
 use crate::motion::{self, dur};
-use crate::packages::{self, Candidate, Installed, Store};
 use crate::text::Tr;
 use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
 use eframe::egui::{self, Align2, Id, Rect, Sense, StrokeKind, pos2, vec2};
 use egui_phosphor::regular as icon;
-use phoecord_core::Manifest;
 use phoecord_installer::Channel;
 use phoecord_installer::discover::Client;
 use phoecord_installer::install::{Phase, PhaseState};
 use phoecord_installer::shortcut::Target;
 use phoecord_installer::uninstall::UninstallReport;
-use phoecord_proxy::config::Config;
-use std::collections::HashSet;
+use phoecord_transport::config::Config;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Install,
-    Plugins,
     Themes,
     Settings,
-    /// Reaching Discord on blocked networks (experimental).
-    Bypass,
-    /// PhoeCord on a phone; only where its library is (`crate::android`).
-    Android,
     About,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [
-        Tab::Install,
-        Tab::Plugins,
-        Tab::Themes,
-        Tab::Settings,
-        Tab::Bypass,
-        Tab::Android,
-        Tab::About,
-    ];
+    pub const ALL: [Tab; 4] = [Tab::Install, Tab::Themes, Tab::Settings, Tab::About];
     fn index(self) -> usize {
         Tab::ALL.iter().position(|t| *t == self).unwrap()
     }
     fn icon(self) -> &'static str {
         match self {
             Tab::Install => icon::DOWNLOAD_SIMPLE,
-            Tab::Plugins => icon::PUZZLE_PIECE,
             Tab::Themes => icon::PALETTE,
             Tab::Settings => icon::GEAR_SIX,
-            Tab::Bypass => icon::GLOBE_HEMISPHERE_WEST,
-            Tab::Android => icon::ANDROID_LOGO,
             Tab::About => icon::INFO,
         }
     }
     fn key(self) -> &'static str {
         match self {
             Tab::Install => "gui-tab-install",
-            Tab::Plugins => "gui-tab-plugins",
             Tab::Themes => "gui-tab-themes",
             Tab::Settings => "gui-tab-settings",
-            Tab::Bypass => "gui-tab-bypass",
-            Tab::Android => "gui-tab-android",
             Tab::About => "gui-tab-about",
         }
     }
@@ -104,27 +82,11 @@ pub enum Flow {
 }
 
 pub enum Dialog {
-    /// Confirm installing a staged plugin.
-    Plugin(Box<Candidate>),
-    /// "Install from link".
-    Link {
-        url: String,
-        error: Option<String>,
-        busy: bool,
-    },
-    RemovePlugin {
-        id: String,
-        name: String,
-    },
     Uninstall,
     /// "Open Discord" failed: what `phoecord launch` said.
     StartFailed(Box<crate::backend::LaunchFailure>),
     /// Reset the theme project to PDSTheme's defaults.
     ResetTheme,
-    /// Before the Discord on the phone is removed: what the user loses.
-    AndroidReplace,
-    /// Before Flow is downloaded and installed: what it puts on the PC.
-    FlowInstall,
     /// Delete one of the user's saved PhoeCord themes (its folder file).
     DeleteTheme {
         id: String,
@@ -132,15 +94,6 @@ pub enum Dialog {
     },
     /// Install a PhoeCord theme from a link (`tabs/theme_link.rs`).
     ThemeLink(crate::tabs::theme_link::State),
-    /// The result of "Import plugins from Vencord" (the text shown).
-    VencordDone(String),
-    /// No Vencord settings found: offer a file picker.
-    VencordNone,
-    /// Confirm importing a plugin list file: what would change.
-    PluginList {
-        plan: Box<phoecord_installer::plugin_list::Plan>,
-        lines: Vec<String>,
-    },
 }
 
 pub struct Toast {
@@ -172,36 +125,16 @@ pub struct App {
     pub selected: Option<Pick>,
     /// What the running (or last) install makes a shortcut for, kept for "Try again" and "Open".
     pub install_target: Option<Target>,
-    // Plugins tab.
-    pub store: Store,
-    pub packages: Vec<Installed>,
-    pub builtin: Vec<Manifest>,
-    pub gateway: HashSet<String>,
     pub config: Config,
-    pub search: String,
-    /// What the Plugins tab is filtered by.
-    pub filters: crate::tabs::plugins::Filters,
-    pub plugin_busy: bool,
-    /// The community catalog (`tabs/catalog.rs`).
-    pub catalog: crate::tabs::catalog::State,
     /// The "Profiles" group of Settings.
     pub profiles: crate::tabs::profiles::State,
     /// "Open Discord" was clicked and its first seconds are being watched.
     pub launching: bool,
     /// "Collect logs" is running (`tabs/logs.rs`).
     pub collecting_logs: bool,
-    /// Rows collapsing before their package is removed.
-    pub leaving: HashSet<String>,
-    // Settings tab.
-    pub upstream: String,
-    pub upstream_msg: Option<(Tone, String)>,
     pub reduce_motion: bool,
     /// PDSTheme's UI sounds, played by the themes tab (`crate::sound`).
     pub sounds: crate::sound::Sounds,
-    /// The Bypass tab (`tabs/bypass.rs`).
-    pub bypass: crate::tabs::bypass::State,
-    /// The Android page (`tabs/android.rs`).
-    pub android: crate::android::State,
     /// The themes tab (`tabs/themes.rs`).
     pub themes: crate::tabs::themes::State,
     /// PhoeCord's own updates: the latest note and the last error (`crate::update`).
@@ -217,8 +150,6 @@ pub struct App {
     closing: Option<Dialog>,
     pub toasts: Vec<Toast>,
     next_toast: u64,
-    /// `--open`: staged once the terms are accepted.
-    pending_open: Option<std::path::PathBuf>,
 }
 
 const REDUCE_KEY: &str = "reduce_motion";
@@ -254,19 +185,7 @@ impl App {
         // build, the CLI): the terms screen is skipped then (owner, PR #66 review).
         let onboarding =
             crate::onboarding::needed(&paths.data).then_some(crate::onboarding::WELCOME);
-        let store = Store::new(&paths.data, &paths.config);
-        // Built-in plugins are listed here too, with their switches (owner, 2026-12-08): the
-        // in-client settings page is not on every Phoenix build, and a switch only writes
-        // `config.toml`, which the proxy and the loader pick up live.
-        let chain = phoecord_plugin_runtime::Chain::new(phoecord_plugins::builtin());
-        let builtin = chain.manifests();
-        let gateway = builtin
-            .iter()
-            .filter(|m| chain.uses_gateway(&m.id))
-            .map(|m| m.id.clone())
-            .collect();
         let actions = crate::portable_ui::Actions::new(mode.portable());
-        let android = crate::android::State::new(&mode);
         let (backend, rx) = Backend::start(mode, cc.egui_ctx.clone());
         let mut app = App {
             backend,
@@ -283,26 +202,13 @@ impl App {
             flow: Flow::Idle,
             selected: None,
             install_target: None,
-            store,
-            packages: Vec::new(),
-            builtin,
-            gateway,
-            upstream: config.upstream.clone().unwrap_or_default(),
             config,
-            search: String::new(),
-            filters: Default::default(),
-            plugin_busy: false,
-            catalog: Default::default(),
             profiles: Default::default(),
             launching: false,
             collecting_logs: false,
-            leaving: HashSet::new(),
-            upstream_msg: None,
             window_tries: 0,
             reduce_motion,
             sounds: crate::sound::Sounds::new(sounds_on),
-            bypass: Default::default(),
-            android,
             themes: crate::tabs::themes::State::load(
                 cc.storage
                     .and_then(|s| s.get_string(crate::tabs::themes::STORE_KEY)),
@@ -316,17 +222,10 @@ impl App {
             closing: None,
             toasts: Vec::new(),
             next_toast: 0,
-            pending_open: None,
         };
-        app.reload_plugins();
+        app.reload_config();
         #[cfg(debug_assertions)]
         {
-            if let Some(what) = crate::devshot::android() {
-                app.android.pretend(&what);
-                if what == "replace" || what == "replace-back" {
-                    app.dialog = Some(Dialog::AndroidReplace);
-                }
-            }
             if let Some(i) = crate::devshot::tab() {
                 let tabs = app.tabs();
                 app.tab = tabs[i.min(tabs.len() - 1)];
@@ -335,11 +234,6 @@ impl App {
                 app.onboarding = None;
                 app.terms_needed = false;
             }
-            match crate::devshot::flow().as_deref() {
-                Some("dialog") => app.dialog = Some(Dialog::FlowInstall),
-                Some(what) => app.bypass.pretend(what),
-                None => {}
-            }
             if let Some(n) = crate::devshot::update() {
                 app.update_noted(&cc.egui_ctx, n);
             }
@@ -347,7 +241,6 @@ impl App {
                 app.onboarding = Some(s.min(crate::onboarding::DONE));
             }
         }
-        app.pending_open = app.backend.mode.open.clone();
         app.update_error = crate::update::last_error(&app.backend.mode);
         for n in notes {
             app.update_noted(&cc.egui_ctx, n);
@@ -462,15 +355,12 @@ impl App {
 
     /// The tabs this window has, in order.
     fn tabs(&self) -> Vec<Tab> {
-        let shown = |tab: &Tab| *tab != Tab::Android || self.android.available;
-        Tab::ALL.into_iter().filter(shown).collect()
+        Tab::ALL.into_iter().collect()
     }
 
-    pub fn reload_plugins(&mut self) {
-        self.packages = self.store.list();
-        self.catalog.refresh_marks(&self.packages);
-        self.read_plugin_marks();
-        if let Ok(c) = Config::load(&self.store.config) {
+    /// Read `config.toml` again (the settings and themes tabs write it).
+    pub fn reload_config(&mut self) {
+        if let Ok(c) = Config::load(&self.backend.mode.paths().config) {
             self.config = c;
         }
     }
@@ -512,71 +402,12 @@ impl App {
             self.tab = tab;
             motion::forget(ctx, Id::new("tab-enter"));
             motion::forget(ctx, Id::new(TAB_AGE));
-            if tab == Tab::Plugins {
-                self.open_catalog();
-            }
-        }
-    }
-
-    /// The check that a staged plugin's code loads. No word about the first `.js` one: while a job
-    /// runs the tab says so itself.
-    pub fn verifier(store: &packages::Store) -> Box<packages::Verify> {
-        Box::new(store.verifier(|| {}))
-    }
-
-    /// Stage a package from a dropped or picked path, then show the confirm dialog.
-    pub fn stage_path(&mut self, path: std::path::PathBuf) {
-        self.plugin_busy = true;
-        let store = self.store.clone();
-        self.backend.plugin_job("stage", move || {
-            packages::Msg::Staged(
-                store
-                    .stage_path(&path, &*App::verifier(&store))
-                    .map(Box::new),
-            )
-        });
-    }
-
-    pub fn stage_url(&mut self, url: String) {
-        self.plugin_busy = true;
-        let store = self.store.clone();
-        self.backend.plugin_job("download", move || {
-            packages::Msg::Staged(
-                packages::download(&url)
-                    .and_then(|b| store.stage_download(&url, &b, &*App::verifier(&store)))
-                    .map(Box::new),
-            )
-        });
-    }
-
-    /// Plain words for a package error, with what to do next.
-    pub fn package_error(&self, e: &packages::Error) -> String {
-        use packages::Error as E;
-        match e {
-            E::NotAPackage => self.tr.t("gui-pkg-err-not-package"),
-            E::NoWasm => self.tr.t("gui-pkg-err-no-wasm"),
-            E::TooBig => self.tr.f(
-                "gui-pkg-err-too-big",
-                &[("mb", &(packages::MAX_BYTES / 1024 / 1024).to_string())],
-            ),
-            E::UnsafePath(p) => self.tr.f("gui-pkg-err-unsafe", &[("path", p)]),
-            E::Manifest(why) => self.tr.f("gui-pkg-err-manifest", &[("why", why)]),
-            E::Broken(why) => self.tr.f("gui-pkg-err-broken", &[("why", why)]),
-            E::NotHttps => self.tr.t("gui-pkg-err-https"),
-            E::Download(why) => self.tr.f("gui-pkg-err-download", &[("why", why)]),
-            E::Io(why) => self.tr.f("gui-pkg-err-io", &[("why", why)]),
-            E::Index(why) => self.tr.f("gui-pkg-err-index", &[("why", why)]),
-            E::NotInCatalog(_) => self.tr.t("gui-pkg-err-not-in-catalog"),
-            E::HashMismatch => self.tr.t("gui-pkg-err-hash"),
-            E::CatalogMismatch(why) => self.tr.f("gui-pkg-err-catalog-mismatch", &[("why", why)]),
         }
     }
 
     fn handle(&mut self, ctx: &egui::Context, m: Msg) {
         match m {
             Msg::Update(n) => self.update_noted(ctx, n),
-            Msg::Android(e) => self.android_event(ctx, e),
-            Msg::FlowDriver(e) => self.flow_driver(ctx, e),
             Msg::LogsCollected(r) => self.logs_collected(ctx, r),
             Msg::Profile(done) => self.profile_done(ctx, done),
             Msg::UpdateChecked(st) => {
@@ -608,7 +439,7 @@ impl App {
                 let s = *s;
                 self.selected = keep_pick(self.selected.take(), &s);
                 self.status = Some(s);
-                self.reload_plugins();
+                self.reload_config();
             }
             Msg::Install(p, st) => {
                 if let Flow::Installing { phases, .. } = &mut self.flow {
@@ -651,7 +482,7 @@ impl App {
             }
             Msg::DiscordAutostart(r) | Msg::DiscordShortcuts(r) => {
                 if let Err(e) = r {
-                    let t = self.tr.f("gui-pkg-err-io", &[("why", &e)]);
+                    let t = self.tr.f("gui-err-io", &[("why", &e)]);
                     self.toast(ctx, t, Tone::Danger);
                 }
             }
@@ -677,53 +508,7 @@ impl App {
                 }
             }
             Msg::Theme(done) => self.theme_fetched(ctx, done),
-            Msg::Plugin(p) => {
-                self.plugin_busy = false;
-                match p {
-                    packages::Msg::Staged(Ok(c)) => {
-                        self.open_dialog(Dialog::Plugin(c));
-                    }
-                    packages::Msg::Staged(Err(e)) => {
-                        let text = self.package_error(&e);
-                        if let Some(Dialog::Link { error, busy, .. }) = &mut self.dialog {
-                            *error = Some(text);
-                            *busy = false;
-                        } else {
-                            self.toast(ctx, text, Tone::Danger);
-                        }
-                    }
-                    packages::Msg::Installed(Ok(id)) => {
-                        self.reload_plugins();
-                        let name = self.package_name(&id);
-                        let t = self.tr.f("gui-toast-plugin-installed", &[("name", &name)]);
-                        self.toast(ctx, t, Tone::Ok);
-                    }
-                    packages::Msg::Removed(Ok(id)) => {
-                        let name = self.package_name(&id);
-                        self.reload_plugins();
-                        self.leaving.remove(&id);
-                        let t = self.tr.f("gui-toast-plugin-removed", &[("name", &name)]);
-                        self.toast(ctx, t, Tone::Neutral);
-                    }
-                    packages::Msg::Lists(lists) => self.catalog.loaded(lists, &self.packages),
-                    packages::Msg::Updated(done) => self.updated(ctx, done),
-                    packages::Msg::Installed(Err(e)) | packages::Msg::Removed(Err(e)) => {
-                        self.leaving.clear();
-                        self.reload_plugins();
-                        let t = self.package_error(&e);
-                        self.toast(ctx, t, Tone::Danger);
-                    }
-                }
-            }
         }
-    }
-
-    pub fn package_name(&self, id: &str) -> String {
-        self.packages
-            .iter()
-            .find(|p| p.id == id)
-            .and_then(|p| p.manifest.as_ref().map(|m| m.manifest.name.clone()))
-            .unwrap_or_else(|| id.to_string())
     }
 
     /// The name of one client: Phoenix that lives anywhere but Discord's own early-access folder
@@ -738,9 +523,6 @@ impl App {
 
     pub fn channel_name(&self, c: Channel) -> String {
         self.tr.t(match c {
-            Channel::Stable => "gui-client-stable",
-            Channel::Ptb => "gui-client-ptb",
-            Channel::Canary => "gui-client-canary",
             Channel::Phoenix => "gui-client-phoenix",
         })
     }
@@ -750,7 +532,7 @@ impl App {
     // -----------------------------------------------------------------------------------------
 
     /// The tabs as a sidebar on the left (an icon rail on narrow windows): the mark and name at
-    /// the top, the tabs, and the proxy's state and the version at the bottom. Returns its rect.
+    /// the top, the tabs, and the version at the bottom. Returns its rect.
     fn sidebar(&mut self, ui: &mut egui::Ui, full: Rect) -> Rect {
         let ctx = ui.ctx().clone();
         let rail = full.width() < theme::SIDEBAR_BREAK;
@@ -912,7 +694,7 @@ impl App {
             } else {
                 let font = theme::medium(theme::T_BODY);
                 let room = r.right() - (r.left() + 42.0) - 8.0;
-                let text = crate::tabs::plugins::elide_text(&p, &label, font.clone(), room);
+                let text = crate::dialogs::elide_text(&p, &label, font.clone(), room);
                 p.text(
                     pos2(r.left() + 42.0, r.center().y),
                     Align2::LEFT_CENTER,
@@ -923,7 +705,7 @@ impl App {
             }
             widgets::focus_ring(ui, &resp, r, theme::R_CONTROL);
         }
-        // Up and down move between tabs when one has focus; Ctrl (Cmd) + 1–7 from anywhere.
+        // Up and down move between tabs when one has focus; Ctrl (Cmd) + 1-4 from anywhere.
         let focused = (0..tabs.len()).any(|i| ctx.memory(|m| m.has_focus(id.with(i))));
         if focused {
             let (up, dn) = ctx.input(|i| {
@@ -948,9 +730,6 @@ impl App {
                 egui::Key::Num2,
                 egui::Key::Num3,
                 egui::Key::Num4,
-                egui::Key::Num5,
-                egui::Key::Num6,
-                egui::Key::Num7,
             ];
             for (i, k) in keys.iter().enumerate().take(tabs.len()) {
                 if ctx.input_mut(|inp| inp.consume_key(egui::Modifiers::COMMAND, *k)) {
@@ -962,7 +741,7 @@ impl App {
             self.go(&ctx, tabs[i]);
         }
 
-        // Footer: the dry-run badge, the proxy's state, the version.
+        // Footer: the dry-run badge and the version.
         let mut y = side.bottom() - 18.0;
         if !rail {
             let v = p.layout_no_wrap(
@@ -976,39 +755,6 @@ impl App {
             y -= v.size().y;
             p.galley(pos2(side.left() + 20.0, y), v, color::MUTED);
             y -= 8.0;
-        }
-        if let Some(s) = &self.status {
-            let (txt, col) = match &s.proxy {
-                Proxy::Running(_) => (self.tr.t("gui-proxy-running"), color::OK),
-                Proxy::Stopped => (self.tr.t("gui-proxy-stopped"), color::MUTED),
-                Proxy::PortTaken => (self.tr.t("gui-proxy-port-taken"), color::WARN),
-            };
-            let tip = self.tr.f("gui-proxy-tip", &[("listen", &s.listen)]);
-            let row = if rail {
-                let r = Rect::from_center_size(pos2(side.center().x, y - 10.0), vec2(28.0, 20.0));
-                p.circle_filled(r.center(), 4.0, col);
-                r
-            } else {
-                let room = w - 40.0 - 16.0;
-                let txt = crate::tabs::plugins::elide_text(
-                    &p,
-                    &txt,
-                    theme::regular(theme::T_CAPTION),
-                    room,
-                );
-                let g = p.layout_no_wrap(txt, theme::regular(theme::T_CAPTION), color::MUTED);
-                let top = y - g.size().y;
-                p.circle_filled(pos2(side.left() + 24.0, top + g.size().y / 2.0), 3.5, col);
-                let r = Rect::from_min_size(
-                    pos2(side.left() + 18.0, top),
-                    vec2(16.0 + g.size().x, g.size().y),
-                );
-                p.galley(pos2(side.left() + 34.0, top), g, color::MUTED);
-                r
-            };
-            let resp = ui.interact(row, Id::new("proxy-chip"), Sense::hover());
-            resp.on_hover_text(if rail { format!("{txt}\n{tip}") } else { tip });
-            y = row.top() - 10.0;
         }
         if self.backend.mode.is_dry() {
             let t = self.tr.t("gui-dry-run");
@@ -1089,10 +835,7 @@ impl App {
                         ui.set_width(col);
                         match self.tab {
                             Tab::Install => self.install_tab(ui),
-                            Tab::Plugins => self.plugins_tab(ui),
                             Tab::Settings => self.settings_tab(ui),
-                            Tab::Bypass => self.bypass_tab(ui),
-                            Tab::Android => self.android_tab(ui),
                             Tab::About => self.about_tab(ui),
                             Tab::Themes => {}
                         }
@@ -1100,66 +843,6 @@ impl App {
                 });
                 ui.add_space(32.0);
             });
-    }
-
-    fn files_dropped(&mut self, ctx: &egui::Context) {
-        let dropped: Vec<_> = ctx.input(|i| i.raw.dropped_files.clone());
-        if let Some(path) = dropped.into_iter().find_map(|f| f.path)
-            && !self.terms_needed
-            && self.dialog.is_none()
-        {
-            self.go(ctx, Tab::Plugins);
-            self.stage_path(path);
-        }
-    }
-
-    fn drop_overlay(&self, ctx: &egui::Context) {
-        let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
-        let t = motion::presence(
-            ctx,
-            Id::new("drop"),
-            hovering && !self.terms_needed,
-            dur::ENTER,
-            dur::EXIT,
-        );
-        if t <= 0.001 {
-            return;
-        }
-        let screen = ctx.content_rect();
-        let p = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Foreground,
-            Id::new("drop-layer"),
-        ));
-        p.rect_filled(screen, 0.0, theme::fade(color::SCRIM, 0.82 * t));
-        let card = widgets::scale_rect(screen.shrink(28.0), 0.98 + 0.02 * t);
-        p.rect(
-            card,
-            theme::radius(theme::R_DIALOG),
-            theme::fade(color::SELECTED, t),
-            theme::stroke(2.0, theme::fade(color::ROSE, t)),
-            StrokeKind::Inside,
-        );
-        p.text(
-            card.center() - vec2(0.0, 28.0),
-            Align2::CENTER_CENTER,
-            icon::FILE_ZIP,
-            theme::icon(40.0),
-            theme::fade(color::ROSE, t),
-        );
-        p.text(
-            card.center() + vec2(0.0, 14.0),
-            Align2::CENTER_CENTER,
-            self.tr.t("gui-drop-title"),
-            theme::semibold(theme::T_TITLE),
-            theme::fade(color::TEXT, t),
-        );
-        p.text(
-            card.center() + vec2(0.0, 40.0),
-            Align2::CENTER_CENTER,
-            self.tr.t("gui-drop-body"),
-            theme::regular(theme::T_BODY),
-            theme::fade(color::MUTED, t),
-        );
     }
 
     fn toasts(&mut self, ctx: &egui::Context) {
@@ -1270,9 +953,6 @@ impl App {
                     });
             });
         if open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if let Some(Dialog::Plugin(c)) = &self.dialog {
-                self.store.discard(c);
-            }
             self.close_dialog();
         }
     }
@@ -1280,8 +960,6 @@ impl App {
     /// Ask before closing the window while a job changes the machine.
     fn busy(&self) -> bool {
         matches!(self.flow, Flow::Installing { .. } | Flow::Uninstalling)
-            || self.bypass.busy()
-            || self.android.busy()
     }
 }
 
@@ -1297,14 +975,6 @@ impl eframe::App for App {
         }
         while let Ok(m) = self.rx.try_recv() {
             self.handle(ctx, m);
-        }
-        self.files_dropped(ctx);
-        if !self.terms_needed
-            && self.onboarding.is_none()
-            && let Some(p) = self.pending_open.take()
-        {
-            self.go(ctx, Tab::Plugins);
-            self.stage_path(p);
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.busy() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1362,9 +1032,7 @@ impl eframe::App for App {
                 let area = Rect::from_min_max(pos2(side.right() + off, full.top()), full.max);
                 self.content(ui, area);
             });
-        self.ask_next_update();
         self.dialogs(ctx);
-        self.drop_overlay(ctx);
         self.toasts(ctx);
         crate::splash::show(ctx);
         crate::update_splash::overlay(ctx, &self.backend.mode.paths().data, &self.tr);

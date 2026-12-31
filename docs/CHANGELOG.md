@@ -4,27 +4,19 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-### Fixed
+### Removed
 
-- USRBG: the profile background now goes on the full profile window's card (**View Full Profile**), and its banner strip turns clear as in the panel beside a DM. 1.6.25 read whose profile it was but never found the card: it looked for names the window never puts on its ID stack, so nothing was drawn. The card is now found by the header that holds the banner and the avatar and by the tab bar beside it, and a popout's or a panel's card laid out at the same time can't be taken for it. When no picture can go in, `loader.log` says why in a line with `MISS`. Windows Stable 2.0.102170 and Canary 2.0.102280, found in the client's files, not seen live yet.
+- **The plugin system, entirely**: built-in plugins, third-party WASM and single-`.js`-file plugins, the plugin catalog and sources, Vencord plugin import, `/phoecord` slash commands and safe mode. Old `[plugins.*]` tables in `config.toml` are stripped on migration, and `phoecord uninstall` cleans up old plugin data.
+- **The MITM proxy** and with it Discord's Electron client support, the local certificate authority and the iPhone relay. PhoeCord now works inside Discord Phoenix only and never sits in your traffic.
+- **The Android version** (the patched APK, the rooted-phone modules and the `/android` page) and **the experimental bypass/Flow service**.
+- What stays: themes and Quick CSS, PhoeCord's settings page inside Phoenix, the Japanese localization, Phoenix fetch/update/launch, profiles, shortcuts, autostart and the installer. The terms of use are version 4 and are shown again.
 
 ### Added
 
-- Japanese (`ja`): the installer window (drawn with the operating system's Japanese font), the pages inside Discord, every built-in plugin, the command line, the terms of use and the Windows setup. Chosen from the system's language, with "日本語" in the language pickers or with `--lang ja`; `phoecord` takes `はい` and `うん` as a yes.
-- PlatformSpoofer (`platform_spoofer`, off by default, takes hold at the next connect): others see you on another device, for example the phone icon while you are on a PC (#1506). `platform` is `mobile` (default), `web` or `desktop`. It gives Discord false information about your client, at your own risk: only `os`, `browser` and `device` of the identify change, and nothing is sent differently while it is off. Not seen live yet.
-- macOS: the server and channel lists' widths can be hooked with `PHOECORD_MAC_TRY=sidebar_widths` (#1657), found in Stable 2.0.102170 and Canary 2.0.102275; CollapsibleUI needs them to hide the two lists. BetterFolders gets no second server column on a Mac yet.
-- macOS: ImageZoom's wheel and lens can be tried in Discord's image viewer, with the same `PHOECORD_MAC_TRY=image_zoom` (#1657): the wheel or two fingers on the trackpad zoom the picture, and holding the left button shows the lens. The lens needs Screen Recording to be allowed for Discord already; PhoeCord never asks for it. Not tried live.
-- macOS: GameActivityToggle's controller button beside mute can be tried with `PHOECORD_MAC_TRY=panel_buttons` (#1657). The slash over it comes and goes at once, without its animation. Not tried live.
-- macOS: SpotifyControls' player above the voice panel can be tried with `PHOECORD_MAC_TRY=spotify_player` (#1657), with its buttons, both looks and the room the lists leave for it; the cover and the buttons' own icons need `pictures` too. It needs the proxy of the same version, which tells the client what plays. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
-
-### Changed
-
-- One **Plugins** page instead of **Installed** and **Catalog**, in Discord's settings and in the PhoeCord window: built-in plugins, installed packages and the community's plugins in one list, each card with an icon that says which it is. It replaces the split from 1.6.25. The search's "In the catalog: N" hint went with it. The community's lists are read when you open the page.
-- The Plugins page has a **Source** choice (All sources, Built-in, Community) beside **Show**, an **All Tags** choice and a **Fixes Discord** tag in the tags filter, and no Theme tag: themes have their own page. In the window, **Show**, the source and the tags are new.
+- Japanese (`ja`): the installer window (drawn with the operating system's Japanese font), the pages inside Discord, the command line, the terms of use and the Windows setup. Chosen from the system's language, with "日本語" in the language pickers or with `--lang ja`; `phoecord` takes `はい` and `うん` as a yes.
 
 ### Fixed
 
-- Windows and Linux Canary 2.0.102293, 2.0.102295 and 2.0.102299: more of what PhoeCord hooks is found again (#1819, #1820, #1823, #1824): the modal backdrop (native modals, CtrlEnterSend), the server menu's PhoeCord submenu, the server list's plugin buttons (its render gives a UI node now; the list in a row and the folders' second column stay off there), the DM row's render (PinDMs' pins and categories and UserVoiceShow's icon in the DM list, which now find the row's element in the render's output itself) and the server rail's tiles. Found in the files of these builds, not tried live. Still missed there: the user panel stack (CallTimer draws with its overlay; the Spotify card, the account panel's buttons and plugin panels stay off), UserVoiceShow's icon after a DM's name, the message row's app argument, the voice row's layer and, on Linux, the member list's marks; 2.0.102299 also drops the typing view, the Friends page's key and the ICYMI row.
 - Discord's settings search: PhoeCord's pages in the results keep their own icons instead of all showing a bell. Seen on Windows Stable 2.0.102170.
 
 ## [1.6.25] - 2026-12-30

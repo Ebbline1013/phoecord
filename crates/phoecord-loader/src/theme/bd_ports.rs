@@ -122,11 +122,20 @@ fn over(under: [f64; 3], top: [u8; 4]) -> [f64; 3] {
 }
 
 fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
-    let pack = |c: [f64; 3]| {
-        c.iter()
-            .fold(0u32, |rgb, v| (rgb << 8) | (v.round() as u32).min(255))
-    };
-    crate::ui::contrast::ratio(pack(a), pack(b))
+    fn luminance(c: [f64; 3]) -> f64 {
+        let linear = |v: f64| {
+            let v = (v.round().clamp(0.0, 255.0)) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2])
+    }
+    let (a, b) = (luminance(a), luminance(b));
+    let (light, dark) = if a >= b { (a, b) } else { (b, a) };
+    (light + 0.05) / (dark + 0.05)
 }
 
 #[test]

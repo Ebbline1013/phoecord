@@ -42,8 +42,8 @@ pub fn open(title: &str, kind: Kind<'_>) -> Option<PathBuf> {
     .and_then(|file| Some(PathBuf::from(text(file.split(|c| *c == 0).next()?))))
 }
 
-/// The existing files the user picks, none on cancel. The dialog stays over the other windows: on
-/// the proxy transport `phoecord.exe` shows it, and Windows would leave it behind the client.
+/// The existing files the user picks, none on cancel. The dialog stays over the other windows,
+/// so Windows does not leave it behind the client.
 pub fn open_many(title: &str, kind: Kind<'_>) -> Vec<PathBuf> {
     let class = wide("STATIC");
     // SAFETY: the class is Windows' own and its name is NUL-terminated; no other pointer is given.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Is a change clearly slower or heavier? Builds two commits one after the other on this machine and
-# compares numbers that hardly depend on it: instructions (callgrind, Linux only), the most memory
-# held at once, memory still held after, and the size of the programs. No time is measured.
+# compares numbers that hardly depend on it: the locators' instructions (callgrind, Linux only)
+# and the size of the programs. No time is measured.
 # Fails when a number is above its limit (scripts/ci/perf_table.py). docs/RUNBOOK.md, 3k.
 #
 # Usage: scripts/perf.sh [base] [head]
@@ -42,8 +42,6 @@ if [ "$(uname -s)" = Linux ] && command -v valgrind >/dev/null; then callgrind=1
 python=python3
 "$python" -c '' 2>/dev/null || python=python
 
-cases="ready/default ready/all messages/default messages/all rest/default rest/all theme-read theme-match"
-
 mkdir -p "$work"
 rm -rf "$work/base" "$work/head" "$work/inputs"
 mkdir "$work/base" "$work/head" "$work/inputs"
@@ -51,22 +49,15 @@ mkdir "$work/base" "$work/head" "$work/inputs"
 src=$work/src
 [ -e "$src/.git" ] || { git worktree prune; git worktree add --quiet --detach --force "$src" "$base"; }
 
-built=''
-compile() { # <cargo's selection>...; `built` is then the bench's program, if it was selected
-  built=$(cd "$src" && cargo build --release --locked ${PERF_JOBS:+-j "$PERF_JOBS"} "$@" \
-    --message-format=json-render-diagnostics |
-    sed -n 's/.*"name":"perf".*"executable":"\([^"]*\)".*/\1/p' | tail -n1)
+compile() { # <cargo's selection>...
+  (cd "$src" && cargo build --release --locked ${PERF_JOBS:+-j "$PERF_JOBS"} "$@")
 }
 
 build() { # <base|head> <commit>
   git -C "$src" checkout --quiet --force --detach "$2"
   local out=$work/$1 release=$CARGO_TARGET_DIR/release
   echo "==> building $1 ($(git log -1 --format='%h %s' "$2"))" >&2
-  # A commit from before the bench has none of its numbers.
-  local bench=() programs=()
-  if grep -q '^name = "perf"' "$src/crates/phoecord-proxy/Cargo.toml"; then
-    bench=(-p phoecord-proxy --bench perf --features phoecord-proxy/perf-count)
-  fi
+  local programs=()
   if [ "$sizes" = 1 ]; then
     programs=(-p phoecord-cli -p phoecord-loader -p phoecord-installer-gui --lib --bins)
     # Together, so that nothing is compiled twice; but on Windows the loader's library brings an
@@ -76,10 +67,9 @@ build() { # <base|head> <commit>
       programs=()
     fi
   fi
-  if [ ${#bench[@]} -gt 0 ] || [ ${#programs[@]} -gt 0 ]; then
-    compile ${programs[@]+"${programs[@]}"} ${bench[@]+"${bench[@]}"}
+  if [ ${#programs[@]} -gt 0 ]; then
+    compile "${programs[@]}"
   fi
-  if [ ${#bench[@]} -gt 0 ]; then cp "${built//\\\\//}" "$out/perf$exe"; fi
   [ "$sizes" = 1 ] || return 0
   local file
   for file in "phoecord$exe" "${lib}phoecord_loader.$so" "phoecord-installer$exe"; do
@@ -99,23 +89,8 @@ counted() { # <file for the count> <toggle or empty> <command>...
 }
 
 run() { # <base|head> <round>
-  local out=$work/$1 case name
+  local out=$work/$1
   cd "$out"
-  if [ -e "perf$exe" ]; then
-    for case in $cases; do
-      name=${case//\//-}.$2
-      if [ $callgrind = 1 ]; then
-        counted "$name.callgrind" phoecord_perf_measured "./perf$exe" "$case" "$work/inputs" > "$name.txt"
-        echo "$case instructions $(sed -n 's/^totals: //p' "$name.callgrind")" >> "$name.txt"
-      else
-        "./perf$exe" "$case" "$work/inputs" > "$name.txt"
-      fi
-    done
-    # 60 000 messages: once, and not under valgrind, which would take a quarter of an hour.
-    if [ "$2" = 1 ]; then
-      for case in session/default session/all; do "./perf$exe" "$case" "$work/inputs"; done > "session.$2.txt"
-    fi
-  fi
   # The locators on a program that is not Discord: reading and indexing the file and the searches
   # that find nothing. They miss, so `sigs` ends with an error.
   if [ $callgrind = 1 ] && [ "$sizes" = 1 ]; then
@@ -125,9 +100,6 @@ run() { # <base|head> <round>
 }
 
 build base "$base"
-# What the cases read is the base's for both.
-cp "$src/themes/midnight.toml" "$work/inputs/theme.toml"
-cp "$src/crates/phoecord-loader/src/theme/midnight/element-paths.txt" "$work/inputs/"
 # Rust's own library: code and strings of the kind Discord has, small enough for callgrind.
 [ $callgrind = 0 ] || cp "$(rustc --print target-libdir)"/libstd-*.so "$work/inputs/program"
 build head "$head"

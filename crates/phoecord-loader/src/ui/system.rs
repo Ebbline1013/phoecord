@@ -5,12 +5,11 @@
 //! a process that merely starts its own exe again would come back without PhoeCord. The launcher
 //! tells the loader where it is ([`ENV_LAUNCHER`]); [`Desktop`] starts it again with
 //! `--after-exit <this process>` and ends the client. The new launch waits for the old process to
-//! be gone, so Phoenix's single-instance check does not hand it back to the old one, and then
-//! picks the transport from `config.toml` as every launch does. Options given to the first
-//! launch on its command line (`--transport`, `--also-inject`) are not repeated. **Not run on
+//! be gone, so Phoenix's single-instance check does not hand it back to the old one. Options
+//! given to the first launch on its command line (`--also-inject`) are not repeated. **Not run on
 //! Phoenix** (2.5.1).
 
-use crate::choice::{ENV_CACHE, ENV_LAUNCHER, ENV_MODE, ENV_SIGNATURES_HASH, Launched, Mode};
+use crate::choice::{ENV_CACHE, ENV_LAUNCHER, ENV_MODE, ENV_SIGNATURES_HASH};
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -49,8 +48,7 @@ impl System for Desktop {
             .map(PathBuf::from)
             .filter(|p| p.is_file())
             .ok_or(RestartError::NoLauncher)?;
-        let mode = Launched::from_env().map(|l| l.mode);
-        let mut command = relaunch(&launcher, std::process::id(), mode);
+        let mut command = relaunch(&launcher, std::process::id());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -85,8 +83,8 @@ fn opener() -> Result<PathBuf, String> {
 }
 
 /// `phoecord launch --channel phoenix --after-exit <pid>`, without the variables the first launch
-/// set for this client (its own in `proxy` mode include the proxy ones).
-fn relaunch(launcher: &std::path::Path, pid: u32, mode: Option<Mode>) -> Command {
+/// set for this client.
+fn relaunch(launcher: &std::path::Path, pid: u32) -> Command {
     let mut c = Command::new(launcher);
     c.args(["launch", "--channel", "phoenix", "--after-exit"])
         .arg(pid.to_string())
@@ -98,20 +96,8 @@ fn relaunch(launcher: &std::path::Path, pid: u32, mode: Option<Mode>) -> Command
         ENV_CACHE,
         ENV_SIGNATURES_HASH,
         ENV_LAUNCHER,
-        crate::safe_mode::ENV,
     ] {
         c.env_remove(name);
-    }
-    if mode == Some(Mode::Proxy) {
-        for name in [
-            "HTTPS_PROXY",
-            "https_proxy",
-            "ALL_PROXY",
-            "all_proxy",
-            "NO_PROXY",
-        ] {
-            c.env_remove(name);
-        }
     }
     c
 }
@@ -178,7 +164,7 @@ mod tests {
 
     #[test]
     fn the_relaunch_waits_for_this_client_and_drops_the_launch_variables() {
-        let c = relaunch("phoecord.exe".as_ref(), 42, Some(Mode::InProcess));
+        let c = relaunch("phoecord.exe".as_ref(), 42);
         let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy()).collect();
         assert_eq!(
             args,
@@ -188,14 +174,7 @@ mod tests {
         assert!(gone.iter().any(|k| k == ENV_MODE));
         assert!(
             !gone.iter().any(|k| k.eq_ignore_ascii_case("https_proxy")),
-            "in-process: a proxy variable is the user's own"
+            "a proxy variable is the user's own"
         );
-        let c = relaunch("phoecord.exe".as_ref(), 42, Some(Mode::Proxy));
-        for name in ["https_proxy", "all_proxy"] {
-            assert!(
-                removed(&c).iter().any(|k| k.eq_ignore_ascii_case(name)),
-                "{name}"
-            );
-        }
     }
 }

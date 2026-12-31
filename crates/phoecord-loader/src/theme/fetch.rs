@@ -87,15 +87,6 @@ impl Resolver for Public {
     }
 }
 
-/// [`get`], refused while the user has an upstream proxy (`[network] upstream`, its text): a
-/// connection past it would show the address the proxy hides.
-pub fn via(upstream: Option<&str>) -> impl Fn(&str, u64) -> Result<Vec<u8>, LinkError> + use<> {
-    let set = upstream.is_some_and(|u| !u.trim().is_empty());
-    move |url, most| match set {
-        true => Err(LinkError::Upstream),
-        false => get(url, most),
-    }
-}
 
 /// What `url` holds, at most `most` bytes.
 pub fn get(url: &str, most: u64) -> Result<Vec<u8>, LinkError> {

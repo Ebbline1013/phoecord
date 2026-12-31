@@ -1,213 +1,62 @@
-//! `config.toml`: listen address, which hosts to intercept and one free table per plugin.
-//! Reloaded live by [`crate::Proxy::spawn_reloader`].
+//! `config.toml`: the UI language, `[phoenix]` (how Discord Phoenix is started) and the
+//! tables other parts own (themes, the backdrop, ...), kept in [`Config::extra`].
+//!
+//! A config an older PhoeCord wrote may still hold the plugin system's keys
+//! (`[plugins.*]`, `[catalog]`, `plugins_off`), the proxy's (`listen`, `intercept`,
+//! `upstream`), the Electron clients list (`clients`) and `[bypass]`. Loading strips them
+//! ([`Config::strip_removed`]), so the next save does not write them back; everything else
+//! is kept as it is.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The host SpotifyTweaks' Free Listen Along reads the profile from.
-const SPOTIFY_API: &str = "api.spotify.com";
-
-/// Whether this process runs no plugin whatever `config.toml` says ([`hold_plugins`]).
-static HOLDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Safe mode: from now on every config this process loads runs no plugin ([`Config::is_enabled`]),
-/// and still tells which ones the user has on ([`Config::switched_on`]). The file is not touched.
-pub fn hold_plugins(on: bool) {
-    HOLDING.store(on, std::sync::atomic::Ordering::Release);
-}
-
-/// Whether [`hold_plugins`] is on in this process.
-pub fn holding_plugins() -> bool {
-    HOLDING.load(std::sync::atomic::Ordering::Acquire)
-}
-
-/// Shows PhoeCord's own banners, and with [`USRBG_BANNERS`] those of USRBG.
-const USRBG: &str = "usrbg";
-const USRBG_BANNERS: &str = "usrbgBanners";
-
-/// Plugins that are on until the user switches them off. Everything else is off by default.
-/// The last three only repair a mistake of Discord's own.
-pub const DEFAULT_ON: &[&str] = &[
-    "no_track",
-    "global_badges",
-    USRBG,
-    "sticker_server_icons",
-    "fix_codeblock_gap",
-    "valid_reply",
+/// Top-level keys of the removed plugin system, proxy, Electron support and bypass.
+/// They land in [`Config::extra`] when an old file is read and are stripped there.
+const REMOVED_KEYS: &[&str] = &[
+    "listen",
+    "intercept",
+    "upstream",
+    "clients",
+    "plugins_off",
+    "plugins",
+    "catalog",
+    "bypass",
 ];
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Where the local proxy listens. Keep it on 127.0.0.1.
-    pub listen: String,
-    /// Hosts whose HTTPS traffic PhoeCord opens up (`*.` and `-*` wildcards allowed). Everything else
-    /// is tunnelled through untouched, e.g. the CDN, media and voice.
-    pub intercept: Vec<String>,
-    /// Send every outgoing connection through this proxy (`socks5://host:port` or `http://host:port`),
-    /// for VPN and zapret users. Direct when unset; applies to new connections without a restart.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub upstream: Option<String>,
     /// UI language (`en`, `ru`); the OS language when unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    /// Discord clients installed outside the default folders, picked in the installer window.
-    /// `launch`, `setup` and the window look in them next to the default places.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub clients: Vec<PathBuf>,
-    /// The plugins [`Config::turn_all_off`] turned off and [`Config::turn_back_on`] turns on
-    /// again; empty (and not written) otherwise. A plugin switched by hand leaves it
-    /// ([`Config::set_enabled`]). While it holds any, no plugin is on by default.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub plugins_off: Vec<String>,
     /// `[phoenix]`: how `phoecord launch --channel phoenix` runs Desktop Phoenix (2.2.8).
     pub phoenix: Phoenix,
-    /// `[bypass]`: reaching Discord on networks that block it (`docs/BYPASS.md`). Off by default.
-    #[serde(skip_serializing_if = "is_default")]
-    pub bypass: phoecord_bypass::Settings,
-    /// `[catalog]`: the user's own plugin sources (4.5.9).
-    #[serde(skip_serializing_if = "is_empty_catalog")]
-    pub catalog: Catalog,
-    /// One table per plugin id; `enabled` is a key inside it, the rest are the plugin's own settings.
-    pub plugins: BTreeMap<String, toml::Table>,
-    /// Safe mode ([`hold_plugins`]): no plugin runs with this config. Never in the file.
-    #[serde(skip)]
-    pub held: bool,
-    /// Anything else in the file is kept as it is when the config is saved.
+    /// Anything else in the file is kept as it is when the config is saved: the tables the
+    /// themes, the backdrop and the settings page own.
     #[serde(flatten)]
     pub extra: toml::Table,
-}
-
-/// `[catalog]` in `config.toml`.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Catalog {
-    /// Plugin lists the user added, next to the official one, which is not in this list and
-    /// cannot be removed.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub sources: Vec<CatalogSource>,
-    /// `false` stops automatic plugin updates and leaves downloaded plugin data unused
-    /// (docs/plugin-updates.md). On when the key is absent.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub auto_update: Option<bool>,
-    /// Keys a newer PhoeCord wrote are kept.
-    #[serde(flatten)]
-    pub extra: toml::Table,
-}
-
-/// One of `[catalog] sources`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct CatalogSource {
-    /// The `https://` link to a list in the format of `catalog/plugins.json`.
-    pub link: String,
-    /// What the user calls it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-}
-
-impl Catalog {
-    /// Whether plugins update on their own.
-    pub fn auto_updates(&self) -> bool {
-        self.auto_update.unwrap_or(true)
-    }
-}
-
-fn is_empty_catalog(c: &Catalog) -> bool {
-    *c == Catalog::default()
-}
-
-fn is_default(s: &phoecord_bypass::Settings) -> bool {
-    *s == Default::default()
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        let mut plugins = BTreeMap::new();
-        for id in DEFAULT_ON {
-            let mut t = toml::Table::new();
-            t.insert("enabled".into(), true.into());
-            if *id == USRBG {
-                t.insert(USRBG_BANNERS.into(), false.into());
-            }
-            plugins.insert((*id).to_string(), t);
-        }
-        Config {
-            listen: "127.0.0.1:18463".into(),
-            intercept: vec![
-                "discord.com".into(),
-                "canary.discord.com".into(),
-                "ptb.discord.com".into(),
-                "discordapp.com".into(),
-                "gateway.discord.gg".into(),
-                "gateway-*.discord.gg".into(),
-            ],
-            language: None,
-            upstream: None,
-            clients: Vec::new(),
-            plugins_off: Vec::new(),
-            phoenix: Phoenix::default(),
-            bypass: Default::default(),
-            catalog: Catalog::default(),
-            plugins,
-            held: holding_plugins(),
-            extra: toml::Table::new(),
-        }
-    }
-}
-
-/// Whether `s` is an `upstream` the proxy takes: `socks5://host:port`, `socks5h://host:port` or
-/// `http://host:port`, without credentials or a path (the rules of the proxy's own parser, which
-/// a test in `phoecord-proxy` holds this to).
-pub fn upstream_is_valid(s: &str) -> bool {
-    let Some((scheme, rest)) = s.trim().split_once("://") else {
-        return false;
-    };
-    let addr = rest.trim_end_matches('/');
-    if addr.contains(['@', '/']) {
-        return false;
-    }
-    let Some((host, port)) = addr.rsplit_once(':') else {
-        return false;
-    };
-    !host.is_empty()
-        && port.parse::<u16>().is_ok()
-        && ["socks5", "socks5h", "http"]
-            .iter()
-            .any(|k| scheme.eq_ignore_ascii_case(k))
 }
 
 /// `[phoenix]` in `config.toml`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Phoenix {
-    /// Which transport a Phoenix launch uses; `phoecord launch --transport` overrides it.
-    pub transport: PhoenixTransport,
     /// Other DLLs `phoecord launch` loads into Phoenix after PhoeCord's loader, in this order (for
     /// example another mod the user runs alongside, such as another mod's `phoenix.dll`).
     /// `phoecord launch --also-inject` replaces the list for one launch. Empty by default.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub also_inject: Vec<PathBuf>,
-    /// Ask the gateway for a full `READY` (every guild with its channels, roles and emojis) by
-    /// emptying the guild versions a client sends in `IDENTIFY` (`crate::full_ready`). Phoenix
-    /// otherwise gets every guild partial. On by default (owner's ruling, 2026-11-26); `false`
-    /// gives a smaller `READY` that plugins cannot read guilds from.
-    pub full_ready: bool,
     /// Make `ClientAccessGate`'s reader always answer "no gate" (task 2.4.26;
     /// `hooks::access_gate`, live-verified against real Phoenix 0.1.0.2498, 2026-12-05). On by
-    /// default, like `full_ready`. The owner lifted Phase 2's "no access-gate
+    /// default. The owner lifted Phase 2's "no access-gate
     /// bypass" rule for this task specifically (ledger, 2026-12-05).
     pub access_gate: bool,
     /// Gate-only (2.4.30): start Phoenix with the access gate's bypass (its message alerts
-    /// included, #1096) and no other hook, no plugins and no proxy. `auto` (the default) does so on a Discord build PhoeCord has no
-    /// signature table for, where its other hooks would stay off or miss; `on` always, `off` never.
-    /// `phoecord launch --gate-only` and `--full` override it for one launch.
+    /// included, #1096) and no other hook. `auto` (the default) does so on a Discord build
+    /// PhoeCord has no signature table for, where its other hooks would stay off or miss; `on`
+    /// always, `off` never. `phoecord launch --gate-only` and `--full` override it for one launch.
     pub gate_only: GateOnly,
-    /// After two starts in a row that crashed or froze, start once with every plugin off
-    /// (`phoecord_loader::safe_mode`). On by default; `phoecord launch --safe` works either way.
-    pub safe_mode: bool,
     /// Which Phoenix build `phoecord launch --channel phoenix` starts (2.4.30): `None` (the
     /// default) or `latest` follows `release` (2.4.31; `latest` downloads a newer build before
     /// starting), `installed` is the installed one, a version one of the builds kept beside it
@@ -271,49 +120,14 @@ pub enum GateOnly {
 impl Default for Phoenix {
     fn default() -> Self {
         Phoenix {
-            transport: PhoenixTransport::default(),
             also_inject: Vec::new(),
-            full_ready: true,
             access_gate: true,
             gate_only: GateOnly::Auto,
-            safe_mode: true,
             build: None,
             release: PhoenixRelease::Stable,
             share_data: false,
             no_expiry: false,
             no_tray: false,
-        }
-    }
-}
-
-/// `[phoenix] transport` (rulings, 2026-11-26): `auto` picks per launch from the cached signature
-/// check; `proxy` and `in-process` force one, for debugging.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PhoenixTransport {
-    #[default]
-    Auto,
-    Proxy,
-    InProcess,
-}
-
-impl PhoenixTransport {
-    pub fn name(self) -> &'static str {
-        match self {
-            PhoenixTransport::Auto => "auto",
-            PhoenixTransport::Proxy => "proxy",
-            PhoenixTransport::InProcess => "in-process",
-        }
-    }
-}
-
-impl Config {
-    /// The transport of a Phoenix launch: `asked` (the command line), else the config's. With the
-    /// bypass on, `auto` means the proxy: an in-process launch has none, and the bypass is there.
-    pub fn launch_transport(&self, asked: Option<PhoenixTransport>) -> PhoenixTransport {
-        match asked.unwrap_or(self.phoenix.transport) {
-            PhoenixTransport::Auto if self.bypass.may_go_light() => PhoenixTransport::Proxy,
-            transport => transport,
         }
     }
 }
@@ -358,11 +172,6 @@ impl Paths {
         });
         Paths { config, data }
     }
-
-    /// `data/plugins/<id>/`
-    pub fn plugin_dir(&self, id: &str) -> PathBuf {
-        self.data.join("plugins").join(id)
-    }
 }
 
 impl Config {
@@ -379,43 +188,20 @@ impl Config {
     pub fn load(path: &Path) -> Result<Config> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let config: Config =
+        let mut config: Config =
             toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-        let mut config = config;
-        config.held = holding_plugins();
-        config.drop_stale_aliases();
-        config.keep_usrbg();
-        config.warn_archived();
+        config.strip_removed();
         Ok(config)
     }
 
-    /// USRBG was off by default and showed USRBG's banners alone until 1.6.19: whoever had switched it
-    /// on keeps them, for everybody else they are a choice. Written down at once, so that switching
-    /// the plugin off and on later changes nothing about it.
-    fn keep_usrbg(&mut self) {
-        let off = self.plugins_off.iter().any(|id| id == USRBG);
-        let table = self.plugins.entry(USRBG.into()).or_default();
-        if !table.keys().any(|k| same_setting(k, USRBG_BANNERS)) {
-            let had = off || table.get("enabled").and_then(|v| v.as_bool()) == Some(true);
-            table.insert(USRBG_BANNERS.into(), had.into());
-        }
-    }
-
-    /// Says once for each archived plugin the file switches on that it stays off (the config is
-    /// read again every second).
-    fn warn_archived(&self) {
-        static SAID: std::sync::Mutex<Vec<&str>> = std::sync::Mutex::new(Vec::new());
-        for &(id, why) in phoecord_core::archived::ARCHIVED {
-            let on = self
-                .plugins
-                .get(id)
-                .and_then(|t| t.get("enabled"))
-                .and_then(|v| v.as_bool());
-            let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-            if on == Some(true) && !said.contains(&id) {
-                said.push(id);
-                tracing::warn!("{id} is archived and stays off: {why}");
-            }
+    /// Drops the keys of the removed plugin system, proxy, Electron support and bypass
+    /// ([`REMOVED_KEYS`]) that an old file still holds, so saving never writes them back.
+    /// The `[phoenix]` keys of the same removal (`transport`, `full_ready`, `safe_mode`)
+    /// need no stripping: [`Phoenix`] has no such fields, so they are not read and not
+    /// written. Everything else, the themes' tables included, is kept.
+    pub fn strip_removed(&mut self) {
+        for key in REMOVED_KEYS {
+            self.extra.remove(*key);
         }
     }
 
@@ -423,138 +209,16 @@ impl Config {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let body = toml::to_string_pretty(self)?;
-        let text = format!(
-            "# PhoeCord config. Changes apply live (no restart), except `listen`.\n\
-             # Plugins: `phoecord plugins`; switch with `phoecord enable NAME` / `phoecord disable NAME`.\n\n{body}"
-        );
+        // Even a config built in memory, never loaded, writes no removed key back.
+        let mut stripped = self.clone();
+        stripped.strip_removed();
+        let body = toml::to_string_pretty(&stripped)?;
+        let text = format!("# PhoeCord config.\n\n{body}");
         phoecord_core::atomic::write(path, text.as_bytes())?;
         Ok(())
     }
-
-    /// Whether a plugin runs: the user has it on ([`Config::switched_on`]) and this is not a safe
-    /// start ([`Config::held`]).
-    pub fn is_enabled(&self, id: &str) -> bool {
-        !self.held && self.switched_on(id)
-    }
-
-    /// Whether the user has a plugin on: its `enabled` key, else the default (only [`DEFAULT_ON`]
-    /// are on, and none while all plugins are turned off, so an update that adds one does not
-    /// start it). An archived plugin ([`phoecord_core::archived`]) never is. What the pages with
-    /// the switches show; whether it runs is [`Config::is_enabled`].
-    pub fn switched_on(&self, id: &str) -> bool {
-        if phoecord_core::archived::reason(id).is_some() {
-            return false;
-        }
-        self.plugins
-            .get(id)
-            .and_then(|t| t.get("enabled"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or_else(|| self.plugins_off.is_empty() && DEFAULT_ON.contains(&id))
-    }
-
-    /// Switches one plugin, as the user chose it: turning all back on leaves it alone from then on.
-    pub fn set_enabled(&mut self, id: &str, on: bool) -> Result<()> {
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            bail!("invalid plugin id {id:?}");
-        }
-        self.plugins
-            .entry(id.to_string())
-            .or_default()
-            .insert("enabled".into(), on.into());
-        self.plugins_off.retain(|off| off != id);
-        Ok(())
-    }
-
-    /// Turns off every plugin of `ids` that is on and remembers which they were; their settings
-    /// stay. Done again while some are remembered, it adds the ones turned on since.
-    pub fn turn_all_off<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) -> Result<()> {
-        // Which are on is read before the first is remembered: that changes the defaults.
-        let on: Vec<&str> = ids.into_iter().filter(|id| self.switched_on(id)).collect();
-        for id in on {
-            self.set_enabled(id, false)?;
-            self.plugins_off.push(id.to_string());
-        }
-        Ok(())
-    }
-
-    /// The plugins [`Config::turn_back_on`] would turn on: the remembered ones still off. One
-    /// whose section is gone (a removed package) or that the file switched on itself is not.
-    pub fn turned_off(&self) -> impl Iterator<Item = &str> {
-        self.plugins_off
-            .iter()
-            .map(String::as_str)
-            .filter(|id| self.plugins.contains_key(*id) && !self.switched_on(id))
-    }
-
-    /// Turns the plugins on again that [`Config::turn_all_off`] turned off, and forgets them.
-    pub fn turn_back_on(&mut self) -> Result<()> {
-        let ids: Vec<String> = self.turned_off().map(str::to_string).collect();
-        for id in ids {
-            self.set_enabled(&id, true)?;
-        }
-        self.plugins_off.clear();
-        Ok(())
-    }
-
-    /// Sets one of plugin `id`'s own settings, `key` = `value`, as its settings tab would.
-    /// `enabled` is not a setting: [`Config::set_enabled`] switches a plugin.
-    pub fn set_plugin_setting(&mut self, id: &str, key: &str, value: toml::Value) -> Result<()> {
-        let plain =
-            |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if !plain(id) {
-            bail!("invalid plugin id {id:?}");
-        }
-        if !plain(key) || key == "enabled" {
-            bail!("invalid setting key {key:?}");
-        }
-        insert_setting(self.plugins.entry(id.to_string()).or_default(), key, value);
-        Ok(())
-    }
-
-    /// In every plugin table, drops a key whose other spelling (camelCase against snake_case,
-    /// `ignore_self` against `ignoreSelf`) is there too, keeping the camelCase one: the in-Discord
-    /// settings page writes that spelling, the snake_case one is an older file's. A table with
-    /// both would otherwise be read by whichever spelling a plugin asks for first.
-    pub fn drop_stale_aliases(&mut self) {
-        for table in self.plugins.values_mut() {
-            let stale: Vec<String> = table
-                .keys()
-                .filter(|k| {
-                    !k.chars().any(|c| c.is_ascii_uppercase())
-                        && table.keys().any(|o| {
-                            o != *k
-                                && o.chars().any(|c| c.is_ascii_uppercase())
-                                && same_setting(o, k)
-                        })
-                })
-                .cloned()
-                .collect();
-            for key in stale {
-                table.remove(&key);
-            }
-        }
-    }
-
-    pub fn intercepts(&self, host: &str) -> bool {
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        self.intercept.iter().any(|p| host_matches(p, &host))
-            || (host == SPOTIFY_API && self.free_listen_along())
-    }
-
-    /// Whether SpotifyTweaks' `freeListenAlong` is on, which needs `api.spotify.com` opened up.
-    fn free_listen_along(&self) -> bool {
-        self.is_enabled("spotify_tweaks")
-            && self.plugins.get("spotify_tweaks").is_some_and(|t| {
-                ["freeListenAlong", "free_listen_along"]
-                    .iter()
-                    .any(|k| t.get(*k).and_then(|v| v.as_bool()) == Some(true))
-            })
-    }
 }
 
-/// A setting value as TOML; `None` for shapes a setting never has (`null`, a float that
-/// is not finite, an integer past `i64`, or a map with a non-string key).
 /// `camelCase` as `snake_case` (`ignoreSelf` is `ignore_self`); a name without capitals is itself.
 pub fn snake_of(key: &str) -> String {
     let mut out = String::with_capacity(key.len() + 2);
@@ -576,7 +240,7 @@ pub fn same_setting(a: &str, b: &str) -> bool {
     snake_of(a) == snake_of(b)
 }
 
-/// Takes out of a plugin's table every other spelling of `key`, which a write of `key` replaces.
+/// Takes out of a settings table every other spelling of `key`, which a write of `key` replaces.
 pub fn remove_aliases(table: &mut toml::Table, key: &str) {
     let others: Vec<String> = table
         .keys()
@@ -588,12 +252,14 @@ pub fn remove_aliases(table: &mut toml::Table, key: &str) {
     }
 }
 
-/// Writes setting `key` into a plugin's table and drops its other spelling there.
+/// Writes setting `key` into a settings table and drops its other spelling there.
 pub fn insert_setting(table: &mut toml::Table, key: &str, value: toml::Value) {
     remove_aliases(table, key);
     table.insert(key.to_string(), value);
 }
 
+/// A setting value as TOML; `None` for shapes a setting never has (`null`, a float that
+/// is not finite, an integer past `i64`, or a map with a non-string key).
 pub fn toml_of(v: &phoecord_core::Val) -> Option<toml::Value> {
     use phoecord_core::Val;
     Some(match v {
@@ -615,37 +281,9 @@ pub fn toml_of(v: &phoecord_core::Val) -> Option<toml::Value> {
     })
 }
 
-/// `discord.com`, `*.discord.com` (subdomains only) or `gateway-*.discord.gg` (one label wildcard).
-pub fn host_matches(pattern: &str, host: &str) -> bool {
-    let p = pattern.to_ascii_lowercase();
-    if let Some(suffix) = p.strip_prefix("*.") {
-        return host.ends_with(&format!(".{suffix}"));
-    }
-    if let Some((pre, post)) = p.split_once('*') {
-        return host.len() > pre.len() + post.len()
-            && host.starts_with(pre)
-            && host.ends_with(post)
-            && !host[pre.len()..host.len() - post.len()].contains('.');
-    }
-    p == host
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_bypass_needs_the_proxy() {
-        use PhoenixTransport::{Auto, InProcess, Proxy};
-        let mut cfg = Config::default();
-        assert_eq!(cfg.launch_transport(None), Auto);
-        cfg.bypass.mode = phoecord_bypass::Mode::Light;
-        assert_eq!(cfg.launch_transport(None), Proxy);
-        assert_eq!(cfg.launch_transport(Some(Auto)), Proxy);
-        assert_eq!(cfg.launch_transport(Some(InProcess)), InProcess);
-        cfg.phoenix.transport = InProcess;
-        assert_eq!(cfg.launch_transport(None), InProcess);
-    }
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("phoecord-test-{name}-{}", std::process::id()));
@@ -684,353 +322,102 @@ mod tests {
         assert_eq!(paths.data, Path::new("b"));
     }
 
+    /// A config from before the plugin system, the proxy, Electron support and the bypass
+    /// were removed: loading strips their keys, saving does not write them back, and the
+    /// language, `[phoenix]` and the themes' tables survive.
     #[test]
-    fn a_held_config_runs_nothing_and_keeps_what_the_user_has_on() {
-        let dir = temp("held");
+    fn an_old_config_loses_the_removed_keys_and_keeps_the_rest() {
+        let dir = temp("cfg-migrate");
         let path = dir.join("config.toml");
-        let mut c = Config::default();
-        c.set_enabled("clear_urls", true).unwrap();
-        c.held = true;
-        assert!(!c.is_enabled("clear_urls") && !c.is_enabled("no_track"));
-        assert!(c.switched_on("clear_urls") && c.switched_on("no_track"));
-        // Saved from a safe start, the file is the user's own.
+        std::fs::write(
+            &path,
+            "listen = \"127.0.0.1:18463\"\n\
+             intercept = [\"discord.com\"]\n\
+             upstream = \"socks5://127.0.0.1:1080\"\n\
+             language = \"ja\"\n\
+             clients = ['C:\\Discord']\n\
+             plugins_off = [\"no_track\"]\n\
+             phoenix_clients = ['C:\\Phoenix']\n\
+             future = 7\n\
+             [phoenix]\n\
+             transport = \"proxy\"\n\
+             full_ready = false\n\
+             safe_mode = false\n\
+             no_tray = true\n\
+             [bypass]\n\
+             mode = \"light\"\n\
+             [catalog]\n\
+             auto_update = false\n\
+             [plugins.no_track]\n\
+             enabled = true\n\
+             [theme]\n\
+             name = \"mine\"\n",
+        )
+        .unwrap();
+        let c = Config::load(&path).unwrap();
+        assert_eq!(c.language.as_deref(), Some("ja"));
+        assert!(c.phoenix.no_tray);
+        assert_eq!(c.extra["future"].as_integer(), Some(7));
+        // The picked Phoenix folders are not the removed Electron `clients` list:
+        // `phoenix_clients` is kept, as the installer saves it in `extra`.
+        assert_eq!(c.extra["phoenix_clients"].as_array().map(|a| a.len()), Some(1));
+        assert_eq!(c.extra["theme"]["name"].as_str(), Some("mine"));
+        for key in REMOVED_KEYS {
+            assert!(!c.extra.contains_key(*key), "{key} is still there");
+        }
         c.save(&path).unwrap();
-        assert!(!std::fs::read_to_string(&path).unwrap().contains("held"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        for gone in [
+            "listen",
+            "intercept",
+            "upstream",
+            "\nclients =",
+            "plugins_off",
+            "[plugins",
+            "[catalog]",
+            "[bypass]",
+            "transport",
+            "full_ready",
+            "safe_mode",
+        ] {
+            assert!(!text.contains(gone), "{gone} written back:\n{text}");
+        }
+        assert!(text.contains("language = \"ja\""), "{text}");
+        assert!(text.contains("no_tray = true"), "{text}");
+        assert!(text.contains("[theme]"), "{text}");
+        assert!(text.contains("future = 7"), "{text}");
+        assert!(text.contains("phoenix_clients"), "{text}");
         let back = Config::load(&path).unwrap();
-        assert!(back.is_enabled("clear_urls") && back.is_enabled("no_track"));
-        // "Keep them off": the ones that were on are remembered though none of them ran.
-        c.turn_all_off(["clear_urls", "no_track", "translate"])
-            .unwrap();
-        assert_eq!(c.plugins_off, ["clear_urls", "no_track"]);
-        assert_eq!(c.turned_off().count(), 2);
+        assert_eq!(back.language.as_deref(), Some("ja"));
+        assert!(back.phoenix.no_tray);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn an_archived_plugin_never_runs() {
-        // The list is empty now; whatever is added to it later stays off.
-        for (id, _) in phoecord_core::archived::ARCHIVED {
-            let mut config = Config::default();
-            config.set_enabled(id, true).unwrap();
-            assert!(!config.is_enabled(id), "{id}");
-        }
-    }
-
-    #[test]
-    fn host_patterns() {
-        assert!(host_matches("discord.com", "discord.com"));
-        assert!(!host_matches("discord.com", "cdn.discord.com"));
-        assert!(host_matches("*.discord.com", "canary.discord.com"));
-        assert!(!host_matches("*.discord.com", "discord.com"));
-        assert!(host_matches(
-            "gateway-*.discord.gg",
-            "gateway-us-east1-c.discord.gg"
-        ));
-        assert!(!host_matches(
-            "gateway-*.discord.gg",
-            "gateway-x.evil.discord.gg"
-        ));
-        let mut c = Config::default();
-        assert!(c.intercepts("Gateway.Discord.gg."));
-        assert!(!c.intercepts("cdn.discordapp.com"));
-        assert!(!c.intercepts("media.discordapp.net"));
-        assert!(!c.intercepts("api.spotify.com"));
-        c.set_enabled("spotify_tweaks", true).unwrap();
-        assert!(!c.intercepts("api.spotify.com"));
-        c.set_plugin_setting("spotify_tweaks", "freeListenAlong", true.into())
-            .unwrap();
-        assert!(c.intercepts("API.Spotify.com."));
-    }
-
-    #[test]
-    fn upstreams_are_host_and_port_with_a_known_scheme() {
-        for ok in [
-            "socks5://127.0.0.1:1080",
-            "SOCKS5H://[::1]:1080",
-            " http://proxy.local:8080/ ",
-        ] {
-            assert!(upstream_is_valid(ok), "{ok:?}");
-        }
-        for bad in [
-            "",
-            "127.0.0.1:1080",
-            "ftp://h:1",
-            "socks5://h",
-            "socks5://:1",
-            "socks5://h:x",
-            "socks5://h:70000",
-            "http://u:p@h:1",
-            "http://h:1/path",
-        ] {
-            assert!(!upstream_is_valid(bad), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn defaults_and_toggles_roundtrip() {
-        let mut c = Config::default();
-        assert!(c.is_enabled("no_track"));
-        assert!(!c.is_enabled("message_logger"));
-        c.set_enabled("message_logger", true).unwrap();
-        assert!(c.set_enabled("../x", true).is_err());
-        let text = toml::to_string_pretty(&c).unwrap();
-        let back: Config = toml::from_str(&text).unwrap();
-        assert!(back.is_enabled("message_logger") && back.is_enabled("no_track"));
-        // A config that leaves things out gets the defaults.
-        let sparse: Config = toml::from_str("[plugins.unindent]\nenabled = true\n").unwrap();
-        assert!(sparse.is_enabled("no_track") && sparse.is_enabled("unindent"));
-        // The repairs of Discord's own mistakes come on too, ValidUser (it asks for many profiles) not.
-        for id in ["sticker_server_icons", "fix_codeblock_gap", "valid_reply"] {
-            assert!(sparse.is_enabled(id), "{id}");
-        }
-        assert!(!sparse.is_enabled("valid_user"));
-        assert_eq!(sparse.listen, Config::default().listen);
-        // An explicit `enabled = false` beats the default.
-        let off: Config = toml::from_str("[plugins.no_track]\nenabled = false\n").unwrap();
-        assert!(!off.is_enabled("no_track"));
-    }
-
-    const IDS: [&str; 4] = ["no_track", "unindent", "translate", "fake_nitro"];
-
-    fn on(c: &Config) -> Vec<&'static str> {
-        IDS.into_iter().filter(|id| c.is_enabled(id)).collect()
-    }
-
-    /// `c` as the next start reads it.
-    fn restarted(c: &Config) -> Config {
-        toml::from_str(&toml::to_string_pretty(c).unwrap()).unwrap()
-    }
-
-    #[test]
-    fn all_plugins_go_off_and_the_same_ones_come_back_after_a_restart() {
-        // NoTrack is on by default only: nothing in the file says so.
-        let mut c: Config = toml::from_str(
-            "[plugins.unindent]\nenabled = true\nwidth = 3\n[plugins.translate]\nenabled = false\n[plugins.toolbox]\nenabled = true\n",
-        )
-        .unwrap();
-        c.turn_all_off(IDS).unwrap();
-        let mut c = restarted(&c);
-        assert!(on(&c).is_empty());
-        assert_eq!(c.plugins["no_track"]["enabled"].as_bool(), Some(false));
-        assert_eq!(c.plugins["unindent"]["width"].as_integer(), Some(3));
-        assert!(c.is_enabled("toolbox"), "a section that is no plugin");
-        assert_eq!(c.turned_off().collect::<Vec<_>>(), ["no_track", "unindent"]);
-        c.turn_back_on().unwrap();
-        assert_eq!(on(&c), ["no_track", "unindent"]);
-        assert_eq!(c.plugins["unindent"]["width"].as_integer(), Some(3));
-        assert!(
-            !toml::to_string_pretty(&c).unwrap().contains("plugins_off"),
-            "nothing left in the file"
-        );
-    }
-
-    #[test]
-    fn turning_back_on_leaves_what_was_switched_by_hand() {
-        let mut c = Config::default();
-        c.set_enabled("unindent", true).unwrap();
-        c.turn_all_off(IDS).unwrap();
-        // On and off again: off is what the user wants now.
-        c.set_enabled("unindent", true).unwrap();
-        c.set_enabled("unindent", false).unwrap();
-        c.set_enabled("translate", true).unwrap();
-        c.turn_back_on().unwrap();
-        assert_eq!(on(&c), ["no_track", "translate"]);
-    }
-
-    #[test]
-    fn all_off_twice_remembers_both_rounds() {
-        let mut c = Config::default();
-        c.turn_all_off(IDS).unwrap();
-        c.turn_all_off(IDS).unwrap();
-        c.set_enabled("translate", true).unwrap();
-        c.turn_all_off(IDS).unwrap();
-        assert!(on(&c).is_empty());
-        c.turn_back_on().unwrap();
-        assert_eq!(on(&c), ["no_track", "translate"]);
-    }
-
-    #[test]
-    fn a_default_plugin_of_an_update_stays_off_and_a_removed_package_away() {
-        let mut c: Config = toml::from_str("[plugins.my_wasm]\nenabled = true\n").unwrap();
-        // NoTrack stands for a plugin only the next version has.
-        c.plugins.remove("no_track");
-        c.turn_all_off(["my_wasm"]).unwrap();
-        assert!(!c.is_enabled("no_track"));
-        c.plugins.remove("my_wasm");
-        assert_eq!(c.turned_off().count(), 0);
-        c.turn_back_on().unwrap();
-        assert!(!c.plugins.contains_key("my_wasm"));
-        assert!(c.is_enabled("no_track"), "its own default again");
-    }
-
-    #[test]
-    fn plugin_sources_are_read_and_saved_and_a_config_without_them_is_unchanged() {
-        assert!(Config::default().catalog.sources.is_empty());
-        assert!(
-            !toml::to_string_pretty(&Config::default())
-                .unwrap()
-                .contains("catalog")
-        );
-        let c: Config = toml::from_str(
-            "[catalog]\nsources = [{ link = \"https://a.example/p.json\", name = \"A\" }, { link = \"https://b.example/p.json\" }]\nlater = 1\n",
-        )
-        .unwrap();
-        assert_eq!(c.catalog.sources.len(), 2);
-        assert_eq!(c.catalog.sources[0].name.as_deref(), Some("A"));
-        assert_eq!(c.catalog.sources[1].name, None);
-        let back: Config = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
-        assert_eq!(back.catalog, c.catalog);
-        // A PhoeCord without the key keeps the section as one it does not know.
-        #[derive(Deserialize, Serialize)]
-        struct Older {
-            #[serde(flatten)]
-            extra: toml::Table,
-        }
-        let older: Older = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
-        assert!(older.extra.contains_key("catalog"));
-    }
-
-    #[test]
-    fn a_removed_plugin_section_still_loads_and_is_kept() {
-        // QuickDelete was removed: a config that still names it loads, nothing reads it.
-        let c: Config = toml::from_str(
-            "[plugins.quick_delete]\nenabled = true\nshowSuccessToast = true\n[plugins.unindent]\nenabled = true\n",
-        )
-        .unwrap();
-        assert!(c.is_enabled("unindent"));
-        assert!(c.plugins.contains_key("quick_delete"));
-    }
-
-    #[test]
-    fn save_keeps_unknown_sections_and_plugin_settings() {
-        let dir = temp("cfg-keep");
-        let path = dir.join("config.toml");
-        std::fs::write(
-            &path,
-            "future = 7\nlanguage = \"ru\"\n[plugins.fake_nitro]\nemoji_size = 64\n[other]\nx = 1\n",
-        )
-        .unwrap();
-        let mut c = Config::load_or_init(&path).unwrap();
-        assert_eq!(c.language.as_deref(), Some("ru"));
-        c.set_enabled("fake_nitro", true).unwrap();
-        c.save(&path).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("future = 7"), "{text}");
-        assert!(text.contains("[other]"), "{text}");
-        assert!(text.contains("emoji_size = 64"), "{text}");
-        let back = Config::load(&path).unwrap();
-        assert!(back.is_enabled("fake_nitro"));
-        assert_eq!(
-            back.plugins["fake_nitro"]["emoji_size"].as_integer(),
-            Some(64)
-        );
-    }
-
-    #[test]
-    fn writing_a_setting_drops_its_other_spelling() {
-        let mut c: Config = toml::from_str(
-            "[plugins.message_logger]\nenabled = true\nignore_self = false\nkeepCount = 3\nkeep_count = 4\nother = 1\n",
-        )
-        .unwrap();
-        c.set_plugin_setting("message_logger", "ignoreSelf", true.into())
-            .unwrap();
-        let t = &c.plugins["message_logger"];
-        assert_eq!(t["ignoreSelf"].as_bool(), Some(true));
-        assert!(!t.contains_key("ignore_self"));
-        // The snake_case spelling written over a camelCase one replaces it too.
-        c.set_plugin_setting("message_logger", "keep_count", 9.into())
-            .unwrap();
-        let t = &c.plugins["message_logger"];
-        assert_eq!(t["keep_count"].as_integer(), Some(9));
-        assert!(!t.contains_key("keepCount"));
-        // Other keys and other plugins are left alone.
-        assert_eq!(t["other"].as_integer(), Some(1));
-        assert_eq!(t["enabled"].as_bool(), Some(true));
-    }
-
-    #[test]
-    fn loading_keeps_the_camel_case_key_when_both_spellings_are_there() {
-        let dir = temp("cfg-alias");
-        let path = dir.join("config.toml");
-        std::fs::write(
-            &path,
-            "[plugins.message_logger]\nignoreSelf = true\nignore_self = false\nlone_key = 1\n[plugins.x]\nsnake_only = 2\n",
-        )
-        .unwrap();
-        let c = Config::load(&path).unwrap();
-        let t = &c.plugins["message_logger"];
-        assert_eq!(t["ignoreSelf"].as_bool(), Some(true));
-        assert!(!t.contains_key("ignore_self"));
-        // Without a camelCase twin a snake_case key stays.
-        assert_eq!(t["lone_key"].as_integer(), Some(1));
-        assert_eq!(c.plugins["x"]["snake_only"].as_integer(), Some(2));
-    }
-
-    #[test]
-    fn the_phoenix_transport_is_auto_unless_set() {
+    fn the_phoenix_defaults_round_trip() {
         let c = Config::default();
-        assert_eq!(c.phoenix.transport, PhoenixTransport::Auto);
-        // Written out, so the key is there to edit.
+        assert_eq!(c.phoenix.gate_only, GateOnly::Auto);
+        assert_eq!(c.phoenix.build, None);
+        assert!(c.phoenix.access_gate, "on unless set");
+        assert!(!c.phoenix.share_data, "off unless set");
+        assert!(!c.phoenix.no_tray, "the icon shows by default");
         let text = toml::to_string_pretty(&c).unwrap();
-        assert!(text.contains("[phoenix]\ntransport = \"auto\""), "{text}");
         let back: Config = toml::from_str(&text).unwrap();
         assert_eq!(back.phoenix, c.phoenix);
-        for (value, want) in [
-            ("proxy", PhoenixTransport::Proxy),
-            ("in-process", PhoenixTransport::InProcess),
-        ] {
-            let c: Config =
-                toml::from_str(&format!("[phoenix]\ntransport = \"{value}\"\n")).unwrap();
-            assert_eq!(c.phoenix.transport, want);
-            assert_eq!(want.name(), value);
-        }
         let c: Config = toml::from_str("[phoenix]\nno_tray = true\n").unwrap();
         assert!(c.phoenix.no_tray);
-        assert!(
-            !Config::default().phoenix.no_tray,
-            "the icon shows by default"
-        );
         let c: Config =
             toml::from_str("[phoenix]\nalso_inject = ['C:\\OtherMod\\phoenix.dll']\n").unwrap();
         assert_eq!(
             c.phoenix.also_inject,
             [PathBuf::from("C:\\OtherMod\\phoenix.dll")]
         );
-        assert_eq!(c.phoenix.transport, PhoenixTransport::Auto);
-        assert!(c.phoenix.full_ready, "on unless set");
-        assert!(c.phoenix.access_gate, "on unless set");
-        assert!(!c.phoenix.share_data, "off unless set");
         // What builds before 2.4.30's fix wrote is ignored, and an off switch is never written.
-        let old: Config = toml::from_str(
-            "[phoenix]
-separate_data = false
-",
-        )
-        .unwrap();
+        let old: Config = toml::from_str("[phoenix]\nseparate_data = false\n").unwrap();
         assert!(!old.phoenix.share_data);
         assert!(!toml::to_string(&old).unwrap().contains("share_data"));
-        let on: Config = toml::from_str(
-            "[phoenix]
-share_data = true
-",
-        )
-        .unwrap();
+        let on: Config = toml::from_str("[phoenix]\nshare_data = true\n").unwrap();
         assert!(toml::to_string(&on).unwrap().contains("share_data = true"));
-        assert_eq!(c.phoenix.gate_only, GateOnly::Auto);
-        assert_eq!(c.phoenix.build, None);
-        let off: Config = toml::from_str(
-            "[phoenix]
-full_ready = false
-access_gate = false
-",
-        )
-        .unwrap();
-        assert!(!off.phoenix.full_ready);
-        assert!(!off.phoenix.access_gate);
-        // An old config without the table, or an empty one, is `auto`.
-        let old: Config = toml::from_str("listen = \"127.0.0.1:1\"\n[phoenix]\n").unwrap();
-        assert_eq!(old.phoenix.transport, PhoenixTransport::Auto);
-        assert!(toml::from_str::<Config>("[phoenix]\ntransport = \"fast\"\n").is_err());
     }
 
     #[test]
@@ -1038,83 +425,30 @@ access_gate = false
         let dir = temp("cfg-broken");
         let path = dir.join("config.toml");
         let c = Config::load_or_init(&path).unwrap();
-        assert!(path.exists() && c.is_enabled("no_track"));
-        std::fs::write(&path, "listen = [").unwrap();
+        assert!(path.exists() && c.language.is_none());
+        std::fs::write(&path, "language = [").unwrap();
         assert!(Config::load(&path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn toml_of_converts_rule_maps_and_round_trips_through_config() {
+    fn writing_a_setting_drops_its_other_spelling() {
+        let mut table: toml::Table = toml::from_str("ignore_self = false\nother = 1\n").unwrap();
+        insert_setting(&mut table, "ignoreSelf", true.into());
+        assert_eq!(table["ignoreSelf"].as_bool(), Some(true));
+        assert!(!table.contains_key("ignore_self"));
+        assert_eq!(table["other"].as_integer(), Some(1));
+    }
+
+    #[test]
+    fn toml_of_converts_rule_maps() {
         use phoecord_core::Val;
         let rule = Val::Map(vec![
             (Val::Str("name".into()), Val::Str("typo".into())),
             (Val::Str("find".into()), Val::Str("teh".into())),
-            (Val::Str("replace".into()), Val::Str("the".into())),
-            (Val::Str("only_if_includes".into()), Val::Str(String::new())),
         ]);
-        let list = Val::List(vec![rule]);
-        let value = toml_of(&list).expect("list of rule maps converts to TOML");
+        let value = toml_of(&Val::List(vec![rule])).expect("list of rule maps converts");
         assert!(matches!(value, toml::Value::Array(_)));
-
-        let dir = temp("cfg-rule-maps");
-        let path = dir.join("config.toml");
-        let mut cfg = Config::default();
-        cfg.set_enabled("text_replace", true).unwrap();
-        cfg.set_plugin_setting("text_replace", "string_rules", value.clone())
-            .unwrap();
-        cfg.save(&path).unwrap();
-        let loaded = Config::load(&path).unwrap();
-        assert_eq!(
-            loaded.plugins["text_replace"].get("string_rules"),
-            Some(&value)
-        );
-    }
-
-    #[test]
-    fn who_had_usrbg_on_keeps_its_banners_and_nobody_else_gets_them() {
-        let path = temp("cfg-usrbg").join("config.toml");
-        let read = |text: &str| {
-            std::fs::write(&path, text).unwrap();
-            let c = Config::load(&path).unwrap();
-            (
-                c.switched_on("usrbg"),
-                c.plugins["usrbg"][USRBG_BANNERS].as_bool(),
-            )
-        };
-        assert_eq!(read(""), (true, Some(false)), "never touched");
-        assert_eq!(
-            read("[plugins.usrbg]\nenabled = true\n"),
-            (true, Some(true))
-        );
-        assert_eq!(
-            read("[plugins.usrbg]\nenabled = false\n"),
-            (false, Some(false))
-        );
-        assert_eq!(
-            read("plugins_off = [\"usrbg\"]\n[plugins.usrbg]\nenabled = false\n"),
-            (false, Some(true)),
-            "all plugins turned off for a while"
-        );
-        // A choice made stays, in either spelling.
-        assert_eq!(
-            read("[plugins.usrbg]\nenabled = true\nusrbgBanners = false\n"),
-            (true, Some(false))
-        );
-        std::fs::write(
-            &path,
-            "[plugins.usrbg]\nenabled = true\nusrbg_banners = false\n",
-        )
-        .unwrap();
-        assert!(!Config::load(&path).unwrap().plugins["usrbg"].contains_key(USRBG_BANNERS));
-
-        // Off and on again asks a third party for nothing new.
-        std::fs::remove_file(&path).unwrap();
-        let mut c = Config::load_or_init(&path).unwrap();
-        for on in [false, true] {
-            c.set_enabled("usrbg", on).unwrap();
-            c.save(&path).unwrap();
-            c = Config::load(&path).unwrap();
-        }
-        assert_eq!(c.plugins["usrbg"][USRBG_BANNERS].as_bool(), Some(false));
+        assert_eq!(toml_of(&Val::Null), None);
     }
 }

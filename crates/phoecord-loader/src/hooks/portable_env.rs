@@ -10,8 +10,8 @@
 //!
 //! The detour on `CreateProcessInternalW` ([`super::restart`]) asks [`Outside::environment`] about
 //! every spawn that is not Phoenix's restart. A program that [`Outside::keeps`] does not claim
-//! starts with the PC's values of the four variables and without `PHOECORD_*`, `LIBDISCORD_*` and,
-//! on the proxy transport, the proxy variables the launch set. A variable whose value is not
+//! starts with the PC's values of the four variables and without `PHOECORD_*` and
+//! `LIBDISCORD_*`. A variable whose value is not
 //! inside the portable folder is the caller's own choice and stays.
 //!
 //! What keeps the portable environment: every program inside the portable folder or the client's

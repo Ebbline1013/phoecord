@@ -1,4 +1,4 @@
-//! Throwaway host for manual checks of the proxy DLL; it stands in for the Discord client.
+//! Throwaway host for manual checks of the loader DLL; it stands in for the Discord client.
 //!
 //! Copy the built `phoecord_loader.dll` next to this exe as `version.dll`, then run it: it loads
 //! `version.dll` from its own folder (full path), calls a forwarded export (and asserts it works), waits for the worker

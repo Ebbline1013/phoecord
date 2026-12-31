@@ -28,11 +28,9 @@
 use crate::hook::{Hook as Detour, HookError, HookSet};
 use crate::log::Logger;
 use crate::theme::elements::{Face, Src};
-use phoecord_core::FontUpdate;
 use phoecord_transport::config::Paths;
-use phoecord_transport::fonts::{FONT_PLUGIN_ID, FontCache, FontSink, cache_root, families_in};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::SystemTime;
 
@@ -43,10 +41,6 @@ const LARGEST: u64 = 64 << 20;
 static THEME: RwLock<(&'static str, &'static str)> = RwLock::new(("", ""));
 /// The families requested by the active theme's `@font-face` rules.
 static THEME_TARGET: Mutex<(&'static str, &'static str)> = Mutex::new(("", ""));
-/// The families requested by the font loader plugin, overriding [`THEME_TARGET`] per slot.
-static OVERRIDE_TARGET: Mutex<(&'static str, &'static str)> = Mutex::new(("", ""));
-/// Serializes [`LoaderFontSink::apply`] against [`LoaderFontSink::clear`] so disable cannot be resurrected.
-static SINK_LOCK: Mutex<()> = Mutex::new(());
 type LoadedFont = (PathBuf, u64, Option<SystemTime>, Vec<String>);
 
 /// Font files read this run, tracked with size and mtime so overwritten paths reload.
@@ -125,16 +119,8 @@ pub(crate) fn waiting() -> bool {
     WAITING.load(Ordering::Acquire)
 }
 
-fn pick(over: &'static str, theme: &'static str) -> &'static str {
-    if !over.is_empty() { over } else { theme }
-}
-
 fn effective_target() -> (&'static str, &'static str) {
-    let theme = *THEME_TARGET.lock().unwrap_or_else(PoisonError::into_inner);
-    let over = *OVERRIDE_TARGET
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    (pick(over.0, theme.0), pick(over.1, theme.1))
+    *THEME_TARGET.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Keeps font hooks active until resets finish flushing GPUI's cache inside `hand_over`.
@@ -156,151 +142,6 @@ fn apply_target(hand_over_ready: bool, log: &Logger) {
     }
     if let Err(why) = hook(hook_wanted()) {
         log.log(&format!("element rules: @font-face off ({why})"));
-    }
-}
-
-/// Sets plugin font overrides (`None` reverts that slot to the active theme family).
-/// Validates and stages both slots under the plugin font cache before mutating global state.
-pub(crate) fn set_override(
-    main: Option<(&str, &[PathBuf])>,
-    mono: Option<(&str, &[PathBuf])>,
-    log: &Logger,
-) -> Result<(), String> {
-    set_override_with(
-        main,
-        mono,
-        &cache_root(&Paths::resolve().data),
-        can_hand_over(),
-        log,
-    )
-}
-
-fn set_override_with(
-    main: Option<(&str, &[PathBuf])>,
-    mono: Option<(&str, &[PathBuf])>,
-    cache_dir: &Path,
-    hand_over_ready: bool,
-    log: &Logger,
-) -> Result<(), String> {
-    let mut staged = Vec::new();
-    let mut stage_slot =
-        |slot: Option<(&str, &[PathBuf])>, label: &str| -> Result<&'static str, String> {
-            let Some((family, paths)) = slot else {
-                return Ok("");
-            };
-            let family = family.trim();
-            if family.is_empty() {
-                return Ok("");
-            }
-            let mut slot_fonts = Vec::with_capacity(paths.len());
-            for path in paths {
-                slot_fonts.push(stage_from_cache(path, cache_dir)?);
-            }
-            let interned = crate::hooks::element::intern(family)
-                .ok_or_else(|| format!("{label} font family {family:?} could not be interned"))?;
-            staged.extend(slot_fonts);
-            Ok(interned)
-        };
-    let next = (stage_slot(main, "main")?, stage_slot(mono, "mono")?);
-    commit_fonts(staged);
-    *OVERRIDE_TARGET
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = next;
-    apply_target(hand_over_ready, log);
-    Ok(())
-}
-
-/// Clears plugin overrides and returns whether element-rule hooks need syncing.
-fn clear_override(log: &Logger) -> bool {
-    let had_override = {
-        let mut over = OVERRIDE_TARGET
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let had = *over != ("", "");
-        *over = ("", "");
-        had
-    };
-    if !had_override && !waiting() {
-        // Still reconcile detours if hooks stayed in after a prior reset flush.
-        if let Err(why) = hook(hook_wanted()) {
-            log.log(&format!("element rules: @font-face off ({why})"));
-        }
-        return false;
-    }
-    apply_target(can_hand_over(), log);
-    true
-}
-
-/// Loader-side [`FontSink`] backed by the plugin font cache and GPUI font hooks.
-pub struct LoaderFontSink {
-    /// The engine's FontLoader toggle counter; odd means on.
-    toggle: Arc<AtomicU64>,
-}
-
-impl LoaderFontSink {
-    pub fn new(toggle: Arc<AtomicU64>) -> Self {
-        Self { toggle }
-    }
-}
-
-impl FontSink for LoaderFontSink {
-    fn has_cached(&self, plugin: &str, slug: &str) -> bool {
-        plugin == FONT_PLUGIN_ID && FontCache::new(cache_root(&Paths::resolve().data)).has(slug)
-    }
-
-    fn apply(&self, plugin: &str, update: FontUpdate) -> Result<(), String> {
-        if plugin != FONT_PLUGIN_ID {
-            return Err(format!("plugin {plugin:?} cannot apply fonts"));
-        }
-        if let Some(why) = super::unusable() {
-            return Err(format!("element rules unavailable ({why})"));
-        }
-        if RESOLVE.load(Ordering::Acquire) == 0 {
-            return Err("resolve_font was not located".to_owned());
-        }
-        if ADD.load(Ordering::Acquire) == 0 {
-            return Err("add_fonts was not located".to_owned());
-        }
-        let _op = SINK_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        // Under the lock: `Engine::apply` publishes the toggle before clearing,
-        // so an apply racing a disable cannot put the font back.
-        if self.toggle.load(Ordering::Acquire).is_multiple_of(2) {
-            return Err("font_loader is off".into());
-        }
-        let cache = FontCache::new(cache_root(&Paths::resolve().data));
-        let resolve_slot = |pack: Option<phoecord_core::FontPack>| {
-            let Some(pack) = pack else {
-                return Ok(None);
-            };
-            let cached = if pack.files.is_empty() {
-                cache.read(&pack.slug)?
-            } else {
-                cache.write(&pack)?
-            };
-            let paths = cache.paths(&cached)?;
-            Ok::<_, String>(Some((cached.family, paths)))
-        };
-        let main = resolve_slot(update.main)?;
-        let mono = resolve_slot(update.mono)?;
-        let log = Logger::from_env();
-        set_override(
-            main.as_ref().map(|(f, p)| (f.as_str(), p.as_slice())),
-            mono.as_ref().map(|(f, p)| (f.as_str(), p.as_slice())),
-            &log,
-        )?;
-        super::sync_fonts(&log);
-        Ok(())
-    }
-
-    fn clear(&self, plugin: &str) {
-        if plugin != FONT_PLUGIN_ID {
-            return;
-        }
-        let _op = SINK_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        let log = Logger::from_env();
-        if clear_override(&log) {
-            super::sync_fonts(&log);
-        }
     }
 }
 
@@ -447,61 +288,6 @@ struct StagedFont {
     bytes: Option<Vec<u8>>,
 }
 
-fn is_symlink_or_reparse(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| {
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-            meta.is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
-        }
-        #[cfg(not(windows))]
-        {
-            meta.is_symlink()
-        }
-    })
-}
-
-/// Strips the `\\?\` verbatim prefix only before a drive letter (`\\?\C:\...` → `C:\...`).
-/// `\\?\UNC\...` is a network share: left untouched so the network check still refuses it.
-fn strip_verbatim_drive(path: &str) -> &str {
-    let rest = path.strip_prefix(r"\\?\").unwrap_or(path);
-    let is_drive = rest.as_bytes().get(1).is_some_and(|&b| b == b':')
-        && rest
-            .as_bytes()
-            .first()
-            .is_some_and(|b| b.is_ascii_alphabetic());
-    if is_drive { rest } else { path }
-}
-
-fn stage_from_cache(path: &Path, cache_dir: &Path) -> Result<StagedFont, String> {
-    // Callers hand over `canonicalize()` results, which on Windows carry the
-    // `\\?\` prefix. Strip only a drive-letter prefix before the network
-    // check, so a local cached font is not refused as another computer.
-    let lossy = path.to_string_lossy();
-    let raw: std::borrow::Cow<str> = strip_verbatim_drive(&lossy).into();
-    let path = Path::new(raw.as_ref());
-    if crate::theme::is_network_path(&raw) {
-        return Err(format!("{raw} is on another computer"));
-    }
-    if is_symlink_or_reparse(path) {
-        return Err(format!("{} must not be a symlink", path.display()));
-    }
-    if let Some(parent) = path.parent()
-        && parent != cache_dir
-        && is_symlink_or_reparse(parent)
-    {
-        return Err(format!("{} must not be a symlink", parent.display()));
-    }
-    let root =
-        std::fs::canonicalize(cache_dir).map_err(|e| format!("{}: {e}", cache_dir.display()))?;
-    let canon = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !canon.starts_with(&root) || !canon.is_file() {
-        return Err(format!("{} is outside the font cache", path.display()));
-    }
-    read_font_at(canon)
-}
-
 fn read_font_at(path: PathBuf) -> Result<StagedFont, String> {
     let failed = |err: &dyn std::fmt::Display| format!("{}: {err}", path.display());
     let meta = std::fs::metadata(&path).map_err(|e| failed(&e))?;
@@ -573,6 +359,105 @@ fn commit_fonts(staged: Vec<StagedFont>) {
             .extend(new_bytes);
         WAITING.store(true, Ordering::Release);
     }
+}
+
+/// Family name for each SFNT face, preferring typographic family (ID 16) over ID 1 and English.
+/// Reads up to 256 faces in a `ttcf` collection; malformed data yields an empty list.
+/// A single-face file must start with a known SFNT scaler tag, so arbitrary bytes
+/// carrying a fake `name` table are rejected before Discord ever sees them.
+fn families_in(file: &[u8]) -> Vec<String> {
+    const SFNT_SCALER_TAGS: [&[u8]; 4] = [b"\x00\x01\x00\x00", b"OTTO", b"true", b"typ1"];
+    if !file.starts_with(b"ttcf") && !SFNT_SCALER_TAGS.iter().any(|tag| file.starts_with(tag)) {
+        return Vec::new();
+    }
+    const FACES: usize = 256;
+    let word = |at: usize| {
+        Some(u16::from_be_bytes(
+            file.get(at..at.checked_add(2)?)?.try_into().ok()?,
+        ))
+    };
+    let long = |at: usize| {
+        Some(u32::from_be_bytes(file.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
+    };
+    let family = |face: usize| -> Option<String> {
+        let num_tables = usize::from(word(face.checked_add(4)?)?);
+        let table_base = face.checked_add(12)?;
+        let mut name_record = None;
+        for index in 0..num_tables {
+            let at = table_base.checked_add(16usize.checked_mul(index)?)?;
+            if file.get(at..at.checked_add(4)?) == Some(b"name") {
+                name_record = Some(at);
+                break;
+            }
+        }
+        let name = long(name_record?.checked_add(8)?)?;
+        let strings = name.checked_add(usize::from(word(name.checked_add(4)?)?))?;
+        let count = usize::from(word(name.checked_add(2)?)?);
+        let record_base = name.checked_add(6)?;
+        let mut best = None::<(u8, String)>;
+        for index in 0..count {
+            let Some(at) = record_base.checked_add(12usize.checked_mul(index)?) else {
+                break;
+            };
+            let [platform, encoding, language, id, len, offset] = [0, 2, 4, 6, 8, 10]
+                .map(|field| at.checked_add(field).and_then(word).unwrap_or(u16::MAX));
+            if id != 1 && id != 16 {
+                continue;
+            }
+            let Some(start) = strings.checked_add(usize::from(offset)) else {
+                continue;
+            };
+            let Some(end) = start.checked_add(usize::from(len)) else {
+                continue;
+            };
+            let Some(bytes) = file.get(start..end) else {
+                continue;
+            };
+            let text = match (platform, encoding) {
+                (0 | 3, _) => {
+                    let units = bytes
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&unit| u16::from_be_bytes(unit));
+                    String::from_utf16(&units.collect::<Vec<_>>()).ok()
+                }
+                (1, 0) if bytes.is_ascii() => Some(String::from_utf8_lossy(bytes).into_owned()),
+                _ => None,
+            };
+            let english = match platform {
+                0 => true,
+                3 => language == 0x409,
+                _ => language == 0,
+            };
+            let rank = u8::from(id == 16) * 2 + u8::from(english);
+            if let Some(text) = text.filter(|text| !text.trim().is_empty())
+                && best.as_ref().is_none_or(|(known, _)| rank > *known)
+            {
+                best = Some((rank, text));
+            }
+        }
+        best.map(|(_, text)| text)
+    };
+    let faces = if file.starts_with(b"ttcf") {
+        let count = long(8).map_or(0, |count| count.min(FACES));
+        (0..count)
+            .filter_map(|index| {
+                12usize
+                    .checked_add(4usize.checked_mul(index)?)
+                    .and_then(long)
+            })
+            .collect()
+    } else {
+        vec![0]
+    };
+    let mut families = Vec::new();
+    for found in faces.into_iter().filter_map(family) {
+        if !families.contains(&found) {
+            families.push(found);
+        }
+    }
+    families
 }
 
 fn load_at(path: PathBuf) -> Result<Vec<String>, String> {
@@ -853,9 +738,6 @@ pub(crate) mod tests {
     fn reset_state() {
         *THEME.write().unwrap_or_else(PoisonError::into_inner) = ("", "");
         *THEME_TARGET.lock().unwrap_or_else(PoisonError::into_inner) = ("", "");
-        *OVERRIDE_TARGET
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = ("", "");
         LOADED
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -887,51 +769,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn plugin_override_layers_over_theme_and_reverts_on_clear() {
-        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        reset_state();
-        let log = Logger::from_env();
-        let cache_dir = tempfile::tempdir().unwrap();
-
-        *THEME_TARGET.lock().unwrap() = ("Figtree", "DM Mono");
-        apply_target(true, &log);
-        assert_eq!(effective_target(), ("Figtree", "DM Mono"));
-        assert!(waiting());
-        *THEME.write().unwrap() = effective_target();
-        WAITING.store(false, Ordering::Release);
-
-        set_override_with(Some(("Inter", &[])), None, cache_dir.path(), true, &log).unwrap();
-        assert_eq!(effective_target(), ("Inter", "DM Mono"));
-        assert!(waiting());
-        *THEME.write().unwrap() = effective_target();
-        WAITING.store(false, Ordering::Release);
-
-        set_override_with(
-            Some(("Inter", &[])),
-            Some(("Inter", &[])),
-            cache_dir.path(),
-            true,
-            &log,
-        )
-        .unwrap();
-        assert_eq!(effective_target(), ("Inter", "Inter"));
-        assert!(waiting());
-        *THEME.write().unwrap() = effective_target();
-        WAITING.store(false, Ordering::Release);
-
-        set_override_with(None, None, cache_dir.path(), true, &log).unwrap();
-        assert_eq!(effective_target(), ("Figtree", "DM Mono"));
-        assert!(waiting());
-        *THEME.write().unwrap() = effective_target();
-        WAITING.store(false, Ordering::Release);
-
-        *THEME_TARGET.lock().unwrap() = ("", "");
-        apply_target(true, &log);
-        assert_eq!(effective_target(), ("", ""));
-        assert!(waiting());
-        reset_state();
-    }
-
+    
     #[test]
     fn loaded_cache_reloads_when_file_size_or_mtime_changes_but_not_when_unchanged() {
         let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
@@ -989,222 +827,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn loader_font_sink_refuses_foreign_plugin_and_unready_hooks() {
-        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        reset_state();
-        let sink = LoaderFontSink::new(Arc::new(AtomicU64::new(0)));
-        assert!(!sink.has_cached("other_plugin", "inter-reg-v1"));
-        assert!(sink.apply("other_plugin", FontUpdate::default()).is_err());
-        assert!(sink.apply(FONT_PLUGIN_ID, FontUpdate::default()).is_err());
-        assert_eq!(effective_target(), ("", ""));
-        assert!(!waiting());
-        reset_state();
-    }
-
+    
     #[test]
-    fn set_override_is_atomic_on_bad_second_file() {
-        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        reset_state();
-        let dir = tempfile::tempdir().unwrap();
-        let pack = dir.path().join("inter");
-        std::fs::create_dir_all(&pack).unwrap();
-        let good = pack.join("Inter-400.ttf");
-        let bad = pack.join("Inter-700.ttf");
-        std::fs::write(&good, sfnt_with_family("Inter")).unwrap();
-        std::fs::write(&bad, b"not a font").unwrap();
-        let log = Logger::from_env();
-
-        let err = set_override_with(Some(("Inter", &[good, bad])), None, dir.path(), true, &log);
-        assert!(err.is_err());
-        assert!(LOADED.lock().unwrap().is_empty());
-        assert!(PENDING.lock().unwrap().is_empty());
-        assert!(!waiting());
-        assert_eq!(
-            *OVERRIDE_TARGET
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-            ("", "")
-        );
-        reset_state();
-    }
-
+    
     #[test]
-    fn clear_is_noop_when_override_is_empty_and_not_waiting() {
-        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        reset_state();
-        let log = Logger::from_env();
-        let before = super::super::generation();
-        assert!(!clear_override(&log));
-        LoaderFontSink::new(Arc::new(AtomicU64::new(0))).clear(FONT_PLUGIN_ID);
-        assert_eq!(super::super::generation(), before);
-        assert!(!waiting());
-        reset_state();
-    }
-
+    
     #[test]
-    fn loader_font_sink_clear_waits_for_sink_lock_and_does_not_resurrect() {
-        use std::sync::mpsc;
-        use std::time::Duration;
-
-        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        reset_state();
-
-        let op_guard = SINK_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        let (started_tx, started_rx) = mpsc::channel();
-        let (done_tx, done_rx) = mpsc::channel();
-        let clear_thread = std::thread::spawn(move || {
-            started_tx.send(()).unwrap();
-            LoaderFontSink::new(Arc::new(AtomicU64::new(0))).clear(FONT_PLUGIN_ID);
-            done_tx.send(()).unwrap();
-        });
-        started_rx.recv().unwrap();
-        assert!(
-            done_rx.recv_timeout(Duration::from_millis(50)).is_err(),
-            "clear must wait while apply holds SINK_LOCK"
-        );
-
-        *OVERRIDE_TARGET
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = ("Inter", "");
-        drop(op_guard);
-        done_rx.recv().unwrap();
-        clear_thread.join().unwrap();
-
-        assert_eq!(
-            *OVERRIDE_TARGET
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-            ("", "")
-        );
-        assert_eq!(effective_target(), ("", ""));
-        reset_state();
-    }
-
+    
     #[test]
-    fn stage_from_cache_accepts_a_verbatim_prefixed_local_path() {
-        // `FontCache::contained_file` and `fonts_feed::validate_slot` hand over
-        // `canonicalize()` results, which on Windows carry the `\\?\` prefix.
-        // That is a local path, not a UNC share: staging must not refuse it.
-        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        reset_state();
-        let dir = tempfile::tempdir().unwrap();
-        let real_dir = dir.path().join("roboto-reg-v1");
-        std::fs::create_dir_all(&real_dir).unwrap();
-        let real_file = real_dir.join("Roboto-400.ttf");
-        std::fs::write(&real_file, sfnt_with_family("Roboto")).unwrap();
-        let canon = std::fs::canonicalize(&real_file).unwrap();
-        let staged = stage_from_cache(&canon, dir.path()).unwrap();
-        assert_eq!(staged.families, vec!["Roboto".to_string()]);
-        reset_state();
-    }
-
+    
     #[test]
-    fn strip_verbatim_drive_only_before_a_drive_letter() {
-        // Drive-letter verbatim paths lose the prefix; UNC stays a network path.
-        assert_eq!(
-            strip_verbatim_drive(r"\\?\C:\Users\fonts\x.ttf"),
-            r"C:\Users\fonts\x.ttf"
-        );
-        assert_eq!(
-            strip_verbatim_drive(r"\\?\d:\fonts\x.ttf"),
-            r"d:\fonts\x.ttf"
-        );
-        assert_eq!(
-            strip_verbatim_drive(r"\\?\UNC\server\share\x.ttf"),
-            r"\\?\UNC\server\share\x.ttf"
-        );
-        assert_eq!(
-            strip_verbatim_drive(r"C:\Users\fonts\x.ttf"),
-            r"C:\Users\fonts\x.ttf"
-        );
-        assert_eq!(
-            strip_verbatim_drive(r"\\server\share\x.ttf"),
-            r"\\server\share\x.ttf"
-        );
-    }
-
+    
     #[test]
-    fn stage_from_cache_refuses_a_unc_verbatim_path() {
-        // `\\?\UNC\...` must reach the network check as a UNC path, not become
-        // `UNC\...` after a blind prefix strip.
-        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        reset_state();
-        let dir = tempfile::tempdir().unwrap();
-        let err = match stage_from_cache(Path::new(r"\\?\UNC\server\share\font.ttf"), dir.path()) {
-            Ok(_) => panic!("UNC verbatim path must be refused"),
-            Err(e) => e,
-        };
-        assert!(err.contains("another computer"), "{err}");
-        reset_state();
-    }
-
+    
     #[test]
-    fn stage_from_cache_rejects_symlinks_and_junctions() {
-        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        reset_state();
-        let dir = tempfile::tempdir().unwrap();
-        let real_dir = dir.path().join("real");
-        std::fs::create_dir_all(&real_dir).unwrap();
-        let real_file = real_dir.join("Inter-400.ttf");
-        std::fs::write(&real_file, sfnt_with_family("Inter")).unwrap();
-
-        let alias_dir = dir.path().join("alias");
-        #[cfg(unix)]
-        let dir_redirect_created = true;
-        #[cfg(windows)]
-        let mut dir_redirect_created = false;
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&real_dir, &alias_dir).unwrap();
-        }
-        #[cfg(windows)]
-        {
-            match std::os::windows::fs::symlink_dir(&real_dir, &alias_dir) {
-                Ok(()) => dir_redirect_created = true,
-                Err(err) if err.raw_os_error() == Some(1314) => {
-                    if std::process::Command::new("cmd")
-                        .args([
-                            "/C",
-                            "mklink",
-                            "/J",
-                            alias_dir.to_str().unwrap(),
-                            real_dir.to_str().unwrap(),
-                        ])
-                        .status()
-                        .is_ok_and(|status| status.success())
-                    {
-                        dir_redirect_created = true;
-                    }
-                }
-                Err(err) => panic!("unexpected symlink_dir error: {err}"),
-            }
-        }
-        if dir_redirect_created {
-            assert!(stage_from_cache(&alias_dir.join("Inter-400.ttf"), dir.path()).is_err());
-            let _ = std::fs::remove_dir(&alias_dir);
-        }
-
-        let alias_file = real_dir.join("Link-400.ttf");
-        #[cfg(unix)]
-        let file_symlink_created = true;
-        #[cfg(windows)]
-        let mut file_symlink_created = false;
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&real_file, &alias_file).unwrap();
-        }
-        #[cfg(windows)]
-        {
-            match std::os::windows::fs::symlink_file(&real_file, &alias_file) {
-                Ok(()) => file_symlink_created = true,
-                Err(err) if err.raw_os_error() == Some(1314) => {}
-                Err(err) => panic!("unexpected symlink_file error: {err}"),
-            }
-        }
-        if file_symlink_created {
-            assert!(stage_from_cache(&alias_file, dir.path()).is_err());
-            let _ = std::fs::remove_file(&alias_file);
-        }
-        reset_state();
-    }
+    
 }

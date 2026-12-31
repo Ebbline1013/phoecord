@@ -100,7 +100,7 @@ static BOUNDS: crate::hooks::element_rules::Hook =
 /// thousand containers, and each layout gives new IDs.
 const MOST_IDS: usize = 1 << 16;
 
-/// The account panel's anchors, read live for its buttons ([`crate::hooks::panel_buttons`]): the
+/// The account panel's anchors, read live: the
 /// container layout and (on Windows) the layout bounds are hooked while they are wanted, the
 /// recorder or not. [`HOST`] is the very stack the buttons are pinned onto ([`mark_pin_box`]),
 /// [`MUTE`] the account row's mute button laid out inside it.
@@ -777,14 +777,6 @@ unsafe fn run(call: Call) -> usize {
     // The element rules write the container's style here, before the original reads it.
     // SAFETY: the caller's call.
     let _rules = unsafe { crate::hooks::element_rules::layout::enter_div(&call) };
-    // After them: the server list in a row adds its room to what the rules left.
-    #[cfg(all(native_hooks, target_arch = "x86_64"))]
-    if crate::hooks::server_row::active() {
-        // SAFETY: the caller's call.
-        crate::hooks::server_row::guard("laying a container out", || unsafe {
-            crate::hooks::server_row::lay_out(&call);
-        });
-    }
     // SAFETY: the caller's call, its places passed on unchanged.
     let layout_id = unsafe { call.pass() };
     if let Some(entry) = entered.and_then(|e| e.entry) {

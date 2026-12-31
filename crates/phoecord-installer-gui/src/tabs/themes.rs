@@ -411,7 +411,7 @@ impl App {
                 ui.set_width(editor_rect.width() - 12.0);
                 let (tr, st) = (&self.tr, &mut self.themes);
                 // Discord Phoenix is native: only its colours and a background picture take a
-                // theme. These sections are for Electron clients (Vencord, BetterDiscord).
+                // theme. These sections only change the exported CSS.
                 let note = match st.section {
                     1 | 4 | 5 => Some("gui-theme-phoenix-none"),
                     3 => Some("gui-theme-phoenix-image-only"),
@@ -528,8 +528,8 @@ impl App {
                     }
                 }
 
-                // Nothing else to ask: the theme is in PhoeCord's themes folder, and the
-                // Electron CSS has its own "Export" button.
+                // Nothing else to ask: the theme is in PhoeCord's themes folder, and the CSS
+                // has its own "Export" button.
                 self.sounds.play(Sfx::Success);
                 let t = self.tr.f("gui-theme-phoecord-saved", &[("name", &id)]);
                 self.toast(ctx, t, Tone::Ok);
@@ -667,15 +667,15 @@ fn group(
     body(ui);
 }
 
-/// The "Electron only" mark for a setting PhoeCord's native palette has no token for.
-fn electron_tag(ui: &mut egui::Ui, tr: &Tr) {
+/// The "not in Phoenix" mark for a setting PhoeCord's native palette has no token for.
+fn not_in_phoenix_tag(ui: &mut egui::Ui, tr: &Tr) {
     widgets::pill(
         ui,
-        Id::new("electron-tag"),
-        &tr.t("gui-theme-electron-tag"),
+        Id::new("not-in-phoenix-tag"),
+        &tr.t("gui-theme-not-in-phoenix-tag"),
         Tone::Neutral,
     )
-    .on_hover_text(tr.t("gui-theme-electron-tag-tip"));
+    .on_hover_text(tr.t("gui-theme-not-in-phoenix-tag-tip"));
 }
 
 fn label(ui: &mut egui::Ui, text: &str) {
@@ -874,7 +874,7 @@ fn general(ui: &mut egui::Ui, tr: &Tr, st: &mut State) -> Option<Action> {
             );
             ui.add_space(theme::S1);
             ui.horizontal_wrapped(|ui| {
-                electron_tag(ui, tr);
+                not_in_phoenix_tag(ui, tr);
                 widgets::caption(ui, tr.t("gui-theme-identity-unsaved"));
             });
         },
@@ -950,10 +950,10 @@ fn general(ui: &mut egui::Ui, tr: &Tr, st: &mut State) -> Option<Action> {
             {
                 action = Some(Action::SaveToPhoeCord);
             }
-            let only = phoecord_theme::electron_only(st.s());
+            let only = phoecord_theme::not_in_phoenix(st.s());
             if !only.is_empty() {
                 ui.add_space(theme::S2);
-                widgets::muted(ui, tr.t("gui-theme-phoecord-electron-only"));
+                widgets::muted(ui, tr.t("gui-theme-phoecord-not-in-phoenix"));
                 for key in only {
                     widgets::muted(ui, format!("• {}", tr.t(key)));
                 }
@@ -1274,7 +1274,7 @@ fn background(ui: &mut egui::Ui, tr: &Tr, st: &mut State) -> Option<Action> {
                     " %",
                 );
                 ui.add_space(theme::S2);
-                electron_tag(ui, tr);
+                not_in_phoenix_tag(ui, tr);
                 choice(
                     ui,
                     tr,

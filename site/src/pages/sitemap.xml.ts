@@ -4,7 +4,6 @@ import type { APIRoute } from "astro";
 import { LANGS, t } from "../i18n";
 import { page } from "../lib/links";
 import { GUIDES, guidePath } from "../lib/guides/index";
-import { loadPlugins } from "../lib/plugins";
 
 export const GET: APIRoute = ({ site }) => {
   const base = site ?? new URL("https://phoecord.dev");
@@ -13,7 +12,6 @@ export const GET: APIRoute = ({ site }) => {
   );
   const paths = files
     .map((f) => f.slice(1).replace(/\.astro$/, "").replace(/\/index$/, "/"))
-    .concat(loadPlugins().flatMap((p) => LANGS.map((l) => `${t(l).prefix}/plugins/${p.slug}`)))
     .concat(LANGS.flatMap((l) => GUIDES[l].map((g) => guidePath(l, g.slug))))
     .sort();
   const urls = paths.map((p) => `  <url><loc>${new URL(page(p), base).href}</loc></url>`).join("\n");

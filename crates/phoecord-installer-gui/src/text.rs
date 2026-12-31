@@ -16,7 +16,7 @@ pub const LANGUAGES: &[(&str, &str)] = &[
 
 /// Languages the window cannot draw yet: its font has no glyphs for them and egui does not join
 /// Arabic letters, so they would show as squares. The window uses English for them; the rest of
-/// PhoeCord (the CLI, the pages inside Discord, the plugins) keeps the language. Japanese is
+/// PhoeCord (the CLI, the pages inside Discord) keeps the language. Japanese is
 /// drawn with the operating system's Japanese font (see `theme::japanese_system_font`).
 const NOT_DRAWN: &[&str] = &["ar"];
 
@@ -93,12 +93,6 @@ impl Tr {
         self.l.try_t(key)
     }
 
-    /// The translated description of a built-in plugin, else `fallback`.
-    pub fn plugin_desc(&self, id: &str, fallback: &str) -> String {
-        self.l
-            .try_t(&format!("plugin-desc-{id}"))
-            .unwrap_or_else(|| fallback.to_string())
-    }
 }
 
 #[cfg(test)]
@@ -152,15 +146,15 @@ mod tests {
         let mut keys = Vec::new();
         for src in [
             include_str!("app.rs"),
-            include_str!("tabs/android.rs"),
-            include_str!("bypass.rs"),
-            include_str!("tabs/bypass.rs"),
-            include_str!("tabs/catalog.rs"),
+            include_str!("dialogs.rs"),
+            include_str!("onboarding.rs"),
             include_str!("tabs/discord_build.rs"),
             include_str!("tabs/install.rs"),
             include_str!("tabs/logs.rs"),
-            include_str!("tabs/plugins.rs"),
+            include_str!("tabs/profiles.rs"),
             include_str!("tabs/settings.rs"),
+            include_str!("tabs/theme_link.rs"),
+            include_str!("tabs/themes.rs"),
             include_str!("update.rs"),
         ] {
             for part in src.split('"').skip(1).step_by(2) {
@@ -175,16 +169,12 @@ mod tests {
             }
         }
         for k in [
-            "gui-err-cert",
-            "gui-err-autostart",
             "gui-err-shortcut",
+            "gui-err-discord-autostart",
             "gui-err-generic",
         ] {
             keys.push(k.to_string());
             keys.push(format!("{k}-title"));
-        }
-        for r in phoecord_plugin_runtime::wasm::Right::ALL {
-            keys.push(format!("gui-right-{}", r.name().replace('_', "-")));
         }
         keys.sort();
         keys.dedup();
@@ -202,16 +192,7 @@ mod tests {
             // Russian falls back to English, so compare with the English text.
             let r = Localizer::new("ru").try_t(&k);
             assert!(r.is_some(), "missing: {k}");
-            if ![
-                "gui-client-stable",
-                "gui-client-ptb",
-                "gui-client-canary",
-                "gui-client-phoenix",
-                "gui-tab-android",
-                "gui-android-phone",
-                "gui-android-discord",
-            ]
-            .contains(&k.as_str())
+            if !["gui-client-phoenix"].contains(&k.as_str())
             {
                 assert_ne!(ru.t(&k), en.t(&k), "not translated: {k}");
             }

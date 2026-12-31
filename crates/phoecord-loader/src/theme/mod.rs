@@ -183,18 +183,8 @@ const MOST_ELEMENT_PROBLEMS: usize = 100;
 /// The CSS texts of `[elements]` for the server list in a row.
 const SERVER_ROW: [&str; 3] = ["server_row", "server_row_top", "server_row_bottom"];
 
-/// Whether HorizontalServerList is on at this start, and whether it is at the bottom.
+/// The server-list-in-a-row plugin is gone, so its `[elements]` texts are never read.
 fn server_row() -> Option<bool> {
-    #[cfg(all(feature = "dll", native_hooks, target_arch = "x86_64", not(test)))]
-    {
-        use phoecord_transport::config::{Config, Paths};
-        static ROW: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-        *ROW.get_or_init(|| {
-            let config = Config::load(&Paths::resolve().config).ok()?;
-            crate::hooks::server_row::configured(&config)
-        })
-    }
-    #[cfg(not(all(feature = "dll", native_hooks, target_arch = "x86_64", not(test))))]
     None
 }
 

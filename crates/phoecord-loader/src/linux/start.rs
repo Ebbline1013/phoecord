@@ -4,7 +4,7 @@
 //! `LD_PRELOAD` is inherited: the shell running Phoenix's `Discord` script, Phoenix itself, and
 //! every program Phoenix starts (a browser for a link, `xdg-open`, a crash reporter, its web view
 //! host) all load the shared object. Only the client's own executable gets the loader: not when it
-//! runs as a probe ([`NOT_CLIENT_ARGS`]), and as the web view host only for the frame scripts. In
+//! runs as a probe or as the web view host ([`NOT_CLIENT_ARGS`]). In
 //! any other process the constructor returns at once and the library just sits there. The
 //! variable is left set, so a Phoenix that restarts itself comes back with the loader, as on
 //! Windows through `phoecord launch` (`crate::choice::ENV_LAUNCHER`).
@@ -22,10 +22,7 @@ pub const ENV_OFF: &str = "PHOECORD_LOADER";
 pub enum Start {
     /// Not the client (or turned off): nothing at all, not even a log line.
     StayOut(&'static str),
-    /// Phoenix's web view host ([`CEF_HOST_ARG`]): only the plugins' frame scripts
-    /// (`crate::hooks::cef_scripts`).
-    CefHost,
-    /// The client: the early hooks, then the worker.
+    /// The client: the worker.
     Run {
         gate_only: bool,
         /// What `phoecord launch` chose; `None` when the variable was set by hand.
@@ -45,9 +42,8 @@ pub fn is_client_exe(file_name: &str) -> bool {
 
 /// The argument Phoenix starts its web view host with: the client's own executable again, as a
 /// separate process that runs CEF for embeds and activities (live, 2.0.101652). It is not a
-/// Chromium helper (no `--type=`). It gets [`Start::CefHost`], the frame scripts alone, not the
-/// client's loader: the plugin engine, hooks and worker have nothing to do in a process that
-/// draws none of the client.
+/// Chromium helper (no `--type=`). It stays out: the hooks and the worker have nothing to do in
+/// a process that draws none of the client.
 pub const CEF_HOST_ARG: &str = "--webview-cef-host";
 
 /// The other ways Phoenix starts its own executable for something else than the client: a probe
@@ -92,9 +88,6 @@ pub fn decide(
     {
         return Start::StayOut("a helper process of the client");
     }
-    if args.iter().any(|a| a == CEF_HOST_ARG) {
-        return Start::CefHost;
-    }
     if args.iter().any(|a| is_not_client_arg(a)) {
         return Start::StayOut("one of the client's probes");
     }
@@ -107,7 +100,7 @@ pub fn decide(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::choice::{ENV_MODE, Mode};
+    use crate::choice::ENV_CACHE;
     use std::collections::HashMap;
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -143,7 +136,7 @@ mod tests {
         let host = ["/proc/self/exe".to_string(), CEF_HOST_ARG.to_string()];
         assert_eq!(
             decide(Some("discord-phoenix"), &host, &none),
-            Start::CefHost
+            Start::StayOut("one of the client's probes")
         );
         for arg in [
             "--gst-vulkan-probe",
@@ -171,12 +164,12 @@ mod tests {
                 launched: None
             }
         );
-        let proxy = env(&[(ENV_MODE, "proxy")]);
-        match decide(Some("discord-phoenix"), &args, proxy) {
+        let launched = env(&[(ENV_CACHE, "cache.json")]);
+        match decide(Some("discord-phoenix"), &args, launched) {
             Start::Run {
                 gate_only: false,
                 launched: Some(l),
-            } => assert_eq!(l.mode, Mode::Proxy),
+            } => assert_eq!(l.cache.as_deref(), Some(std::path::Path::new("cache.json"))),
             other => panic!("{other:?}"),
         }
         let gate = env(&[(ENV_GATE_ONLY, "1")]);
@@ -187,7 +180,7 @@ mod tests {
                 launched: None
             }
         );
-        let off = env(&[(ENV_OFF, "0"), (ENV_MODE, "proxy")]);
+        let off = env(&[(ENV_OFF, "0"), (ENV_CACHE, "cache.json")]);
         assert!(matches!(
             decide(Some("discord-phoenix"), &args, off),
             Start::StayOut(_)

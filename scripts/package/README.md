@@ -8,7 +8,7 @@ The installer window ships as a real installer on each OS, built by
 
 | OS | Files | Notes |
 |:---|:---|:---|
-| Windows | `PhoeCord_<version>_x64-setup.exe` (NSIS, PhoeCord's own template `assets/installer/nsis/installer.nsi`) | Per-user install, no administrator prompt; Start menu entry and uninstaller; the loader in `loader\version.dll`; stops the proxy before copying; removing PhoeCord runs `phoecord uninstall` first |
+| Windows | `PhoeCord_<version>_x64-setup.exe` (NSIS, PhoeCord's own template `assets/installer/nsis/installer.nsi`) | Per-user install, no administrator prompt; Start menu entry and uninstaller; the loader in `loader\version.dll`; removing PhoeCord runs `phoecord uninstall` first |
 | macOS | `PhoeCord_<version>_<arch>.dmg` with `PhoeCord.app` | Drag into Applications; the DMG shows the GPL first |
 | Linux | `PhoeCord_<version>_amd64.deb`, `PhoeCord_<version>_x86_64.rpm` | Both binaries in `/usr/bin`, a menu entry for the window; built on Ubuntu 22.04 (glibc 2.35) |
 | Linux, any distribution | `PhoeCord_<version>_<arch>.AppImage`, `PhoeCord_<version>_<arch>.flatpak` | `build-appimage.sh`, `build-flatpak.sh` (after the release build; both carry what `linux-payload.sh` collects and copy it to the data folder at start, `packaging/linux/unpack.sh`) |
@@ -19,18 +19,7 @@ themselves (`phoecord_installer::update::asset_name`).
 
 The Windows `phoecord-<tag>-windows-x86_64.zip` (no installer, for PhoeCord Portable) is packed by `scripts/package/windows-zip.sh` and the command-line archives by `package.yml`, all from the same built files as the installers.
 
-The installers and the Windows zip also carry `libpcl.so`, PhoeCord's library for an Android phone,
-when it is at `target/android/libpcl.so` (`package.yml` builds it there and fails without it; see
-`docs/RUNBOOK.md`, §3e). A local build without it has no Android page. To have it in a local
-`.rpm` too, take `#android# ` off its line in `Cargo.toml`.
-
-The programs carry the engine for plugins written as one `.js` file when `PHOECORD_JS_ENGINE` names
-it at build time ([`docs/plugins/javascript.md`](../../docs/plugins/javascript.md), "Building").
-`package.yml` builds it, sets the variable and checks every program with
-`scripts/package/check-js-engine.py`; set it yourself for a local build, or that build refuses such
-plugins.
-
-Both binaries go in: the window (`phoecord-installer`) and the proxy (`phoecord`), side by side,
+Both binaries go in: the window (`phoecord-installer`) and the command line (`phoecord`), side by side,
 because the window looks for `phoecord` next to itself.
 
 ## Build locally

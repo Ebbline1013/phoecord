@@ -98,7 +98,7 @@ impl Portable {
         self.root.join("data")
     }
 
-    /// `PHOECORD_DATA`: `<root>\data\phoecord` (plugins, themes, `ca.*`, logs, updates).
+    /// `PHOECORD_DATA`: `<root>\data\phoecord` (themes, logs, updates).
     pub fn phoecord_data(&self) -> PathBuf {
         self.data().join("phoecord")
     }

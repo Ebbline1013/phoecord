@@ -6,10 +6,10 @@ import { page } from "../lib/links";
 interface Props { lang: Lang; guides: Guide[] }
 const { lang, guides } = Astro.props;
 ---
-<div class="plugin-grid guide-cards">
+<div class="guide-grid guide-cards">
   {guides.map((g) => (
-    <article class="plugin">
-      <h3><a class="plugin-link" href={page(guidePath(lang, g.slug))}>{g.title}</a></h3>
+    <article class="guide-card">
+      <h3><a class="guide-link" href={page(guidePath(lang, g.slug))}>{g.title}</a></h3>
       <p>{g.lead}</p>
     </article>
   ))}

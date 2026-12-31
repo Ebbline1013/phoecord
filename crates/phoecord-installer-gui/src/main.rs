@@ -1,24 +1,22 @@
-//! PhoeCord installer window (stage 1.4.3): terms of use, install / repair / uninstall per
-//! Discord client, and plugin packages, without a terminal. The work itself is done by
-//! `phoecord-installer`, the same code `phoecord setup` and `phoecord uninstall` run.
+//! PhoeCord installer window: terms of use, install / repair / uninstall, themes and settings,
+//! without a terminal. The work itself is done by `phoecord-installer`, the same code
+//! `phoecord setup` and `phoecord uninstall` run.
 //!
 //! `--dry-run` keeps every change inside a sandbox folder (`PHOECORD_GUI_SANDBOX`, default
-//! `<temp>/phoecord-gui-dry-run`) with a simulated trust store; `--demo` adds two made-up Discord
-//! installs to it (for screenshots), `--demo-empty` none.
+//! `<temp>/phoecord-gui-dry-run`); `--demo` adds made-up Discord Phoenix installs to it (for
+//! screenshots), `--demo-empty` none.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-mod android;
 mod app;
 mod backdrop;
 mod backend;
-mod bypass;
 #[cfg(debug_assertions)]
 mod devshot;
+mod dialogs;
 mod discord_build;
 mod motion;
 mod onboarding;
-mod packages;
 mod pds;
 mod portable_ui;
 mod sound;

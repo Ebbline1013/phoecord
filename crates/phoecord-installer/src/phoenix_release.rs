@@ -17,7 +17,7 @@ use crate::pe_version;
 use crate::shortcut;
 use crate::system::{Env, Os, System};
 use phoecord_loader::supported;
-pub use phoecord_proxy::config::PhoenixRelease;
+pub use phoecord_transport::config::PhoenixRelease;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -340,11 +340,11 @@ pub fn create_shortcuts(
         let existed = file.exists();
         sys.shortcut_create(
             &file,
-            &env.proxy_exe,
+            &env.phoecord_exe,
             &shortcut::arguments(Channel::Phoenix),
             &format!("Start {name} through PhoeCord"),
         )?;
-        shortcut::brand(sys, &file, Some(&env.proxy_exe));
+        shortcut::brand(sys, &file, Some(&env.phoecord_exe));
         if !existed {
             log.record(Step::File { path: file.clone() })?;
         }

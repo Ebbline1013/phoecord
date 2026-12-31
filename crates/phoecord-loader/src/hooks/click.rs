@@ -7,8 +7,8 @@
 //! `Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>` at [`CLICK_LISTENERS`].
 //!
 //! The listener list is a `Vec` the client frees, so its buffer comes from the client's
-//! allocator. The ordinary `Rc` is built as in [`crate::hooks::switch`]: a box of PhoeCord's memory with a
-//! strong count the client can never bring to zero, so it is never dropped or freed there. Toolbar listeners instead use the client allocator for both objects. A click
+//! allocator. The `Rc` is built as in [`crate::hooks::switch`]: a box of PhoeCord's memory with a
+//! strong count the client can never bring to zero, so it is never dropped or freed there. A click
 //! only tells [`set_handler`]'s handler the key. The page shows a change at its next render, which
 //! GPUI's click handling asks for; that is **not confirmed on a running Phoenix** (2.5.1), and
 //! neither is the click itself.
@@ -281,9 +281,8 @@ fn routes() -> &'static Mutex<Vec<(usize, Routed)>> {
 }
 
 /// Sends the clicks of keys from `base` (at least [`ROUTED_KEYS`]) up to the next routed base to
-/// `handler`, which is told the key less `base` and the client's `&mut App`: a surface other than
-/// the settings pages (the message rows of 2.4.9) gets clicks of its own. A second route at the
-/// same base replaces the first. `false` for a base below [`ROUTED_KEYS`].
+/// `handler`, which is told the key less `base` and the client's `&mut App`. A second route at
+/// the same base replaces the first. `false` for a base below [`ROUTED_KEYS`].
 pub fn route(base: usize, handler: impl Fn(usize, usize) + Send + Sync + 'static) -> bool {
     if base < ROUTED_KEYS {
         return false;
@@ -317,28 +316,9 @@ fn dispatch(key: usize, app: usize) {
     }
 }
 
-/// Runs the routed handler of `key` from a listener other than a click's (a mouse-down
-/// listener, [`super::secondary`]): the client's window and `&mut App`, and a click detail with
-/// no modifiers, so `last_click()` inside the handler never reads a previous click's.
-pub(crate) fn dispatch_routed(key: usize, window: usize, app: usize) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        LAST.with(|l| {
-            l.set(Some(Detail {
-                count: 1,
-                ..Detail::default()
-            }))
-        });
-        POSITION.with(|p| p.set(None));
-        CONTEXT.with(|c| c.set(Some((window, app))));
-        dispatch(key, app);
-    }));
-    CONTEXT.with(|c| c.set(None));
-    POSITION.with(|p| p.set(None));
-    LAST.with(|l| l.set(None));
-}
 
 unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: usize, app: usize) {
-    // SAFETY: the callback box or toolbar shim keeps this key live through dispatch.
+    // SAFETY: the callback box keeps this key live through dispatch.
     let key = unsafe { *data };
     // Nothing may unwind into the client's click dispatch.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -355,32 +335,7 @@ unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: u
     LAST.with(|l| l.set(None));
 }
 
-// Toolbar listeners own their payload. Never recycle a numeric key for a
-// different message while a previous frame could still deliver a click.
-#[cfg(all(native_hooks, feature = "dll"))]
-unsafe extern "C-unwind" fn toolbar_click(
-    data: *const usize,
-    event: usize,
-    window: usize,
-    app: usize,
-) {
-    // SAFETY: this vtable is paired only with an owned toolbar press.
-    let press = unsafe { data.cast::<super::toolbar::PressData>().read() };
-    super::toolbar::dispatch(press, || {
-        // SAFETY: synchronous dispatch with the client's unmodified arguments.
-        unsafe { on_click(&super::toolbar::CLICK_KEY, event, window, app) }
-    });
-}
 
-#[cfg(all(native_hooks, feature = "dll"))]
-static TOOLBAR: VTable = VTable {
-    drop_in_place: Some(no_drop),
-    size: size_of::<super::toolbar::PressData>(),
-    align: align_of::<super::toolbar::PressData>(),
-    call_once: toolbar_click,
-    call_mut: toolbar_click,
-    call: toolbar_click,
-};
 
 /// The `Rc<dyn Fn>` that reports `key`: the address of its box. One box per key, kept for the life
 /// of the process; `None` once [`CALLBACKS`] keys have one.
@@ -477,15 +432,7 @@ impl Clicks {
             if buffer.is_null() {
                 return false;
             }
-            let ordinary = || callback(key).map(|p| [p, (&raw const VTABLE) as usize]);
-            #[cfg(all(native_hooks, feature = "dll"))]
-            let listener = if super::toolbar::toolbar_key(key) {
-                super::toolbar::press_box(self.alloc).map(|p| [p, (&raw const TOOLBAR) as usize])
-            } else {
-                ordinary()
-            };
-            #[cfg(not(all(native_hooks, feature = "dll")))]
-            let listener = ordinary();
+            let listener = callback(key).map(|p| [p, (&raw const VTABLE) as usize]);
             let Some(listener) = listener else {
                 // Keep the empty allocation owned by the client's Vec.
                 list.write([1, buffer as usize, 0]);
@@ -571,38 +518,11 @@ pub(crate) mod stand_in {
 #[cfg(test)]
 mod tests {
 
-    /// Every surface's click keys start at a base of their own: [`route`] keeps one handler per
-    /// base, so two surfaces sharing one lose the first one's clicks.
+    /// The settings pages' switch keys stay below the routed keys, so they reach the settings
+    /// handler and never a route.
     #[test]
-    fn the_surfaces_key_bases_differ() {
-        let mut bases = vec![
-            ("profile", crate::hooks::profile::PROFILE_KEYS),
-            ("modal", crate::hooks::modal::KEYS),
-            ("avatar", crate::hooks::avatar::AVATAR_KEYS),
-            ("message click", crate::hooks::message_click::ROW_CLICK_KEYS),
-            ("spotify", crate::hooks::spotify_player::SPOTIFY_KEYS),
-            ("toolbox", crate::hooks::toolbox::TOOLBOX_KEYS),
-            (
-                "gif provider",
-                crate::hooks::gif_provider::GIF_PROVIDER_KEYS,
-            ),
-            ("role button", crate::hooks::role_button::ROLE_KEYS),
-            ("role dots", crate::hooks::role_dots::DOT_KEYS),
-            ("media buttons", crate::hooks::media_buttons::MEDIA_KEYS),
-        ];
-        #[cfg(feature = "dll")]
-        bases.extend([
-            ("chat bar", crate::hooks::chat_bar::CHAT_BAR_KEYS),
-            ("server list", crate::hooks::server_list::RAIL_KEYS),
-            ("dm headers", crate::hooks::lists::DM_HEADER_KEYS),
-            ("title bar", crate::hooks::title_bar::TITLE_BAR_KEYS),
-        ]);
-        for (i, (a, base)) in bases.iter().enumerate() {
-            assert!(*base >= ROUTED_KEYS, "{a}");
-            for (b, other) in &bases[i + 1..] {
-                assert_ne!(base, other, "{a} and {b} share a key base");
-            }
-        }
+    fn the_settings_switch_keys_stay_below_the_routed_keys() {
+        assert!(crate::hooks::section_draw::SWITCH_KEYS < ROUTED_KEYS);
     }
     use super::*;
 

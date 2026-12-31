@@ -1,6 +1,7 @@
-//! The part of the machine the installer cannot undo by deleting files: trust stores, the Windows
-//! registry, launchd and systemd. Everything goes through [`System`] so tests use a fake and never
-//! touch the real machine; [`RealSystem`] is the only implementation that does.
+//! The part of the machine the installer cannot undo by deleting files: the Windows registry,
+//! launchd and systemd, and taking an older PhoeCord's CA and flow service off ([`crate::legacy`]).
+//! Everything goes through [`System`] so tests use a fake and never touch the real machine;
+//! [`RealSystem`] is the only implementation that does.
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -30,14 +31,14 @@ impl Os {
 #[derive(Clone, Debug)]
 pub struct Env {
     pub os: Os,
-    /// PhoeCord's data folder (`ca.pem`, `ca.key`, `install.log`).
+    /// PhoeCord's data folder (`install.log` and the rest).
     pub data_dir: PathBuf,
     /// The user's home folder (macOS LaunchAgents live under it).
     pub home: PathBuf,
     /// The user's config folder (`$XDG_CONFIG_HOME`; Linux systemd user units live under it).
     pub config_home: PathBuf,
-    /// The `phoecord` binary that autostart runs as `phoecord run`.
-    pub proxy_exe: PathBuf,
+    /// The `phoecord` binary the shortcuts and the sign-in entry run.
+    pub phoecord_exe: PathBuf,
     /// Windows: the user's Start Menu `Programs` folder.
     pub start_menu: PathBuf,
     /// Linux: the user's `applications` folder (`$XDG_DATA_HOME/applications`).
@@ -66,14 +67,14 @@ impl Env {
 
     pub fn system() -> Result<Env> {
         let home = dirs::home_dir().context("cannot find the home folder")?;
-        let data_dir = phoecord_proxy::config::Paths::resolve().data;
+        let data_dir = phoecord_transport::config::Paths::resolve().data;
         let local = phoecord_core::portable::local_app_data().filter(|_| cfg!(windows));
         Ok(Env {
             os: Os::current(),
             loader_dir: local.map_or_else(|| data_dir.clone(), |l| Path::new(&l).join("PhoeCord")),
             data_dir,
             config_home: dirs::config_dir().unwrap_or_else(|| home.join(".config")),
-            proxy_exe: std::env::current_exe().context("cannot find the phoecord binary")?,
+            phoecord_exe: std::env::current_exe().context("cannot find the phoecord binary")?,
             start_menu: dirs::data_dir()
                 .unwrap_or_else(|| home.join("AppData/Roaming"))
                 .join("Microsoft/Windows/Start Menu/Programs"),
@@ -88,11 +89,9 @@ impl Env {
 
 /// Everything that changes state outside plain files.
 pub trait System {
-    /// Add the CA in `ca_pem` to the OS trust stores.
-    fn trust_ca(&self, ca_pem: &Path) -> Result<()>;
+    /// Take the CA an older PhoeCord trusted out of the OS trust stores ([`crate::legacy`]).
+    /// Nothing there is not an error.
     fn untrust_ca(&self) -> Result<()>;
-    /// Is the exact certificate in `ca_pem` (not just one with the same name) in the OS trust stores?
-    fn is_trusted(&self, ca_pem: &Path) -> Result<bool>;
     /// Windows: set `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\<name>`.
     fn run_key_set(&self, name: &str, value: &str) -> Result<()>;
     /// Windows: delete that value; one that is not there is `Ok`.
@@ -106,24 +105,21 @@ pub trait System {
     fn startup_approved_list(&self) -> Result<Vec<(String, Vec<u8>)>>;
     fn startup_approved_set(&self, name: &str, bytes: &[u8]) -> Result<()>;
     fn startup_approved_delete(&self, name: &str) -> Result<()>;
-    /// macOS: `launchctl load -w <plist>`.
-    fn launchctl_load(&self, plist: &Path) -> Result<()>;
+    /// macOS: `launchctl unload -w <plist>` (undoing an older PhoeCord's LaunchAgent).
     fn launchctl_unload(&self, plist: &Path) -> Result<()>;
-    /// Linux: `systemctl --user enable --now <unit>`.
-    fn systemd_enable(&self, unit: &str) -> Result<()>;
+    /// Linux: `systemctl --user disable --now <unit>` (undoing an older PhoeCord's unit).
     fn systemd_disable(&self, unit: &str) -> Result<()>;
-    /// Linux: `systemctl --user restart <unit>` (starts it when it does not run).
-    fn systemd_restart(&self, unit: &str) -> Result<()>;
-    /// Stop the PhoeCord proxy processes (`<exe> run` or `<exe> launch ...`) of the binaries in
-    /// `exes`, except the calling process. Returns the process ids stopped; none running is `Ok([])`.
-    fn stop_proxies(&self, exes: &[PathBuf]) -> Result<Vec<u32>>;
+    /// Stop the PhoeCord processes (`<exe> launch ...`, and an older PhoeCord's `<exe> run`) of
+    /// the binaries in `exes`, except the calling process. Returns the process ids stopped; none
+    /// running is `Ok([])`.
+    fn stop_phoecord(&self, exes: &[PathBuf]) -> Result<Vec<u32>>;
     /// Windows: stop what reads Discord ahead of its next start ([`crate::warm`]): `warm-client` of
     /// the binaries in `exes`, and of an update's copy in a setup's temporary folder.
     fn stop_warming(&self, _exes: &[PathBuf]) -> Result<Vec<u32>> {
         Ok(Vec::new())
     }
-    /// Windows: take the flow service with its driver off ([`crate::flow`]; asks for administrator
-    /// rights when it is there). The folder that was removed.
+    /// Windows: take the flow service an older PhoeCord installed, with its driver, off
+    /// ([`crate::legacy`]; asks for administrator rights when it is there). The folder removed.
     fn remove_flow(&self) -> Result<Option<PathBuf>> {
         Ok(None)
     }
@@ -149,9 +145,10 @@ pub trait System {
     }
 }
 
-/// The process ids in `listing` (lines of pid, a tab or space, command line) that run one of `exes` as a proxy:
-/// the command is `<exe> run` or `<exe> launch ...`, possibly after global options. `own` is skipped.
-pub fn select_proxy_pids(listing: &str, exes: &[PathBuf], os: Os, own: u32) -> Vec<u32> {
+/// The process ids in `listing` (lines of pid, a tab or space, command line) that run one of
+/// `exes` holding a client: the command is `<exe> launch ...` (or an older PhoeCord's
+/// `<exe> run`), possibly after global options. `own` is skipped.
+pub fn select_phoecord_pids(listing: &str, exes: &[PathBuf], os: Os, own: u32) -> Vec<u32> {
     let exes = normal_paths(exes, os);
     let ours = |prog: &str| exes.iter().any(|e| e == prog);
     select_pids(listing, &exes, ours, &["run", "launch"], os, own)
@@ -246,6 +243,12 @@ pub fn parse_run_listing(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// SHA-256 of `bytes`, lower-case hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    hex_of(&sha2::Sha256::digest(bytes))
+}
+
 /// Lower-case hex of `bytes`.
 pub fn hex_of(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -279,11 +282,11 @@ const APPROVED_KEY: &str =
 
 /// Lists the `phoecord.exe` processes (pid, tab, command line). In UTF-8: PowerShell prints in the
 /// console code page otherwise, and a user name with non-Latin letters in the path never matches.
-const LIST_PROXIES: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+const LIST_PHOECORD: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
     Get-CimInstance Win32_Process -Filter \"Name='phoecord.exe'\" | \
     ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }";
 
-/// [`LIST_PROXIES`] for what reads Discord ahead of its next start.
+/// [`LIST_PHOECORD`] for what reads Discord ahead of its next start.
 const LIST_WARMING: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
     Get-CimInstance Win32_Process -Filter \"Name='phoecord.exe' OR Name='warm-phoecord.exe'\" | \
     ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }";
@@ -345,28 +348,20 @@ fn host_write_now(what: &str) -> Result<()> {
 pub struct RealSystem;
 
 impl System for RealSystem {
-    fn trust_ca(&self, ca_pem: &Path) -> Result<()> {
-        phoecord_proxy::trust::install(ca_pem)
-    }
-
     fn untrust_ca(&self) -> Result<()> {
-        phoecord_proxy::trust::uninstall()
-    }
-
-    fn is_trusted(&self, ca_pem: &Path) -> Result<bool> {
-        phoecord_proxy::trust::is_trusted(ca_pem)
+        crate::legacy::untrust_ca()
     }
 
     fn run_key_set(&self, name: &str, value: &str) -> Result<()> {
         host_write_now("the Run key")?;
-        run(phoecord_proxy::process::command("reg").args([
+        run(crate::process::command("reg").args([
             "add", RUN_KEY, "/v", name, "/t", "REG_SZ", "/d", value, "/f",
         ]))
     }
 
     fn run_key_delete(&self, name: &str) -> Result<()> {
         host_write_now("the Run key")?;
-        let reg = |args: &[&str]| run(phoecord_proxy::process::command("reg").args(args));
+        let reg = |args: &[&str]| run(crate::process::command("reg").args(args));
         gone_is_deleted(
             reg(&["delete", RUN_KEY, "/v", name, "/f"]),
             || reg(&["query", RUN_KEY, "/v", name]).is_ok(),
@@ -381,7 +376,7 @@ impl System for RealSystem {
             $k = Get-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; \
             foreach ($n in $k.GetValueNames()) { \
               if ($k.GetValueKind($n) -eq 'String') { \"$n`t$($k.GetValue($n))\" } }";
-        let out = phoecord_proxy::process::command("powershell")
+        let out = crate::process::command("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
             .context("reading the Run key")?;
@@ -401,7 +396,7 @@ impl System for RealSystem {
             if ($k) { foreach ($n in $k.GetValueNames()) { \
               if ($k.GetValueKind($n) -eq 'Binary') { \
                 \"$n`t$(($k.GetValue($n) | ForEach-Object { $_.ToString('x2') }) -join '')\" } } }";
-        let out = phoecord_proxy::process::command("powershell")
+        let out = crate::process::command("powershell")
             .args(["-NoProfile", "-Command", script])
             .output()
             .context("reading StartupApproved\\Run")?;
@@ -418,7 +413,7 @@ impl System for RealSystem {
 
     fn startup_approved_set(&self, name: &str, bytes: &[u8]) -> Result<()> {
         host_write_now("StartupApproved")?;
-        run(phoecord_proxy::process::command("reg").args([
+        run(crate::process::command("reg").args([
             "add",
             APPROVED_KEY,
             "/v",
@@ -433,7 +428,7 @@ impl System for RealSystem {
 
     fn startup_approved_delete(&self, name: &str) -> Result<()> {
         host_write_now("StartupApproved")?;
-        run(phoecord_proxy::process::command("reg").args([
+        run(crate::process::command("reg").args([
             "delete",
             APPROVED_KEY,
             "/v",
@@ -442,39 +437,21 @@ impl System for RealSystem {
         ]))
     }
 
-    fn launchctl_load(&self, plist: &Path) -> Result<()> {
-        host_write_now("launchd")?;
-        run(phoecord_proxy::process::command("launchctl")
-            .args(["load", "-w"])
-            .arg(plist))
-    }
-
     fn launchctl_unload(&self, plist: &Path) -> Result<()> {
         host_write_now("launchd")?;
-        run(phoecord_proxy::process::command("launchctl")
+        run(crate::process::command("launchctl")
             .args(["unload", "-w"])
             .arg(plist))
     }
 
-    fn systemd_enable(&self, unit: &str) -> Result<()> {
-        host_write_now("systemd")?;
-        run(phoecord_proxy::process::command("systemctl").args(["--user", "daemon-reload"]))?;
-        run(phoecord_proxy::process::command("systemctl").args(["--user", "enable", "--now", unit]))
-    }
-
     fn systemd_disable(&self, unit: &str) -> Result<()> {
         host_write_now("systemd")?;
-        run(phoecord_proxy::process::command("systemctl")
+        run(crate::process::command("systemctl")
             .args(["--user", "disable", "--now", unit]))
     }
 
-    fn systemd_restart(&self, unit: &str) -> Result<()> {
-        host_write_now("systemd")?;
-        run(phoecord_proxy::process::command("systemctl").args(["--user", "restart", unit]))
-    }
-
     fn remove_flow(&self) -> Result<Option<PathBuf>> {
-        crate::flow::remove()
+        crate::legacy::remove_flow()
     }
 
     fn shortcut_create(
@@ -485,7 +462,7 @@ impl System for RealSystem {
         description: &str,
     ) -> Result<()> {
         host_write_now("a shortcut")?;
-        run(phoecord_proxy::process::command("powershell").args([
+        run(crate::process::command("powershell").args([
             "-NoProfile",
             "-Command",
             &crate::shortcut::lnk_script(lnk, target, args, description),
@@ -494,7 +471,7 @@ impl System for RealSystem {
 
     fn shortcut_brand(&self, lnk: &Path, icon: Option<&Path>, app_id: &str) -> Result<()> {
         host_write_now("a shortcut")?;
-        run(phoecord_proxy::process::command("powershell").args([
+        run(crate::process::command("powershell").args([
             "-NoProfile",
             "-EncodedCommand",
             &crate::shortcut::encoded_command(&crate::shortcut::brand_script(lnk, icon, app_id)),
@@ -502,7 +479,7 @@ impl System for RealSystem {
     }
 
     fn shortcut_read(&self, lnk: &Path) -> Result<crate::discord_shortcuts::Link> {
-        let text = run_output(phoecord_proxy::process::command("powershell").args([
+        let text = run_output(crate::process::command("powershell").args([
             "-NoProfile",
             "-EncodedCommand",
             &crate::shortcut::encoded_command(&crate::shortcut::read_script(lnk)),
@@ -513,36 +490,36 @@ impl System for RealSystem {
 
     fn shortcut_write(&self, lnk: &Path, link: &crate::discord_shortcuts::Link) -> Result<()> {
         host_write_now("a shortcut")?;
-        run(phoecord_proxy::process::command("powershell").args([
+        run(crate::process::command("powershell").args([
             "-NoProfile",
             "-EncodedCommand",
             &crate::shortcut::encoded_command(&crate::shortcut::write_script(lnk, link)),
         ]))
     }
 
-    fn stop_proxies(&self, exes: &[PathBuf]) -> Result<Vec<u32>> {
+    fn stop_phoecord(&self, exes: &[PathBuf]) -> Result<Vec<u32>> {
         let os = Os::current();
         let out = if os == Os::Windows {
-            phoecord_proxy::process::command("powershell")
-                .args(["-NoProfile", "-Command", LIST_PROXIES])
+            crate::process::command("powershell")
+                .args(["-NoProfile", "-Command", LIST_PHOECORD])
                 .output()
         } else {
-            phoecord_proxy::process::command("ps")
+            crate::process::command("ps")
                 .args(["-eo", "pid=,args="])
                 .output()
         }
         .context("listing processes")?;
         let listing = String::from_utf8_lossy(&out.stdout);
-        let pids = select_proxy_pids(&listing, exes, os, std::process::id());
+        let pids = select_phoecord_pids(&listing, exes, os, std::process::id());
         for pid in &pids {
             if os == Os::Windows {
-                run(phoecord_proxy::process::command("taskkill").args([
+                run(crate::process::command("taskkill").args([
                     "/PID",
                     &pid.to_string(),
                     "/F",
                 ]))?;
             } else {
-                run(phoecord_proxy::process::command("kill").arg(pid.to_string()))?;
+                run(crate::process::command("kill").arg(pid.to_string()))?;
             }
         }
         Ok(pids)
@@ -552,7 +529,7 @@ impl System for RealSystem {
         if Os::current() != Os::Windows {
             return Ok(Vec::new());
         }
-        let out = phoecord_proxy::process::command("powershell")
+        let out = crate::process::command("powershell")
             .args(["-NoProfile", "-Command", LIST_WARMING])
             .output()
             .context("listing processes")?;
@@ -561,7 +538,7 @@ impl System for RealSystem {
             select_warming_pids(&listing, exes, &std::env::temp_dir(), std::process::id());
         // One that is through meanwhile cannot be ended, and need not be.
         pids.retain(|pid| {
-            let mut end = phoecord_proxy::process::command("taskkill");
+            let mut end = crate::process::command("taskkill");
             run(end.args(["/PID", &pid.to_string(), "/F"])).is_ok()
         });
         Ok(pids)
@@ -578,19 +555,12 @@ pub mod fake {
     pub struct FakeSystem {
         pub calls: RefCell<Vec<String>>,
         pub fail_on: RefCell<Option<String>>,
-        /// Process ids `stop_proxies` finds running (and stops).
+        /// Process ids `stop_phoecord` finds running (and stops).
         pub running: RefCell<Vec<u32>>,
         /// Process ids `stop_warming` finds running (and stops).
         pub warming: RefCell<Vec<u32>>,
-        /// SHA-256 fingerprints of the certificates "in the store": `trust_ca` adds the one of the
-        /// file it is given, `untrust_ca` empties the store, `is_trusted` looks one up.
-        pub store: RefCell<Vec<String>>,
-        /// When set, `is_trusted` fails.
-        pub check_fails: RefCell<bool>,
         /// The Run key "in the registry": `run_key_set` and `run_key_delete` change it.
         pub run_values: RefCell<Vec<(String, String)>>,
-        /// `systemctl` is not there.
-        pub no_systemd: RefCell<bool>,
         /// `StartupApproved\Run` "in the registry".
         pub approved: RefCell<Vec<(String, Vec<u8>)>>,
         /// The flow service's folder, when it is "installed".
@@ -647,22 +617,8 @@ pub mod fake {
             }
             Ok(self.flow.borrow_mut().take())
         }
-        fn trust_ca(&self, ca_pem: &Path) -> Result<()> {
-            self.hit(format!("trust_ca {}", ca_pem.display()))?;
-            let fp = phoecord_proxy::trust::fingerprint(ca_pem)?;
-            self.store.borrow_mut().push(fp);
-            Ok(())
-        }
         fn untrust_ca(&self) -> Result<()> {
-            self.store.borrow_mut().clear();
             self.hit("untrust_ca".into())
-        }
-        fn is_trusted(&self, ca_pem: &Path) -> Result<bool> {
-            if *self.check_fails.borrow() {
-                bail!("fake failure: is_trusted");
-            }
-            let fp = phoecord_proxy::trust::fingerprint(ca_pem)?;
-            Ok(self.store.borrow().contains(&fp))
         }
         fn run_key_set(&self, name: &str, value: &str) -> Result<()> {
             self.hit(format!("run_key_set {name} {value}"))?;
@@ -700,24 +656,11 @@ pub mod fake {
                 .retain(|(n, _)| !n.eq_ignore_ascii_case(name));
             Ok(())
         }
-        fn launchctl_load(&self, plist: &Path) -> Result<()> {
-            self.hit(format!("launchctl_load {}", plist.display()))
-        }
         fn launchctl_unload(&self, plist: &Path) -> Result<()> {
             self.hit(format!("launchctl_unload {}", plist.display()))
         }
-        fn systemd_enable(&self, unit: &str) -> Result<()> {
-            if *self.no_systemd.borrow() {
-                return Err(std::io::Error::from(std::io::ErrorKind::NotFound))
-                    .context("running systemctl");
-            }
-            self.hit(format!("systemd_enable {unit}"))
-        }
         fn systemd_disable(&self, unit: &str) -> Result<()> {
             self.hit(format!("systemd_disable {unit}"))
-        }
-        fn systemd_restart(&self, unit: &str) -> Result<()> {
-            self.hit(format!("systemd_restart {unit}"))
         }
         fn shortcut_create(
             &self,
@@ -760,9 +703,9 @@ pub mod fake {
             self.put_link(lnk, link.clone());
             Ok(())
         }
-        fn stop_proxies(&self, exes: &[PathBuf]) -> Result<Vec<u32>> {
+        fn stop_phoecord(&self, exes: &[PathBuf]) -> Result<Vec<u32>> {
             let list: Vec<_> = exes.iter().map(|e| e.display().to_string()).collect();
-            self.hit(format!("stop_proxies {}", list.join(",")))?;
+            self.hit(format!("stop_phoecord {}", list.join(",")))?;
             Ok(std::mem::take(&mut *self.running.borrow_mut()))
         }
         fn stop_warming(&self, _exes: &[PathBuf]) -> Result<Vec<u32>> {
@@ -780,7 +723,7 @@ pub mod fake {
             data_dir: root.join("data/phoecord"),
             home: root.join("home"),
             config_home: root.join("home/.config"),
-            proxy_exe: root.join("bin/phoecord"),
+            phoecord_exe: root.join("bin/phoecord"),
             start_menu: root.join("appdata/Start Menu/Programs"),
             applications_dir: root.join("home/.local/share/applications"),
             portable: false,
@@ -792,12 +735,12 @@ pub mod fake {
     }
 
     #[test]
-    fn finds_the_proxy_under_a_cyrillic_user_name() {
-        assert!(LIST_PROXIES.starts_with("[Console]::OutputEncoding = [Text.Encoding]::UTF8;"));
+    fn finds_phoecord_under_a_cyrillic_user_name() {
+        assert!(LIST_PHOECORD.starts_with("[Console]::OutputEncoding = [Text.Encoding]::UTF8;"));
         let exe = "C:\\Users\\Имя\\AppData\\Local\\PhoeCord\\phoecord.exe";
         let listing = format!("10\t\"{exe}\" run\r\n");
         assert_eq!(
-            select_proxy_pids(&listing, &[PathBuf::from(exe)], Os::Windows, 1),
+            select_phoecord_pids(&listing, &[PathBuf::from(exe)], Os::Windows, 1),
             vec![10]
         );
     }
@@ -836,14 +779,14 @@ pub mod fake {
     }
 
     #[test]
-    fn selects_only_proxy_processes_of_our_binaries() {
+    fn selects_only_phoecord_processes_of_our_binaries() {
         let exes = [
             PathBuf::from("C:/Users/a b/phoecord.exe"),
             PathBuf::from("D:/x/phoecord.exe"),
         ];
         let listing = [
             r#"10	"C:\Users\a b\phoecord.exe" run"#,
-            r"11	C:\Users\a b\phoecord.exe launch --channel canary",
+            r"11	C:\Users\a b\phoecord.exe launch --channel phoenix",
             r#"12	"c:\users\a b\PHOECORD.EXE" --lang ru run"#,
             r#"13	"C:\Users\a b\phoecord.exe" uninstall"#,
             r#"14	"E:\other\phoecord.exe" run"#,
@@ -852,12 +795,12 @@ pub mod fake {
         ]
         .join("\n");
         assert_eq!(
-            select_proxy_pids(&listing, &exes, Os::Windows, 99),
+            select_phoecord_pids(&listing, &exes, Os::Windows, 99),
             vec![10, 11, 12, 15]
         );
         let ps = " 7 /home/u/bin/phoecord run\n 8 /home/u/bin/phoecord plugins\n 9 /usr/bin/phoecord run\n";
         assert_eq!(
-            select_proxy_pids(ps, &[PathBuf::from("/home/u/bin/phoecord")], Os::Linux, 1),
+            select_phoecord_pids(ps, &[PathBuf::from("/home/u/bin/phoecord")], Os::Linux, 1),
             vec![7]
         );
     }

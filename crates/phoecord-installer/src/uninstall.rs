@@ -17,9 +17,9 @@ pub struct UninstallReport {
     /// `(step, why)` for steps that could not be undone; they remain in the log. `why` is the
     /// system's own error text.
     pub failed: Vec<(Step, String)>,
-    /// Process ids of running PhoeCord proxies that were stopped first.
+    /// Process ids of running PhoeCord processes that were stopped first.
     pub stopped: Vec<u32>,
-    /// Why the running proxies could not be stopped (the files are removed anyway).
+    /// Why the running processes could not be stopped (the files are removed anyway).
     pub stop_failed: Option<String>,
 }
 
@@ -129,10 +129,10 @@ fn undo(env: &Env, step: &Step, entries: &[Entry], sys: &dyn System) -> Result<O
         }
         Step::SystemdUnit { unit } => {
             let disabled = sys.systemd_disable(unit);
-            let file = crate::autostart::unit_path(env);
+            let file = env.config_home.join("systemd/user").join(unit);
             if disabled.is_err() && !file.exists() {
                 // systemd refuses a unit whose file is gone, and would every time: what is left of
-                // it is the link `enable` made. The proxy itself is stopped already.
+                // it is the link `enable` made. The process itself is stopped already.
                 let link = file.with_file_name("default.target.wants").join(unit);
                 match std::fs::remove_file(link) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
@@ -153,26 +153,11 @@ fn undo(env: &Env, step: &Step, entries: &[Entry], sys: &dyn System) -> Result<O
     }
 }
 
-/// Stop the running PhoeCord proxies (`phoecord stop`): those of this binary and of every binary
-/// the install log names. The Windows setup runs this before it replaces files (ruling 2.4.5 Q7);
-/// the autostart entry or the window starts the new one.
-pub fn stop_proxies(env: &Env, sys: &dyn System) -> Result<Vec<u32>> {
+/// Stop the running PhoeCord processes (`phoecord stop`): those of this binary and of every
+/// binary the install log names. The Windows setup runs this before it replaces files.
+pub fn stop_phoecord(env: &Env, sys: &dyn System) -> Result<Vec<u32>> {
     let entries = InstallLog::in_dir(&env.data_dir).read()?;
-    sys.stop_proxies(&proxy_exes(env, &entries))
-}
-
-/// After an update put new files in place (macOS, Linux): stop the proxies, so the ones that start
-/// at sign-in run the new build. launchd starts its own again (`KeepAlive`); systemd takes the stop
-/// for a clean exit (`Restart=on-failure`), so its unit is started here.
-pub fn restart_proxies(env: &Env, sys: &dyn System) -> Result<()> {
-    let entries = InstallLog::in_dir(&env.data_dir).read()?;
-    let stopped = sys.stop_proxies(&proxy_exes(env, &entries));
-    for e in &entries {
-        if let Step::SystemdUnit { unit } = &e.step {
-            sys.systemd_restart(unit)?;
-        }
-    }
-    stopped.map(|_| ())
+    sys.stop_phoecord(&phoecord_exes(env, &entries))
 }
 
 /// Undo everything the installer logged, newest step first.
@@ -180,13 +165,14 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
     let log = InstallLog::in_dir(&env.data_dir);
     let entries = log.read()?;
     let mut report = UninstallReport::default();
-    // A proxy that keeps running holds the port and the CA in memory: stop it before undoing anything.
-    match sys.stop_proxies(&proxy_exes(env, &entries)) {
+    // A PhoeCord process that keeps running holds its files: stop it before undoing anything.
+    match sys.stop_phoecord(&phoecord_exes(env, &entries)) {
         Ok(pids) => report.stopped = pids,
         Err(e) => report.stop_failed = Some(format!("{e:#}")),
     }
-    // The flow service (docs/BYPASS.md) is outside the user's folders and never logged: its own
-    // folder says whether it is there. A refused administrator question leaves it, and is told.
+    // The flow service an old version installed is outside the user's folders and never logged:
+    // its own folder says whether it is there. A refused administrator question leaves it, and is
+    // told.
     match sys.remove_flow() {
         Ok(Some(path)) => report.removed.push(Step::Dir { path }),
         Ok(None) => {}
@@ -200,7 +186,7 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
     // A search that still runs holds its lock and would write its result after it was removed. One
     // that cannot be ended leaves that behind, nothing else.
     let ended = sys
-        .stop_warming(&proxy_exes(env, &entries))
+        .stop_warming(&phoecord_exes(env, &entries))
         .is_ok_and(|pids| !pids.is_empty());
     remove_loader_files(env, ended, &mut report);
     // The Phoenix check cache (2.2.8) is written by `launch`, never logged: PhoeCord's by definition.
@@ -209,8 +195,8 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
             path: env.data_dir.join(crate::phoenix::CACHE_FILE),
         });
     }
-    // The counts of safe mode, written by `launch` too.
-    let safe_mode = phoecord_loader::safe_mode::folder(&env.data_dir);
+    // The counts of the old safe mode, written by `launch` too.
+    let safe_mode = env.data_dir.join("safe-mode");
     if safe_mode.is_dir() {
         match std::fs::remove_dir_all(&safe_mode) {
             Ok(()) => report.removed.push(Step::Dir { path: safe_mode }),
@@ -278,10 +264,10 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
     Ok(report)
 }
 
-/// The binaries that may be running as the proxy: the one recorded in the autostart entry, and the
-/// current one.
-fn proxy_exes(env: &Env, entries: &[Entry]) -> Vec<PathBuf> {
-    let mut out = vec![env.proxy_exe.clone()];
+/// The binaries that may be running PhoeCord: the one recorded in an old autostart entry, and
+/// the current one.
+fn phoecord_exes(env: &Env, entries: &[Entry]) -> Vec<PathBuf> {
+    let mut out = vec![env.phoecord_exe.clone()];
     let mut add = |p: Option<PathBuf>| {
         if let Some(p) = p.filter(|p| !out.contains(p)) {
             out.push(p);
@@ -318,9 +304,8 @@ fn proxy_exes(env: &Env, entries: &[Entry]) -> Vec<PathBuf> {
     out
 }
 
-/// `ca.pem` and `ca.key` in the data folder are PhoeCord's by definition, whichever command made them
-/// (`launch`, `run` and `paths` create the CA too, and only `setup` logs). Files the log lists are
-/// undone by their own step.
+/// `ca.pem` and `ca.key` in the data folder are an old version's, whichever command made them.
+/// Files the log lists are undone by their own step.
 fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallReport) {
     for name in ["ca.pem", "ca.key"] {
         let path = env.data_dir.join(name);
@@ -336,8 +321,8 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
     // by pattern: whatever else is in the folder is the user's. `plugins/` goes only when empty.
     for name in [
         "dev-token",
-        // The certificates a Phoenix started on Linux trusts, PhoeCord's among them.
-        phoecord_proxy::trust::BUNDLE_FILE,
+        // The certificates a Phoenix started on Linux trusted, the old PhoeCord CA among them.
+        "ca-bundle.pem",
         crate::phoenix_release::LOCK_FILE,
         crate::loader::PRELOAD_LINK,
         "launch.log",
@@ -350,7 +335,7 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         // `phoecord-cli`: what a start without a window and `phoenix-update` print.
         "phoecord.log",
         "phoenix-update.log",
-        // The bypass (`phoecord-bypass`): its last state and what worked on which network.
+        // The old bypass: its last state and what worked on which network.
         "bypass-status.json",
         "bypass-networks.json",
         crate::phoenix_release::DEVELOPMENT_NOTICE,
@@ -373,7 +358,7 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         crate::phoenix_release::UPDATE_DIR,
         crate::phoenix_release::CHECKS_DIR,
         crate::mac_copy::COPY_DIR,
-        // The compiled engine of `.js` plugins (`phoecord-plugin-runtime`, `src/js.rs`).
+        // The compiled engine of the old `.js` plugins.
         "cache",
     ] {
         let path = env.data_dir.join(name);
@@ -415,8 +400,8 @@ fn remove_loader_files(env: &Env, ended: bool, report: &mut UninstallReport) {
             }
         }
     }
-    // The signed plugin data bundle and the signature table written from it
-    // (docs/plugin-updates.md): PhoeCord's by definition, never logged.
+    // The signed plugin data bundle of an old version and the signature table written from it:
+    // PhoeCord's by definition, never logged.
     let signatures = env.loader_dir.join("signatures");
     for entry in std::fs::read_dir(&signatures)
         .into_iter()
@@ -544,26 +529,11 @@ mod tests {
             assert!(r.is_clean(), "{os:?}: {:?}", r.failed);
             assert!(r.kept.is_empty(), "{os:?}: {:?}", r.kept);
             assert_eq!(tree(t.path()), Vec::<String>::new(), "{os:?}: leftovers");
-
+            // Nothing of the old proxy setup is undone, because none was made.
             let calls = sys.calls();
-            let undo_call = match os {
-                Os::Windows => "run_key_delete PhoeCord",
-                Os::MacOs => "launchctl_unload",
-                Os::Linux => "systemd_disable phoecord.service",
-            };
-            let at = |needle: &str| calls.iter().position(|c| c.starts_with(needle)).unwrap();
-            assert!(calls.contains(&"untrust_ca".to_string()));
-            // Reverse order: autostart is undone before the CA.
-            assert!(at(undo_call) < at("untrust_ca"), "{os:?}: {calls:?}");
-            // And the report names what it removed.
-            assert!(
-                r.removed
-                    .iter()
-                    .any(|s| matches!(s, Step::CaTrusted { .. }))
-            );
+            assert!(!calls.contains(&"untrust_ca".to_string()), "{os:?}: {calls:?}");
         }
     }
-
     #[test]
     fn keeps_folders_that_hold_other_files_and_what_it_did_not_create() {
         let t = tempfile::tempdir().unwrap();
@@ -598,11 +568,18 @@ mod tests {
         let e = env(Os::Linux, t.path());
         let sys = FakeSystem::default();
         install(&e, &sys).unwrap();
+        // An old version trusted its CA; that step is still undone.
+        InstallLog::in_dir(&e.data_dir)
+            .record(Step::CaTrusted {
+                ca_pem: e.data_dir.join("ca.pem"),
+                fingerprint: None,
+            })
+            .unwrap();
+        std::fs::write(e.data_dir.join("ca.key"), b"x").unwrap();
         *sys.fail_on.borrow_mut() = Some("untrust_ca".into());
         let r = uninstall_all(&e, &sys).unwrap();
         assert_eq!(r.failed.len(), 1);
         assert!(matches!(r.failed[0].0, Step::CaTrusted { .. }));
-        assert!(!e.config_home.join("systemd/user/phoecord.service").exists());
         let left = InstallLog::in_dir(&e.data_dir).read().unwrap();
         assert!(
             left.iter()
@@ -624,7 +601,16 @@ mod tests {
         let e = env(Os::Linux, t.path());
         let sys = FakeSystem::default();
         install(&e, &sys).unwrap();
-        let unit = crate::autostart::unit_path(&e);
+        // An old version's autostart unit, logged the way it logged it.
+        let unit = e.config_home.join("systemd/user/phoecord.service");
+        std::fs::create_dir_all(unit.parent().unwrap()).unwrap();
+        std::fs::write(&unit, b"[Service]").unwrap();
+        let log = InstallLog::in_dir(&e.data_dir);
+        log.record(Step::File { path: unit.clone() }).unwrap();
+        log.record(Step::SystemdUnit {
+            unit: "phoecord.service".into(),
+        })
+        .unwrap();
         // What `systemctl enable` leaves (a link; a file does for the test).
         let link = unit
             .with_file_name("default.target.wants")
@@ -642,31 +628,6 @@ mod tests {
         assert!(r.is_clean(), "{:?}", r.failed);
         assert!(!link.exists());
     }
-
-    #[test]
-    fn after_an_update_the_systemd_unit_runs_again() {
-        for (os, restarted) in [(Os::Linux, true), (Os::MacOs, false)] {
-            let t = tempfile::tempdir().unwrap();
-            let e = env(os, t.path());
-            let sys = FakeSystem::default();
-            install(&e, &sys).unwrap();
-            restart_proxies(&e, &sys).unwrap();
-            let calls = sys.calls();
-            let stop = calls.iter().position(|c| c.starts_with("stop_proxies"));
-            let start = calls
-                .iter()
-                .position(|c| c == "systemd_restart phoecord.service");
-            assert!(stop.is_some());
-            assert_eq!(start.is_some(), restarted, "{os:?}");
-            assert!(start.is_none() || stop < start, "stopped first");
-        }
-        // No autostart: nothing is started.
-        let t = tempfile::tempdir().unwrap();
-        let sys = FakeSystem::default();
-        restart_proxies(&env(Os::Linux, t.path()), &sys).unwrap();
-        assert_eq!(sys.calls().len(), 1);
-    }
-
     #[test]
     fn what_the_loader_and_the_search_wrote_goes_from_the_folder_it_is_in() {
         let t = tempfile::tempdir().unwrap();
@@ -705,8 +666,10 @@ mod tests {
     fn removes_ca_files_made_by_launch_and_keeps_the_users_config() {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Linux, t.path());
-        // `launch` made the CA before `setup` ran, so the log never claimed it.
-        phoecord_proxy::ca::Authority::load_or_create(&e.data_dir).unwrap();
+        // An old version made the CA before `setup` ran, so the log never claimed it.
+        std::fs::create_dir_all(&e.data_dir).unwrap();
+        std::fs::write(e.data_dir.join("ca.pem"), b"x").unwrap();
+        std::fs::write(e.data_dir.join("ca.key"), b"x").unwrap();
         std::fs::write(e.data_dir.join("config.toml"), b"x").unwrap();
         // What a running PhoeCord leaves: none of it is in the log.
         for f in [
@@ -826,7 +789,8 @@ mod tests {
     fn removes_unlogged_ca_and_the_empty_folder_without_any_log() {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Linux, t.path());
-        phoecord_proxy::ca::Authority::load_or_create(&e.data_dir).unwrap();
+        std::fs::create_dir_all(&e.data_dir).unwrap();
+        std::fs::write(e.data_dir.join("ca.key"), b"x").unwrap();
         let r = uninstall_all(&e, &FakeSystem::default()).unwrap();
         assert!(r.is_clean());
         assert!(!e.data_dir.exists());
@@ -859,7 +823,7 @@ mod tests {
         let calls = sys.calls();
         let stop = calls
             .iter()
-            .position(|c| c.starts_with("stop_proxies"))
+            .position(|c| c.starts_with("stop_phoecord"))
             .unwrap();
         assert_eq!(
             stop,
@@ -867,7 +831,7 @@ mod tests {
                 - calls
                     .iter()
                     .rev()
-                    .position(|c| c.starts_with("stop_proxies"))
+                    .position(|c| c.starts_with("stop_phoecord"))
                     .unwrap()
                 - 1
         );
@@ -877,16 +841,16 @@ mod tests {
             "{}",
             calls[stop]
         );
-        assert!(calls[stop].contains(&e.proxy_exe.display().to_string()));
+        assert!(calls[stop].contains(&e.phoecord_exe.display().to_string()));
     }
 
     #[test]
-    fn a_proxy_that_cannot_be_stopped_is_reported_and_the_rest_still_runs() {
+    fn a_process_that_cannot_be_stopped_is_reported_and_the_rest_still_runs() {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Linux, t.path());
         let sys = FakeSystem::default();
         install(&e, &sys).unwrap();
-        *sys.fail_on.borrow_mut() = Some("stop_proxies".into());
+        *sys.fail_on.borrow_mut() = Some("stop_phoecord".into());
         let r = uninstall_all(&e, &sys).unwrap();
         assert!(r.stop_failed.is_some() && !r.is_clean());
         assert!(!e.data_dir.join("ca.key").exists());
@@ -901,27 +865,25 @@ mod tests {
         let r = uninstall_all(&e, &sys).unwrap();
         assert!(r.removed.is_empty() && r.kept.is_empty() && r.is_clean());
         assert!(r.stopped.is_empty());
-        // Only the look for a running proxy; nothing else touched.
+        // Only the look for a running process; nothing else touched.
         assert_eq!(
             sys.calls(),
-            vec![format!("stop_proxies {}", e.proxy_exe.display())]
+            vec![format!("stop_phoecord {}", e.phoecord_exe.display())]
         );
     }
 
     #[test]
-    fn stop_only_stops_the_proxies_of_logged_binaries() {
+    fn stop_only_stops_the_processes_of_logged_binaries() {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Windows, t.path());
         let sys = FakeSystem::default();
-        assert!(!crate::autostart::is_installed(&e));
         install(&e, &sys).unwrap();
-        assert!(crate::autostart::is_installed(&e));
         let before = sys.calls().len();
-        stop_proxies(&e, &sys).unwrap();
+        stop_phoecord(&e, &sys).unwrap();
         let calls = sys.calls();
         assert_eq!(calls.len(), before + 1, "{calls:?}");
-        assert!(calls[before].starts_with("stop_proxies"));
-        assert!(calls[before].contains(&e.proxy_exe.display().to_string()));
+        assert!(calls[before].starts_with("stop_phoecord"));
+        assert!(calls[before].contains(&e.phoecord_exe.display().to_string()));
         assert!(InstallLog::in_dir(&e.data_dir).path().exists());
     }
 }

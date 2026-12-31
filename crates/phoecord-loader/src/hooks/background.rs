@@ -17,8 +17,6 @@
 //! picture, under it: the client's image element does not say that a link failed, and without a
 //! ground the translucent panels would lie over whatever is behind the window's content.
 //!
-//! The hook is registered before the overlay's and the modals', so their layers stay over the
-//! picture and the content.
 //!
 //! A picture built with GPUI's `img` covers the window (`ObjectFit::Cover`, CSS
 //! `background-size: cover`): no bars where its shape is not the window's.
@@ -35,11 +33,13 @@ use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, holds_element};
 use crate::hooks::guard::LogFn;
 use crate::hooks::image::{Fit, Image, Size};
-use crate::hooks::overlay::APP_CONTENT;
 use crate::hooks::style::Hsla;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+
+/// Where the root view's render keeps its content element, in its output.
+const APP_CONTENT: usize = 0x40;
 
 /// The URL of the picture drawn now; `None`: nothing is drawn.
 fn current() -> &'static Mutex<Option<Arc<str>>> {
@@ -109,7 +109,7 @@ impl<C: BackgroundClient> ViewHook for BackgroundHook<C> {
     }
 }
 
-/// Registers the hook on [`View::App`]. Call it before the overlay and the modals register.
+/// Registers the hook on [`View::App`].
 pub fn add<C: BackgroundClient>(hooks: &mut ViewHooks, client: C) {
     hooks.add(View::App, BackgroundHook { client });
 }

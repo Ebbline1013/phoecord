@@ -7,7 +7,7 @@ use phoecord_i18n::{Args, Localizer};
 use phoecord_installer::log::InstallLog;
 use phoecord_installer::profiles::{self, ProfileError};
 use phoecord_installer::system::{Env, RealSystem};
-use phoecord_proxy::config::{Config, Paths};
+use phoecord_transport::config::{Config, Paths};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 

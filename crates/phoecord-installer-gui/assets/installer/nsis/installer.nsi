@@ -763,16 +763,6 @@ Function .onInstSuccess
       Exec '"$INSTDIR\${MAINBINARYNAME}.exe"'
   run_done:
 
-  ; PhoeCord: `/LAUNCHPROXY` (the automatic update, when the proxy starts at login) starts
-  ; `phoecord run` again, as the login entry would.
-  ClearErrors
-  ${GetOptions} $CMDLINE "/LAUNCHPROXY" $R0
-  IfErrors proxy_done 0
-    ExecShell "open" '$INSTDIR\phoecord.exe' 'run' SW_HIDE
-    ; The client's launch below finds this proxy instead of starting its own.
-    Sleep 1500
-  proxy_done:
-
   ; PhoeCord: `/LAUNCHCLIENT` (an update `phoecord launch` handed over to) starts Discord the way
   ; that click asked, through the new phoecord.exe.
   !insertmacro PhoeCordResumeLaunch
@@ -811,7 +801,7 @@ Section Uninstall
   ${GetOptions} $CMDLINE "/UPDATE" $R0
   ${If} ${Errors}
   ${If} ${FileExists} "$INSTDIR\phoecord.exe"
-    ; It also takes off the flow service with its driver, if the user switched that on (one
+    ; It also takes off the flow service an old version installed, with its driver (one
     ; administrator question).
     nsExec::ExecToLog '"$INSTDIR\phoecord.exe" uninstall'
     Pop $R0

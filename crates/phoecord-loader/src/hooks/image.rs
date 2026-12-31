@@ -295,8 +295,8 @@ impl Images {
 
     /// The theme's background picture (3.1.4), from the loader's own loopback server
     /// ([`crate::theme::serve`]) or an `https` link the theme names ([`takes`]); `None` for any
-    /// other URL. Kept apart from [`Images::image`], which plugins reach: they get `https` only,
-    /// never a local address.
+    /// other URL. Kept apart from [`Images::image`], which takes `https` only, never a local
+    /// address.
     ///
     /// # Safety
     /// As [`Images::image`].

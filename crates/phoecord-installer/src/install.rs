@@ -1,21 +1,15 @@
-//! The install steps in order: data folder and CA, trust, autostart. Each step is idempotent and
-//! logged to `install.log`; see [`crate::uninstall::uninstall_all`] for the way back.
-//!
-//! The loader DLL (opt-in, Windows only) is a separate step: [`crate::loader::install_loader`] at
-//! setup, and [`crate::loader::ensure_loader`] on every start to follow Discord's updates.
+//! The install steps in order: the data folder, the menu shortcut, and (Windows) opening
+//! Discord through PhoeCord at sign-in. Each step is idempotent and logged to `install.log`;
+//! see [`crate::uninstall::uninstall_all`] for the way back.
 
 use crate::Channel;
-use crate::autostart::install_autostart;
-use crate::ca::ensure_ca;
-use crate::log::{Entry, InstallLog};
+use crate::log::{Entry, InstallLog, create_dir_logged};
 use crate::shortcut::{Outcome, Target, install_target_shortcut};
 use crate::system::{Env, Os, System};
 use anyhow::Result;
-use std::path::PathBuf;
 
 #[derive(Debug)]
 pub struct InstallReport {
-    pub ca_pem: PathBuf,
     /// Everything now recorded in the log (earlier runs included).
     pub log: Vec<Entry>,
     /// Number of log lines this run added; 0 means everything was already in place.
@@ -26,13 +20,14 @@ pub struct InstallReport {
     pub discord_autostart: Option<crate::discord_autostart::Outcome>,
 }
 
-/// Create and trust the CA and register autostart. Stops at the first failing step; what was done
-/// before it stays logged, so `uninstall_all` still undoes it.
+/// Make the data folder. Stops at the first failing step; what was done before it stays logged,
+/// so `uninstall_all` still undoes it.
 pub fn install(env: &Env, sys: &dyn System) -> Result<InstallReport> {
     install_with(env, sys, None)
 }
 
-/// [`install`], and with a `channel` also a menu shortcut that starts that client through the proxy.
+/// [`install`], and with a `channel` also a menu shortcut that starts that client through
+/// PhoeCord.
 pub fn install_with(
     env: &Env,
     sys: &dyn System,
@@ -44,10 +39,6 @@ pub fn install_with(
 /// One step of [`install_with_progress`], in the order they run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// Create the CA (if there is none) and add it to the OS trust stores.
-    Certificate,
-    /// Start the proxy at login.
-    Autostart,
     /// The menu shortcut for the chosen channel.
     Shortcut,
     /// Windows: open Discord through PhoeCord at sign-in instead of Discord's own Run value.
@@ -55,12 +46,7 @@ pub enum Phase {
 }
 
 impl Phase {
-    pub const ALL: [Phase; 4] = [
-        Phase::Certificate,
-        Phase::Autostart,
-        Phase::Shortcut,
-        Phase::DiscordAutostart,
-    ];
+    pub const ALL: [Phase; 2] = [Phase::Shortcut, Phase::DiscordAutostart];
 }
 
 /// Where a [`Phase`] is.
@@ -115,13 +101,8 @@ pub fn install_target_with_progress(
     }
     let log = InstallLog::in_dir(&env.data_dir);
     let before = log.read()?.len();
-    let ca_pem = step(on, Phase::Certificate, || ensure_ca(env, sys, &log))?;
-    if env.portable {
-        install_autostart(env, sys, &log)?; // logs the skip, writes nothing
-        on(Phase::Autostart, PhaseState::Skipped);
-    } else if !step(on, Phase::Autostart, || install_autostart(env, sys, &log))? {
-        on(Phase::Autostart, PhaseState::Skipped);
-    }
+    // The data folder first: the log lives in it, and the shortcut step logs into it.
+    create_dir_logged(&log, &env.data_dir)?;
     let shortcut = match target {
         Some(_) if env.portable => {
             env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)");
@@ -142,8 +123,8 @@ pub fn install_target_with_progress(
             Outcome::NotRequested
         }
     };
-    // The chosen install, opened at sign-in instead of Discord's own Run value. On by default; the
-    // user's "off" (the Settings switch, `--no-discord-autostart`) is kept and respected.
+    // The chosen install, opened at sign-in instead of Discord's own Run value. On by default;
+    // the user's "off" (the Settings switch, `--no-discord-autostart`) is kept and respected.
     let discord_autostart = match target {
         Some(t)
             if env.os == Os::Windows
@@ -161,7 +142,6 @@ pub fn install_target_with_progress(
     };
     let entries = log.read()?;
     Ok(InstallReport {
-        ca_pem,
         added: entries.len() - before,
         shortcut,
         discord_autostart,
@@ -187,135 +167,42 @@ mod tests {
     }
 
     #[test]
-    fn linux_writes_unit_and_logs_every_step() {
-        let (_t, e, sys, r) = run(Os::Linux);
-        assert!(e.data_dir.join("ca.pem").is_file() && e.data_dir.join("ca.key").is_file());
-        let unit =
-            std::fs::read_to_string(e.config_home.join("systemd/user/phoecord.service")).unwrap();
-        assert!(unit.contains("phoecord\" run"));
-        assert_eq!(
-            sys.calls(),
-            vec![
-                format!("trust_ca {}", e.data_dir.join("ca.pem").display()),
-                "systemd_enable phoecord.service".to_string()
-            ]
-        );
-        let steps: Vec<_> = r.log.iter().map(|e| &e.step).collect();
-        assert!(steps.contains(&&Step::SystemdUnit {
-            unit: "phoecord.service".into()
-        }));
-        assert!(steps.iter().any(|s| matches!(s, Step::CaTrusted { .. })));
-        // Folders the installer made are logged, outermost first.
-        let first = steps
-            .iter()
-            .position(|s| matches!(s, Step::Dir { .. }))
-            .unwrap();
-        assert_eq!(first, 0);
-    }
-
-    #[test]
-    fn windows_sets_run_key() {
-        let (_t, e, sys, _r) = run(Os::Windows);
-        let want = format!("run_key_set PhoeCord \"{}\" run", e.proxy_exe.display());
-        assert!(sys.calls().contains(&want), "{:?}", sys.calls());
-    }
-
-    #[test]
-    fn macos_writes_plist_and_loads_it() {
-        let (_t, e, sys, _r) = run(Os::MacOs);
-        let plist = crate::autostart::plist_path(&e);
-        let text = std::fs::read_to_string(&plist).unwrap();
-        assert!(text.contains("dev.phoecord.proxy") && text.contains("<string>run</string>"));
-        assert!(
-            sys.calls()
-                .contains(&format!("launchctl_load {}", plist.display()))
-        );
+    fn install_makes_the_data_folder_and_logs_it() {
+        for os in [Os::Windows, Os::MacOs, Os::Linux] {
+            let (_t, e, sys, r) = run(os);
+            assert!(e.data_dir.is_dir(), "{os:?}");
+            assert!(sys.calls().is_empty(), "{os:?}: {:?}", sys.calls());
+            let steps: Vec<_> = r.log.iter().map(|e| &e.step).collect();
+            assert!(
+                steps.contains(&&Step::Dir {
+                    path: e.data_dir.clone()
+                }),
+                "{os:?}: {steps:?}"
+            );
+            // No CA, no autostart entry: nothing of the removed proxy is made.
+            assert!(
+                !steps.iter().any(|s| matches!(
+                    s,
+                    Step::CaTrusted { .. }
+                        | Step::RunKey { .. }
+                        | Step::LaunchAgent { .. }
+                        | Step::SystemdUnit { .. }
+                )),
+                "{os:?}: {steps:?}"
+            );
+            assert!(!e.data_dir.join("ca.pem").exists(), "{os:?}");
+        }
     }
 
     #[test]
     fn second_run_changes_nothing() {
         for os in [Os::Windows, Os::MacOs, Os::Linux] {
             let (_t, e, sys, first) = run(os);
-            let calls = sys.calls().len();
             let again = install(&e, &sys).unwrap();
             assert_eq!(again.added, 0, "{os:?}");
             assert_eq!(again.log, first.log, "{os:?}");
-            // macOS reloads its LaunchAgent so the proxy that runs is this build's; nothing else repeats.
-            let extra = if os == Os::MacOs { 2 } else { 0 };
-            assert_eq!(
-                sys.calls().len(),
-                calls + extra,
-                "{os:?}: no system call repeated"
-            );
+            assert!(sys.calls().is_empty(), "{os:?}: {:?}", sys.calls());
         }
-    }
-
-    #[test]
-    fn a_linux_without_systemd_is_set_up_without_autostart() {
-        let t = tempfile::tempdir().unwrap();
-        let e = env(Os::Linux, t.path());
-        let sys = FakeSystem::default();
-        *sys.no_systemd.borrow_mut() = true;
-        let mut seen = Vec::new();
-        let r = install_with_progress(&e, &sys, None, &mut |p, s| seen.push((p, s))).unwrap();
-        assert!(seen.contains(&(Phase::Autostart, PhaseState::Skipped)));
-        assert!(
-            seen.contains(&(Phase::Shortcut, PhaseState::Skipped)),
-            "went on"
-        );
-        assert!(
-            !r.log
-                .iter()
-                .any(|e| matches!(e.step, Step::SystemdUnit { .. }))
-        );
-        // Any other failure still stops the setup.
-        let t = tempfile::tempdir().unwrap();
-        let sys = FakeSystem::default();
-        *sys.fail_on.borrow_mut() = Some("systemd_enable".into());
-        assert!(install(&env(Os::Linux, t.path()), &sys).is_err());
-    }
-
-    #[test]
-    fn linux_repeat_runs_a_moved_phoecord_and_a_deleted_unit() {
-        let again = [
-            "systemd_enable phoecord.service".to_string(),
-            "systemd_restart phoecord.service".to_string(),
-        ];
-        let (_t, mut e, sys, first) = run(Os::Linux);
-        let before = sys.calls().len();
-        e.proxy_exe = e.home.join("moved/phoecord");
-        let r = install(&e, &sys).unwrap();
-        assert_eq!(sys.calls()[before..], again);
-        assert_eq!(r.log, first.log);
-        std::fs::remove_file(crate::autostart::unit_path(&e)).unwrap();
-        let before = sys.calls().len();
-        install(&e, &sys).unwrap();
-        assert_eq!(sys.calls()[before..], again);
-    }
-
-    #[test]
-    fn macos_repeat_reloads_the_launch_agent_unload_first() {
-        let (_t, e, sys, _r) = run(Os::MacOs);
-        let plist = crate::autostart::plist_path(&e);
-        let before = sys.calls().len();
-        install(&e, &sys).unwrap();
-        let calls = sys.calls();
-        assert_eq!(
-            calls[before..],
-            [
-                format!("launchctl_unload {}", plist.display()),
-                format!("launchctl_load {}", plist.display())
-            ]
-        );
-    }
-
-    #[test]
-    fn existing_ca_is_not_claimed_by_the_log() {
-        let t = tempfile::tempdir().unwrap();
-        let e = env(Os::Linux, t.path());
-        phoecord_proxy::ca::Authority::load_or_create(&e.data_dir).unwrap();
-        let r = install(&e, &FakeSystem::default()).unwrap();
-        assert!(!r.log.iter().any(|e| matches!(&e.step, Step::File { path } if path.ends_with("ca.pem") || path.ends_with("ca.key"))));
     }
 
     #[test]
@@ -330,10 +217,6 @@ mod tests {
         assert_eq!(
             seen,
             vec![
-                (Phase::Certificate, PhaseState::Started),
-                (Phase::Certificate, PhaseState::Done),
-                (Phase::Autostart, PhaseState::Started),
-                (Phase::Autostart, PhaseState::Done),
                 (Phase::Shortcut, PhaseState::Skipped),
                 (Phase::DiscordAutostart, PhaseState::Skipped),
             ]
@@ -343,31 +226,21 @@ mod tests {
     #[test]
     fn progress_reports_the_failing_phase() {
         let t = tempfile::tempdir().unwrap();
-        let e = env(Os::Linux, t.path());
+        let e = env(Os::Windows, t.path());
         let sys = FakeSystem::default();
-        *sys.fail_on.borrow_mut() = Some("trust_ca".into());
+        *sys.fail_on.borrow_mut() = Some("shortcut_create".into());
         let mut last = None;
-        assert!(install_with_progress(&e, &sys, None, &mut |p, s| last = Some((p, s))).is_err());
+        let r = install_with_progress(&e, &sys, Some(Channel::Phoenix), &mut |p, s| {
+            last = Some((p, s))
+        });
+        assert!(r.is_err());
         assert!(matches!(
             last,
-            Some((Phase::Certificate, PhaseState::Failed(_)))
+            Some((Phase::Shortcut, PhaseState::Failed(_)))
         ));
     }
 
-    #[test]
-    fn failed_trust_leaves_no_false_log_line() {
-        let t = tempfile::tempdir().unwrap();
-        let e = env(Os::Linux, t.path());
-        let sys = FakeSystem::default();
-        *sys.fail_on.borrow_mut() = Some("trust_ca".into());
-        assert!(install(&e, &sys).is_err());
-        let log = InstallLog::in_dir(&e.data_dir).read().unwrap();
-        assert!(!log.iter().any(|e| matches!(e.step, Step::CaTrusted { .. })));
-        assert!(log.iter().any(|e| matches!(e.step, Step::File { .. })));
-    }
-
-    /// Portable mode (`Env::portable`, injected here): nothing but the CA step reaches the PC.
-    /// The CA is M3's (the trust is made and removed by the launch there).
+    /// Portable mode (`Env::portable`, injected here): nothing reaches the PC.
     mod portable {
         use super::*;
         use crate::discord_autostart as da;
@@ -380,10 +253,6 @@ mod tests {
             e.portable = true;
             let log = InstallLog::in_dir(&e.data_dir);
             (t, e, FakeSystem::default(), log)
-        }
-
-        fn only_trust(sys: &FakeSystem) -> bool {
-            sys.calls().iter().all(|c| c.starts_with("trust_ca"))
         }
 
         #[test]
@@ -399,14 +268,13 @@ mod tests {
                     phases.push((p, s))
                 })
                 .unwrap();
-                assert!(only_trust(&sys), "{os:?}: {:?}", sys.calls());
+                assert!(sys.calls().is_empty(), "{os:?}: {:?}", sys.calls());
                 assert!(sys.run_values.borrow().is_empty());
                 assert!(r.discord_autostart.is_none());
                 assert!(!matches!(r.shortcut, Outcome::Created { .. }));
-                assert!(!crate::autostart::is_installed(&e), "{os:?}");
                 assert!(!e.start_menu.exists() && !e.applications_dir.exists());
-                assert!(phases.contains(&(Phase::Autostart, PhaseState::Skipped)));
                 assert!(phases.contains(&(Phase::Shortcut, PhaseState::Skipped)));
+                assert!(phases.contains(&(Phase::DiscordAutostart, PhaseState::Skipped)));
             }
         }
 

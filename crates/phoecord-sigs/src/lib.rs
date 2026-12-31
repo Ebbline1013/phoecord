@@ -9,7 +9,6 @@
 //!
 //! Third-party code (EUPL-1.2): see LICENSES/. `phoecord sigs <exe>` runs every desktop locator on a file.
 
-pub mod android_events;
 pub mod arm64;
 #[cfg(desktop_locators)]
 pub mod check;
@@ -17,7 +16,6 @@ pub mod check;
 pub mod file;
 pub mod image;
 pub mod index;
-pub mod ios;
 #[cfg(desktop_locators)]
 pub mod layout;
 pub mod locate;
