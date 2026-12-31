@@ -803,6 +803,7 @@ mod tests {
             include_str!("../../phoecord-i18n/i18n/tr/main.ftl"),
             include_str!("../../phoecord-i18n/i18n/id/main.ftl"),
             include_str!("../../phoecord-i18n/i18n/ar/main.ftl"),
+            include_str!("../../phoecord-i18n/i18n/ja/main.ftl"),
         ];
         let keys = |t: &str| {
             t.lines()

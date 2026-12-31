@@ -680,6 +680,7 @@ mod tests {
             ("tr", "başlıklar"),
             ("id", "judul"),
             ("ar", "العناوين"),
+            ("ja", "タイトル"),
         ] {
             let name = |n: i64| {
                 let key = format!("setting-replace-elements-option-{n}");

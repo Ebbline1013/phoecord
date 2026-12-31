@@ -1,0 +1,20 @@
+# 設定タブのラベル
+setting-codec-video = 優先する動画コーデック（クライアントの再起動が必要です）
+setting-codec-fallback = 代替の動画コーデック
+setting-codec-audio = 優先する音声コーデック
+setting-codec-force = クライアントがエンコードできる場合に、選択したコーデックだけを提示する（他のコーデックのデコードは維持されます）
+setting-codec-video-option-auto = 自動
+setting-codec-video-option-AV1 = AV1
+setting-codec-video-option-H265 = H265
+setting-codec-video-option-H264 = H264
+setting-codec-video-option-VP9 = VP9
+setting-codec-video-option-VP8 = VP8
+setting-codec-fallback-option-none = なし
+setting-codec-fallback-option-AV1 = AV1
+setting-codec-fallback-option-H265 = H265
+setting-codec-fallback-option-H264 = H264
+setting-codec-fallback-option-VP9 = VP9
+setting-codec-fallback-option-VP8 = VP8
+setting-codec-audio-option-auto = 自動
+setting-codec-audio-option-opus = Opus
+setting-codec-audio-option-G722 = G.722

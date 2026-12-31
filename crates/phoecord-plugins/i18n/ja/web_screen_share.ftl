@@ -1,0 +1,25 @@
+# 設定タブのラベル（P.104）
+setting-web-screen-share-resolution = 配信の解像度。Discordのウィンドウで選んだものの代わりに使われます（次の配信から）
+setting-web-screen-share-resolution-option-discord = Discordの設定どおり
+setting-web-screen-share-resolution-option-480 = 480p
+setting-web-screen-share-resolution-option-720 = 720p
+setting-web-screen-share-resolution-option-1080 = 1080p
+setting-web-screen-share-resolution-option-1440 = 1440p
+setting-web-screen-share-resolution-option-2160 = 2160p
+setting-web-screen-share-resolution-option-source = ソースのサイズ
+setting-web-screen-share-fps = 1秒あたりのフレーム数。1440p超とソースサイズでは最大60です
+setting-web-screen-share-fps-option-discord = Discordの設定どおり
+setting-web-screen-share-fps-option-15 = 15
+setting-web-screen-share-fps-option-30 = 30
+setting-web-screen-share-fps-option-60 = 60
+setting-web-screen-share-fps-option-120 = 120
+setting-web-screen-share-hint = PCやネットワークが追いつけないときに優先するもの
+setting-web-screen-share-hint-option-discord = Discordの設定どおり
+setting-web-screen-share-hint-option-motion = 滑らかな映像：フレームレートを維持する
+setting-web-screen-share-hint-option-detail = くっきりした文字：解像度を維持する
+setting-web-screen-share-audio = 配信の音声。Discordで音声をオフにすると、オフのままになります
+setting-web-screen-share-audio-option-discord = Discordの設定どおり
+setting-web-screen-share-audio-option-system = Discord以外のPCのすべての音。1つのウィンドウを共有する場合も含まれます
+setting-web-screen-share-audio-option-off = 音声なし
+setting-web-screen-share-app = Linux：PCが再生するすべての音の代わりに、このアプリだけの音を使います。pactl（PulseAudioまたはPipeWire）が必要です。アプリがこのリストに載っている必要があるので、先に何か再生させてください
+setting-web-screen-share-app-option-discord = 1つのアプリに限定しない

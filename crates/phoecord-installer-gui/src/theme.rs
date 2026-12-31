@@ -117,8 +117,47 @@ pub fn icon(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
+/// A Japanese font of the operating system, if one is installed: Onest has no Japanese glyphs,
+/// so without this the Japanese window would draw squares. The first face of a `.ttc` collection
+/// is the Japanese one in each of these. `None` on a system with no Japanese font (the window
+/// then falls back the way it does for Arabic; see `text::NOT_DRAWN`).
+fn japanese_system_font() -> Option<Vec<u8>> {
+    #[cfg(target_os = "windows")]
+    let candidates: Vec<std::path::PathBuf> = {
+        let windir = std::env::var_os("WINDIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        ["YuGothM.ttc", "YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"]
+            .iter()
+            .map(|name| windir.join("Fonts").join(name))
+            .collect()
+    };
+    #[cfg(target_os = "macos")]
+    let candidates: Vec<std::path::PathBuf> = [
+        "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+        "/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc",
+        "/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+    ]
+    .iter()
+    .map(std::path::PathBuf::from)
+    .collect();
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let candidates: Vec<std::path::PathBuf> = [
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJKjp-Regular.otf",
+        "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf",
+        "/usr/share/fonts/TTF/ipag.ttf",
+    ]
+    .iter()
+    .map(std::path::PathBuf::from)
+    .collect();
+    candidates.iter().find_map(|path| std::fs::read(path).ok())
+}
+
 /// Onest (Latin and Cyrillic, SIL OFL 1.1, `LICENSES/OFL-onest.txt`) in three weights, with the
-/// Phosphor icon font as a fallback for icon glyphs and egui's own fonts for anything else.
+/// Phosphor icon font as a fallback for icon glyphs, the system's Japanese font for Japanese
+/// glyphs and egui's own fonts for anything else.
 pub fn fonts() -> FontDefinitions {
     let mut f = FontDefinitions::default();
     let add = |f: &mut FontDefinitions, name: &str, bytes: &'static [u8]| {
@@ -141,11 +180,24 @@ pub fn fonts() -> FontDefinitions {
         include_bytes!("../assets/fonts/Onest-SemiBold.ttf"),
     );
     egui_phosphor::add_to_fonts(&mut f, egui_phosphor::Variant::Regular);
-    // `add_to_fonts` appended "phosphor" to Proportional; put Onest first.
+    // `add_to_fonts` appended "phosphor" to Proportional; put Onest first, then the system's
+    // Japanese font (so Japanese text draws, in every weight family below too).
     let fallbacks: Vec<String> = f.families[&FontFamily::Proportional].clone();
     let mut prop = vec!["onest-regular".to_string()];
+    if let Some(bytes) = japanese_system_font() {
+        f.font_data.insert(
+            "japanese-system".into(),
+            Arc::new(FontData::from_owned(bytes)),
+        );
+        prop.push("japanese-system".to_string());
+    }
     prop.extend(fallbacks);
     f.families.insert(FontFamily::Proportional, prop.clone());
+    if prop.iter().any(|name| name == "japanese-system") {
+        if let Some(mono) = f.families.get_mut(&FontFamily::Monospace) {
+            mono.push("japanese-system".to_string());
+        }
+    }
     for (name, first) in [(MEDIUM, MEDIUM), (SEMIBOLD, SEMIBOLD)] {
         let mut list = vec![first.to_string()];
         list.extend(prop.iter().skip(1).cloned());

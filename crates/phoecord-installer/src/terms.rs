@@ -1,4 +1,4 @@
-//! Terms of use (`docs/TERMS.md`, `docs/TERMS.ru.md`): the embedded texts and which version the user accepted.
+//! Terms of use (`docs/TERMS.md`, `docs/TERMS.ru.md`, `docs/TERMS.ja.md`): the embedded texts and which version the user accepted.
 //!
 //! The accepted version is a one-line file in the data folder, recorded in `install.log` so
 //! `uninstall` removes it. Nothing is installed before [`needs_acceptance`] is false.
@@ -9,17 +9,22 @@ use crate::system::Env;
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 
-/// The version of the terms in the files; keep in step with the `Version:` line in both.
+/// The version of the terms in the files; keep in step with the `Version:` line in each.
 pub const TERMS_VERSION: u32 = 3;
 /// File in the data folder holding the accepted version.
 pub const FILE_NAME: &str = "terms-accepted";
 
 const EN: &str = include_str!("../../../docs/TERMS.md");
 const RU: &str = include_str!("../../../docs/TERMS.ru.md");
+const JA: &str = include_str!("../../../docs/TERMS.ja.md");
 
-/// The terms in `lang` (`"ru"`; anything else is English).
+/// The terms in `lang` (`"ru"` or `"ja"`; anything else is English).
 pub fn text(lang: &str) -> &'static str {
-    if lang == "ru" { RU } else { EN }
+    match lang {
+        "ru" => RU,
+        "ja" => JA,
+        _ => EN,
+    }
 }
 
 fn path(env: &Env) -> PathBuf {
@@ -59,7 +64,9 @@ mod tests {
     fn files_carry_the_version_constant() {
         assert!(text("en").contains(&format!("Version: {TERMS_VERSION}")));
         assert!(text("ru").contains(&format!("Версия: {TERMS_VERSION}")));
+        assert!(text("ja").contains(&format!("バージョン: {TERMS_VERSION}")));
         assert_ne!(text("en"), text("ru"));
+        assert_ne!(text("en"), text("ja"));
     }
 
     #[test]

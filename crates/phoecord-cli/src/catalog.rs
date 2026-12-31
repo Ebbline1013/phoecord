@@ -246,7 +246,8 @@ fn confirm(l: &Localizer, c: &Candidate, shown: &Shown, yes: bool) -> Result<boo
 pub fn is_yes(line: &str) -> bool {
     matches!(
         line.trim().to_lowercase().as_str(),
-        "y" | "yes" | "д" | "да" | "t" | "tak" | "s" | "sí" | "si" | "e" | "evet" | "ya"
+        "y" | "yes" | "д" | "да" | "t" | "tak" | "s" | "sí" | "si" | "e" | "evet" | "ya" | "はい"
+            | "うん"
     )
 }
 

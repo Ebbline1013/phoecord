@@ -93,7 +93,7 @@ pub fn import(
         std::io::stdin().lock().read_line(&mut line)?;
         if !matches!(
             line.trim().to_lowercase().as_str(),
-            "y" | "yes" | "д" | "да" | "t" | "tak"
+            "y" | "yes" | "д" | "да" | "t" | "tak" | "はい" | "うん"
         ) {
             println!("{}", l.t("cli-plist-declined"));
             return Ok(());

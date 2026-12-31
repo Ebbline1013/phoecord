@@ -27,9 +27,9 @@ export const PAGE: TPage = {
           "Böyle bir paket, `wit/phoecord.wit` arayüzüne göre derlenmiş tek bir **WASM bileşeni** (world `plugin`, paket `phoecord:plugin@1.0.0`) ve yanındaki `plugin.toml` dosyasından oluşur; veri klasöründeki `plugins/<id>/` içinde durur. Plugin API **v1'de donduruldu**: bugün derlenen bir eklenti sonraki bütün 1.x sürümlerinde yüklenir.",
         ] },
         { code: [
-          "my_plugin/\n├── plugin.toml        # id, api = 1, events, rights, fetch hosts, [[menu]], [[setting]], [[command]]\n├── plugin.wasm        # the component\n└── i18n/              # optional: en, ru, pl, es, tr, id\n    ├── en.ftl\n    └── ru.ftl",
-          "my_plugin/\n├── plugin.toml        # id, api = 1, events, rights, fetch hosts, [[menu]], [[setting]], [[command]]\n├── plugin.wasm        # компонент\n└── i18n/              # необязательно: en, ru, pl, es, tr, id\n    ├── en.ftl\n    └── ru.ftl",
-          "my_plugin/\n├── plugin.toml        # id, api = 1, events, rights, fetch hosts, [[menu]], [[setting]], [[command]]\n├── plugin.wasm        # bileşen\n└── i18n/              # isteğe bağlı: en, ru, pl, es, tr, id\n    ├── en.ftl\n    └── ru.ftl",
+          "my_plugin/\n├── plugin.toml        # id, api = 1, events, rights, fetch hosts, [[menu]], [[setting]], [[command]]\n├── plugin.wasm        # the component\n└── i18n/              # optional: en, ru, pl, es, tr, id, ar, ja\n    ├── en.ftl\n    └── ru.ftl",
+          "my_plugin/\n├── plugin.toml        # id, api = 1, events, rights, fetch hosts, [[menu]], [[setting]], [[command]]\n├── plugin.wasm        # компонент\n└── i18n/              # необязательно: en, ru, pl, es, tr, id, ar, ja\n    ├── en.ftl\n    └── ru.ftl",
+          "my_plugin/\n├── plugin.toml        # id, api = 1, events, rights, fetch hosts, [[menu]], [[setting]], [[command]]\n├── plugin.wasm        # bileşen\n└── i18n/              # isteğe bağlı: en, ru, pl, es, tr, id, ar, ja\n    ├── en.ftl\n    └── ru.ftl",
         ] },
         { ul: [
           [

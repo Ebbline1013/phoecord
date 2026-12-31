@@ -333,7 +333,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "languages",
           q: "What languages does it speak?",
-          a: "The installer, the window, PhoeCord's pages in Discord and the plugins come in English, Russian, Polish (since 1.0.8), Spanish (since 1.4.1), Turkish (since 1.5.6) and Indonesian (since 1.6.3): the system's language is picked, and you can change it in the settings. Some plugins' `/phoecord` answers are in English only. This site, the [guides](/guides) included, is in English, Russian and Turkish.",
+          a: "The installer, the window, PhoeCord's pages in Discord and the plugins come in English, Russian, Polish (since 1.0.8), Spanish (since 1.4.1), Turkish (since 1.5.6), Indonesian (since 1.6.3), Arabic and Japanese: the system's language is picked, and you can change it in the settings. Some plugins' `/phoecord` answers are in English only. This site, the [guides](/guides) included, is in English, Russian and Turkish.",
         },
         {
           id: "move",
@@ -862,7 +862,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "languages",
           q: "На каких языках он работает?",
-          a: "Установщик, окно, страницы PhoeCord в Discord и плагины есть на английском, русском, польском (с 1.0.8), испанском (с 1.4.1), турецком (с 1.5.6) и индонезийском (с 1.6.3): берётся язык системы, поменять его можно в настройках. Ответы `/phoecord` у некоторых плагинов есть только на английском. Этот сайт, вместе с [инструкциями](/ru/guides), есть на английском, русском и турецком.",
+          a: "Установщик, окно, страницы PhoeCord в Discord и плагины есть на английском, русском, польском (с 1.0.8), испанском (с 1.4.1), турецком (с 1.5.6), индонезийском (с 1.6.3), арабском и японском: берётся язык системы, поменять его можно в настройках. Ответы `/phoecord` у некоторых плагинов есть только на английском. Этот сайт, вместе с [инструкциями](/ru/guides), есть на английском, русском и турецком.",
         },
         {
           id: "move",
@@ -1391,7 +1391,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "languages",
           q: "Hangi dillerde kullanabilirim?",
-          a: "Kurulum programı, pencere, PhoeCord'un Discord'daki sayfaları ve eklentiler İngilizce, Rusça, Lehçe (1.0.8'den beri), İspanyolca (1.4.1'den beri), Türkçe (1.5.6'dan beri) ve Endonezce (1.6.3'ten beri). Sistemin dili seçilir, ayarlardan değiştirebilirsin. Bazı eklentilerin `/phoecord` yanıtları yalnızca İngilizce. Bu site, [rehberler](/tr/guides) dâhil İngilizce, Rusça ve Türkçe.",
+          a: "Kurulum programı, pencere, PhoeCord'un Discord'daki sayfaları ve eklentiler İngilizce, Rusça, Lehçe (1.0.8'den beri), İspanyolca (1.4.1'den beri), Türkçe (1.5.6'dan beri), Endonezce (1.6.3'ten beri), Arapça ve Japonca. Sistemin dili seçilir, ayarlardan değiştirebilirsin. Bazı eklentilerin `/phoecord` yanıtları yalnızca İngilizce. Bu site, [rehberler](/tr/guides) dâhil İngilizce, Rusça ve Türkçe.",
         },
         {
           id: "move",

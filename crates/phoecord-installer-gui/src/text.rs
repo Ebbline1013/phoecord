@@ -11,11 +11,13 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("es", "Español"),
     ("tr", "Türkçe"),
     ("id", "Bahasa Indonesia"),
+    ("ja", "日本語"),
 ];
 
 /// Languages the window cannot draw yet: its font has no glyphs for them and egui does not join
 /// Arabic letters, so they would show as squares. The window uses English for them; the rest of
-/// PhoeCord (the CLI, the pages inside Discord, the plugins) keeps the language.
+/// PhoeCord (the CLI, the pages inside Discord, the plugins) keeps the language. Japanese is
+/// drawn with the operating system's Japanese font (see `theme::japanese_system_font`).
 const NOT_DRAWN: &[&str] = &["ar"];
 
 fn drawn(lang: String) -> String {
@@ -106,6 +108,11 @@ mod tests {
     #[test]
     fn languages_include_indonesian() {
         assert!(LANGUAGES.contains(&("id", "Bahasa Indonesia")));
+    }
+
+    #[test]
+    fn languages_include_japanese() {
+        assert!(LANGUAGES.contains(&("ja", "日本語")));
     }
 
     #[test]

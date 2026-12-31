@@ -78,7 +78,7 @@ cli-help-options = الخيارات
 cli-help-arguments = الوسائط
 cli-help-help = عرض المساعدة
 cli-help-version = عرض الإصدار
-cli-arg-lang = لغة الواجهة: en أو ru أو pl أو es أو tr أو id أو ar (الافتراضي: `language` في config.toml، ثم لغة النظام)
+cli-arg-lang = لغة الواجهة: en أو ru أو pl أو es أو tr أو id أو ar أو ja (الافتراضي: `language` في config.toml، ثم لغة النظام)
 cli-arg-log-n = عدد السجلات المعروضة (الافتراضي 20)
 
 # CLI: run, launch

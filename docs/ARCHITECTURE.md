@@ -411,13 +411,13 @@ Which entry points and UI features run is decided in one place, `phoecord_loader
 
 ## Localization
 
-The app ships in **English** first; **Russian** is the full translation (ROADMAP 1.7), **Polish** (1.0.8), **Spanish** (1.4.1), **Turkish** (1.5.6), **Indonesian** and **Arabic** are community translations that may be partial. Docs and code comments stay English-only.
+The app ships in **English** first; **Russian** is the full translation (ROADMAP 1.7), **Polish** (1.0.8), **Spanish** (1.4.1), **Turkish** (1.5.6), **Indonesian**, **Arabic** and **Japanese** are community translations that may be partial. Docs and code comments stay English-only.
 
-- Format: [Fluent](https://projectfluent.org/) (`fluent-bundle`), `.ftl` files per language (`en`, `ru`, `pl`, `es`, `tr`, `id`): `crates/phoecord-i18n/i18n/<lang>/main.ftl` for the app, `crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl` for the built-in plugins.
+- Format: [Fluent](https://projectfluent.org/) (`fluent-bundle`), `.ftl` files per language (`en`, `ru`, `pl`, `es`, `tr`, `id`, `ar`, `ja`): `crates/phoecord-i18n/i18n/<lang>/main.ftl` for the app, `crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl` for the built-in plugins.
 - Language choice: `language` in `config.toml`, defaulting to the OS language, falling back to English for any missing key.
 - What is translated: CLI output, installer GUI, notifications, the in-client settings tab, slash command descriptions. Log lines stay English.
 - Plugins: `Host::t(key, args) -> String` (additive, `API_VERSION` stays 1; the default returns the key) answers from the calling plugin's own bundle in the user's language (`--lang`, `language`, OS language, `en`), then from its English bundle, then with the key. `args` are string values for `{ $name }` placeholders. A WASM package ships `i18n/<lang>.ftl` next to `plugin.toml` (loaded with the package and on every hot reload; WIT `host.t`, no right needed). A built-in plugin ships `crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl`, one file per plugin, listed in `phoecord_plugins::I18N`. The proxy keeps them in `Shared::strings` (`phoecord_i18n::PluginStrings`). `/phoecord` answers are built while the `commands` plugin runs, so their keys live in `commands.ftl`.
-- `scripts/check_i18n.py` (in CI) fails when a key of `en` is missing in `ru`; in `pl`, `es`, `tr` and `id` a missing key falls back to English, but every key there must exist in `en` with the same variables.
+- `scripts/check_i18n.py` (in CI) fails when a key of `en` is missing in `ru`; in `pl`, `es`, `tr`, `id`, `ar` and `ja` a missing key falls back to English, but every key there must exist in `en` with the same variables.
 
 ---
 

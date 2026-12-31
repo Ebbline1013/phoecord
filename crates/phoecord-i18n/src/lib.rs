@@ -20,6 +20,7 @@ const ES: &str = include_str!("../i18n/es/main.ftl");
 const TR: &str = include_str!("../i18n/tr/main.ftl");
 const ID: &str = include_str!("../i18n/id/main.ftl");
 const AR: &str = include_str!("../i18n/ar/main.ftl");
+const JA: &str = include_str!("../i18n/ja/main.ftl");
 
 type Bundle = FluentBundle<FluentResource>;
 
@@ -46,7 +47,7 @@ fn overridden(mut bundle: Bundle, code: &str) -> Bundle {
 }
 
 /// Languages with a translation. English is the source and the fallback.
-pub const SUPPORTED: &[&str] = &["en", "ru", "pl", "es", "tr", "id", "ar"];
+pub const SUPPORTED: &[&str] = &["en", "ru", "pl", "es", "tr", "id", "ar", "ja"];
 
 /// Detects the OS language and returns a supported code (one of [`SUPPORTED`]), or `None`
 /// when the OS language is unknown or has no translation.
@@ -314,6 +315,7 @@ fn source(code: &str) -> &'static str {
         "tr" => TR,
         "id" => ID,
         "ar" => AR,
+        "ja" => JA,
         _ => EN,
     }
 }
@@ -406,6 +408,8 @@ mod tests {
         assert_eq!(Localizer::new("id_ID.UTF-8").language(), "id");
         assert_eq!(Localizer::new("ar-SA").language(), "ar");
         assert_eq!(Localizer::new("ar_EG.UTF-8").language(), "ar");
+        assert_eq!(Localizer::new("ja-JP").language(), "ja");
+        assert_eq!(Localizer::new("ja_JP.UTF-8").language(), "ja");
         assert_eq!(normalize("de-DE"), None);
     }
 
@@ -426,6 +430,16 @@ mod tests {
         assert_eq!(
             l.t_args("plugin-enabled", &args("Spoof")),
             "تم تفعيل الإضافة Spoof."
+        );
+    }
+
+    #[test]
+    fn japanese_lookup_and_arguments() {
+        let l = Localizer::new("ja");
+        assert_eq!(l.t("proxy-stopped"), "プロキシを停止しました。");
+        assert_eq!(
+            l.t_args("plugin-enabled", &args("Spoof")),
+            "プラグイン Spoof を有効にしました。"
         );
     }
 

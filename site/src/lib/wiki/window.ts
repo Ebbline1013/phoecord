@@ -107,7 +107,7 @@ export const PAGE: TPage = {
         { table: {
           head: [["Setting", "Настройка", "Ayar"], ["What it does", "Что делает", "Ne yapar"]],
           rows: [
-            ["{gui-settings-lang}", ["The language of this window and PhoeCord's messages: English, Russian, Polish, Spanish, Turkish or Indonesian.", "Язык этого окна и сообщений PhoeCord: английский, русский, польский, испанский, турецкий или индонезийский.", "Bu pencerenin ve PhoeCord mesajlarının dili: İngilizce, Rusça, Lehçe, İspanyolca, Türkçe veya Endonezce."]],
+            ["{gui-settings-lang}", ["The language of this window and PhoeCord's messages: English, Russian, Polish, Spanish, Turkish, Indonesian or Japanese.", "Язык этого окна и сообщений PhoeCord: английский, русский, польский, испанский, турецкий, индонезийский или японский.", "Bu pencerenin ve PhoeCord mesajlarının dili: İngilizce, Rusça, Lehçe, İspanyolca, Türkçe, Endonezce veya Japonca."]],
             ["{gui-settings-motion}", ["Turns off the window's animations.", "Отключает анимации в окне.", "Penceredeki animasyonları kapatır."]],
             ["{gui-settings-sounds}", ["The theme editor's click and success sounds.", "Звуки щелчков и успеха в редакторе тем.", "Tema düzenleyicinin tıklama ve başarı sesleri."]],
             ["{gui-settings-gate-only}", ["When Discord Phoenix starts without plugins: [more](/wiki/launch#gate-only).", "Когда Discord Phoenix запускается без плагинов: [подробнее](/wiki/launch#gate-only).", "Discord Phoenix'in ne zaman eklentisiz başlayacağı: [ayrıntı](/wiki/launch#gate-only)."]],

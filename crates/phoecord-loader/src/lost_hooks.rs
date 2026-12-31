@@ -1143,7 +1143,7 @@ mod tests {
     #[test]
     fn the_card_is_translated_and_counts_the_rest() {
         let names: Vec<String> = (0..NAMED + 3).map(|i| format!("P{i}")).collect();
-        for lang in ["en", "ru", "pl", "es", "tr", "id", "ar"] {
+        for lang in ["en", "ru", "pl", "es", "tr", "id", "ar", "ja"] {
             let tr = Localizer::new(lang);
             let words = words(&tr, &names);
             assert!(words.plugins.contains('3'), "{lang}: {}", words.plugins);
