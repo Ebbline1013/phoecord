@@ -1061,16 +1061,25 @@ mod tests {
     #[test]
     fn an_empty_variable_is_unset_and_no_folder_is_an_error() {
         // Empty variables fall through to the OS folders, not to the current folder.
+        // The OS folders are absolute on the host running the test (`/os/...` is
+        // drive-relative on Windows and would gain the current drive).
+        #[cfg(windows)]
+        let (os_config, os_data) = (r"C:\os\config", r"C:\os\data");
+        #[cfg(not(windows))]
+        let (os_config, os_data) = ("/os/config", "/os/data");
         let paths = Paths::resolve_from(
             Some("".into()),
             Some("".into()),
             None,
-            Some(PathBuf::from("/os/config")),
-            Some(PathBuf::from("/os/data")),
+            Some(PathBuf::from(os_config)),
+            Some(PathBuf::from(os_data)),
         )
         .unwrap();
-        assert_eq!(paths.config, Path::new("/os/config/phoecord/config.toml"));
-        assert_eq!(paths.data, Path::new("/os/data/phoecord"));
+        assert_eq!(
+            paths.config,
+            Path::new(os_config).join("phoecord").join("config.toml")
+        );
+        assert_eq!(paths.data, Path::new(os_data).join("phoecord"));
         // No variable, no portable, no OS folder: an error, never the current folder.
         assert!(Paths::resolve_from(None, None, None, None, None).is_err());
         assert!(Paths::resolve_from(Some("/x/c.toml".into()), None, None, None, None).is_err());

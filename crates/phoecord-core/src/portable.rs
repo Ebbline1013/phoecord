@@ -183,7 +183,21 @@ fn resolved(p: &Path) -> String {
             }
             if let Ok(real) = std::fs::canonicalize(ancestor) {
                 let rest = p.strip_prefix(ancestor).unwrap_or(p);
-                return norm(&real.join(rest));
+                if text.starts_with(r"\\?\") {
+                    return norm(&real.join(rest));
+                }
+                // The canonical part is verbatim (`\\?\D:\...`) but the rest was
+                // written plainly, so it keeps the plain reading: folding the two
+                // together as one verbatim path kept `D:\Phoe.\data`'s trailing
+                // dot, and it compared as another folder than `D:\Phoe`.
+                let (base, tail) = (norm(&real), norm(rest));
+                return if tail.is_empty() {
+                    base
+                } else if base.is_empty() {
+                    tail
+                } else {
+                    format!("{base}\\{tail}")
+                };
             }
         }
     }

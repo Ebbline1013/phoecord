@@ -53,20 +53,32 @@ fn open_log(file: &Path) -> std::io::Result<std::fs::File> {
     {
         return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
     }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).append(true).create(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // O_NOFOLLOW: a link swapped in after the check above is refused by the open.
-        #[cfg(target_os = "linux")]
-        opts.custom_flags(0o400_000);
-        #[cfg(target_os = "macos")]
-        opts.custom_flags(0x0100);
-    }
-    let log = opts.open(file)?;
-    log.set_len(0)?;
-    Ok(log)
+    let open = |append: bool| {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true);
+        if append {
+            opts.append(true);
+        } else {
+            opts.truncate(true);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // O_NOFOLLOW: a link swapped in after the check above is refused by the open.
+            #[cfg(target_os = "linux")]
+            opts.custom_flags(0o400_000);
+            #[cfg(target_os = "macos")]
+            opts.custom_flags(0x0100);
+        }
+        opts.open(file)
+    };
+    // Emptied through a plain write handle, then appended through an append one:
+    // `set_len(0)` on the append handle itself is refused on Windows (an append
+    // handle has no write-data access), which left every relaunch in its window.
+    // The other copy's append handle is unaffected by the emptying, so its next
+    // line still lands at the end of the file, never at its old place.
+    drop(open(false)?);
+    open(true)
 }
 
 /// How many processes use this process's console (`None`: it has none, or Windows cannot say).

@@ -37,9 +37,12 @@ fn the_restart_spawn_starts_the_launcher_and_others_pass() {
     let mut set = HookSet::new();
     prepare(&mut set, Some(launcher), true, None, None).unwrap();
     set.install_all().unwrap();
+    // The detour only takes a spawn naming this very executable (a restart
+    // pointed elsewhere passes through), so name the test binary itself.
+    let own = std::env::current_exe().unwrap();
     let restart = output(
         whoami()
-            .env(RESTART_EXECUTABLE, r"C:\Discord.exe")
+            .env(RESTART_EXECUTABLE, &own)
             .env(RESTART_PID, std::process::id().to_string()),
     );
     let other = output(&mut whoami());

@@ -2183,8 +2183,10 @@ mod tests {
         let good = t.path().join("mod.so");
         std::fs::write(&good, b"so").unwrap();
         let canonical = std::fs::canonicalize(&good).unwrap();
+        // As the caller passes it: the preload spelling rules are Unix-only (a
+        // Windows path's drive colon would always refuse).
         assert_eq!(
-            checked_also_inject(std::slice::from_ref(&good), true),
+            checked_also_inject(std::slice::from_ref(&good), cfg!(unix)),
             Ok(vec![strip_verbatim_prefix(canonical)])
         );
         // Relative: would resolve inside the client, not here.
