@@ -1,6 +1,6 @@
 # PhoeCord on NixOS (x86_64-linux). What it does and what was not tried: docs/NIXOS.md.
 {
-  description = "PhoeCord: a native mod loader for Discord";
+  description = "PhoeCord: themes and Quick CSS for Discord Phoenix";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -12,7 +12,7 @@
       inherit (pkgs) lib;
       version = (lib.importTOML ./Cargo.toml).workspace.package.version;
       meta = {
-        description = "Native mod loader for Discord";
+        description = "Themes and Quick CSS for Discord Phoenix";
         homepage = "https://phoecord.dev";
         license = lib.licenses.gpl3Plus;
         platforms = [ system ];
@@ -35,10 +35,10 @@
         ];
         nativeBuildInputs = [ pkgs.pkg-config ];
         buildInputs = [ pkgs.alsa-lib ];
-        # nixpkgs asks these crates for the system's libraries; the releases build their own
-        # copies in, and the loader is preloaded into Discord, so this does too.
+        # nixpkgs asks aws-lc-sys for the system's library; the releases build their own
+        # copy in, and the loader is preloaded into Discord, so this does too.
         preBuild = ''
-          unset ZSTD_SYS_USE_PKG_CONFIG AWS_LC_SYS_USE_SYSTEM LIBSQLITE3_SYS_USE_PKG_CONFIG LIBZ_SYS_STATIC
+          unset AWS_LC_SYS_USE_SYSTEM
         '';
         # The tests run in ci.yml.
         doCheck = false;
@@ -110,7 +110,8 @@
           vulkan-loader
           wayland
           xkeyboard-config
-          # Programs PhoeCord and the client start
+          # Programs PhoeCord and the client start (nss.tools: certutil, for removing
+          # the CA an older PhoeCord trusted from the NSS databases)
           nss.tools
           wl-clipboard
           xclip
@@ -142,7 +143,7 @@
           assets=${self}/crates/phoecord-installer-gui/assets
           cp $assets/linux/phoecord-installer.desktop $apps/
           cp $assets/icon/icon-256.png $out/share/icons/hicolor/256x256/apps/phoecord-installer.png
-          cp -r ${self}/LICENSE ${self}/NOTICE ${self}/LICENSES $out/share/licenses/phoecord/
+          cp -r ${self}/LICENSE ${self}/NOTICE ${self}/LICENSES ${self}/docs/TERMS.md ${self}/docs/TERMS.ru.md ${self}/docs/TERMS.ja.md $out/share/licenses/phoecord/
           # Discord Phoenix through PhoeCord, inside the FHS environment.
           cat > $apps/phoecord-discord-phoenix.desktop <<EOF
           [Desktop Entry]

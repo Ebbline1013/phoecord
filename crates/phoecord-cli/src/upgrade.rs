@@ -33,13 +33,6 @@ fn auto_enabled(paths: &Paths) -> bool {
     Config::load(&paths.config).map_or(true, |c| update::auto_enabled(&c.extra))
 }
 
-fn autostart_installed() -> bool {
-    Env::system()
-        .ok()
-        .as_ref()
-        .is_some_and(phoecord_installer::autostart::is_installed)
-}
-
 /// Records an update that went in; one line about it. The window and Discord's toast tell the
 /// user (and mark it shown).
 fn say_applied(u: &Updater<'_>, l10n: &Localizer) {
@@ -115,13 +108,7 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
         }
         _ => return false,
     };
-    let Some(actions) = update::plan(
-        &u.kind,
-        &file,
-        Who::Launch,
-        &window_exe(),
-        autostart_installed(),
-    ) else {
+    let Some(actions) = update::plan(&u.kind, &file, Who::Launch, &window_exe()) else {
         return false;
     };
     let Some(lock) = u.lock(&p) else {
@@ -139,7 +126,6 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
             &[("version", &p.version)]
         )
     );
-    let restart = || stop_all().map(|_| ());
     let _ = u.begin_apply();
     // A window that says so while the setup runs: it closes when the client starts
     // ([`splash_done`]). Only a setup shows one (Windows); a failure to open it is only logged.
@@ -154,7 +140,7 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
     {
         tracing::warn!("no update splash: {e:#}");
     }
-    match update::execute(&actions, lock, &restart) {
+    match update::execute(&actions, lock) {
         Ok(_) => true,
         Err(e) => {
             let why = format!("{e:#}");
@@ -181,6 +167,13 @@ fn keep_this_launch(paths: &Paths, env: Vec<(String, String)>) -> bool {
         tracing::warn!("update not applied at launch: an argument is not Unicode");
         return false;
     };
+    // Only a launch is kept, as its first argument: anything else (a global option
+    // before it included) is not resumed after an update, so the update waits for a
+    // plain launch instead of handing over to a setup that cannot start this again.
+    if args.first().map(String::as_str) != Some("launch") {
+        tracing::warn!("update not applied at launch: not a plain launch");
+        return false;
+    }
     let relaunch = Relaunch {
         args,
         env,
@@ -231,6 +224,13 @@ pub fn splash_done(paths: &Paths) {
     update_splash::finish(&paths.data, update::now(), &update_splash::Outcome::Started);
 }
 
+/// Lets a downloaded update read the client before it is put in ([`phoecord_installer::warm`]).
+fn read_ahead(paths: &Paths, u: &Updater<'_>) {
+    if auto_enabled(paths) {
+        phoecord_installer::warm::before_update(u, &crate::warmable(paths));
+    }
+}
+
 /// After the client of `phoecord launch` is running: when the last look for a PhoeCord release is
 /// an hour or more old ([`update::launch_check_due`]; the shortcut may be the only thing that
 /// starts PhoeCord for hours), look now with a short budget ([`update::LaunchFetch`]), on a thread
@@ -272,12 +272,33 @@ pub fn spawn_launch_check(paths: &Paths) -> std::thread::JoinHandle<()> {
     })
 }
 
+/// Environment a resumed launch never inherits: loader injection, and the update
+/// mirror override. The relaunch file's own environment is already allowlisted to
+/// the client and build pickers ([`update::relaunch_is_valid`]); this is the setup's
+/// environment, which the resumed launch would otherwise take as it stands.
+const RESUME_ENV_REMOVE: &[&str] = &[
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    "DYLD_FALLBACK_FRAMEWORK_PATH",
+    "PHOECORD_UPDATE_URL",
+    "PHOECORD_DETACHED",
+];
+
 /// `phoecord resume-launch` (the setup's `/LAUNCHCLIENT`): start the launch that handed over to
 /// the update, with its arguments and environment, through this (new) build. It never installs
 /// an update itself ([`ENV_RESUMED`]).
 pub fn resume_launch(paths: &Paths, l10n: &Localizer) -> Result<()> {
-    let Some(r) = update::take_relaunch(&paths.data, update::now())
-        .filter(|r| r.args.iter().any(|a| a == "launch"))
+    let now = update::now();
+    // `take_relaunch` already refuses a record that is not a plain, fresh launch
+    // with allowlisted options and environment; decided again here, where what it
+    // names is started, so this path never trusts the file on its own.
+    let Some(r) =
+        update::take_relaunch(&paths.data, now).filter(|r| update::relaunch_is_valid(r, now))
     else {
         println!("{}", l10n.t("cli-resume-launch-none"));
         return Ok(());
@@ -286,7 +307,10 @@ pub fn resume_launch(paths: &Paths, l10n: &Localizer) -> Result<()> {
     let mut cmd = std::process::Command::new(exe);
     cmd.args(&r.args)
         .envs(r.env)
-        .env(ENV_RESUMED, update::now().to_string());
+        .env(ENV_RESUMED, now.to_string());
+    for name in RESUME_ENV_REMOVE {
+        cmd.env_remove(name);
+    }
     crate::hide_console(&mut cmd);
     cmd.spawn()?;
     Ok(())
@@ -381,5 +405,15 @@ mod tests {
         assert!(!just_resumed(Some("1"), 1_798_470_000));
         assert!(!just_resumed(Some("x"), 1000));
         assert!(!just_resumed(None, 1000));
+    }
+
+    #[test]
+    fn a_resumed_launch_inherits_no_injection_or_mirror_environment() {
+        for name in ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PHOECORD_UPDATE_URL"] {
+            assert!(RESUME_ENV_REMOVE.contains(&name), "{name}");
+        }
+        // What picks the client and its build is the relaunch record's to pass.
+        assert!(!RESUME_ENV_REMOVE.contains(&"PHOECORD_CLIENT"));
+        assert!(!RESUME_ENV_REMOVE.contains(&"PHOECORD_BUILD"));
     }
 }

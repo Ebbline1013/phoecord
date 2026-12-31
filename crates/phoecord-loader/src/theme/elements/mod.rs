@@ -51,6 +51,11 @@ impl Sheet {
     pub const MOST_PROPS: usize = 1 << 16;
     /// How many problems a sheet reports.
     pub const MOST_PROBLEMS: usize = 100;
+    /// How many `@font-face`s a sheet may name. Each one is a font the
+    /// loader goes and reads, so the count is bounded here, where they are
+    /// declared; the bytes of each font are the reader's to bound, as a
+    /// [`Face`] carries no size.
+    pub const MOST_FACES: usize = 64;
 }
 
 /// A theme's element rules: those in effect in each mode, read with that mode's variables, and
@@ -134,6 +139,9 @@ impl Elements {
         problems.extend(more);
         problems.sort_by(|a, b| (a.text, a.line, &a.why).cmp(&(b.text, b.line, &b.why)));
         problems.dedup();
+        // Each mode's reader caps its own list; the two together are held
+        // to the same cap, so a theme cannot double it by erring in both.
+        problems.truncate(Sheet::MOST_PROBLEMS);
         Self {
             dark,
             light,
@@ -146,6 +154,12 @@ impl Elements {
     #[must_use]
     pub fn over(mut self, under: Self) -> Self {
         let join = |over: &mut Sheet, mut under: Sheet| {
+            // Held to a sheet's cap before anything is moved or cloned:
+            // the earliest rules give way, as later ones win over them.
+            let excess = (under.rules.len() + over.rules.len()).saturating_sub(Sheet::MOST);
+            under.rules.drain(..excess.min(under.rules.len()));
+            let excess = (under.rules.len() + over.rules.len()).saturating_sub(Sheet::MOST);
+            over.rules.drain(..excess);
             under.rules.append(&mut over.rules);
             under.index = Index::new(&under.rules);
             *over = under;
@@ -167,7 +181,15 @@ impl Elements {
     #[must_use]
     pub fn under(&self, top: &Self) -> Self {
         let join = |under: &Sheet, top: &Sheet| {
-            let rules: Vec<Rule> = under.rules.iter().chain(&top.rules).cloned().collect();
+            // As in [`Elements::over`]: the cap is settled before cloning,
+            // and the earliest rules are the ones left out.
+            let excess = (under.rules.len() + top.rules.len()).saturating_sub(Sheet::MOST);
+            let skip = excess.min(under.rules.len());
+            let rules: Vec<Rule> = under.rules[skip..]
+                .iter()
+                .chain(&top.rules[excess - skip..])
+                .cloned()
+                .collect();
             Sheet {
                 index: Index::new(&rules),
                 rules,
@@ -285,13 +307,25 @@ impl Reader<'_> {
 
     /// An `@font-face`. A descriptor that cannot be read is left out alone.
     fn face(&mut self, body: &str, base: usize, at: usize) -> Result<(), String> {
+        if self.faces.len() >= Sheet::MOST_FACES {
+            return Err(format!("a sheet names at most {} fonts", Sheet::MOST_FACES));
+        }
         let (mut family, mut src) = (None, None);
-        for Said { at, said } in declarations(body, base) {
+        // A face has two descriptors that are read; a body of thousands is
+        // not read past the point where both are settled many times over.
+        for Said { at, said } in declarations(body, base).take(64) {
             let read = said.and_then(|(name, value)| {
                 let inside = |function: &str| {
-                    let named = value.get(..function.len())?.eq_ignore_ascii_case(function);
-                    let inside = value[function.len()..].strip_prefix('(')?.strip_suffix(')');
-                    inside.filter(|_| named).and_then(quoted).map(str::to_owned)
+                    // Cut only at a character boundary: a value that starts with a
+                    // character of more bytes than the function's name (`src: あ…`) is
+                    // not this function, and slicing it at the name's length would panic.
+                    let (named, rest) = value.split_at_checked(function.len())?;
+                    let inside = rest.strip_prefix('(')?.strip_suffix(')')?;
+                    named
+                        .eq_ignore_ascii_case(function)
+                        .then_some(inside)
+                        .and_then(quoted)
+                        .map(str::to_owned)
                 };
                 match name.to_ascii_lowercase().as_str() {
                     "font-family" => family = Some(quoted(value).unwrap_or(value).to_owned()),
@@ -319,6 +353,16 @@ impl Reader<'_> {
         let (Some(family), Some(src)) = (family, src) else {
             return Err("@font-face names a font-family and its src".to_owned());
         };
+        let named = match &src {
+            Src::Url(file) | Src::Local(file) => file.len(),
+        };
+        if family.len() > 256 || named > 512 {
+            return Err(
+                "@font-face names a family of up to 256 bytes and a file or family of up to \
+                 512"
+                .to_owned(),
+            );
+        }
         self.faces.push(Face {
             family,
             src,
@@ -358,7 +402,18 @@ impl Reader<'_> {
             written.push((text, block, selector));
         }
         let mut read = Vec::new();
+        let mut declared = 0usize;
         for Said { at, said } in declarations(body, base) {
+            declared += 1;
+            // Bounded while reading, before the block is copied out to the
+            // kinds of selector that share it: one rule cannot hold more
+            // declarations than a whole sheet holds properties.
+            if declared > Sheet::MOST_PROPS {
+                return Err(format!(
+                    "a rule holds at most {} declarations",
+                    Sheet::MOST_PROPS
+                ));
+            }
             match said.and_then(|(name, value)| Ok((name, self.declaration(name, value)?))) {
                 Ok(said) => read.push((at, said)),
                 Err(why) => self.problem(at, why),
@@ -402,19 +457,28 @@ impl Reader<'_> {
                 );
             }
         }
-        let blocks = kinds
+        // What the block will cost, counted before it is copied out to
+        // each kind of selector: a rule over either cap is refused whole
+        // without the copies being made first.
+        let takes = |target, block| {
+            read.iter()
+                .filter(move |(_, (_, said))| said.iter().all(|prop| accepts(target, block, prop)))
+        };
+        let props = kinds
             .iter()
             .map(|&((target, block), _)| {
-                read.iter()
-                    .filter(|(_, (_, said))| said.iter().all(|prop| accepts(target, block, prop)))
-                    .flat_map(|(_, (_, said))| said.iter().cloned())
-                    .collect::<Arc<[Prop]>>()
+                takes(target, block)
+                    .map(|(_, (_, said))| said.len())
+                    .sum::<usize>()
             })
-            .collect::<Vec<_>>();
-        let props = blocks.iter().map(|props| props.len()).sum::<usize>();
-        let colored = blocks
+            .sum::<usize>();
+        let colored = kinds
             .iter()
-            .map(|props| props.iter().any(|prop| matches!(prop, Prop::TextColor(_))))
+            .map(|&((target, block), _)| {
+                takes(target, block).any(|(_, (_, said))| {
+                    said.iter().any(|prop| matches!(prop, Prop::TextColor(_)))
+                })
+            })
             .collect::<Vec<_>>();
         let mut count = 0;
         let mut sharing = Vec::new();
@@ -437,6 +501,14 @@ impl Reader<'_> {
                 Sheet::MOST_PROPS
             ));
         }
+        let blocks = kinds
+            .iter()
+            .map(|&((target, block), _)| {
+                takes(target, block)
+                    .flat_map(|(_, (_, said))| said.iter().cloned())
+                    .collect::<Arc<[Prop]>>()
+            })
+            .collect::<Vec<_>>();
         self.count += count;
         self.props += props;
         for ((_, block, selector), at) in written.into_iter().zip(sharing) {
@@ -609,6 +681,35 @@ pub(crate) mod tests {
         assert_eq!(lines, [2, 3, 3], "{:?}", found.problems);
     }
 
+    /// A `src` that does not start with ASCII is a descriptor that cannot be read, never a
+    /// panic, wherever its first character of several bytes falls against `url`/`local`; a
+    /// family and a file named in Japanese read as they stand.
+    #[test]
+    fn a_font_face_with_non_ascii_text_is_read_or_left_out() {
+        for src in [
+            "あいうえお",
+            "uあrl(\"x.ttf\")",
+            "urあ(\"x.ttf\")",
+            "あurl(\"x.ttf\")",
+            "locあl(\"x\")",
+            "ＵＲＬ(\"x.ttf\")",
+        ] {
+            let found = read(&format!(
+                "@font-face {{ font-family: \"x\"; src: {src}; }}\n#a {{ gap: 1px; }}"
+            ));
+            assert!(found.faces.is_empty(), "{src}: {found:?}");
+            assert_eq!(found.dark.rules.len(), 1, "{src}: the rest loads");
+        }
+        let found = read(
+            "@font-face { font-family: \"日本語\"; src: url(\"フォント.ttf\"); }\n\
+             @font-face { font-family: \"y\"; src: local(\"游ゴシック\"); }",
+        );
+        assert_eq!(found.problems, []);
+        assert_eq!(found.faces[0].family, "日本語");
+        assert_eq!(found.faces[0].src, Src::Url("フォント.ttf".to_owned()));
+        assert_eq!(found.faces[1].src, Src::Local("游ゴシック".to_owned()));
+    }
+
     /// Element rules follow the blocks of a mode, with that mode's variables; what is skipped is
     /// reported once.
     #[test]
@@ -672,6 +773,36 @@ pub(crate) mod tests {
         assert_eq!(
             *read_css(css).dark.rules[0].props,
             [Prop::Gap(Len::Px(1.0)), Prop::Opacity(1.0)]
+        );
+    }
+
+    /// A variable set on an element, or in a block naming both appearances, is no mode's
+    /// variable; one nested in a block of a mode is that mode's.
+    #[test]
+    fn variables_do_not_leak_out_of_their_scope() {
+        let css = "#nav, .theme-dark { --a: #111; }\n.theme-light, .foo { --b: #222; }\n\
+                   .theme-dark.theme-light { --c: #333; }\n.theme-dark { .theme-light { \
+                   --d: #444; } :root { --e: #555; } }\n@media (prefers-color-scheme: \
+                   dark) { .theme-light { --f: #666; } }\n#x { background: var(--e, \
+                   #000); }";
+        let mut declared = Declared::default();
+        declared.read(css);
+        assert!(declared.root.is_empty(), "{:?}", declared.root);
+        assert_eq!(
+            declared.dark.keys().collect::<Vec<_>>(),
+            ["--e"],
+            "only the nested dark one"
+        );
+        assert!(declared.light.is_empty(), "{:?}", declared.light);
+        let found = read_css(css);
+        assert_eq!(
+            *found.dark.rules[0].props,
+            [Prop::Background(color("#555"))]
+        );
+        assert_eq!(
+            *found.light.rules[0].props,
+            [Prop::Background(color("#000"))],
+            "the dark variable does not reach the light sheet"
         );
     }
 
@@ -873,6 +1004,57 @@ pub(crate) mod tests {
                     "\"#d:not(#e, #f)\": `:not(a, b)` is written `:not(a):not(b)`"
                 ),
             ]
+        );
+    }
+
+    /// The caps on faces and problems hold however a theme writes them,
+    /// and joining two sheets is held to a sheet's cap with the later
+    /// rules kept.
+    #[test]
+    fn faces_problems_and_joined_sheets_are_capped() {
+        let faces = (0..100)
+            .map(|n| format!("@font-face {{ font-family: \"f{n}\"; src: local(\"f{n}\"); }}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let found = read_css(&faces);
+        assert_eq!(found.faces.len(), Sheet::MOST_FACES);
+        assert!(
+            found
+                .problems
+                .iter()
+                .any(|p| p.why.contains("at most 64 fonts")),
+            "{:?}",
+            found.problems
+        );
+        let long = format!(
+            "@font-face {{ font-family: \"{}\"; src: local(\"x\"); }}",
+            "x".repeat(300)
+        );
+        assert!(read_css(&long).faces.is_empty());
+
+        let bad = |mode: &str| {
+            (0..150)
+                .map(|n| format!(".theme-{mode} {{ #a{n} {{ colour{n}: red; }} }}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let found = read_css(&format!("{}\n{}", bad("dark"), bad("light")));
+        assert_eq!(found.problems.len(), Sheet::MOST_PROBLEMS);
+
+        let full = read_css(&format!("{}#a {{ }}", "#a, ".repeat(Sheet::MOST - 1)));
+        assert_eq!(full.dark.rules.len(), Sheet::MOST);
+        let joined = read_css("#b { }").over(full.clone());
+        assert_eq!(joined.dark.rules.len(), Sheet::MOST);
+        assert_eq!(
+            joined.dark.rules.last().unwrap().selector,
+            Selector::parse("#b").unwrap(),
+            "the later rule is kept"
+        );
+        let joined = full.under(&read_css("#b { }"));
+        assert_eq!(joined.dark.rules.len(), Sheet::MOST);
+        assert_eq!(
+            joined.dark.rules.last().unwrap().selector,
+            Selector::parse("#b").unwrap()
         );
     }
 

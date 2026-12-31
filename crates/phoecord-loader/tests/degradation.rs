@@ -26,11 +26,12 @@ fn text() -> Vec<u8> {
     t
 }
 
+// Only names the loader uses: a table naming any other is refused whole.
 const TABLE: &str = r#"
 [build."0.1.0.2208"]
 element_div = { aob = "48 89 5C 24" }
 settings_sidebar_list = { aob = "55 41 57 41" }
-theme_palette = { aob = "56 57 48 83" }
+element_text = { aob = "56 57 48 83" }
 "#;
 
 /// Scenario 1: no table for this build. The UI layer is off; only the access gate still runs.
@@ -53,7 +54,7 @@ fn scenario_1_unknown_build_has_no_ui() {
 fn scenario_2_one_broken_signature_fails_alone() {
     let broken = TABLE.replace(
         "[build.\"0.1.0.2208\"]",
-        "[build.\"0.1.0.2208\"]\nmissing_on_purpose = { aob = \"DE AD BE EF DE AD BE EF DE AD BE EF\" }",
+        "[build.\"0.1.0.2208\"]\nelement_group = { aob = \"DE AD BE EF DE AD BE EF DE AD BE EF\" }",
     );
     let set = SignatureSet::parse(&broken).unwrap();
     let (key, sigs) = set.select(&version("0.1.0.2208")).unwrap();
@@ -62,13 +63,13 @@ fn scenario_2_one_broken_signature_fails_alone() {
     assert_eq!(results.len(), 4);
     let failed: Vec<_> = results.iter().filter(|(_, r)| r.is_err()).collect();
     assert_eq!(failed.len(), 1);
-    assert_eq!(failed[0].0, "missing_on_purpose");
+    assert_eq!(failed[0].0, "element_group");
     assert_eq!(failed[0].1, Err(ResolveError::NotFound));
     for (name, r) in &results {
         match *name {
             "element_div" => assert_eq!(*r, Ok(TEXT_RVA + 0x10)),
             "settings_sidebar_list" => assert_eq!(*r, Ok(TEXT_RVA + 0x40)),
-            "theme_palette" => assert_eq!(*r, Ok(TEXT_RVA + 0x80)),
+            "element_text" => assert_eq!(*r, Ok(TEXT_RVA + 0x80)),
             _ => {}
         }
     }

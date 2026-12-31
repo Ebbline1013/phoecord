@@ -41,7 +41,7 @@ impl Rgba {
             r,
             g,
             b,
-            a: f64::from(c.a),
+            a: f64::from(c.a).clamp(0.0, 1.0),
         }
     }
 }
@@ -51,25 +51,39 @@ pub(super) fn is_css5_color(lower: &str) -> bool {
     lower == "transparent" || lower.starts_with("oklch(") || lower.starts_with("color-mix(")
 }
 
+/// How deep a `color-mix()` may nest inside another, as `var()` is bounded in the element
+/// rules: a theme that nests it thousands deep is refused, not followed until the stack ends.
+const MAX_MIX_DEPTH: usize = 16;
+
 /// Reads `transparent`, `oklch(…)`, `color-mix(…)` and, inside a mix, the basic forms.
 pub(super) fn parse(text: &str) -> Option<Rgba> {
+    parse_depth(text, 0)
+}
+
+fn parse_depth(text: &str, depth: usize) -> Option<Rgba> {
     let t = text.trim();
     let lower = t.to_ascii_lowercase();
-    if lower == "transparent" {
-        return Some(Rgba {
+    let colour = if lower == "transparent" {
+        Some(Rgba {
             r: 0.0,
             g: 0.0,
             b: 0.0,
             a: 0.0,
-        });
-    }
-    if let Some(args) = function_args(&lower, "oklch") {
-        return parse_oklch(args);
-    }
-    if let Some(args) = function_args(&lower, "color-mix") {
-        return parse_mix(args);
-    }
-    parse_color(t).ok().map(Rgba::from_hsla)
+        })
+    } else if let Some(args) = function_args(&lower, "oklch") {
+        parse_oklch(args)
+    } else if let Some(args) = function_args(&lower, "color-mix") {
+        if depth >= MAX_MIX_DEPTH {
+            return None;
+        }
+        parse_mix(args, depth)
+    } else {
+        parse_color(t).ok().map(Rgba::from_hsla)
+    };
+    // A component that is not finite (`oklch(70% 1e308 215)`, a hue of
+    // `1e308turn`, an `hsl()` the basic reader let a NaN through) must not
+    // become a colour with NaN channels: it is refused whole.
+    colour.filter(|c| [c.r, c.g, c.b, c.a].iter().all(|v| v.is_finite()))
 }
 
 /// `args` of `name(args)` when `text` is exactly that call.
@@ -83,19 +97,22 @@ fn function_args<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 /// A hue in degrees: a number, or one with `deg`, `grad`, `rad` or `turn`.
 pub(super) fn hue_degrees(p: &str) -> Option<f64> {
     let p = p.trim();
-    let (num, per_unit) = if let Some(n) = p.strip_suffix("deg") {
-        (n, 1.0)
+    // Turned round in its own unit first: a hue of `1e308turn` is a hue,
+    // but multiplied out it is infinity, and cast down or taken as
+    // radians it becomes NaN further on.
+    let (num, period, per_unit) = if let Some(n) = p.strip_suffix("deg") {
+        (n, 360.0, 1.0)
     } else if let Some(n) = p.strip_suffix("grad") {
-        (n, 0.9)
+        (n, 400.0, 0.9)
     } else if let Some(n) = p.strip_suffix("rad") {
-        (n, 180.0 / std::f64::consts::PI)
+        (n, std::f64::consts::TAU, 180.0 / std::f64::consts::PI)
     } else if let Some(n) = p.strip_suffix("turn") {
-        (n, 360.0)
+        (n, 1.0, 360.0)
     } else {
-        (p, 1.0)
+        (p, 360.0, 1.0)
     };
-    let v = num.parse::<f64>().ok()? * per_unit;
-    v.is_finite().then_some(v)
+    let v = num.parse::<f64>().ok()?;
+    v.is_finite().then(|| v.rem_euclid(period) * per_unit)
 }
 
 /// `none`, a number or a percentage of `full`.
@@ -120,7 +137,9 @@ fn parse_oklch(args: &str) -> Option<Rgba> {
         return None;
     }
     let l = component(parts[0], 1.0)?.clamp(0.0, 1.0);
-    let c = component(parts[1], 0.4)?.max(0.0);
+    // Chroma past the sRGB gamut is clipped when painted anyway; holding
+    // it here keeps the cube in the OKLab conversion finite.
+    let c = component(parts[1], 0.4)?.clamp(0.0, 0.5);
     let h = if parts[2] == "none" {
         0.0
     } else {
@@ -257,7 +276,12 @@ fn decode(v: f64) -> f64 {
 
 /// OKLCH (`l` `0..=1`, hue in degrees) to gamma-encoded sRGB, each channel clipped to `0..=1`.
 fn oklch_to_rgb(l: f64, c: f64, h: f64) -> [f64; 3] {
-    let hr = h.to_radians();
+    // A hue of any finite size is the same hue turned round; taken as
+    // radians whole, a huge one overflows to infinity and its cosine to
+    // NaN. Lightness and chroma are held to the range the matrices are
+    // finite over, as `parse_oklch` already holds them.
+    let (l, c) = (l.clamp(0.0, 1.0), c.clamp(0.0, 0.5));
+    let hr = h.rem_euclid(360.0).to_radians();
     let lms = mul(&OKLAB_TO_LMS, [l, c * hr.cos(), c * hr.sin()]);
     let xyz = mul(&LMS_TO_XYZ, lms.map(|v| v * v * v));
     mul(&XYZ_TO_LINEAR, xyz).map(|v| encode(v).clamp(0.0, 1.0))
@@ -274,6 +298,7 @@ fn rgb_to_oklch(rgb: [f64; 3]) -> [f64; 3] {
 /// HSL (hue in degrees, `s` and `l` in `0..=1`) to sRGB.
 fn hsl_to_rgb(h: f64, s: f64, l: f64) -> [f64; 3] {
     let h = h.rem_euclid(360.0);
+    let (s, l) = (s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
     let f = |n: f64| {
         let k = (n + h / 30.0) % 12.0;
         l - s * l.min(1.0 - l) * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
@@ -370,7 +395,7 @@ fn split_top(s: &str) -> Vec<&str> {
 }
 
 /// One mix operand: a colour with an optional percentage in front of it or behind it.
-fn operand(text: &str) -> Option<(Rgba, Option<f64>)> {
+fn operand(text: &str, depth: usize) -> Option<(Rgba, Option<f64>)> {
     let text = text.trim();
     let pct = |s: &str| -> Option<f64> {
         let v = s.trim().strip_suffix('%')?.trim().parse::<f64>().ok()?;
@@ -379,19 +404,19 @@ fn operand(text: &str) -> Option<(Rgba, Option<f64>)> {
     if let Some(i) = text.rfind(char::is_whitespace) {
         let (head, tail) = (text[..i].trim(), text[i..].trim());
         if let Some(p) = pct(tail) {
-            return Some((parse(head)?, Some(p)));
+            return Some((parse_depth(head, depth)?, Some(p)));
         }
     }
     if let Some(i) = text.find(char::is_whitespace) {
         let (head, tail) = (text[..i].trim(), text[i..].trim());
         if let Some(p) = pct(head) {
-            return Some((parse(tail)?, Some(p)));
+            return Some((parse_depth(tail, depth)?, Some(p)));
         }
     }
-    Some((parse(text)?, None))
+    Some((parse_depth(text, depth)?, None))
 }
 
-fn parse_mix(args: &str) -> Option<Rgba> {
+fn parse_mix(args: &str, depth: usize) -> Option<Rgba> {
     let parts = split_top(args);
     if parts.len() != 3 {
         return None;
@@ -411,8 +436,8 @@ fn parse_mix(args: &str) -> Option<Rgba> {
         (None, ..) | (Some("shorter"), Some("hue"), None) => {}
         _ => return None,
     }
-    let (c1, p1) = operand(parts[1])?;
-    let (c2, p2) = operand(parts[2])?;
+    let (c1, p1) = operand(parts[1], depth + 1)?;
+    let (c2, p2) = operand(parts[2], depth + 1)?;
     let (p1, p2) = match (p1, p2) {
         (None, None) => (50.0, 50.0),
         (Some(a), None) => (a, 100.0 - a),
@@ -594,6 +619,53 @@ mod tests {
             "color-mix(in hsl, nope, #000)",
         ] {
             assert!(parse(bad).is_none(), "{bad}");
+        }
+    }
+
+    /// A mix inside a mix is read only so deep: thousands of them are refused whole, and the
+    /// reader is still there afterwards.
+    #[test]
+    fn a_mix_nested_too_deep_is_refused_not_followed() {
+        let nest = |deep: usize| {
+            format!(
+                "{}#ffffff{}",
+                "color-mix(in srgb, ".repeat(deep),
+                ", #000000)".repeat(deep)
+            )
+        };
+        assert!(parse(&nest(MAX_MIX_DEPTH)).is_some());
+        assert!(parse(&nest(MAX_MIX_DEPTH + 1)).is_none());
+        assert!(parse(&nest(100_000)).is_none());
+    }
+
+    /// Components of any finite size, and non-finite ones, never make a
+    /// colour with NaN or infinite channels.
+    #[test]
+    fn huge_or_non_finite_components_make_no_nan_colour() {
+        for text in [
+            "oklch(70% 1e308 215)",
+            "oklch(70% 0.1 1e308)",
+            "oklch(70% 0.1 1e308turn)",
+            "oklch(1e308% 1e308 215 / 1e308)",
+            "color-mix(in oklch, oklch(70% 1e308 215), #ffffff)",
+            "color-mix(in hsl, hsl(1e308, 100%, 50%), #ffffff)",
+            "color-mix(in hsl, hsl(1e308turn, 100%, 50%), #ffffff)",
+        ] {
+            let c = parse(text).unwrap_or_else(|| panic!("{text} did not parse"));
+            assert!(
+                [c.r, c.g, c.b, c.a]
+                    .iter()
+                    .all(|v| v.is_finite() && (0.0..=1.0).contains(v)),
+                "{text}: {c:?}"
+            );
+        }
+        for text in [
+            "oklch(NaN 0.1 215)",
+            "oklch(70% inf 215)",
+            "oklch(70% 0.1 NaN)",
+            "oklch(70% 0.1 215 / inf)",
+        ] {
+            assert!(parse(text).is_none(), "{text}");
         }
     }
 

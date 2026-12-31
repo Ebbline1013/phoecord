@@ -4,7 +4,7 @@
 //! [background_effect]
 //! effect = "theme"        # "theme" (default: what the theme's [background] says), "none",
 //!                         # "gradient", "waves", "stars", "aurora" or "video"
-//! video = "C:\\a.mp4"      # the file of "video": mp4, webm, mov or m4v, at most 500 MB
+//! video = "C:\\a.mp4"      # the file of "video": a local mp4/webm/mov/m4v, at most 500 MB
 //! fps = 30                # 10 to 60; a video shows 30 at most
 //! panels = 65             # how opaque Discord's panels are over an effect or a video, 20 to 100
 //! pause_unfocused = true
@@ -12,7 +12,7 @@
 
 pub use crate::theme::Effect;
 use phoecord_transport::config::Config;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The table in `config.toml`.
 pub const TABLE: &str = "background_effect";
@@ -95,6 +95,40 @@ pub enum Edit {
     PauseUnfocused(bool),
 }
 
+/// Whether `path` names a file of this computer, and nothing else: no URL of any scheme
+/// (`https:`, `smb:`, `file:`), no other computer (`\\server\\share`, `//server/share`,
+/// `\\?\\UNC\\...`). A video is opened by the system's player, which would happily
+/// stream a URL or sign in to another computer to read a share; the file the user picked
+/// is the only one it is given. A drive letter (`C:\\a.mp4`) is a local path, not a scheme.
+pub(crate) fn is_local_path(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    let text = text.trim();
+    if text.is_empty() || crate::theme::is_network_path(text) || text.contains("://") {
+        return false;
+    }
+    let bytes = text.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    if drive {
+        return true;
+    }
+    // A scheme is a letter, then letters, digits, `+`, `-` or `.`, then a colon before
+    // any folder separator.
+    let mut chars = text.chars();
+    if chars.next().is_some_and(|c| c.is_ascii_alphabetic()) {
+        for c in chars {
+            match c {
+                ':' => return false,
+                c if c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.') => {}
+                _ => break,
+            }
+        }
+    }
+    true
+}
+
 fn moved(value: u32, by: i32, range: std::ops::RangeInclusive<u32>) -> u32 {
     value
         .saturating_add_signed(by)
@@ -123,8 +157,8 @@ impl Settings {
             video: t
                 .get("video")
                 .and_then(|v| v.as_str())
-                .filter(|path| !path.is_empty())
-                .map(PathBuf::from),
+                .map(PathBuf::from)
+                .filter(|path| is_local_path(path)),
             fps: number("fps", d.fps, FPS),
             panels: number("panels", d.panels, PANELS),
             pause_unfocused: t
@@ -140,8 +174,10 @@ impl Settings {
         match *edit {
             Edit::Choice(choice) => s.choice = choice,
             Edit::Video(ref file) => {
-                s.choice = Choice::Video;
-                s.video = Some(file.clone());
+                if is_local_path(file) {
+                    s.choice = Choice::Video;
+                    s.video = Some(file.clone());
+                }
             }
             Edit::Fps(by) => s.fps = moved(s.fps, by, FPS),
             Edit::Panels(by) => s.panels = moved(s.panels, by, PANELS),
@@ -214,6 +250,34 @@ mod tests {
         Settings::apply(&mut c, &Edit::Choice(Choice::Off));
         let s = Settings::read(&c);
         assert_eq!((s.choice, s.video), (Choice::Off, Some(file)));
+    }
+
+    /// A video is a local file only: a URL or another computer's share in `config.toml`
+    /// (or handed in as an edit) is not kept, and does not become the choice.
+    #[test]
+    fn a_video_that_is_no_local_file_is_not_kept() {
+        for bad in [
+            "https://example.com/a.mp4",
+            "smb://server/share/a.mp4",
+            "file:///C:/a.mp4",
+            r"\\server\share\a.mp4",
+            "//server/share/a.mp4",
+            r"\\?\UNC\server\share\a.mp4",
+        ] {
+            assert!(!is_local_path(Path::new(bad)), "{bad}");
+            let text = format!(
+                "[background_effect]\neffect = \"video\"\nvideo = '{}'\n",
+                bad.replace('\\', "\\\\")
+            );
+            assert_eq!(Settings::read(&config(&text)).video, None, "{bad}");
+            let mut c = config("");
+            Settings::apply(&mut c, &Edit::Video(PathBuf::from(bad)));
+            assert_eq!(Settings::read(&c).video, None, "{bad}");
+            assert_ne!(Settings::read(&c).choice, Choice::Video, "{bad}");
+        }
+        for good in [r"C:\Videos\a.mp4", "/home/a/a.mp4", "videos/a.mp4"] {
+            assert!(is_local_path(Path::new(good)), "{good}");
+        }
     }
 
     #[test]

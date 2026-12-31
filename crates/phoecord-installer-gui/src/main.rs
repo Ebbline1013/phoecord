@@ -37,6 +37,20 @@ fn main() -> eframe::Result<()> {
         return r;
     }
     let mode = backend::Mode::from_args(&args);
+    // One window per data folder: a second start goes away instead of opening
+    // another window onto the same install, config and jobs. The wait is for
+    // a handover: an update relaunch starts the new window before the old one
+    // exits, and the new one must not go away for that. A dry run's sandbox
+    // is its own data folder, so it never blocks the real window. The guard
+    // is taken before the update below, so a second start cannot install an
+    // update under the window that is already open either.
+    let Some(_instance) = backend::take_instance(
+        &mode.paths().data,
+        "window",
+        std::time::Duration::from_secs(3),
+    ) else {
+        return Ok(());
+    };
     // A downloaded PhoeCord update is installed before the window opens (exits when it takes over).
     let notes = update::at_start(&mode);
     // Debug builds: `PHOECORD_GUI_SIZE` (crate::devshot) fixes the size, ignoring the saved one.

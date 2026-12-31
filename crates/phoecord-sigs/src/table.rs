@@ -32,35 +32,6 @@ pub const NAMES: &[&str] = &[
     "element_input_into_any",
     "dismiss_build",
     "dismiss_register",
-    "profile_popout_open",
-    "profile_popout_workspace_type",
-    "press_hitbox_is_hovered",
-    "press_mouse_down_listeners",
-    "press_propagate_event",
-    "layer_host_render",
-    "member_row_build",
-    "message_menu_push",
-    "message_menu_after_anchor",
-    "message_menu_build_call",
-    "user_menu_push",
-    "user_menu_after_anchor",
-    "channel_menu_push",
-    "channel_menu_after_anchor",
-    "server_menu_push",
-    "server_menu_after_anchor",
-    "server_menu_dispatch",
-    "server_menu_submenu",
-    "server_menu_records",
-    "user_menu_rows",
-    "channel_menu_rows",
-    "channel_menu_anchor",
-    "dm_menu_builder",
-    "dm_menu_inline",
-    "group_menu_builder",
-    "group_menu_anchor",
-    "voice_user_row",
-    "user_panel_render",
-    "user_panel_wrap",
     "settings_header",
     "settings_title",
     "settings_sidebar_push",
@@ -69,32 +40,6 @@ pub const NAMES: &[&str] = &[
     "settings_sidebar_clone_context",
     "settings_sidebar_clone_weak",
     "settings_sidebar_list",
-    "link_suspicious_download",
-    "link_protocol_trusted",
-    "jump_rejection",
-    "last_editable_pick",
-    "dm_list_ids",
-    "dm_list_sync",
-    "dm_list_row_height",
-    "dm_list_row",
-    "dm_list_scroll_to",
-    "window_view_stack",
-    "volume_user_ceiling",
-    "volume_stream_ceiling",
-    "volume_engine_ceiling",
-    "volume_menu_slider_call",
-    "volume_stream_slider_drag",
-    "volume_stream_slider_fill",
-    "volume_stream_slider_keys",
-    "avatar_crop_zoom_slider_call",
-    "picture_url_avatar",
-    "picture_url_user_banner",
-    "picture_url_guild_banner",
-    "picture_url_channel_icon",
-    "picture_url_guild_icon",
-    "picture_url_decoration",
-    "picture_url_product",
-    "picture_attachment_url",
     "element_group",
     "element_style_default",
     "element_layout",
@@ -103,35 +48,8 @@ pub const NAMES: &[&str] = &[
     "element_input_value",
     "element_input_read",
     "element_input_new",
-    "modifier_update",
     "element_image",
     "element_image_source",
-    "avatar_render",
-    "avatar_render_2",
-    "avatar_render_3",
-    "avatar_render_4",
-    "status_dot_metrics",
-    "status_bubble_render",
-    "status_bubble_render_2",
-    "node_style_mut",
-    "status_bubble_box",
-    "banner_render",
-    "banner_render_2",
-    "banner_render_3",
-    "banner_render_4",
-    "banner_render_5",
-    "banner_render_6",
-    "profile_roles_render",
-    "composer_buttons_render",
-    "edit_field_render",
-    "gif_picker_render",
-    "server_tooltip_render",
-    "message_body_render",
-    "message_body_render_2",
-    "message_body_render_3",
-    "reaction_add",
-    "reaction_command_step",
-    "reaction_command_step_twin",
 ];
 
 /// Every name of [`NAMES`] with its RVA (`rva` turns an address into one), or why it missed.
@@ -177,90 +95,6 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
         dismiss.as_ref().map(|d| d.register).map_err(Clone::clone),
     );
 
-    let popout = locate::profile_popout::profile_popout(ix);
-    put(
-        "profile_popout_open",
-        popout.as_ref().map(|p| p.open).map_err(Clone::clone),
-    );
-    put(
-        "profile_popout_workspace_type",
-        popout
-            .as_ref()
-            .map(|p| p.workspace_type)
-            .map_err(Clone::clone),
-    );
-
-    // How a press on a `Div` is listened for, as the native modal's backdrop does: offsets, not
-    // addresses, but for `Hitbox::is_hovered`.
-    let press = gpui.as_ref().map_err(Clone::clone).and_then(|g| {
-        let layouts = locate::gpui_layout::gpui_layouts(ix, g)
-            .map_err(|e| format!("needs the layouts ({e})"))?;
-        locate::modal::modal(ix, g.div_into_any, &layouts.div).map(|m| m.dismiss)
-    });
-    // Offsets, so they pass through no `rva`: put in their place once `put` is done.
-    let offsets = [
-        (
-            "press_mouse_down_listeners",
-            press
-                .as_ref()
-                .map(|d| d.mouse_down_listeners)
-                .map_err(Clone::clone),
-        ),
-        (
-            "press_propagate_event",
-            press
-                .as_ref()
-                .map(|d| d.propagate_event)
-                .map_err(Clone::clone),
-        ),
-    ];
-    put(
-        "press_hitbox_is_hovered",
-        press
-            .as_ref()
-            .map(|d| d.hitbox_is_hovered)
-            .map_err(Clone::clone),
-    );
-    put("layer_host_render", locate::settings::settings_layer(ix));
-    // Only the row builder of 0.1.0.2498's shape, `(out, &item, _, &view, ..)`: on Discord 2.0.x the
-    // member row locator finds the name builder instead, `(user_id, ..) -> node`
-    // (`MemberName::Builder`), which ForceOwnerCrown's hook must not take for it.
-    put(
-        "member_row_build",
-        locate::rows::member_row(ix).and_then(|row| match row.name {
-            locate::rows::MemberName::Builder { .. } => Err(
-                "2.0.x has no member row builder of 0.1.0.2498's shape (found the name builder)"
-                    .to_owned(),
-            ),
-            _ => Ok(row.func),
-        }),
-    );
-    put(
-        "message_menu_push",
-        locate::menu::message_context_menu(ix).map(|menu| menu.vec_push),
-    );
-    let menu = locate::menu::message_context_menu(ix);
-    put(
-        "message_menu_after_anchor",
-        menu.as_ref()
-            .map_err(Clone::clone)
-            .and_then(|m| match m.push_grows {
-                // The call after `with_id("copy-link")` would be the grow, not a push.
-                true => Err(
-                    "the builder inlines Vec<MenuItem>::push: no anchor push, the hook \
-                             finds copy-link in the built Vec"
-                        .to_owned(),
-                ),
-                false => menus::after_anchor(ix, m),
-            }),
-    );
-    put(
-        "message_menu_build_call",
-        menu.as_ref()
-            .map_err(Clone::clone)
-            .and_then(|m| menus::build_call(ix, m.build_fn)),
-    );
-
     let section = locate::settings::settings_section(ix);
     let title = section
         .as_ref()
@@ -282,34 +116,8 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
             .and_then(|s| locate::settings::settings_sidebar_rows(ix, s.page_offset))
             .map(|rows| rows.push),
     );
-    let at = found
-        .iter()
-        .position(|(name, _)| name == "layer_host_render")
-        .unwrap_or(found.len());
-    found.splice(
-        at..at,
-        offsets.map(|(name, value)| (name.to_owned(), value)),
-    );
-    found.extend(menus::target_names(ix, rva));
-    found.extend(views::names(ix, rva));
     found.extend(settings::names(ix, rva));
-    found.extend(misc::names(ix, rva));
-    found.extend(lists::names(ix, rva));
-    found.extend(volume::names(ix, rva));
-    found.extend(pictures::names(ix, rva));
     found.extend(elements::names(ix, rva));
-    let body = body::message_body(ix, rva);
-    for (at, name) in body::RENDERS.into_iter().enumerate() {
-        found.push((
-            name.to_owned(),
-            body.as_ref().map_err(Clone::clone).and_then(|b| {
-                b.closures
-                    .get(at)
-                    .map(|c| c.rva)
-                    .ok_or_else(|| format!("{} body render closures", b.closures.len()))
-            }),
-        ));
-    }
     found
 }
 
@@ -355,37 +163,11 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "switch row layout",
     "settings page byte",
     "settings captures",
-    "text input size",
-    "menu item size",
-    "menu icon",
-    "menu submenu item",
     "sidebar captures",
     "sidebar list call",
-    "view layout",
-    "typing view",
-    "viewer layout",
-    "viewer entries",
     "text field",
     "interactivity",
     "element writes",
-    "modifier state",
-    "avatar",
-    "member nodes",
-    "message row",
-    "message row body",
-    "message body colors",
-    "message author",
-    "pending delete",
-    "gif picker start",
-    "send limit",
-    "format bar",
-    "attach button",
-    "dm name",
-    "voice row flags",
-    "voice menu flag",
-    "voice menu channel",
-    "voice list row",
-    "voice row over",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -573,17 +355,6 @@ pub struct BodyColorsLayout {
     pub row_colors: usize,
 }
 
-/// [`BodyColorsLayout`] from the reference mod locators: the builder `MessageRow::render` calls.
-fn body_colors(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<BodyColorsLayout> {
-    let row = locate::message::message_row(ix)?;
-    let body = locate::message::message_body(ix, row.func)?;
-    Ok(BodyColorsLayout {
-        build: rva(body.func),
-        message_id: body.message_id,
-        row_colors: body.row_colors,
-    })
-}
-
 /// The message row's render as `hooks::message_row` wraps it where no table names one (2.0.x):
 /// `render` an RVA, `id` the offset of the message id in the row (its second argument), `window`
 /// and `app` the indexes of those arguments, the return slot counted as 0.
@@ -602,26 +373,6 @@ pub struct MessageRowLayout {
     pub value: usize,
     #[serde(default)]
     pub message_id: usize,
-}
-
-/// [`MessageRowLayout`] from the reference mod locator: only a render that hands back an `AnyElement`
-/// (a wrapper may only wrap that) and whose window and app arguments are known.
-fn message_row(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<MessageRowLayout> {
-    let row = locate::message::message_row(ix)?;
-    if !row.any_element {
-        return Err("the row's render builds its element in place, not an AnyElement".into());
-    }
-    let args = row.redraw.ok_or("the row's window argument is not known")?;
-    let app = args.app.ok_or("the row's app argument is not known")?;
-    Ok(MessageRowLayout {
-        render: rva(row.func),
-        id: row.id,
-        window: args.window,
-        app,
-        rc: row.rc,
-        value: row.value,
-        message_id: row.message_id,
-    })
 }
 
 fn not_decoded<T>() -> Found<T> {
@@ -681,135 +432,26 @@ impl Layouts {
         }
     }
 
-    /// Decodes every layout on `ix`; `rva` turns an address into an RVA.
+    /// Decodes the layouts the loader reads; the rest answer unused.
     pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Layouts {
-        let menu = locate::menu::message_context_menu(ix);
         let section = locate::settings::settings_section(ix);
-        let voice_row = voice::voice_row(ix);
-        Layouts {
-            switch_row: switch_row(ix),
-            settings_page_byte: section
-                .as_ref()
-                .map(|s| s.page_offset)
-                .map_err(Clone::clone),
-            settings_carrier: section
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|s| locate::settings::settings_carrier(ix, s)),
-            settings_render_captures: section.map(|s| s.captures),
-            text_input_len: locate::fields::text_fields(ix).map(|f| f.layout.text_input_size),
-            menu_item_size: menu.as_ref().map(|m| m.layout.size).map_err(Clone::clone),
-            menu_push_grows: menu.as_ref().map(|m| m.push_grows).map_err(Clone::clone),
-            menu_submenu: menu.as_ref().map_err(Clone::clone).and_then(|m| {
-                locate::menu::submenu_item(
-                    m.layout.size,
-                    m.layout.action_tag,
-                    m.layout.props,
-                    m.layout.props_size,
-                    locate::menu::submenu(ix)?,
-                )
-            }),
-            menu_icon: menu.and_then(|m| locate::menu::menu_icon(ix, &m)),
-            scroll_handle: locate::scroll::scroll_handle(ix).map(|found| {
-                locate::scroll::ScrollHandle {
-                    new: rva(found.new),
-                    set_offset: rva(found.set_offset),
-                    ..found
-                }
-            }),
-            role_menus: locate::role_menu::role_menus(ix).map(|m| locate::role_menu::RoleMenus {
-                copy_id: rva(m.copy_id),
-                open: rva(m.open),
-                mention: rva(m.mention),
-                settings: rva(m.settings),
-                workspace: m.workspace.map(|w| locate::role_menu::Workspace {
-                    update: rva(w.update),
-                    type_id: rva(w.type_id),
-                }),
-            }),
-            sidebar_captures: settings::captures(ix),
-            sidebar_list_call: settings::list_call(ix).map(rva),
-            view_layout: views::view_layout(ix),
-            viewer_layout: views::viewer_layout(ix),
-            viewer_entries: views::viewer_entries(ix),
-            text_field: text_field(ix),
-            interactivity: elements::interactivity_layout(ix),
-            element: elements::element_writes(ix),
-            modifier_state: elements::modifier_update(ix).map(|update| update.state),
-            media_picture: elements::media_picture(ix).map(|m| elements::MediaPicture {
-                render: rva(m.render),
-                ..m
-            }),
-            avatar: elements::avatar_layout(ix),
-            member_nodes: views::member_nodes(ix, rva),
-            row_owners: views::row_owners(ix, rva),
-            header_nodes: views::header_nodes(ix, rva),
-            reaction_nodes: locate::reaction_nodes::locate(ix, rva),
-            message_row: message_row(ix, rva),
-            message_body: body::message_body(ix, rva),
-            body_colors: body_colors(ix, rva),
-            message_author: locate::message_author::message_author(ix).map(|found| {
-                locate::message_author::MessageAuthor {
-                    serialize: rva(found.serialize),
-                    ..found
-                }
-            }),
-            pending_delete: locate::pending::pending_delete(ix).map(|p| {
-                locate::pending::PendingDelete {
-                    record: rva(p.record),
-                    // 0: inlined, only the record is found.
-                    remove: if p.remove == 0 { 0 } else { rva(p.remove) },
-                    replay_remove: p.replay_remove.map(rva),
-                }
-            }),
-            gif_picker_start: locate::gif_picker_start::gif_picker_start(ix).map(|start| {
-                locate::gif_picker_start::GifPickerStart {
-                    new: rva(start.new),
-                    ..start
-                }
-            }),
-            send_limit: locate::send_limit::send_limit(ix).map(|l| locate::send_limit::SendLimit {
-                limit: rva(l.limit),
-                compose: rva(l.compose),
-                expand: rva(l.expand),
-                sent: rva(l.sent),
-            }),
-            format_bar: locate::format_bar::format_bar(ix).map(|b| locate::format_bar::FormatBar {
-                list: rva(b.list),
-                label: rva(b.label),
-                active: rva(b.active),
-                wrap: rva(b.wrap),
-            }),
-            search_menu: locate::search_menu::search_menu(ix).map(|m| {
-                locate::search_menu::SearchMenu {
-                    rows: rva(m.rows),
-                    draw: rva(m.draw),
-                    choose: rva(m.choose),
-                    free: rva(m.free),
-                }
-            }),
-            attach_button: locate::attach_button::attach_button(ix).map(|b| {
-                locate::attach_button::AttachButton {
-                    click: rva(b.click),
-                    ..b
-                }
-            }),
-            codec_list: locate::codecs::codec_list(ix).map(|c| locate::codecs::CodecList {
-                serialize: rva(c.serialize),
-                ..c
-            }),
-            stream_policy: locate::stream_policy::stream_policy(ix).map(|p| p.map(rva)),
-            linux_stream_sound: locate::stream_policy::linux_stream_sound(ix).map(|p| p.map(rva)),
-            dm_name: views::dm_name(ix, rva),
-            voice_menu: voice::voice_menu(ix),
-            voice_menu_channel: voice::voice_menu_channel(ix),
-            voice_list_row: voice::list_row(ix, &voice_row).map(rva),
-            voice_row_over: voice_over::voice_row_over(ix).map(|o| voice_over::VoiceRowOver {
-                render: rva(o.render),
-                ..o
-            }),
-            voice_row,
-        }
+        let mut layouts = Layouts::missed("not used by this loader");
+        layouts.switch_row = switch_row(ix);
+        layouts.settings_page_byte = section
+            .as_ref()
+            .map(|s| s.page_offset)
+            .map_err(Clone::clone);
+        layouts.settings_carrier = section
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|s| locate::settings::settings_carrier(ix, s));
+        layouts.settings_render_captures = section.map(|s| s.captures);
+        layouts.sidebar_captures = settings::captures(ix);
+        layouts.sidebar_list_call = settings::list_call(ix).map(rva);
+        layouts.text_field = text_field(ix);
+        layouts.interactivity = elements::interactivity_layout(ix);
+        layouts.element = elements::element_writes(ix);
+        layouts
     }
 
     /// One line per layout, for `phoecord sigs` and the loader's log.
@@ -832,46 +474,6 @@ impl Layouts {
                     .map(|c| c.map_or_else(|| "none (arguments)".to_owned(), |c| format!("{c:x?}")))
                     .map_err(Clone::clone),
             ),
-            ("text input size", hex(&self.text_input_len)),
-            (
-                "menu item size",
-                hex(&self.menu_item_size).map(|size| match self.menu_push_grows {
-                    Ok(true) => format!("{size}, push inlined (the hook appends to the built Vec)"),
-                    _ => size,
-                }),
-            ),
-            (
-                "role menus",
-                self.role_menus
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "menu icon",
-                self.menu_icon
-                    .as_ref()
-                    .map(|i| {
-                        let second = i
-                            .second
-                            .map(|at| format!(" and {at:#x}"))
-                            .unwrap_or_default();
-                        format!(
-                            "field {:#x}{second}, none {:#x}, {} names",
-                            i.field,
-                            i.none,
-                            i.names.len()
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "menu submenu item",
-                self.menu_submenu
-                    .as_ref()
-                    .map(|s| format!("{s:x?}"))
-                    .map_err(Clone::clone),
-            ),
             (
                 "sidebar captures",
                 self.sidebar_captures
@@ -881,214 +483,24 @@ impl Layouts {
             ),
             ("sidebar list call", hex(&self.sidebar_list_call)),
             (
-                "view layout",
-                self.view_layout
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            // On its own: inside "view layout" a miss was read by nobody, and Canary 2.0.102253
-            // ran without PhoeCord's windows and message marks until someone looked (#1626).
-            (
-                "typing view",
-                self.view_layout
-                    .clone()
-                    .and_then(|v| v.typing_shift)
-                    .map(|shift| format!("fields at {shift:#x}")),
-            ),
-            (
-                "viewer layout",
-                self.viewer_layout
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "viewer entries",
-                self.viewer_entries
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
                 "text field",
                 self.text_field
                     .as_ref()
-                    .map(|v| format!("{v:x?}"))
+                    .map(|f| format!("{f:x?}"))
                     .map_err(Clone::clone),
             ),
             (
                 "interactivity",
                 self.interactivity
                     .as_ref()
-                    .map(|v| format!("{v:x?}"))
+                    .map(|f| format!("{f:x?}"))
                     .map_err(Clone::clone),
             ),
             (
                 "element writes",
-                self.element.as_ref().map_err(Clone::clone).and_then(|e| {
-                    let (clicks, id) = (e.click_listeners.clone()?, e.element_id.clone()?);
-                    Ok(format!(
-                        "clicks {clicks:#x}, id {id:#x}, {:x?}, {:x?}",
-                        e.div, e.style
-                    ))
-                }),
-            ),
-            (
-                "modifier state",
-                self.modifier_state
+                self.element
                     .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "media picture",
-                self.media_picture
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "avatar",
-                self.avatar
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "member nodes",
-                self.member_nodes
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "row owners",
-                self.row_owners
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "header nodes",
-                self.header_nodes
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "message row",
-                self.message_row
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "message row body",
-                self.message_body
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "message body colors",
-                self.body_colors
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "message author",
-                self.message_author
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "pending delete",
-                self.pending_delete
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "gif picker start",
-                self.gif_picker_start
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "send limit",
-                self.send_limit
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "format bar",
-                self.format_bar
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "search menu",
-                self.search_menu
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "attach button",
-                self.attach_button
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "codec list",
-                self.codec_list
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "stream policy",
-                self.stream_policy
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "linux stream sound",
-                self.linux_stream_sound
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "dm name",
-                self.dm_name
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "voice row flags",
-                self.voice_row
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            ("voice menu flag", hex(&self.voice_menu)),
-            ("voice menu channel", hex(&self.voice_menu_channel)),
-            ("voice list row", hex(&self.voice_list_row)),
-            (
-                "voice row over",
-                self.voice_row_over
-                    .as_ref()
-                    .map(|v| format!("{v:x?}"))
+                    .map(|f| format!("{f:x?}"))
                     .map_err(Clone::clone),
             ),
         ]
@@ -1117,67 +529,4 @@ fn switch_row(ix: &Index<'_>) -> Found<SwitchRow> {
         labelled,
         on_change: switch.on_change,
     })
-}
-
-/// Check a local desktop image without loading or executing its code.
-#[cfg(all(test, feature = "file"))]
-#[test]
-#[ignore = "requires PHOENIX_EXE"]
-fn check_message_menu_image() {
-    let path = std::env::var("PHOENIX_EXE").unwrap();
-    let data = std::fs::read(&path).unwrap();
-    let file = crate::file::BinaryFile::parse(&path, &data).unwrap();
-    let ix = Index::new(file.image(), file.desktop_isa().unwrap());
-    let t = crate::targets::Targets::locate(&ix);
-    let has = |key: &str| {
-        t.table
-            .iter()
-            .any(|(name, r)| name == key && r.as_ref().is_ok_and(|&v| v != 0))
-    };
-    let l = &t.layouts;
-    let size = l.menu_item_size.as_ref().ok().copied().unwrap_or_default();
-    let menu = crate::locate::menu::message_context_menu(&ix).unwrap();
-    let mount = t.hover_bar.as_ref().is_ok_and(|h| h.mount.is_some());
-    println!("menu-check hover mount={mount}");
-    assert!(mount, "Win64 toolbar node ABI not verified");
-    let path = crate::locate::favorite_media::backend_component(&ix).unwrap();
-    let addr = ix.image.read_usize(path.vtable + 40).unwrap();
-    let gpui = crate::locate::gpui::gpui(&ix).unwrap();
-    // Check the renderer itself, independently of the component's node tag.
-    assert!(
-        ix.func(addr).unwrap().calls().contains(&gpui.div_into_any),
-        "component renderer has no GPUI AnyElement conversion"
-    );
-    let component = t.hover_bar.as_ref().is_ok_and(|h| h.component.is_some());
-    println!("menu-check hover component={component}");
-    let names = crate::locate::menu::icon_names(ix.image).unwrap();
-    for name in ["Language", "Undo"] {
-        assert!(
-            names.iter().any(|icon| icon == name),
-            "missing toolbar icon {name}"
-        );
-    }
-    assert!(component, "Win64 GPUI component ABI not verified");
-    let pair = (menu.channel_id_offset, menu.message_id_offset);
-    if matches!(size, 0x220 | 0x270) {
-        assert_eq!(pair, (0x90, 0x98));
-    }
-    let push = has("message_menu_push");
-    let build = has("message_menu_build_call");
-    let icon = l.menu_icon.is_ok();
-    let row = l.message_row.is_ok();
-    let text = has("element_text");
-    let grows = l.menu_push_grows.as_ref().ok();
-    println!(
-        "menu-check size={size:#x} push={push} build={build} grows={grows:?} icon={icon} row={row} text={text}"
-    );
-    assert!(
-        matches!(size, 0x210 | 0x218 | 0x220 | 0x270)
-            && push
-            && build
-            && grows.is_some()
-            && row
-            && text
-            && icon
-    );
 }

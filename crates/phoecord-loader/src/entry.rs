@@ -15,7 +15,11 @@ use windows_sys::{
         Foundation::{CloseHandle, HMODULE, TRUE},
         System::{
             Environment::GetCommandLineW,
-            LibraryLoader::{DisableThreadLibraryCalls, GetModuleHandleW},
+            LibraryLoader::{
+                DisableThreadLibraryCalls, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleFileNameW, GetModuleHandleExW,
+                GetModuleHandleW,
+            },
             SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH},
             Threading::CreateThread,
         },
@@ -35,9 +39,17 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
             // needs no argument. The thread handle is closed straight away (we never join).
             unsafe {
                 DisableThreadLibraryCalls(module);
-                if is_child() {
+                // Only the main Phoenix process gets anything: an Electron client, a
+                // child/helper, the updater and the crash handler load this DLL for its
+                // forwarded exports and nothing else — no early hook, no worker, not
+                // even the pin. The check is the exe's name and install folder
+                // (`version::is_phoenix_host`) plus the child markers, read from the
+                // module path and command line Windows already holds, so nothing here
+                // touches the disk under the loader lock.
+                if is_child() || !is_phoenix_host() {
                     return TRUE;
                 }
+                pin_module();
                 // Gate-only (2.4.30): the access gate's hook and nothing else, for a build
                 // PhoeCord was not checked on (`choice::ENV_GATE_ONLY`).
                 let gate_only = crate::choice::gate_only_from_env();
@@ -64,13 +76,23 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                     0,
                     std::ptr::null_mut(),
                 );
-                if !h.is_null() {
+                if h.is_null() {
+                    // Nothing else will ever run or log in this process: say so now, or the
+                    // loader is silently absent. The early hooks above already do as much
+                    // under the loader lock.
+                    Logger::from_env().log(&format!(
+                        "worker thread could not start ({}); the loader stays off",
+                        std::io::Error::last_os_error()
+                    ));
+                } else {
                     CloseHandle(h);
                 }
             }
         }
-        // FreeLibrary (reserved == null), not process exit: hooks point into this image, so they
-        // must be removed before it is unmapped. On process exit nothing needs undoing.
+        // FreeLibrary (reserved == null), not process exit. `pin_module` keeps this image
+        // mapped for the life of the process, so this is only reached when pinning failed;
+        // then hooks point into the image and must be removed before it is unmapped. On
+        // process exit nothing needs undoing.
         DLL_PROCESS_DETACH if reserved.is_null() => {
             #[cfg(target_arch = "x86_64")]
             crate::backdrop::uninstall();
@@ -81,6 +103,27 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
         _ => {}
     }
     TRUE
+}
+
+/// Pins this DLL in the process: it is never unmapped, whatever `FreeLibrary` says.
+///
+/// Hooks, detours and the worker thread all point into this image, and removing every hook
+/// from `DLL_PROCESS_DETACH` cannot be made safe: it runs under the loader lock, the hook set
+/// may be locked by a thread that is itself waiting, and a thread may be inside a detour at
+/// that moment. A pinned module makes the question moot; the image is a few MB of a process
+/// that loaded it on purpose, and it goes away with the process.
+fn pin_module() {
+    let mut module: HMODULE = std::ptr::null_mut();
+    // SAFETY: with FROM_ADDRESS the "name" is an address inside this DLL (`DllMain` itself);
+    // PIN keeps the module mapped until the process ends. The handle it writes needs no
+    // closing: a pinned module's reference is never released.
+    unsafe {
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            DllMain as *const u16,
+            &mut module,
+        );
+    }
 }
 
 /// Whether this process is an Electron child (command line has `--type=`).
@@ -102,6 +145,53 @@ fn is_child() -> bool {
     version::is_child_process(&cmd)
 }
 
+/// Whether this process is the main Phoenix executable (`version::is_phoenix_host` on the
+/// host exe's own path). Read with `GetModuleFileNameW`, which takes no lock the loader
+/// lock conflicts with and touches no disk, so it is safe in `DllMain`.
+fn is_phoenix_host() -> bool {
+    let mut buf = vec![0u16; 32768];
+    // SAFETY: a null module handle is the host exe; `buf` is writable for its whole
+    // length, which is what the call is told. The return is the length written, or the
+    // buffer's length when the path did not fit (then it is not judged at all).
+    let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
+    if n == 0 || n as usize >= buf.len() {
+        return false;
+    }
+    version::is_phoenix_host(&String::from_utf16_lossy(&buf[..n as usize]))
+}
+
+/// A path as the log may show it: its length and extension, never the path itself (it
+/// holds the user's name and folders, and the log is what gets sent for support).
+fn path_for_log(path: &std::path::Path) -> String {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map_or_else(String::new, |e| format!(", .{e}"));
+    format!("<path: {} chars{ext}>", path.as_os_str().len())
+}
+
+/// The launcher `phoecord launch` named in the environment, as a canonical absolute path
+/// to a regular file; `None` when it named nothing usable. A relative path would be
+/// resolved against whatever folder the client happens to stand in when a restart or a
+/// pin starts it, and a folder or a device is never the launcher.
+#[cfg(target_arch = "x86_64")]
+fn launcher_from_env() -> Option<std::path::PathBuf> {
+    let named = std::path::PathBuf::from(std::env::var_os(crate::choice::ENV_LAUNCHER)?);
+    if !named.is_absolute() {
+        return None;
+    }
+    let real = std::fs::canonicalize(&named).ok()?;
+    // The verbatim prefix `canonicalize` adds is not one a shell pin command takes.
+    let text = real.to_string_lossy();
+    let plain = text
+        .strip_prefix(r"\\?\UNC\")
+        .map(|rest| format!(r"\\{rest}"))
+        .or_else(|| text.strip_prefix(r"\\?\").map(str::to_owned));
+    let real = plain.map_or(real, std::path::PathBuf::from);
+    real.is_file().then_some(real)
+}
+
 /// Detects the build from the exe mapped in this process. `.text`'s hash is then taken from the
 /// exe file on disk ([`version::file_text_hash`]) when it can be read, because another DLL loaded
 /// before this worker runs (another injected mod) may have patched code in memory already.
@@ -120,16 +210,14 @@ fn detect(
         Ok(h) => {
             patched = Some(image);
             log.log(&format!(
-                "in-memory .text differs from {} (sha256 {}): another DLL changed code before the \
-                 loader; the build is identified by the file",
-                exe.display(),
+                "in-memory .text differs from the exe file (sha256 {}): another DLL changed code \
+                 before the loader; the build is identified by the file",
                 v.text_hash
             ));
             v.text_hash = h;
         }
         Err(e) => log.log(&format!(
-            "cannot hash .text of {}: {e}; using the in-memory hash",
-            exe.display()
+            "cannot hash .text of the exe file: {e}; using the in-memory hash"
         )),
     }
     Ok((v, patched))
@@ -148,25 +236,59 @@ fn mapped_image() -> Result<&'static [u8], String> {
         }
         let size = crate::pe::Pe::image_size(std::slice::from_raw_parts(base, 0x1000))
             .map_err(|e| e.to_string())?;
+        if size == 0 || (base as usize).checked_add(size).is_none() {
+            return Err("the host image has no usable size".into());
+        }
         Ok(std::slice::from_raw_parts(base, size))
+    }
+}
+
+/// The running build's `.text` hash, once [`analyze`] has identified it: what a hook
+/// install failure or a panic is marked against ([`mark_failed`]).
+static TEXT_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Marks this build failed in the launcher's check cache after `what` — a hook that was
+/// attempted and failed to install, or a panic — and logs whether the mark was written.
+/// Never for a locator miss, a skipped part or a client the hooks do not apply to
+/// ([`crate::start::mark_launch_failed`]).
+fn mark_failed(log: &Logger, what: &str) {
+    let Some(hash) = TEXT_HASH.get() else {
+        log.log(&format!(
+            "{what}: the build is not identified yet, so it is not marked failed"
+        ));
+        return;
+    };
+    if crate::start::mark_launch_failed(hash) {
+        log.log(&format!(
+            "{what}: this build is marked failed; the next launch goes gate-only"
+        ));
+    } else {
+        log.log(&format!(
+            "{what}: not marked failed (no launcher check cache to mark)"
+        ));
     }
 }
 
 unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     // A panic must never unwind into the client's process.
-    let _ = panic::catch_unwind(run);
+    if panic::catch_unwind(run).is_err() {
+        mark_failed(&Logger::from_env(), "the loader worker panicked");
+    }
     0
 }
 
 fn run() {
+    // `DllMain` already turned every other host away; checked again here so no path
+    // into the worker (a gate-only start included) can hook an Electron client, a
+    // helper or another program that loaded the DLL.
+    if !is_phoenix_host() {
+        return;
+    }
     let log = Logger::from_env();
     log.begin_session();
     // Portable mode (`phoecord_core::portable`): `phoecord launch` gave this client its folders.
-    if let Some(root) = std::env::var_os(phoecord_core::portable::ENV_ROOT) {
-        log.log(&format!(
-            "portable: root {}",
-            std::path::Path::new(&root).display()
-        ));
+    if let Some(root) = crate::portable_store::root_from_env() {
+        log.log(&format!("portable: root {}", path_for_log(&root)));
     }
     #[cfg(target_arch = "x86_64")]
     crate::hooks::portable::report(&log);
@@ -212,10 +334,22 @@ fn warn_unsupported(log: &Logger, installed: Option<&str>) {
 /// touches the client's network traffic; the loader reads `config.toml` itself.
 fn analyze(log: &Logger) {
     let exe = std::env::current_exe().unwrap_or_default();
+    // Not a warning and then on with it: an Electron client or another program gets
+    // no signature scan, no structural locators and no late access-gate hook. (The
+    // early hooks were already kept out of it in `DllMain`; this is the worker's own
+    // check, on the path as the OS reports it now.)
+    if !version::is_phoenix_host(&exe.to_string_lossy()) {
+        log.log(&format!(
+            "phoecord-loader {}: not the main Phoenix executable ({}); the loader stays off",
+            env!("CARGO_PKG_VERSION"),
+            path_for_log(&exe)
+        ));
+        return;
+    }
     log.log(&format!(
-        "phoecord-loader {} started in {}",
+        "phoecord-loader {} started in the main Phoenix executable ({})",
         env!("CARGO_PKG_VERSION"),
-        exe.display()
+        path_for_log(&exe)
     ));
     let started = Instant::now();
     let (v, patched_image) = match detect(log, &exe) {
@@ -231,6 +365,7 @@ fn analyze(log: &Logger) {
         v.file_version.as_deref().unwrap_or("unknown"),
         v.text_hash,
     ));
+    let _ = TEXT_HASH.set(v.text_hash.clone());
     if version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref())
         == version::ClientKind::Phoenix
     {
@@ -241,7 +376,11 @@ fn analyze(log: &Logger) {
     let dir = signatures::default_dir(phoecord_core::portable::local_app_data());
     let (set, errors) = signatures::SignatureSet::load_with_builtin(dir.as_deref());
     for (file, e) in errors {
-        log.log(&format!("signature file {file} skipped: {e}"));
+        // The file's name only: the folder it sits in is the user's own path.
+        let name = std::path::Path::new(&file)
+            .file_name()
+            .map_or_else(|| file.clone(), |n| n.to_string_lossy().into_owned());
+        log.log(&format!("signature file {name} skipped: {e}"));
     }
     if let Some(dir) = dir.as_deref() {
         for line in signatures::SignatureSet::shrinking_hot_fixes(dir) {
@@ -262,14 +401,28 @@ fn analyze(log: &Logger) {
 
     // SAFETY: a null module name returns the handle of the host exe, which is mapped for the
     // life of the process; `.text` is readable memory of `text_len` bytes at `base + text_rva`
-    // (the section's virtual size from the exe's own headers).
+    // (the section's virtual size from the exe's own headers), checked against the image's
+    // size before the slice is made.
     let text = unsafe {
         let base = GetModuleHandleW(std::ptr::null()) as *const u8;
         if base.is_null() {
             log.log("cannot get host module handle");
             return;
         }
-        std::slice::from_raw_parts(base.add(v.text_rva as usize), v.text_len as usize)
+        let (rva, len) = (v.text_rva as usize, v.text_len as usize);
+        if rva == 0
+            || len == 0
+            || (base as usize).checked_add(rva).is_none()
+            || rva
+                .checked_add(len)
+                .is_none_or(|end| end > image_len() as usize)
+        {
+            log.log(&format!(
+                "cannot read .text: rva {rva:#x} + {len:#x} is outside the image"
+            ));
+            return;
+        }
+        std::slice::from_raw_parts(base.add(rva), len)
     };
     // Code another DLL patched in memory cannot be matched by its own bytes: they are looked
     // for in the file's `.text`, whose offsets are the same RVAs, and hooked in the running
@@ -281,8 +434,7 @@ fn analyze(log: &Logger) {
         }
         Err(e) => {
             log.log(&format!(
-                "cannot read .text of {}: {e}; locating in the patched memory, functions another DLL changed will not be found",
-                exe.display()
+                "cannot read .text of the exe file: {e}; locating in the patched memory, functions another DLL changed will not be found"
             ));
             None
         }
@@ -306,6 +458,12 @@ fn analyze(log: &Logger) {
             },
         );
     }
+    // Before the theme, which gives the animated background its first job: without the frame
+    // clear the layer's picture sits under opaque white (`backdrop::clear`).
+    let frame_clear = version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref())
+        == version::ClientKind::Phoenix
+        && !crate::hooks::skip::skipped("patches")
+        && install_frame_clear(log);
     // The theme's palette goes in as soon as the structural result names `ManaTheme` (#1160): it
     // needs nothing the signature table, the view wraps or the settings page find, and installed
     // after them (seconds later on 2.0.x) the client's own colours showed first. Its colour
@@ -328,7 +486,7 @@ fn analyze(log: &Logger) {
         }
     }
     let kind = version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref());
-    let mut patched = false;
+    let mut patched = frame_clear;
     if kind == version::ClientKind::Phoenix {
         use crate::hooks::skip::skipped;
         let patches = !skipped("patches");
@@ -342,9 +500,22 @@ fn analyze(log: &Logger) {
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        crate::hooks::element_ids::start(log, base, image_len() as usize, v.file_version.clone());
-        crate::hooks::element_rules::start(log, base, image_len() as usize);
-        crate::hooks::icon_pack::start(log, base);
+        if base == 0 || image_len() == 0 {
+            log.log("element ids, element rules and the icon pack: off (no host image)");
+        } else {
+            // The recorder and the rules are `native_hooks` modules: on a Windows build that is
+            // not x86-64 they do not exist, and neither does anything for them to record.
+            #[cfg(target_arch = "x86_64")]
+            crate::hooks::element_ids::start(
+                log,
+                base,
+                image_len() as usize,
+                v.file_version.clone(),
+            );
+            #[cfg(target_arch = "x86_64")]
+            crate::hooks::element_rules::start(log, base, image_len() as usize);
+            crate::hooks::icon_pack::start(log, base);
+        }
     } else {
         log.log("Electron client: the native UI hooks do not apply");
     }
@@ -370,8 +541,8 @@ fn configure_access_gate(log: &Logger) {
     match Config::load(&paths.config) {
         Ok(cfg) => crate::hooks::access_gate::configure(cfg.phoenix.access_gate),
         Err(e) => log.log(&format!(
-            "access_gate: {} not readable ({e:#}); on by default",
-            paths.config.display()
+            "access_gate: the config ({}) not readable ({e:#}); on by default",
+            path_for_log(&paths.config)
         )),
     }
 }
@@ -382,9 +553,7 @@ fn configure_access_gate(log: &Logger) {
 /// (`hooks::portable_env`).
 #[cfg(target_arch = "x86_64")]
 fn configure_restart(log: &Logger) {
-    let launcher = std::env::var_os(crate::choice::ENV_LAUNCHER)
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_file());
+    let launcher = launcher_from_env();
     // No proxy transport any more: nothing of a proxy's is dropped from the relaunch.
     let proxy = false;
     let outside = crate::hooks::portable_env::from_env(proxy);
@@ -413,8 +582,8 @@ fn configure_restart(log: &Logger) {
         Ok(()) => {
             if let Some(launcher) = launcher {
                 log.log(&format!(
-                    "restart: Phoenix's own restart goes through {}",
-                    launcher.display()
+                    "restart: Phoenix's own restart goes through the launcher ({})",
+                    path_for_log(&launcher)
                 ));
             }
             if let Some(pc) = pc {
@@ -438,10 +607,7 @@ fn configure_restart(log: &Logger) {
 /// Only in a client a `phoecord launch` started and said where it is.
 #[cfg(target_arch = "x86_64")]
 fn configure_taskbar(log: &Logger) {
-    let Some(launcher) = std::env::var_os(crate::choice::ENV_LAUNCHER)
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_file())
-    else {
+    let Some(launcher) = launcher_from_env() else {
         return log.log("taskbar: off (not started by phoecord launch)");
     };
     #[cfg(windows)]
@@ -503,16 +669,75 @@ fn install_message_alerts(log: &Logger, hold: Result<usize, String>) {
     if base == 0 {
         return log.log("message_alerts: off (cannot get the host module)");
     }
+    let Some(target) = base.checked_add(rva).filter(|_| rva < image_len() as usize) else {
+        return log.log(&format!(
+            "message_alerts: off (rva {rva:#x} is outside the image)"
+        ));
+    };
     let installed = match crate::hook::global().lock() {
-        // SAFETY: `base + rva` is the unique match of the structural locator in this image: the
+        // SAFETY: `target` is the unique match of the structural locator in this image: the
         // access module's function in the client's table of "are alerts held?" functions.
-        Ok(mut set) => set.install_new(|set| unsafe { message_alerts::prepare(set, base + rva) }),
+        Ok(mut set) => set.install_new(|set| unsafe { message_alerts::prepare(set, target) }),
         Err(_) => return log.log("message_alerts: off (hook set poisoned)"),
     };
     log.log(&match installed {
         Ok(()) => format!("message_alerts: hook in at rva {rva:#x}, held alerts are let through"),
         Err(e) => format!("message_alerts: off (rva {rva:#x}: {e})"),
     });
+}
+
+/// Lets what lies under the frame show while the animated background does
+/// ([`crate::backdrop::clear`]), from the structural locator's frame drawing. Returns whether
+/// it is in place. Without it the layer refuses to play at all, so a miss here is the whole
+/// animated background off, and the log says why.
+fn install_frame_clear(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        if crate::backdrop::clear::ready() {
+            return true;
+        }
+        let Some(found) = structural().map(|s| &s.targets.frame_draw) else {
+            log.log("animated background: off (no structural locators on this build)");
+            return false;
+        };
+        let draw = match found {
+            Ok(rva) => *rva,
+            Err(e) => {
+                log.log(&format!("animated background: not on this build ({e})"));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let Some(target) = base
+            .checked_add(draw)
+            .filter(|_| base != 0 && draw < image_len() as usize)
+        else {
+            log.log(&format!(
+                "animated background: off (frame drawing rva {draw:#x} is outside the image)"
+            ));
+            return false;
+        };
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the frame's drawing is the unique match of the structural locator in
+            // this image, inside it by the check above.
+            Ok(mut set) => set
+                .install_new(|set| unsafe { crate::backdrop::clear::prepare(set, target) })
+                .map_err(|e| e.to_string()),
+            Err(_) => Err("hook set poisoned".into()),
+        };
+        if let Err(e) = &installed {
+            log.log(&format!("animated background: not installed ({e})"));
+            mark_failed(log, "the frame clear hook failed to install");
+        }
+        installed.is_ok()
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
 }
 
 /// [`install_message_alerts`] on a gate-only start: only this one locator runs, once per Discord
@@ -532,7 +757,10 @@ fn gate_only_message_alerts(log: &Logger) {
             return log.log("message_alerts: off (cannot get the host module)");
         }
         match crate::pe::Pe::image_size(std::slice::from_raw_parts(base, 0x1000)) {
-            Ok(size) => std::slice::from_raw_parts(base, size),
+            Ok(size) if size > 0 && (base as usize).checked_add(size).is_some() => {
+                std::slice::from_raw_parts(base, size)
+            }
+            Ok(_) => return log.log("message_alerts: off (the host image has no usable size)"),
             Err(e) => return log.log(&format!("message_alerts: off ({e})")),
         }
     };
@@ -675,10 +903,17 @@ fn check_entry(
 ) -> Result<(), String> {
     use crate::hooks::abi::Memory;
     use crate::hooks::patched_entry::{ENTRY_LEN, Entry, classify, hex};
-    let at = (rva - text_rva) as usize;
-    let file = text
-        .get(at..)
-        .map_or(&[][..], |t| &t[..t.len().min(ENTRY_LEN)]);
+    let Some(at) = rva
+        .checked_sub(text_rva)
+        .map(|off| off as usize)
+        .filter(|off| *off < text.len())
+    else {
+        return Err(format!(
+            "{what}: rva {rva:#x} is outside .text (rva {text_rva:#x}, {:#x} bytes)",
+            text.len()
+        ));
+    };
+    let file = &text[at..][..text[at..].len().min(ENTRY_LEN)];
     let mut memory = [0u8; ENTRY_LEN];
     if !crate::hooks::ProcessMemory.read(address, &mut memory) {
         return Err(format!("{what}: its entry is not readable"));
@@ -719,6 +954,7 @@ fn install_settings_page(
                 return false;
             }
         };
+        let (base, checked) = host_validation_image(text);
         let scan = crate::hooks::found::Scan {
             sigs,
             text,
@@ -726,6 +962,8 @@ fn install_settings_page(
             image_len: image_len(),
             structural: structural(),
             build: v.file_version.as_deref().unwrap_or(""),
+            image: checked.as_ref(),
+            base,
         };
         // The page is text and switches: without the text element there is nothing to draw.
         // Without the sidebar's functions no page of PhoeCord's can be opened, and without the
@@ -744,9 +982,10 @@ fn install_settings_page(
                 return false;
             }
         };
-        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
-        // process.
-        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        if base == 0 || base.checked_add(u32::MAX as usize).is_none() {
+            log.log("settings page: off (no host image)");
+            return false;
+        }
         let abs = |rva: u32| base + rva as usize;
         // Both hooks go on the running code; another DLL's patch at their entry is chained onto
         // when it is a plain jump, and anything else leaves the section off.
@@ -1048,6 +1287,7 @@ fn install_settings_page(
             }
             Err(e) => {
                 log.log(&format!("settings page: not installed ({e})"));
+                mark_failed(log, "the settings page hooks failed to install");
                 false
             }
         }
@@ -1103,26 +1343,32 @@ fn install_theme_early(log: &Logger) -> Option<EarlyTheme> {
         let path = crate::ui::theme_schedule::path_at_start(
             &paths.config,
             &paths.data.join("themes"),
-            &mut |m| log.log(m),
+            // The line names the scheduled theme's full path; only its length is logged.
+            &mut |m| {
+                log.log(&format!(
+                    "theme schedule: a scheduled theme at start (line {} chars)",
+                    m.chars().count()
+                ))
+            },
         );
         let (theme, problems) = crate::theme::Theme::at_start(&path);
         for p in problems {
             log.log(&format!(
-                "{ID}: {}: {}: {}",
-                path.display(),
+                "{ID}: the theme file ({}): {}: {}",
+                path_for_log(&path),
                 p.key,
                 p.reason
             ));
         }
         if !path.is_file() {
             log.log(&format!(
-                "{ID}: no {} yet; the client keeps its own colours until a theme is picked",
-                path.display()
+                "{ID}: no theme file ({}) yet; the client keeps its own colours until a theme is picked",
+                path_for_log(&path)
             ));
         } else if theme.colors.is_empty() {
             log.log(&format!(
-                "{ID}: {} sets no palette token yet; the client keeps its own colours",
-                path.display()
+                "{ID}: the theme file ({}) sets no palette token yet; the client keeps its own colours",
+                path_for_log(&path)
             ));
         }
         let palette = match theme_image() {
@@ -1158,7 +1404,7 @@ fn theme_image() -> Result<(usize, crate::locators::Image<'static>), String> {
     // for the life of the process.
     let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
     let len = image_len() as usize;
-    if base == 0 || len == 0 {
+    if base == 0 || len == 0 || base.checked_add(len).is_none() {
         return Err("cannot read the client image".into());
     }
     // SAFETY: as above; the image is only read, and stays mapped for the life of the process.
@@ -1194,13 +1440,13 @@ fn install_theme_late(log: &Logger, early: Option<EarlyTheme>) -> bool {
                 false
             }
         };
-        // Nothing is on the screen of it yet: the live reload follows once something is.
+        // Nothing is on the screen of it yet. The live reload starts anyway, whether or not
+        // a theme hook went in: `BACKGROUND_ON` is only set once the background hook first
+        // runs, and the schedule, the icon pack, the quick CSS and the element rules follow
+        // the files with every theme hook off. Starting it twice is a no-op.
         let look = crate::backdrop::start(&config, theme.background.as_ref(), log);
         crate::worker::apply_background(&theme, look.covers, log);
-        let background = crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed);
-        if palette || remap || background {
-            crate::worker::watch_theme(path, config, theme);
-        }
+        crate::worker::watch_theme(path, config, theme);
         palette || remap
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
@@ -1253,13 +1499,18 @@ fn install_palette_accessor(
             return false;
         }
     };
+    let Some(target) = base
+        .checked_add(rva as usize)
+        .filter(|_| base != 0 && rva < image_len())
+    else {
+        log.log(&format!("{ID}: off (rva {rva:#x} is outside the image)"));
+        return false;
+    };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     let installed = match crate::hook::global().lock() {
         // SAFETY: the target is the unique match of the accessor's locator in this image.
-        Ok(mut set) => {
-            set.install_new(|set| unsafe { prepare(set, base + rva as usize, theme, hook_log) })
-        }
+        Ok(mut set) => set.install_new(|set| unsafe { prepare(set, target, theme, hook_log) }),
         Err(_) => {
             log.log(&format!("{ID}: off (hook set poisoned)"));
             return false;
@@ -1267,11 +1518,15 @@ fn install_palette_accessor(
     };
     match installed {
         Ok(()) => {
-            log.log(&format!("{ID}: \"{}\" on the palette accessor", theme.name));
+            log.log(&format!(
+                "{ID}: a theme (name {} chars) on the palette accessor",
+                theme.name.chars().count()
+            ));
             true
         }
         Err(e) => {
             log.log(&format!("{ID}: not installed ({e})"));
+            mark_failed(log, "the palette accessor hook failed to install");
             false
         }
     }
@@ -1307,8 +1562,18 @@ fn install_colour_remap(
         .rvas
         .iter()
         .zip(&found.layouts)
-        .filter_map(|(&rva, layout)| Some((base + rva as usize, (*layout)?)))
+        .filter_map(|(&rva, layout)| {
+            let layout = (*layout)?;
+            let target = base
+                .checked_add(rva as usize)
+                .filter(|_| base != 0 && rva < image_len())?;
+            Some((target, layout))
+        })
         .collect();
+    if targets.is_empty() {
+        log.log(&format!("{ID}: off (no usable colour builder copy)"));
+        return false;
+    }
     let installed = match crate::hook::global().lock() {
         // SAFETY: every target is a match of the builder's locator in this image (each starts a
         // function and calls a helper in .text), with the layout told from that helper.
@@ -1331,6 +1596,7 @@ fn install_colour_remap(
         }
         Err(e) => {
             log.log(&format!("{ID}: not installed ({e})"));
+            mark_failed(log, "the colour remap hooks failed to install");
             false
         }
     }
@@ -1352,6 +1618,7 @@ fn install_view_wraps(
             log.log(&format!("view wrap: off ({e})"));
             return false;
         }
+        let (base, checked) = host_validation_image(text);
         let scan = crate::hooks::found::Scan {
             sigs,
             text,
@@ -1359,10 +1626,13 @@ fn install_view_wraps(
             image_len: image_len(),
             structural: structural(),
             build: v.file_version.as_deref().unwrap_or(""),
+            image: checked.as_ref(),
+            base,
         };
-        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
-        // process.
-        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        if base == 0 || base.checked_add(u32::MAX as usize).is_none() {
+            log.log("view wrap: off (no host image)");
+            return false;
+        }
         let mut hooks = crate::hooks::view_wrap::ViewHooks::new();
         // The picture is the innermost layer.
         crate::worker::background_surface(&mut hooks, &scan, base, log);
@@ -1377,14 +1647,23 @@ fn install_view_wraps(
         let before = set.len();
         let locate = |view| {
             scan.view_render(view)
-                .map(|found| base + found.rva as usize)
                 .map_err(|e| e.to_string())
+                .and_then(|found| {
+                    base.checked_add(found.rva as usize)
+                        .filter(|_| found.rva < image_len())
+                        .ok_or_else(|| format!("rva {:#x} is outside the image", found.rva))
+                })
         };
         let hook_log: crate::hooks::guard::LogFn =
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
         let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
         if !skip.is_empty() {
-            log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
+            log.log(&format!(
+                "{}: leaving out {} named part(s) ({} chars)",
+                crate::hooks::skip::VAR,
+                skip.split(',').filter(|n| !n.trim().is_empty()).count(),
+                skip.len()
+            ));
         }
         hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
         // SAFETY: each address is the unique match of that view's render locator in this image.
@@ -1408,6 +1687,7 @@ fn install_view_wraps(
             }
             Err(e) => {
                 log.log(&format!("view wrap: not installed ({e})"));
+                mark_failed(log, "the view wrap hooks failed to install");
                 false
             }
         }
@@ -1444,6 +1724,9 @@ fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<
         let Ok(size) = crate::pe::Pe::image_size(std::slice::from_raw_parts(base, 0x1000)) else {
             return log.log("structural locators: cannot read the image size");
         };
+        if size == 0 || (base as usize).checked_add(size).is_none() {
+            return log.log("structural locators: the host image has no usable size");
+        }
         std::slice::from_raw_parts(base, size)
     };
     let Ok(pe) = crate::pe::Pe::parse_mapped(image) else {
@@ -1480,6 +1763,30 @@ fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<
         log.log(&line);
     }
     crate::structural::set_current(s, v.file_version.as_deref().unwrap_or(""));
+}
+
+/// The host exe's base and the image a located result is checked against before a hook
+/// takes it ([`crate::hooks::found::Scan::image`]): the mapped sections at the running
+/// base, with `.text` as `text` (the file's bytes where another DLL patched the running
+/// code, as the locators read them). No image is a miss for every name, never a pass.
+fn host_validation_image<'a>(text: &'a [u8]) -> (usize, Option<phoecord_sigs::image::Image<'a>>) {
+    // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+    // process; `SizeOfImage` bytes from it are the mapped image.
+    let (base, image) = unsafe {
+        let base = GetModuleHandleW(std::ptr::null()) as *const u8;
+        if base.is_null() {
+            return (0, None);
+        }
+        let size = image_len() as usize;
+        if size == 0 || (base as usize).checked_add(size).is_none() {
+            return (base as usize, None);
+        }
+        (base as usize, std::slice::from_raw_parts(base, size))
+    };
+    let checked = crate::pe::Pe::parse_mapped(image)
+        .ok()
+        .and_then(|pe| crate::structural::validation_image(&pe, base, Some(text)));
+    (base, checked)
 }
 
 /// `SizeOfImage` of the host exe, 0 when unreadable (every locator then fails as out of image).

@@ -1937,9 +1937,9 @@ pub const LOCATORS: &[Locator] = &[
             on_elements_target(ix, || {
                 let gpui = gpui::gpui(ix)?;
                 let layout = gpui_layout::gpui_layouts(ix, &gpui)?;
-                let svg = svg::svg_builders(ix)?;
-                let img = image::img_builders(ix, layout.div.interactivity_size)?;
-                elements::element_styles(ix, &gpui, &layout, &svg, &img)
+                let svg = svg::svg_builders(ix).ok();
+                let img = image::img_builders(ix, layout.div.interactivity_size).ok();
+                elements::element_styles(ix, &gpui, &layout, svg.as_ref(), img.as_ref())
                     .map(|found| format!("{found:x?}"))
             })
         },
@@ -3752,7 +3752,7 @@ fn stack_arity_of(ix: &Index<'_>, steps: &[crate::index::Step]) -> Option<usize>
 #[cfg(desktop_locators)]
 pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
     const PASSED: usize = 8;
-    match places(ix, func) {
+    match places(ix, func).max(caller_stack_arity(ix, func)) {
         Some(arity) if arity > PASSED => Err(format!(
             "{func:?} takes {arity} arguments, more than a hook passes on"
         )),
@@ -3770,11 +3770,17 @@ pub(crate) fn fold_compares(steps: Vec<Step>) -> Vec<Step> {
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
     for (at, step) in steps.iter().enumerate() {
         let tested = match (step.op, step.native) {
-            (_, Native::Arm64(Insn::Cbz { rt, .. })) => Some((rt, 0, false)),
-            (Op::Cmp { reg, value }, Native::Arm64(_)) => Some((reg, value, true)),
+            // A `cbz w` tests only the low half: folding it onto an 8-byte
+            // load would read the high half as part of the tested field. A
+            // narrower load is fine: extending it to the tested width (zero-
+            // or sign-) keeps it zero exactly when the field is.
+            (_, Native::Arm64(Insn::Cbz { rt, wide, .. })) => {
+                Some((rt, 0, false, Some(if wide { 8 } else { 4 })))
+            }
+            (Op::Cmp { reg, value }, Native::Arm64(_)) => Some((reg, value, true, None)),
             _ => None,
         };
-        let loaded = tested.and_then(|(reg, value, replace)| {
+        let loaded = tested.and_then(|(reg, value, replace, want_size)| {
             for prev in steps[at.saturating_sub(FOLD_REACH)..at].iter().rev() {
                 let from = match prev.op {
                     Op::Load {
@@ -3795,8 +3801,11 @@ pub(crate) fn fold_compares(steps: Vec<Step>) -> Vec<Step> {
                     )),
                     _ => None,
                 };
-                if from.is_some() {
-                    return from.map(|(base, offset, size)| (base, offset, size, value, replace));
+                if let Some((base, offset, size)) = from {
+                    if want_size.is_some_and(|want| size > want) {
+                        return None;
+                    }
+                    return Some((base, offset, size, value, replace));
                 }
                 if prev.writes & 1 << reg != 0 {
                     return None;
@@ -3888,6 +3897,30 @@ pub(crate) fn places(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
         });
     }
     stack_arity(ix, func).max(floats)
+}
+
+/// The most arguments any caller of `func` writes on the stack before calling
+/// it: the caller side of [`stack_arity`], for a callee that never reads its
+/// stack arguments itself. `None` when no caller writes one.
+#[cfg(desktop_locators)]
+pub(crate) fn caller_stack_arity(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
+    let mut highest = None::<usize>;
+    for caller in func.callers() {
+        let steps = framed_steps(&caller);
+        for (at, step) in steps.iter().enumerate() {
+            if step.op != Op::Call(func.start) {
+                continue;
+            }
+            crate::index::flow::walk(ix.isa, &steps[..at], |_, step, vals| {
+                if let Op::Store { base, offset, .. } = step.op
+                    && let crate::index::flow::Val::Stack(stack) = vals[usize::from(base)]
+                {
+                    highest = highest.max(stack_arg(ix, stack + offset).map(|arg| arg + 1));
+                }
+            });
+        }
+    }
+    highest
 }
 
 /// Whether `func` keeps argument `arg` among its first `head` instructions,
@@ -4039,7 +4072,11 @@ pub(crate) fn one_decoded<C, T>(
 /// The value of the top `(count, value)`, unless another has as many: which one of two won would
 /// be chance, and half of the time the wrong function.
 #[cfg(desktop_locators)]
-pub(crate) fn busiest<T>(what: &str, counts: impl IntoIterator<Item = (usize, T)>) -> Found<T> {
+pub(crate) fn busiest<T>(
+    what: &str,
+    counts: impl IntoIterator<Item = (usize, T)>,
+    min: usize,
+) -> Found<T> {
     let mut top = None::<(usize, T)>;
     let mut tied = false;
     for (count, value) in counts {
@@ -4054,6 +4091,9 @@ pub(crate) fn busiest<T>(what: &str, counts: impl IntoIterator<Item = (usize, T)
     }
     match top {
         Some((count, _)) if tied => Err(format!("{what}: two have {count} callers")),
+        Some((count, _)) if count < min.max(1) => {
+            Err(format!("{what}: only {count} caller(s), fewer than {min}"))
+        }
         Some((_, value)) => Ok(value),
         None => Err(format!("{what} matched 0 times")),
     }
@@ -4065,12 +4105,16 @@ pub(crate) fn clear_winner(
     what: &str,
     counts: impl IntoIterator<Item = (usize, usize)>,
     margin: usize,
+    min: usize,
 ) -> Found<usize> {
     let mut ranked = counts.into_iter().collect::<Vec<_>>();
     ranked.sort_unstable_by(|a, b| b.cmp(a));
     match ranked[..] {
         [(top, value), ref rest @ ..]
-            if rest.first().is_none_or(|&(next, _)| top >= margin * next) =>
+            if top >= min.max(1)
+                && rest.first().is_none_or(|&(next, _)| {
+                    margin.checked_mul(next).is_some_and(|need| top >= need)
+                }) =>
         {
             Ok(value)
         }
@@ -4126,16 +4170,42 @@ mod tests {
         );
         assert_eq!(folded[4].op, steps[3].op, "the branch stays");
         assert_eq!(super::imm_stores(&steps), vec![(8, 8, 1, 8)]);
+
+        // `ldr x9, [x0, #0x18]`, `cbz w9, +8`: the test ignores the load's
+        // high half, so it is not a compare of the whole field.
+        let words = [0xF940_0C09, 0x3400_0049];
+        let steps = arm64(&words, |ix| ix.func(BASE).map(|f| f.steps()).unwrap());
+        assert_eq!(super::fold_compares(steps.clone()).len(), steps.len());
+
+        // `ldrb w9, [x0, #0x18]`, `cbz x9, +8`: the byte is zero-extended,
+        // so the wide test still reads as a compare of the byte.
+        let words = [0x3940_6009, 0xB400_0049];
+        let steps = arm64(&words, |ix| ix.func(BASE).map(|f| f.steps()).unwrap());
+        let folded = super::fold_compares(steps);
+        assert_eq!(
+            folded[1].op,
+            Op::CmpMem {
+                base: 0,
+                offset: 0x18,
+                size: 1,
+                value: 0
+            }
+        );
     }
 
     #[test]
     fn the_busiest_is_no_one_when_two_are() {
         assert_eq!(
-            super::busiest("x", [(3, 'a'), (9, 'b'), (9, 'c'), (12, 'd')]),
+            super::busiest("x", [(3, 'a'), (9, 'b'), (9, 'c'), (12, 'd')], 3),
             Ok('d')
         );
-        assert!(super::busiest("x", [(12, 'a'), (3, 'b'), (12, 'c')]).is_err());
-        assert!(super::busiest("x", [(0, 'a'); 0]).is_err());
+        assert!(super::busiest("x", [(12, 'a'), (3, 'b'), (12, 'c')], 3).is_err());
+        assert!(super::busiest("x", [(0, 'a'); 0], 1).is_err());
+        assert!(super::busiest("x", [(2, 'a'), (1, 'b')], 3).is_err());
+        assert!(super::clear_winner("x", [(0, 7)], 4, 1).is_err());
+        assert!(super::clear_winner("x", [(0, 7), (0, 9)], 4, 1).is_err());
+        assert!(super::clear_winner("x", [(1, 7)], 4, 2).is_err());
+        assert_eq!(super::clear_winner("x", [(8, 7), (2, 9)], 4, 8), Ok(7));
     }
 
     #[test]

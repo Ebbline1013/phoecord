@@ -39,6 +39,11 @@ const MAX_MANIFEST: u64 = 4 * 1024 * 1024;
 /// The most files of a zip looked at, and icons of a pack kept; the client has about 760.
 const MAX_FILES: usize = 8192;
 const MAX_ICONS: usize = 2048;
+/// The most entries a folder walk looks at, files and folders together: a folder of a
+/// hundred thousand files is not walked to its end for a pack of a few hundred icons.
+const MAX_WALKED: usize = 16384;
+/// The most packs a listing looks at.
+const MAX_LISTED: usize = 4096;
 
 /// The strings this module asks for.
 pub const KEYS: &[&str] = &[
@@ -142,16 +147,26 @@ pub fn key(name: &str) -> String {
 /// Where a pack's files are read from. Names are relative, with `/`.
 trait Files {
     fn names(&self) -> Vec<String>;
-    fn get(&mut self, name: &str, most: u64) -> Result<Vec<u8>, String>;
+    /// The file's bytes, or why not and how many bytes were unpacked finding out: a file
+    /// refused for its size was still unpacked to the cap, and counts against the pack's
+    /// budget as one that was kept does.
+    fn get(&mut self, name: &str, most: u64) -> Result<Vec<u8>, (String, u64)>;
 }
 
 fn read_capped(from: impl Read, most: u64) -> Result<Vec<u8>, String> {
+    read_counted(from, most).map_err(|(why, _)| why)
+}
+
+fn read_counted(from: impl Read, most: u64) -> Result<Vec<u8>, (String, u64)> {
     let mut bytes = Vec::new();
     from.take(most + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| (e.to_string(), bytes.len() as u64))?;
     match bytes.len() as u64 > most {
-        true => Err(format!("larger than {} KB", most / 1024)),
+        true => Err((
+            format!("larger than {} KB", most / 1024),
+            bytes.len() as u64,
+        )),
         false => Ok(bytes),
     }
 }
@@ -175,40 +190,44 @@ struct Folder(PathBuf);
 
 impl Files for Folder {
     fn names(&self) -> Vec<String> {
-        fn walk(dir: &Path, under: &str, depth: usize, out: &mut Vec<String>) {
+        fn walk(dir: &Path, under: &str, depth: usize, out: &mut Vec<String>, seen: &mut usize) {
             for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                *seen += 1;
+                if *seen > MAX_WALKED || out.len() >= MAX_FILES {
+                    return;
+                }
                 let name = entry.file_name();
                 let (Some(name), Ok(kind)) = (name.to_str(), entry.file_type()) else {
                     continue;
                 };
-                if out.len() >= MAX_FILES || name.starts_with('.') {
+                if name.starts_with('.') {
                     continue;
                 }
                 let name = format!("{under}{name}");
                 // `file_type` does not follow links, so a linked folder is never walked.
                 if kind.is_dir() && depth < 4 {
-                    walk(&entry.path(), &format!("{name}/"), depth + 1, out);
+                    walk(&entry.path(), &format!("{name}/"), depth + 1, out, seen);
                 } else if kind.is_file() {
                     out.push(name);
                 }
             }
         }
         let mut out = Vec::new();
-        walk(&self.0, "", 0, &mut out);
+        walk(&self.0, "", 0, &mut out, &mut 0);
         out.sort();
         out
     }
 
-    fn get(&mut self, name: &str, most: u64) -> Result<Vec<u8>, String> {
+    fn get(&mut self, name: &str, most: u64) -> Result<Vec<u8>, (String, u64)> {
         let path = self.0.join(name);
         // A link inside the pack may lead out of it.
-        let root = self.0.canonicalize().map_err(|e| e.to_string())?;
-        let real = path.canonicalize().map_err(|e| e.to_string())?;
+        let root = self.0.canonicalize().map_err(|e| (e.to_string(), 0))?;
+        let real = path.canonicalize().map_err(|e| (e.to_string(), 0))?;
         if !real.starts_with(&root) {
-            return Err("outside of the pack's folder".to_owned());
+            return Err(("outside of the pack's folder".to_owned(), 0));
         }
-        let file = std::fs::File::open(real).map_err(|e| e.to_string())?;
-        read_capped(file, most)
+        let file = std::fs::File::open(real).map_err(|e| (e.to_string(), 0))?;
+        read_counted(file, most)
     }
 }
 
@@ -226,9 +245,9 @@ impl Files for Zip<'_> {
         names
     }
 
-    fn get(&mut self, name: &str, most: u64) -> Result<Vec<u8>, String> {
-        let file = self.0.by_name(name).map_err(|e| e.to_string())?;
-        read_capped(file, most)
+    fn get(&mut self, name: &str, most: u64) -> Result<Vec<u8>, (String, u64)> {
+        let file = self.0.by_name(name).map_err(|e| (e.to_string(), 0))?;
+        read_counted(file, most)
     }
 }
 
@@ -240,10 +259,10 @@ impl Files for Alone<'_> {
         vec![MANIFEST.to_owned()]
     }
 
-    fn get(&mut self, name: &str, _: u64) -> Result<Vec<u8>, String> {
+    fn get(&mut self, name: &str, _: u64) -> Result<Vec<u8>, (String, u64)> {
         match name == MANIFEST {
             true => Ok(self.0.to_vec()),
-            false => Err("not in the manifest; install the pack's zip".to_owned()),
+            false => Err(("not in the manifest; install the pack's zip".to_owned(), 0)),
         }
     }
 }
@@ -290,7 +309,7 @@ fn read(files: &mut dyn Files, hint: &str) -> Result<Pack, PackError> {
     let root = manifest[..manifest.len() - MANIFEST.len()].to_owned();
     let text = files
         .get(manifest, MAX_MANIFEST)
-        .map_err(PackError::Manifest)?;
+        .map_err(|(why, _)| PackError::Manifest(why))?;
     let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&text);
     let manifest: Manifest =
         serde_json::from_slice(text).map_err(|e| PackError::Manifest(e.to_string()))?;
@@ -318,7 +337,9 @@ fn read(files: &mut dyn Files, hint: &str) -> Result<Pack, PackError> {
             })
             .collect(),
     };
-    let mut unpacked = 0;
+    // The manifest itself, and every icon unpacked whether it is kept or refused: a pack
+    // of refused icons is unpacked all the same, and the budget is on the unpacking.
+    let mut unpacked = text.len() as u64;
     for (name, value) in wanted.into_iter().take(MAX_FILES) {
         let key = key(&name);
         if key.is_empty() || pack.icons.contains_key(&key) {
@@ -327,22 +348,31 @@ fn read(files: &mut dyn Files, hint: &str) -> Result<Pack, PackError> {
         if pack.icons.len() >= MAX_ICONS {
             break;
         }
-        let svg = match value.starts_with("data:") {
-            true => data_svg(&value),
+        let got: Result<Vec<u8>, (String, u64)> = match value.starts_with("data:") {
+            true => data_svg(&value).map_err(|why| {
+                // What was in the manifest was read either way.
+                (why, value.len().min(2 * svg_check::MAX_SVG) as u64)
+            }),
             false => inside(&value)
-                .ok_or_else(|| "a path outside of the pack".to_owned())
+                .ok_or_else(|| ("a path outside of the pack".to_owned(), 0))
                 .and_then(|path| files.get(&format!("{root}{path}"), svg_check::MAX_SVG as u64)),
         };
-        let svg = svg.and_then(|svg| match svg_check::check(&svg) {
-            Ok(()) => Ok(svg),
-            Err(why) => Err(why.to_owned()),
-        });
+        let counted = match &got {
+            Ok(svg) => svg.len() as u64,
+            Err((_, counted)) => *counted,
+        };
+        unpacked += counted;
+        if unpacked > MAX_UNPACKED {
+            return Err(PackError::TooBig);
+        }
+        let svg = got
+            .map_err(|(why, _)| why)
+            .and_then(|svg| match svg_check::check(&svg) {
+                Ok(()) => Ok(svg),
+                Err(why) => Err(why.to_owned()),
+            });
         match svg {
             Ok(svg) => {
-                unpacked += svg.len() as u64;
-                if unpacked > MAX_UNPACKED {
-                    return Err(PackError::TooBig);
-                }
                 pack.icons.insert(key, svg);
             }
             Err(why) => pack.refused.push((clean(&name), why)),
@@ -424,15 +454,42 @@ pub fn from_link(url: &str, get: link::Get<'_>) -> Result<Pack, PackError> {
     from_bytes(&bytes, hint)
 }
 
+/// Takes `path` away without following it: a link (symlink or junction) is removed as a
+/// link, never emptied through, and a plain folder with what is in it.
+fn take_away(path: &Path) {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+            let _ = std::fs::remove_dir_all(path);
+        }
+        Ok(_) => {
+            let _ = std::fs::remove_file(path);
+        }
+        Err(_) => {}
+    }
+}
+
+/// Whether `path` is a folder of its own, not a link to one.
+fn own_folder(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+}
+
 /// Writes `pack` into the packs folder `dir`, over an earlier one of the same name. Returns its id.
 pub fn install(dir: &Path, pack: &Pack) -> Result<String, PackError> {
     let id = themes::slug(&pack.name);
-    let stage = dir.join(format!(".new-{id}"));
-    let old = dir.join(format!(".old-{id}"));
-    let _ = std::fs::remove_dir_all(&stage);
-    let _ = std::fs::remove_dir_all(&old);
-    std::fs::create_dir_all(&stage)?;
+    // Staging names nobody can plant in advance: a fixed `.new-<id>` could be a link to
+    // somewhere else, and writing the pack would write through it. The folders are made
+    // with `create_dir`, so one that is already there (planted or left) is an error, not
+    // a place written into.
+    let token = super::serve::random_token();
+    let stage = dir.join(format!(".new-{id}-{token}"));
+    let old = dir.join(format!(".old-{id}-{token}"));
+    std::fs::create_dir_all(dir)?;
+    std::fs::create_dir(&stage)?;
     let written = (|| -> std::io::Result<()> {
+        if !own_folder(&stage) {
+            return Err(std::io::Error::other("the staging folder is a link"));
+        }
         let manifest = Manifest {
             name: pack.name.clone(),
             author: pack.author.clone(),
@@ -443,11 +500,16 @@ pub fn install(dir: &Path, pack: &Pack) -> Result<String, PackError> {
         let text = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
         std::fs::write(stage.join(MANIFEST), text)?;
         for (key, svg) in &pack.icons {
+            // A key is one spelling of an icon's name ([`key`]); anything else is not a
+            // file name this writes, whatever pack it was handed.
+            if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                continue;
+            }
             // The end keeps a name such as `con` from being a device of Windows'.
             std::fs::write(stage.join(format!("{key}_icon.svg")), svg)?;
         }
         let to = dir.join(&id);
-        if to.exists() {
+        if std::fs::symlink_metadata(&to).is_ok() {
             std::fs::rename(&to, &old)?;
         }
         std::fs::rename(&stage, &to).inspect_err(|_| {
@@ -455,8 +517,8 @@ pub fn install(dir: &Path, pack: &Pack) -> Result<String, PackError> {
             let _ = std::fs::rename(&old, &to);
         })
     })();
-    let _ = std::fs::remove_dir_all(&stage);
-    let _ = std::fs::remove_dir_all(&old);
+    take_away(&stage);
+    take_away(&old);
     written?;
     Ok(id)
 }
@@ -469,7 +531,7 @@ fn is_id(id: &str) -> bool {
 /// The pack `id` of the packs folder.
 pub fn load(dir: &Path, id: &str) -> Result<Pack, PackError> {
     let path = dir.join(id);
-    if !is_id(id) || !path.is_dir() {
+    if !is_id(id) || !own_folder(&path) {
         return Err(PackError::Unknown);
     }
     read(&mut Folder(path), id)
@@ -478,7 +540,8 @@ pub fn load(dir: &Path, id: &str) -> Result<Pack, PackError> {
 /// Deletes the pack `id`.
 pub fn remove(dir: &Path, id: &str) -> Result<(), PackError> {
     let path = dir.join(id);
-    if !is_id(id) || !path.join(MANIFEST).is_file() {
+    // A link in a pack's place is not a pack, and is not emptied through.
+    if !is_id(id) || !own_folder(&path) || !path.join(MANIFEST).is_file() {
         return Err(PackError::Unknown);
     }
     Ok(std::fs::remove_dir_all(path)?)
@@ -490,6 +553,12 @@ pub fn list(dir: &Path) -> Vec<Installed> {
         .into_iter()
         .flatten()
         .flatten()
+        .take(MAX_LISTED)
+        .filter(|entry| {
+            entry
+                .file_type()
+                .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
+        })
         .filter_map(|entry| {
             let id = entry
                 .file_name()
@@ -639,6 +708,57 @@ mod tests {
         let zip = zipped(&[(MANIFEST, "{}"), ("A.svg", &long), ("B.svg", SVG)]);
         let pack = from_bytes(&zip, "").unwrap();
         assert_eq!((pack.icons.len(), pack.refused.len()), (1, 1));
+    }
+
+    /// Refused icons were unpacked too: enough of them spend the whole budget.
+    #[test]
+    fn refused_icons_count_against_the_unpacked_budget() {
+        let long = " ".repeat(svg_check::MAX_SVG + 1);
+        let mut files: Vec<(String, String)> = Vec::new();
+        let mut icons = String::new();
+        for n in 0..300 {
+            files.push((format!("i{n}.svg"), long.clone()));
+            icons.push_str(&format!("\"I{n}\":\"i{n}.svg\","));
+        }
+        icons.pop();
+        files.push((
+            MANIFEST.to_string(),
+            format!("{{\"name\":\"Big\",\"icons\":{{{icons}}}}}"),
+        ));
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()))
+            .collect();
+        assert_eq!(from_bytes(&zipped(&refs), ""), Err(PackError::TooBig));
+    }
+
+    /// A link planted where a pack or its staging would go is never written or emptied
+    /// through.
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_link_is_not_written_through() {
+        let temp = tempfile::tempdir().unwrap();
+        let (dir, elsewhere) = (folder(temp.path()), temp.path().join("elsewhere"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("keep.txt"), "keep").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, dir.join(".new-my-pack")).unwrap();
+        let bytes = zipped(&[(MANIFEST, "{}"), ("Settings.svg", SVG)]);
+        let mut pack = from_bytes(&bytes, "hint").unwrap();
+        pack.name = "My Pack".into();
+        let id = install(&dir, &pack).unwrap();
+        assert_eq!(id, "my-pack");
+        assert_eq!(
+            std::fs::read_to_string(elsewhere.join("keep.txt")).unwrap(),
+            "keep"
+        );
+        assert!(!elsewhere.join(MANIFEST).exists());
+        // A pack's place held by a link is not listed, loaded or removed as a pack.
+        std::os::unix::fs::symlink(&elsewhere, dir.join("linked")).unwrap();
+        assert_eq!(load(&dir, "linked"), Err(PackError::Unknown));
+        assert_eq!(remove(&dir, "linked"), Err(PackError::Unknown));
+        assert!(list(&dir).iter().all(|pack| pack.id != "linked"));
+        assert!(elsewhere.join("keep.txt").exists());
     }
 
     #[test]

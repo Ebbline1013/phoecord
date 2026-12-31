@@ -12,7 +12,8 @@
 //!   CSS, no table leaves it as it is.
 //!
 //! **No secrets.** The rest of `config.toml` (paths of this computer, `also_inject`, the access
-//! gate) never leaves the computer, and a restore leaves it as it is. A backup written while
+//! gate, the fingerprint lock) never leaves the computer, and a restore leaves it as it is:
+//! a backup neither carries the lock to another computer nor turns this one's off. A backup written while
 //! PhoeCord still had plugins carries a `[plugins]` table: it is read past and listed as
 //! skipped, never restored.
 //!
@@ -51,6 +52,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-backup-import-pick",
     "phoenix-backup-exported",
     "phoenix-backup-theme-left-out",
+    "phoenix-backup-quick-css-left-out",
     "phoenix-backup-confirm-title",
     "phoenix-backup-confirm-yes",
     "phoenix-backup-nothing",
@@ -156,6 +158,10 @@ struct Own {
     /// The Themes page's tables, by name; an empty table clears the setting.
     #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
     tables: toml::Table,
+    /// Never carried: read past, so a file that names it is listed as skipped and a
+    /// restore leaves this computer's lock as it is.
+    #[serde(default, skip_serializing)]
+    fingerprint_lock: Option<bool>,
     /// From the plugin era: read past, never restored.
     #[serde(default, skip_serializing)]
     upstream: Option<String>,
@@ -196,6 +202,8 @@ pub struct Exported {
     pub text: String,
     /// The active `theme.toml` is broken or huge, so the backup has no theme.
     pub theme_left_out: bool,
+    /// The Quick CSS is not text or is huge, so the backup has none of it.
+    pub quick_css_left_out: bool,
 }
 
 /// The backup of `config`, the theme in `theme_file` and the Quick CSS in `quick_css_file`.
@@ -224,18 +232,27 @@ pub fn export(
             }
         },
     };
+    let mut quick_css_left_out = false;
     let quick_css = match read_part(quick_css_file).map_err(|e| BackupError::Io(e.to_string()))? {
         None => Some(TextPart {
             toml: None,
             text: None,
         }),
-        Some(bytes) => String::from_utf8(bytes)
+        Some(bytes) => match String::from_utf8(bytes)
             .ok()
             .filter(|t| t.len() <= MAX_THEME)
-            .map(|text| TextPart {
+        {
+            Some(text) => Some(TextPart {
                 toml: None,
                 text: Some(text),
             }),
+            // Left out, and said so ([`Exported::quick_css_left_out`]): a restore of this
+            // backup leaves the target's own Quick CSS as it is.
+            None => {
+                quick_css_left_out = true;
+                None
+            }
+        },
     };
     // Written only when this install could use it: an unusable one is left out, so a restore
     // leaves the target's own.
@@ -245,13 +262,19 @@ pub fn export(
     };
     let mut tables = toml::Table::new();
     for name in TABLES {
-        let table = config
-            .extra
-            .get(name)
-            .and_then(|t| t.as_table())
-            .cloned()
-            .unwrap_or_default();
-        tables.insert(name.into(), toml::Value::Table(table));
+        match config.extra.get(name) {
+            // No table: an empty one, which clears the setting on restore.
+            None => {
+                tables.insert(name.into(), toml::Value::Table(toml::Table::new()));
+            }
+            Some(toml::Value::Table(table)) => {
+                tables.insert(name.into(), toml::Value::Table(table.clone()));
+            }
+            // Something else under the table's name is not this page's to carry, and not
+            // an empty table either: carrying it as empty would clear the other install's
+            // real table on restore. Left out, the restore leaves theirs as it is.
+            Some(_) => {}
+        }
     }
     let file = File {
         format: FORMAT.into(),
@@ -262,6 +285,7 @@ pub fn export(
             no_tray: Some(config.phoenix.no_tray),
             auto_update: Some(auto_update(config)),
             tables,
+            fingerprint_lock: None,
             upstream: None,
             full_ready: None,
         },
@@ -276,6 +300,7 @@ pub fn export(
              # It holds no tokens or keys. Restore it on PhoeCord's Backup & Restore page.\n\n{body}"
         ),
         theme_left_out,
+        quick_css_left_out,
     })
 }
 
@@ -350,13 +375,12 @@ impl Plan {
             config.phoenix.no_tray = on;
         }
         if let Some(on) = own.auto_update {
+            // Something else under `update` is left as it is, not replaced by a table:
+            // a restore does not delete what it does not understand.
             let update = config
                 .extra
                 .entry("update")
                 .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-            if !update.is_table() {
-                *update = toml::Value::Table(toml::Table::new());
-            }
             if let Some(t) = update.as_table_mut() {
                 t.insert("auto".into(), toml::Value::Boolean(on));
             }
@@ -368,9 +392,14 @@ impl Plan {
                         .extra
                         .insert(name.into(), toml::Value::Table(table.clone()));
                 }
+                // An empty table clears the setting, but only a table: a value of another
+                // kind under the name is not the setting, and stays.
                 Some(_) => {
-                    config.extra.remove(name);
+                    if config.extra.get(name).is_some_and(|t| t.is_table()) {
+                        config.extra.remove(name);
+                    }
                 }
+                // Absent, or not a table in the backup: the target's own stands.
                 None => {}
             }
         }
@@ -410,6 +439,9 @@ pub fn plan(
     let mut skipped = Vec::new();
     if file.plugins.is_some() {
         skipped.push(Skipped::Legacy("plugins".into()));
+    }
+    if own.fingerprint_lock.is_some() {
+        skipped.push(Skipped::Legacy("fingerprint_lock".into()));
     }
     if own.upstream.is_some() {
         skipped.push(Skipped::Legacy("upstream".into()));
@@ -729,6 +761,30 @@ auto = false
     }
 
     #[test]
+    fn the_fingerprint_lock_is_never_carried_or_restored() {
+        // Export: the lock stays on this computer.
+        let install = Install::new("[phoenix]\nfingerprint_lock = true\n");
+        let text = install.export().text;
+        assert!(!text.contains("fingerprint_lock"), "{text}");
+        // Restore: a file that names it (either way) leaves this computer's lock alone.
+        for (here, named) in [(true, false), (false, true)] {
+            let target = Install::new(&format!("[phoenix]\nfingerprint_lock = {here}\n"));
+            let text = format!(
+                "format = \"phoecord-backup\"\nversion = 1\n\n[phoecord]\n\
+                 fingerprint_lock = {named}\n"
+            );
+            let plan = target.plan(&text).unwrap();
+            assert!(
+                plan.skipped
+                    .contains(&Skipped::Legacy("fingerprint_lock".into())),
+                "{plan:?}"
+            );
+            file_restore(&target.paths, &plan).unwrap();
+            assert_eq!(target.config().phoenix.fingerprint_lock, here);
+        }
+    }
+
+    #[test]
     fn a_plugin_era_backup_is_read_past() {
         let install = Install::new("");
         let text = r#"
@@ -747,6 +803,53 @@ enabled = false
         assert_eq!(plan.skipped.len(), 3);
         file_restore(&install.paths, &plan).unwrap();
         assert_eq!(install.config().language.as_deref(), Some("ja"));
+    }
+
+    #[test]
+    fn a_quick_css_that_is_not_text_is_left_out_and_said_so() {
+        let install = Install::new("");
+        std::fs::write(install.quick_css(), [0xff, 0xfe]).unwrap();
+        let exported = install.export();
+        assert!(exported.quick_css_left_out);
+        assert!(!exported.text.contains("quick_css"), "{}", exported.text);
+        // A restore of it leaves the target's own Quick CSS standing.
+        let other = Install::new("");
+        std::fs::write(other.quick_css(), ".a {}").unwrap();
+        let plan = other.plan(&exported.text).unwrap();
+        assert!(!plan.changes.contains(&Change::QuickCss));
+        file_restore(&other.paths, &plan).unwrap();
+        assert_eq!(std::fs::read_to_string(other.quick_css()).unwrap(), ".a {}");
+    }
+
+    #[test]
+    fn a_table_of_the_wrong_kind_never_clears_the_other_installs() {
+        // Export: something else under a table's name is left out, not carried as empty.
+        let install = Install::new("theme_schedule = \"mine\"\n");
+        let text = install.export().text;
+        let other = Install::new("[theme_schedule]\nmode = \"time\"\n");
+        let plan = other.plan(&text).unwrap();
+        file_restore(&other.paths, &plan).unwrap();
+        assert!(other.config().extra.contains_key("theme_schedule"));
+
+        // Restore: an empty table clears a table, but not a value of another kind, and a
+        // non-table in the backup leaves the target's table standing.
+        let target = Install::new("looks = \"mine\"\nupdate = \"mine\"\n");
+        let text = r#"
+format = "phoecord-backup"
+version = 1
+
+[phoecord]
+auto_update = false
+
+[phoecord.tables]
+looks = {}
+theme_schedule = "not a table"
+"#;
+        let plan = target.plan(text).unwrap();
+        file_restore(&target.paths, &plan).unwrap();
+        let config = target.config();
+        assert_eq!(config.extra["looks"].as_str(), Some("mine"));
+        assert_eq!(config.extra["update"].as_str(), Some("mine"));
     }
 
     #[test]

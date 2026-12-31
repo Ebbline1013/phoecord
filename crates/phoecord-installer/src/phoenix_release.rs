@@ -198,24 +198,30 @@ pub fn passes_check(exe: &Path, signatures: &Path) -> bool {
     }
 }
 
-/// [`passes_check`], remembered in `data_dir` until PhoeCord, the signature folder or the exe
-/// changes.
+/// [`passes_check`], remembered in `data_dir` until PhoeCord, the signature folder or the
+/// executable's bytes change. The cache key holds the executable's SHA-256, so a same-size,
+/// same-time replacement is checked again, never answered from the old result.
 pub fn cached_check(
     data_dir: &Path,
     signatures: &Path,
     build: &Build,
     run: impl FnOnce(&Path) -> bool,
 ) -> bool {
-    let meta = fs::metadata(&build.exe).ok();
+    // The version names the cache file; anything that is not a dotted version is not cached.
+    if supported::parts(&build.version).is_none() {
+        return run(&build.exe);
+    }
+    let Ok(exe_hash) = discord_build::file_sha256(&build.exe) else {
+        return run(&build.exe);
+    };
     let key = format!(
-        "{} {} {} {:?}",
+        "{} {} {}",
         env!("CARGO_PKG_VERSION"),
         phoecord_loader::signatures::folder_hash(signatures).unwrap_or_default(),
-        meta.as_ref().map_or(0, fs::Metadata::len),
-        meta.and_then(|m| m.modified().ok()),
+        exe_hash,
     );
     let file = data_dir.join(CHECKS_DIR).join(&build.version);
-    if let Ok(text) = fs::read_to_string(&file)
+    if let Some(text) = discord_build::read_regular_string(&file)
         && let Some((known, result)) = text.split_once('\n')
         && known == key
     {
@@ -223,8 +229,10 @@ pub fn cached_check(
     }
     let passed = run(&build.exe);
     let result = if passed { "passed" } else { "failed" };
-    let _ = fs::create_dir_all(data_dir.join(CHECKS_DIR))
-        .and_then(|()| fs::write(&file, format!("{key}\n{result}")));
+    // Through a randomly named `create_new` file beside it and renamed over it: two launches
+    // writing at once, or one reading while another writes, never see half a result, and a
+    // symlink planted at the cache file is replaced itself, never followed.
+    let _ = discord_build::write_atomic(&file, format!("{key}\n{result}").as_bytes());
     passed
 }
 
@@ -253,7 +261,17 @@ pub fn update(
     progress: &mut dyn FnMut(Progress),
 ) -> anyhow::Result<Update> {
     let distro = discord_build::latest(http, channel(release))?;
-    let here = builds_of(release, installed, app)
+    // The highest build of this release already reached here is a floor: a manifest that
+    // now names an older build (a rollback) is refused before anything is downloaded.
+    discord_build::check_floor(app, Some(channel(release)), &distro.version, false)
+        .map_err(anyhow::Error::msg)?;
+    let builds = builds_of(release, installed, app);
+    if let Some(highest) = builds.first()
+        && let Ok(_beside) = discord_build::beside_lock(app)
+    {
+        discord_build::raise_floor(app, Some(channel(release)), &highest.version);
+    }
+    let here = builds
         .iter()
         .any(|b| discord_build::same_build(&b.version, &distro.version));
     if here {
@@ -268,7 +286,10 @@ pub fn update(
     let Some((version, dir)) = discord_build::install_beside(&staging, app)? else {
         anyhow::bail!("the downloaded build {} is gone", distro.version);
     };
-    fs::write(dir.join(AUTO_MARK), b"")?;
+    // The mark only makes the build prunable later; failing to write it does not un-download
+    // the build, and reporting an error would send the caller round again for nothing. It is
+    // created with `create_new`, never written through a symlink.
+    let _ = discord_build::write_mark_new(&dir.join(AUTO_MARK));
     Ok(Update::Downloaded(version))
 }
 
@@ -291,27 +312,73 @@ pub fn install_fresh(
         anyhow::bail!("another Phoenix download is running");
     };
     let distro = discord_build::latest(http, channel(release))?;
+    discord_build::check_floor(app, Some(channel(release)), &distro.version, false)
+        .map_err(anyhow::Error::msg)?;
     let staging = data_dir.join(UPDATE_DIR);
     let staged = discord_build::stage(http, &distro, &staging, cancel, retry_wait, progress)
         .map_err(anyhow::Error::new)?;
     if discord_build::client(&staged).is_none() {
         anyhow::bail!("Discord {} has no client in its package", distro.version);
     }
-    if app.exists() && fs::remove_dir(app).is_err() {
-        let mut aside = app.with_extension("old");
-        let mut n = 1;
-        while aside.exists() {
-            n += 1;
-            aside = app.with_extension(format!("old{n}"));
-        }
-        fs::rename(app, &aside)?;
+    // The download took a while: a Phoenix installed meanwhile is not moved aside for this one.
+    if discord_build::client(app).is_some() {
+        anyhow::bail!("Discord Phoenix is already installed in {}", app.display());
     }
     if let Some(parent) = app.parent() {
         fs::create_dir_all(parent)?;
     }
-    discord_build::rename_held(&discord_build::near(&staged, app)?, app)?;
+    // On the target's drive before anything there is touched: a copy that fails changes nothing.
+    let near = discord_build::near(&staged, app)?;
+    // The copy is re-verified against the staged marker before it lands.
+    let installed = discord_build::verify_staged_copy(&staging, &distro.version, &near)
+        .map_err(anyhow::Error::msg)
+        .and_then(|()| move_fresh(&near, &staged, app, &distro.version));
+    if installed.is_err() && near != staged {
+        let _ = fs::remove_dir_all(&near);
+    }
+    installed?;
+    discord_build::raise_floor(app, Some(channel(release)), &distro.version);
     discord_build::forget_staged(&staging, &distro.version);
     Ok(distro.version)
+}
+
+/// Moves the staged build at `near` into `app`. A folder already there without a client is
+/// kept under another name, and put back if the move in fails or what landed has no client, so
+/// a failed install leaves the folder as it was and the staged build ready to try again.
+fn move_fresh(near: &Path, staged: &Path, app: &Path, version: &str) -> anyhow::Result<()> {
+    let mut aside = None;
+    if fs::symlink_metadata(app).is_ok() && fs::remove_dir(app).is_err() {
+        let name = app
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "app".into());
+        let parent = app.parent().unwrap_or(app);
+        let path = parent.join(format!("{name}.old-{}", discord_build::random_token()));
+        fs::rename(app, &path)
+            .map_err(|e| anyhow::anyhow!("moving {} aside: {e}", app.display()))?;
+        aside = Some(path);
+    }
+    let restore = |aside: &Option<PathBuf>| {
+        if let Some(aside) = aside {
+            let _ = fs::rename(aside, app);
+        }
+    };
+    if let Err(e) = discord_build::rename_held(near, app) {
+        restore(&aside);
+        return Err(e.into());
+    }
+    if discord_build::client(app).is_none() {
+        // What landed is not a client: take it back out (to the staged folder when it came
+        // from there, away when it was a copy) and put the old folder back.
+        if near == staged {
+            let _ = fs::rename(app, staged);
+        } else {
+            let _ = fs::remove_dir_all(app);
+        }
+        restore(&aside);
+        anyhow::bail!("Discord {version} has no client in its package");
+    }
+    Ok(())
 }
 
 /// The Start menu and desktop shortcuts that start Phoenix through PhoeCord, logged so
@@ -367,6 +434,12 @@ impl Lock {
     fn take(data_dir: &Path) -> io::Result<Option<Lock>> {
         fs::create_dir_all(data_dir)?;
         let path = data_dir.join(LOCK_FILE);
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(io::Error::other(format!(
+                "{} is a symbolic link, not a lock file",
+                path.display()
+            )));
+        }
         Ok(crate::apply_lock::open(&path)?.map(|file| Lock {
             #[cfg(windows)]
             path,
@@ -390,17 +463,26 @@ impl Drop for Lock {
 }
 
 /// Removes the builds PhoeCord downloaded itself that are older than `used`, except `pinned`.
-/// Their data stays: it is the release's, not the build's. A running build is left.
+/// Their data stays: it is the release's, not the build's. A running build is left. Pruning
+/// holds the beside lock, the same lock installing beside and removing take; when another
+/// build operation holds it, nothing is pruned.
 pub fn prune(release: PhoenixRelease, app: &Path, used: &str, pinned: Option<&str>) {
+    let Ok(_beside) = discord_build::beside_lock(app) else {
+        return;
+    };
     let older = supported::parts(used);
     for (version, exe) in discord_build::beside_builds(app) {
-        let auto = exe.parent().is_some_and(|d| d.join(AUTO_MARK).is_file());
+        // Only a real mark file counts, never a symlink posing as one.
+        let auto = discord_build::beside_dir_of(app, &exe).is_some_and(|d| {
+            fs::symlink_metadata(d.join(AUTO_MARK))
+                .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+        });
         if auto
             && release_of(&exe, &version) == channel(release)
             && supported::parts(&version) < older
             && !pinned.is_some_and(|p| discord_build::same_build(p, &version))
         {
-            let _ = discord_build::remove_beside(app, &version);
+            let _ = discord_build::remove_beside_locked(app, &version);
         }
     }
 }
@@ -427,7 +509,7 @@ pub fn data_for(
         return None;
     }
     let root = data_root(app, release);
-    if root.is_dir() {
+    if fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
         return Some(root);
     }
     // Newest first, so the most recently used builds' data wins.
@@ -435,7 +517,7 @@ pub fn data_for(
         .into_iter()
         .filter(|(v, exe)| release_of(exe, v) == release)
         .filter_map(|(_, exe)| Some(exe.parent()?.join(DATA_DIR)))
-        .find(|d| d.is_dir());
+        .find(|d| fs::symlink_metadata(d).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()));
     if let Some(own) = own {
         let moved = root
             .parent()
@@ -480,10 +562,10 @@ pub(crate) const DEVELOPMENT_NOTICE: &str = "phoenix-development-notice";
 /// is shown once.
 pub fn first_development_notice(data_dir: &Path) -> bool {
     let mark = data_dir.join(DEVELOPMENT_NOTICE);
-    if mark.is_file() {
+    if fs::symlink_metadata(&mark).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
         return false;
     }
-    let _ = fs::create_dir_all(data_dir).and_then(|()| fs::write(&mark, b""));
+    let _ = discord_build::write_mark_new(&mark);
     true
 }
 
@@ -646,16 +728,34 @@ mod tests {
     struct Fake {
         package: Vec<u8>,
         sha256: String,
+        version: String,
     }
 
     impl Fake {
         fn new() -> Fake {
+            Fake::with_version("2.0.101329")
+        }
+
+        fn with_version(version: &str) -> Fake {
             let mut tar = tar::Builder::new(Vec::new());
             let mut header = tar::Header::new_gnu();
             header.set_size(1);
             header.set_mode(0o644);
             tar.append_data(&mut header, "files/DiscordCanary.exe", &b"x"[..])
                 .unwrap();
+            let packaging = format!(
+                r#"{{"channel": "canary", "runtime_executable": "DiscordCanary.exe",
+                "version": "{version}"}}"#
+            );
+            let mut header = tar::Header::new_gnu();
+            header.set_size(packaging.len() as u64);
+            header.set_mode(0o644);
+            tar.append_data(
+                &mut header,
+                "files/discord-packaging.json",
+                packaging.as_bytes(),
+            )
+            .unwrap();
             let mut package = Vec::new();
             brotli::BrotliCompress(
                 &mut &tar.into_inner().unwrap()[..],
@@ -667,15 +767,20 @@ mod tests {
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect();
-            Fake { package, sha256 }
+            Fake {
+                package,
+                sha256,
+                version: version.to_string(),
+            }
         }
     }
 
     impl Http for Fake {
         fn get(&self, url: &str, _: u64) -> anyhow::Result<Vec<u8>> {
             assert!(url.contains("channel=canary"), "{url}");
+            let host_version = self.version.replace('.', ",");
             Ok(format!(
-                r#"{{"full":{{"host_version":[2,0,101329],"package_sha256":"{}",
+                r#"{{"full":{{"host_version":[{host_version}],"package_sha256":"{}",
                 "url":"https://canary.dl2.discordapp.net/full.distro"}}}}"#,
                 self.sha256
             )
@@ -754,7 +859,21 @@ mod tests {
         http.sha256 = good;
         assert_eq!(run(&http).unwrap(), "2.0.101329");
         assert_eq!(find()[0].channel, Channel::Phoenix);
-        assert!(app.with_extension("old").join("keep.txt").is_file());
+        let aside: Vec<_> = fs::read_dir(app.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|path| {
+                path.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("app.old-"))
+            })
+            .collect();
+        assert_eq!(
+            aside.len(),
+            1,
+            "the leftover folder is kept aside: {aside:?}"
+        );
+        assert!(aside[0].join("keep.txt").is_file());
         assert!(run(&http).is_err(), "never over an installed Phoenix");
     }
 
@@ -775,6 +894,27 @@ mod tests {
             "{:?}",
             u.failed
         );
+    }
+
+    #[test]
+    fn a_fresh_install_that_fails_puts_the_old_folder_back() {
+        let t = tempfile::tempdir().unwrap();
+        let app = t.path().join("DiscordPhoenix/app");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("keep.txt"), b"mine").unwrap();
+        // The staged build is not there to move in.
+        let missing = t.path().join("staged");
+        assert!(move_fresh(&missing, &missing, &app, "2.0.1").is_err());
+        assert_eq!(fs::read(app.join("keep.txt")).unwrap(), b"mine");
+        assert!(!app.with_extension("old").exists(), "nothing left aside");
+        // What lands has no client: it goes back to the staged folder, the old folder returns.
+        let staged = t.path().join("staged");
+        fs::create_dir_all(&staged).unwrap();
+        fs::write(staged.join("readme.txt"), b"no client").unwrap();
+        assert!(move_fresh(&staged, &staged, &app, "2.0.1").is_err());
+        assert_eq!(fs::read(app.join("keep.txt")).unwrap(), b"mine");
+        assert_eq!(fs::read(staged.join("readme.txt")).unwrap(), b"no client");
+        assert!(!app.with_extension("old").exists());
     }
 
     #[test]
@@ -867,5 +1007,70 @@ mod tests {
         assert!(!development_pinned(None, dev, &app));
         assert!(first_development_notice(t.path()));
         assert!(!first_development_notice(t.path()));
+    }
+    #[test]
+    fn a_check_result_is_not_reused_for_a_same_size_replacement() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("Discord.exe");
+        fs::write(&exe, b"one!").unwrap();
+        let b = Build {
+            version: "2.0.1".into(),
+            exe: exe.clone(),
+            installed: false,
+        };
+        let sigs = t.path().join("signatures");
+        assert!(cached_check(t.path(), &sigs, &b, |_| true));
+        // Same size, and the cached answer must not be reused: the key is the hash.
+        fs::write(&exe, b"two!").unwrap();
+        assert!(!cached_check(t.path(), &sigs, &b, |_| false));
+        assert!(!cached_check(t.path(), &sigs, &b, |_| panic!("cached")));
+    }
+
+    #[test]
+    fn an_update_below_the_version_floor_is_refused() {
+        let (t, app) = phoenix(&[]);
+        let data = t.path().join("data");
+        assert_eq!(
+            run_update(&Fake::new(), &data, &app).unwrap(),
+            Update::Downloaded("2.0.101329".into())
+        );
+        discord_build::remove_beside(&app, "2.0.101329").unwrap();
+        // The manifest now names an older canary: a rollback, refused before downloading.
+        let older = Fake::with_version("2.0.101300");
+        assert!(run_update(&older, &data, &app).is_err());
+        assert!(builds_of(PhoenixRelease::Canary, None, &app).is_empty());
+    }
+
+    #[test]
+    fn pruning_and_removing_wait_for_the_beside_lock() {
+        let (_t, app) = phoenix(&[("2.0.1", "Discord.exe")]);
+        fs::write(
+            discord_build::beside_root(&app)
+                .join("2.0.1")
+                .join(AUTO_MARK),
+            b"",
+        )
+        .unwrap();
+        // Another thread holds the beside lock, as another PhoeCord process would.
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let holder_app = app.clone();
+        let holder = std::thread::spawn(move || {
+            let _held = discord_build::beside_lock(&holder_app).unwrap();
+            ready_tx.send(()).unwrap();
+            let _ = done_rx.recv();
+        });
+        ready_rx.recv().unwrap();
+        prune(PhoenixRelease::Stable, &app, "2.0.2", None);
+        assert_eq!(
+            versions(&builds_of(PhoenixRelease::Stable, None, &app)),
+            ["2.0.1"],
+            "nothing is pruned while another operation holds the lock"
+        );
+        assert!(discord_build::remove_beside(&app, "2.0.1").is_err());
+        done_tx.send(()).unwrap();
+        holder.join().unwrap();
+        prune(PhoenixRelease::Stable, &app, "2.0.2", None);
+        assert!(builds_of(PhoenixRelease::Stable, None, &app).is_empty());
     }
 }

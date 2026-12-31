@@ -8,10 +8,9 @@ use crate::tf;
 use phoecord_i18n::Localizer;
 use phoecord_installer::discover;
 use phoecord_installer::early_access;
-use phoecord_installer::log::{InstallLog, Step};
+use phoecord_installer::log::InstallLog;
 use phoecord_installer::system::{Env, RealSystem};
 use phoecord_transport::config::Config;
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Where Phoenix lives: `%LOCALAPPDATA%`, or `<root>\phoenix` in portable mode (never the PC's own
@@ -52,10 +51,7 @@ pub(crate) fn startup(cfg: &Config) {
     let discord_dir = discover::early_access_dir(&local);
     if let Ok(env) = Env::system() {
         let log = InstallLog::in_dir(&env.data_dir);
-        let set_up = log.read().is_ok_and(|e| {
-            e.iter()
-                .any(|e| matches!(e.step, Step::CaTrusted { .. } | Step::RunKey { .. }))
-        });
+        let set_up = log.read().is_ok_and(|e| early_access::is_set_up(&e));
         if set_up {
             if discover::early_access_in(&discord_dir).is_some() {
                 shortcuts(&env, cfg);
@@ -88,15 +84,11 @@ fn linux_startup() {
 /// that lacks them is touched.
 fn shortcut_icons(env: &Env, cfg: &Config) {
     let clients = crate::discover_clients();
-    let mut applied = BTreeMap::new();
     let files = early_access::repair_shortcut_icons(
         env,
         &RealSystem,
         early_access::desktop_dir_if_enabled(&cfg.extra).as_deref(),
         &clients,
-        &BTreeMap::new(),
-        false,
-        &mut applied,
     );
     if !files.is_empty() {
         tracing::info!("Phoenix shortcuts got their icon: {files:?}");

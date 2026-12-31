@@ -13,7 +13,7 @@ const en = {
   title: "PhoeCord: themes for Discord's native client",
   description:
     "PhoeCord brings themes, Quick CSS and its own settings page to Discord's native Phoenix client. Free, open source, GPL-3.0.",
-  nav: { home: "Home", download: "Download", guides: "Guides", wiki: "Wiki", credits: "Credits", source: "Source", discord: "Discord", about: "About", badge: "Badge", banners: "Banners", menu: "Menu", main: "Main" },
+  nav: { home: "Home", download: "Download", guides: "Guides", wiki: "Wiki", credits: "Credits", source: "Source", discord: "Discord", about: "About", menu: "Menu", main: "Main" },
   skip: "Skip to content",
   switchLang: "Language",
   // What a search result shows, where the page's own heading says too little.
@@ -132,7 +132,7 @@ const ru: typeof en = {
   title: "PhoeCord: темы для нативного клиента Discord",
   description:
     "PhoeCord добавляет темы, Quick CSS и собственную страницу настроек в нативный клиент Discord Phoenix. Бесплатно, открытый код, GPL-3.0.",
-  nav: { home: "Главная", download: "Скачать", guides: "Инструкции", wiki: "Вики", credits: "Авторы", source: "Код", discord: "Discord", about: "О программе", badge: "Значок", banners: "Баннеры", menu: "Меню", main: "Основное" },
+  nav: { home: "Главная", download: "Скачать", guides: "Инструкции", wiki: "Вики", credits: "Авторы", source: "Код", discord: "Discord", about: "О программе", menu: "Меню", main: "Основное" },
   skip: "К содержимому",
   switchLang: "Язык",
   heads: {
@@ -250,7 +250,7 @@ const tr: typeof en = {
   title: "PhoeCord: Discord'un yerel istemcisi için temalar",
   description:
     "PhoeCord, Discord'un yerel istemcisi Phoenix'e temalar, Quick CSS ve kendi ayar sayfasını ekler. Ücretsiz, açık kaynak, GPL-3.0.",
-  nav: { home: "Ana sayfa", download: "İndir", guides: "Rehberler", wiki: "Wiki", credits: "Ekip", source: "Kaynak kodu", discord: "Discord", about: "Hakkında", badge: "Rozet", banners: "Afişler", menu: "Menü", main: "Ana menü" },
+  nav: { home: "Ana sayfa", download: "İndir", guides: "Rehberler", wiki: "Wiki", credits: "Ekip", source: "Kaynak kodu", discord: "Discord", about: "Hakkında", menu: "Menü", main: "Ana menü" },
   skip: "İçeriğe geç",
   switchLang: "Dil",
   heads: {

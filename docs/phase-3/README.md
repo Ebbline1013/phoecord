@@ -13,7 +13,7 @@ The work plan after the v1.0 release, written 04.12.2026 at Nanda's request. Goa
 - **Stage 3.3 (the site):** closed.
 - **Stage 3.4 (Linux):** in 1.0.0, proxy-only (2026-12-12). The in-process transport on Linux, 3.4.6, is deferred (owner, 2026-12-12).
 - **Stage 3.5 (new Discord builds):** what Canary has lost on macOS since 2.0.102215 (3.5.1, ctyzc, open) and on Windows (3.5.2, ken, closed). The macOS port itself was P.89, P.92 and P.93 of `docs/phase-2-plugins/`, all closed.
-- **Themes made since** (built in: Midnight, Catppuccin, ClearVision, system24, Cyberpunk, Modern Glass; Dark Matter, Discord+ and NotAnotherAnimeTheme are 4.4.5 of [Phase 4](../phase-4/README.md)) have no task here; see [`docs/plugins/themes.md`](../plugins/themes.md) and [`docs/element-rules.md`](../element-rules.md).
+- **Themes made since** (built in: Midnight, Catppuccin, ClearVision, system24, Cyberpunk, Modern Glass; Dark Matter, Discord+ and NotAnotherAnimeTheme are 4.4.5 of [Phase 4](../phase-4/README.md)) have no task here; see [`docs/themes.md`](../themes.md) and [`docs/element-rules.md`](../element-rules.md).
 
 ## What we get
 
@@ -63,7 +63,7 @@ Order: 3.1.1 → 3.1.2 and 3.1.3 (in parallel) → 3.1.5. 3.1.2 and 3.1.3 land b
 
 ### Stage 3.2. The plugins after v1.0 (`1.x`)
 
-The 59 plugins marked `1.x` in [`docs/PLUGINS.md`](../PLUGINS.md), until Vencord parity (added 2026-12-04; they had no task before). Grouped by the part of the client they draw on, as Phase 2's 2.3.x tasks are. All of them moved on 2026-12-07; owners and status are in [`docs/phase-2-plugins/`](../phase-2-plugins/README.md). What that table does not list was ported in Phase 2's 2.4.27.
+The 59 plugins marked `1.x` in `docs/PLUGINS.md` (removed with the plugin system), until Vencord parity (added 2026-12-04; they had no task before). Grouped by the part of the client they draw on, as Phase 2's 2.3.x tasks are. All of them moved on 2026-12-07; owners and status are in [`docs/phase-2-plugins/`](../phase-2-plugins/README.md). What that table does not list was ported in Phase 2's 2.4.27.
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|

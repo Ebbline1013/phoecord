@@ -9,9 +9,10 @@
 //! orange light behind it, the line under it and a bar that slides in the same gradient. It
 //! fades in over [`FADE`] and out the same way, centred on the primary screen. It can be dragged
 //! by its body, closed with the cross or Esc (the start goes on), minimised from the taskbar, and
-//! it never stays above other windows. No web view, no network.
+//! it never stays above other windows. No web view, no network. With "Reduce motion" (the
+//! window's setting, read from its storage) nothing moves: no fade, no rise, a still bar.
 
-use crate::motion::{in_out_cubic, out_cubic};
+use crate::motion::{self, in_out_cubic, out_cubic};
 use crate::text::Tr;
 use crate::theme::{self, color};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, epaint::Mesh, pos2, vec2};
@@ -42,6 +43,13 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
     };
     let data = PathBuf::from(value("--data")?);
     let lang = value("--lang");
+    // One splash per data folder, beside the window (its own kind): a second
+    // start goes away instead of stacking another splash on the same start.
+    // `Some(Ok(()))`, not `None`: `None` would open the normal window instead.
+    let Some(_instance) = crate::backend::take_instance(&data, "splash", std::time::Duration::ZERO)
+    else {
+        return Some(Ok(()));
+    };
     let viewport = egui::ViewportBuilder::default()
         .with_title("PhoeCord")
         .with_app_id("dev.phoecord.update-splash")
@@ -66,6 +74,18 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
             .with_icon(theme::icon_data()),
         centered: true,
         persist_window: false,
+        // The window's own storage, read for "Reduce motion" and never written:
+        // this app keeps no state (`persist_egui_memory` is off and `save` is
+        // the default), so nothing here can overwrite the window's settings.
+        // Portable mode keeps it in the data folder, beside the splash's files.
+        persistence_path: {
+            let portable = data.join("window.ron");
+            if portable.is_file() {
+                Some(portable)
+            } else {
+                eframe::storage_dir("dev.phoecord.installer").map(|d| d.join("app.ron"))
+            }
+        },
         // macOS: an accessory app has no Dock icon and no menu bar of its own.
         #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(|builder| {
@@ -79,6 +99,11 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
         options,
         Box::new(move |cc| {
             theme::apply(&cc.egui_ctx);
+            let reduced = cc
+                .storage
+                .and_then(|s| s.get_string(crate::app::REDUCE_KEY))
+                .is_some_and(|v| v == "true");
+            motion::set_reduced(&cc.egui_ctx, reduced);
             Ok(Box::new(Splash {
                 version,
                 data,
@@ -88,6 +113,7 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
                 closing: None,
                 fade_from: None,
                 window_seen: None,
+                reduced,
             }))
         }),
     ))
@@ -105,6 +131,8 @@ struct Splash {
     fade_from: Option<Instant>,
     /// Since when the client's window has been visible.
     window_seen: Option<Instant>,
+    /// "Reduce motion" from the window's settings: nothing moves.
+    reduced: bool,
 }
 
 impl Splash {
@@ -152,6 +180,10 @@ impl Splash {
 
     /// Opacity of everything now, and whether the window should close.
     fn alpha(&self) -> (f32, bool) {
+        if self.reduced {
+            // No fade in or out: there, then gone.
+            return (1.0, self.fade_from.is_some());
+        }
         let a_in = out_cubic((self.born.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0));
         match self.fade_from {
             None => (a_in, false),
@@ -166,6 +198,11 @@ impl Splash {
 impl eframe::App for Splash {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]
+    }
+
+    /// The storage is the window's, read for "Reduce motion": keep nothing in it.
+    fn persist_egui_memory(&self) -> bool {
+        false
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -183,7 +220,12 @@ impl eframe::App for Splash {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        ctx.request_repaint();
+        if self.reduced {
+            // Nothing moves; frames are only for polling the end file.
+            ctx.request_repaint_after(std::time::Duration::from_secs_f32(POLL));
+        } else {
+            ctx.request_repaint();
+        }
         let failed = self.closing.is_some_and(|(_, f)| f);
         let line = if failed {
             self.tr.t("gui-splash-failed")
@@ -198,7 +240,7 @@ impl eframe::App for Splash {
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
                 let area = ui.max_rect();
-                paint(ui.painter(), area, &line, t, a, failed);
+                paint(ui.painter(), area, &line, t, a, failed, self.reduced);
                 // The whole body drags the window.
                 let body = ui.interact(area, egui::Id::new("splash-drag"), egui::Sense::drag());
                 if body.drag_started() {
@@ -338,7 +380,12 @@ pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
         st.fade = Some(now);
         proto::clear(data);
     }
-    let fade_in = out_cubic((st.since.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0));
+    let reduced = motion::reduced(ctx);
+    let fade_in = if reduced {
+        1.0
+    } else {
+        out_cubic((st.since.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0))
+    };
     let (alpha, done) = match st.closing {
         None => (fade_in, false),
         Some(at) => {
@@ -352,6 +399,8 @@ pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
             }
             match st.fade {
                 None => (fade_in, false),
+                // No fade out with "Reduce motion": gone at once.
+                Some(_) if reduced => (fade_in, true),
                 Some(f) => {
                     let out = (f.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0);
                     (fade_in * (1.0 - out), out >= 1.0)
@@ -366,7 +415,12 @@ pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
         ctx.data_mut(|d| d.insert_temp(id, st));
         return;
     }
-    ctx.request_repaint();
+    if reduced {
+        // Nothing moves; frames are only for polling.
+        ctx.request_repaint_after(std::time::Duration::from_secs_f32(POLL));
+    } else {
+        ctx.request_repaint();
+    }
     let screen = ctx.content_rect();
     let line = tr.t("gui-splash-preparing");
     egui::Area::new(egui::Id::new("first-start-layer"))
@@ -384,23 +438,38 @@ pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
                 st.since.elapsed().as_secs_f32(),
                 1.0,
                 false,
+                reduced,
             );
         });
     ctx.data_mut(|d| d.insert_temp(id, st));
 }
 
-fn paint(p: &egui::Painter, area: Rect, line: &str, t: f32, a: f32, failed: bool) {
+fn paint(p: &egui::Painter, area: Rect, line: &str, t: f32, a: f32, failed: bool, reduced: bool) {
     crate::backdrop::paint_at(p, area, crate::backdrop::Light::new(0.5, 0.42, 0.9));
     let c = area.center() - vec2(0.0, 18.0);
     // The mark rises into place and rests, a very slow breath in its tint.
-    let rise = 22.0 * (1.0 - out_cubic((t / 0.7).clamp(0.0, 1.0)));
-    let breath = 0.5 + 0.5 * (t * 1.6).sin();
+    // With "Reduce motion" it is simply there, at rest.
+    let rise = if reduced {
+        0.0
+    } else {
+        22.0 * (1.0 - out_cubic((t / 0.7).clamp(0.0, 1.0)))
+    };
+    let breath = if reduced {
+        0.5
+    } else {
+        0.5 + 0.5 * (t * 1.6).sin()
+    };
     let size = 88.0;
     let tint = theme::lerp_color(color::ACCENT, Color32::WHITE, 0.85 + 0.15 * breath);
+    let mark_a = if reduced {
+        1.0
+    } else {
+        out_cubic((t / 0.5).clamp(0.0, 1.0))
+    };
     theme::paint_mark_tinted(
         p,
         Rect::from_center_size(c + vec2(0.0, rise), vec2(size, size)),
-        tint.gamma_multiply(out_cubic((t / 0.5).clamp(0.0, 1.0))),
+        tint.gamma_multiply(mark_a),
     );
     p.text(
         pos2(c.x, c.y + 66.0),
@@ -423,6 +492,7 @@ fn paint(p: &egui::Painter, area: Rect, line: &str, t: f32, a: f32, failed: bool
         t,
         1.0,
         failed,
+        reduced,
     );
     // Opening and closing: the whole screen fades through black.
     if a < 1.0 {
@@ -431,13 +501,17 @@ fn paint(p: &egui::Painter, area: Rect, line: &str, t: f32, a: f32, failed: bool
 }
 
 /// The track and the gradient piece sliding over it: it eases out of the left edge, across, and
-/// off the right edge, then again.
-fn bar(p: &egui::Painter, track: Rect, t: f32, a: f32, failed: bool) {
+/// off the right edge, then again. With "Reduce motion" the gradient stands still, whole.
+fn bar(p: &egui::Painter, track: Rect, t: f32, a: f32, failed: bool, reduced: bool) {
     p.rect_filled(track, 2.0, theme::fade(color::LINE, a));
     if failed {
         return;
     }
-    let (from, to) = piece(t, track.width());
+    let (from, to) = if reduced {
+        (0.0, track.width())
+    } else {
+        piece(t, track.width())
+    };
     let (x0, x1) = (
         track.left() + from.max(0.0),
         track.left() + to.min(track.width()),

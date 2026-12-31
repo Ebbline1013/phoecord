@@ -77,7 +77,7 @@ pub fn may_be_discords(lnk: &[u8]) -> bool {
 /// Whether `name` is a Discord channel folder (`%LOCALAPPDATA%\Discord`, `DiscordPTB`,
 /// `DiscordCanary`): each may hold that channel's early-access Phoenix.
 fn is_channel_folder(name: &str) -> bool {
-    ["Discord", "DiscordPTB", "DiscordCanary"]
+    crate::discover::WINDOWS_CHANNEL_DIRS
         .iter()
         .any(|n| n.eq_ignore_ascii_case(name))
 }
@@ -172,15 +172,20 @@ fn record(log: &InstallLog, path: &Path, was: &Link) -> Result<()> {
         icon: was.icon.clone(),
         show: was.show,
     };
-    let mut entries = log.read()?;
-    if let Some(e) = entries
-        .iter_mut()
-        .find(|e| matches!(&e.step, Step::DiscordShortcutRouted { path: p, .. } if p == path))
-    {
-        e.step = step;
-        return log.rewrite(&entries);
-    }
-    log.record(step).map(|_| ())
+    log.update(|entries| {
+        if let Some(e) = entries
+            .iter_mut()
+            .find(|e| matches!(&e.step, Step::DiscordShortcutRouted { path: p, .. } if p == path))
+        {
+            e.step = step;
+        } else {
+            entries.push(crate::log::Entry {
+                ts: crate::update::now(),
+                step,
+            });
+        }
+        Ok(true)
+    })
 }
 
 /// Routes every shortcut of Discord's own in [`folders`] that PhoeCord knows the install of.
@@ -303,20 +308,25 @@ pub fn disable(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<()> {
         return Err(e.into());
     }
     let entries = log.read()?;
-    let mut keep = Vec::new();
+    let mut handled = Vec::new();
     let mut failed = false;
     for e in entries {
         let Some((path, was)) = link_of(&e.step) else {
-            keep.push(e);
             continue;
         };
-        if let Err(err) = restore_one(env, sys, path, &was) {
-            tracing::warn!("{}: not put back: {err:#}", path.display());
-            failed = true;
-            keep.push(e);
+        match restore_one(env, sys, path, &was) {
+            Ok(()) => handled.push(e.step),
+            Err(err) => {
+                tracing::warn!("{}: not put back: {err:#}", path.display());
+                failed = true;
+            }
         }
     }
-    log.rewrite(&keep)?;
+    log.update(|entries| {
+        let before = entries.len();
+        entries.retain(|e| !handled.contains(&e.step));
+        Ok(entries.len() != before)
+    })?;
     if failed {
         anyhow::bail!("could not put every Discord shortcut back; try again");
     }

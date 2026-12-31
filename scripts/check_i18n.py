@@ -1,23 +1,17 @@
 #!/usr/bin/env python3
-"""Check that every English message has a Russian counterpart with the same variables.
+"""Check the Fluent bundle: every language complete, no duplicate ids.
 
-The one bundle is `crates/phoecord-i18n/i18n/<lang>/main.ftl`: the Russian file must contain
-every message (and term) id of the English file, and each one must use exactly the same
-set of `{ $variables }`. Ids that exist only in `ru` are reported as warnings.
-
-Other translations (`pl`, `es`, `tr`, ...) may be partial: a missing message falls back to
-English. Every message they do have must exist in English with the same set of
-`{ $variables }`.
-
-Arabic (`ar`) and Japanese (`ja`) have every message today, so a gap (a missing message, or
-no file in that language) is reported as a warning, which CI shows as an annotation.
-It does not fail the check: the app falls back to English.
+The one bundle is `crates/phoecord-i18n/i18n/<lang>/main.ftl`. English (`en`) is the
+source. Every other language must hold exactly the same set of message and term ids
+as English -- nothing missing (the app would fall back to English mid-window),
+nothing extra (a leftover from a removed string) -- and each id must use exactly the
+same set of `{ $variables }` as the English one. An id defined twice in one file is
+an error too: Fluent keeps one of them, and which one is not obvious from the file.
 
 Usage: python -I scripts/check_i18n.py
 Exit code 1 and a list of problems when a check fails.
 """
 
-import os
 import re
 import sys
 from pathlib import Path
@@ -28,17 +22,19 @@ ID_RE = re.compile(r"^(-?[A-Za-z][A-Za-z0-9_-]*)[ \t]*=(.*)$")
 VAR_RE = re.compile(r"\$([A-Za-z][A-Za-z0-9_-]*)")
 
 
-def parse(text):
+def parse(path, errors):
     """Return {id: set(variables)} for the messages and terms of one .ftl file."""
     entries = {}
     current = None
-    for line in text.splitlines():
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if line.startswith("#"):
             current = None
             continue
         m = ID_RE.match(line)
         if m:
             current = m.group(1)
+            if current in entries:
+                errors.append(f"{rel(path)}:{number}: duplicate message `{current}`")
             entries[current] = set(VAR_RE.findall(m.group(2)))
         elif current is not None and line[:1] in (" ", "\t"):
             entries[current] |= set(VAR_RE.findall(line))
@@ -58,61 +54,39 @@ def rel(path):
 
 
 def main():
-    errors, warnings = [], []
+    errors = []
     en_path = BASE / "en" / "main.ftl"
     if not en_path.is_file():
         print(f"i18n check failed: {rel(en_path)} is missing")
         return 1
-    en = parse(en_path.read_text(encoding="utf-8"))
+    en = parse(en_path, errors)
 
-    ru_path = BASE / "ru" / "main.ftl"
-    if not ru_path.is_file():
-        errors.append(f"{rel(ru_path)}: file is missing (English source: {rel(en_path)})")
-    else:
-        ru = parse(ru_path.read_text(encoding="utf-8"))
-        for key in en:
-            if key not in ru:
-                errors.append(f"{rel(ru_path)}: missing message `{key}`")
-            elif en[key] != ru[key]:
-                errors.append(
-                    f"{rel(ru_path)}: `{key}` uses {fmt(ru[key])}, but {rel(en_path)} uses {fmt(en[key])}"
-                )
-        for key in ru:
-            if key not in en:
-                warnings.append(f"{rel(ru_path)}: `{key}` has no English source in {rel(en_path)}")
-
-    # Translations other than `ru`: no unknown message, and the same variables as English
-    # for every message they translate. Arabic and Japanese are complete today, so a gap
-    # there is a warning as well.
-    for path in sorted(BASE.glob("*/main.ftl")):
+    files = sorted(BASE.glob("*/main.ftl"))
+    counts = {"en": len(en)}
+    for path in files:
         lang = path.parent.name
-        if lang in ("en", "ru"):
+        if lang == "en":
             continue
-        tr = parse(path.read_text(encoding="utf-8"))
-        for key, names in tr.items():
+        tr = parse(path, errors)
+        counts[lang] = len(tr)
+        for key in en:
+            if key not in tr:
+                errors.append(f"{rel(path)}: missing message `{key}`")
+            elif en[key] != tr[key]:
+                errors.append(
+                    f"{rel(path)}: `{key}` uses {fmt(tr[key])}, but {rel(en_path)} uses {fmt(en[key])}"
+                )
+        for key in tr:
             if key not in en:
-                warnings.append(f"{rel(path)}: `{key}` has no English source")
-            elif names != en[key]:
-                errors.append(f"{rel(path)}: `{key}` uses {fmt(names)}, but English uses {fmt(en[key])}")
-    for lang, name in [("ar", "Arabic"), ("ja", "Japanese")]:
-        path = BASE / lang / "main.ftl"
-        tr = parse(path.read_text(encoding="utf-8")) if path.is_file() else {}
-        missing = [key for key in en if key not in tr]
-        if not missing:
-            continue
-        message = f"{rel(path)}: no {name} for {len(missing)} message(s): {', '.join(missing)}"
-        warnings.append(message)
-        if os.environ.get("GITHUB_ACTIONS"):
-            print(f"::warning title=Missing {name}::{message}")
+                errors.append(f"{rel(path)}: `{key}` has no English source in {rel(en_path)}")
 
-    for w in warnings:
-        print(f"warning: {w}")
     if errors:
         print(f"i18n check failed ({len(errors)} problem(s)):")
         for e in errors:
             print(f"  - {e}")
         return 1
-    print("i18n check passed (1 file(s))")
+    per_lang = ", ".join(f"{lang} {counts[lang]}" for lang in sorted(counts))
+    print(f"i18n check passed ({len(files)} file(s), {len(en)} message(s) each: {per_lang})")
     return 0
 
 

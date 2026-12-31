@@ -9,6 +9,7 @@
 
 use crate::log::create_dir_logged;
 use crate::log::{InstallLog, Step};
+use crate::shortcut;
 use anyhow::{Context, Result, bail};
 use phoecord_loader::signatures::SignatureSet;
 use std::path::{Path, PathBuf};
@@ -26,17 +27,46 @@ pub struct Installed {
     pub overridden: Vec<(String, String)>,
 }
 
+/// The most one signature file, and one hot-fix, may hold. A table is text patterns; a
+/// file past this is not one, and reading it whole would only be a way to exhaust memory.
+const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_TOTAL_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_FILES: usize = 256;
+
+/// The text of one signature file: a regular file, not a link, within the size cap.
+fn read_signature(path: &Path) -> Result<String> {
+    let bytes = shortcut::read_capped(path, MAX_FILE_BYTES).with_context(|| {
+        format!(
+            "reading {}: not a regular file, a link, or over {} bytes",
+            path.display(),
+            MAX_FILE_BYTES
+        )
+    })?;
+    String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8 text", path.display()))
+}
+
 /// The `*.toml` files of `source`: the file itself, or those in the folder, by name.
+/// Links are not followed, in the folder or as the file itself.
 fn sources(source: &Path) -> Result<Vec<PathBuf>> {
     let is_toml = |p: &Path| p.extension().is_some_and(|x| x == "toml");
-    if source.is_dir() {
+    let meta = std::fs::symlink_metadata(source)
+        .with_context(|| format!("reading {}", source.display()))?;
+    if meta.is_dir() {
         let mut files = Vec::new();
         for entry in
             std::fs::read_dir(source).with_context(|| format!("reading {}", source.display()))?
         {
-            let path = entry?.path();
-            if path.is_file() && is_toml(&path) {
+            let entry = entry?;
+            let path = entry.path();
+            let regular = entry.file_type().is_ok_and(|t| t.is_file());
+            if regular && is_toml(&path) {
                 files.push(path);
+            }
+            if files.len() > MAX_FILES {
+                bail!(
+                    "more than {MAX_FILES} signature files in {}",
+                    source.display()
+                );
             }
         }
         files.sort();
@@ -44,6 +74,12 @@ fn sources(source: &Path) -> Result<Vec<PathBuf>> {
             bail!("no *.toml file in {}", source.display());
         }
         return Ok(files);
+    }
+    if !meta.is_file() {
+        bail!(
+            "{} is not a regular file (a link is not followed)",
+            source.display()
+        );
     }
     if !is_toml(source) {
         bail!(
@@ -75,10 +111,27 @@ fn builds_of(path: &Path, text: &str) -> Result<Vec<String>> {
 /// unless every file loads, and nothing is replaced unless every file was written: all files go to
 /// temporary names first, then each is renamed into place.
 pub fn install(log: &InstallLog, source: &Path, target: &Path) -> Result<Vec<Installed>> {
+    // A hot-fix is unsigned input the loader trusts at the next start, as good as code
+    // inside Discord: say so where the install is asked for, every time. (Requiring a
+    // signature would break every hot-fix already in use, so that is a separate call.)
+    tracing::warn!(
+        "installing unsigned signature files from {}: only do this with files from a          source you trust, they steer the loader inside Discord",
+        source.display()
+    );
+    if shortcut::is_symlink(target) {
+        bail!(
+            "{} is a link; not installing signatures through it",
+            target.display()
+        );
+    }
     let mut checked = Vec::new();
+    let mut total = 0u64;
     for path in sources(source)? {
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
+        let text = read_signature(&path)?;
+        total += text.len() as u64;
+        if total > MAX_TOTAL_BYTES {
+            bail!("the signature files hold more than {MAX_TOTAL_BYTES} bytes");
+        }
         let builds = builds_of(&path, &text)?;
         let name = path
             .file_name()
@@ -95,22 +148,46 @@ pub fn install(log: &InstallLog, source: &Path, target: &Path) -> Result<Vec<Ins
     let mut staged: Vec<(PathBuf, PathBuf, Vec<String>)> = Vec::new();
     for (name, text, builds) in checked {
         let path = target.join(&name);
-        let mut tmp_name = name;
-        tmp_name.push(".phoecord-new");
-        let tmp = target.join(tmp_name);
-        if let Err(e) = std::fs::write(&tmp, text) {
-            let _ = std::fs::remove_file(&tmp);
-            for (t, ..) in &staged {
-                let _ = std::fs::remove_file(t);
+        // Ours alone: a random name made with `create_new`, so two installs at once never
+        // stage into the same file and a link planted at a guessable name is never
+        // written through.
+        let staged_one = (|| -> Result<PathBuf> {
+            use std::io::Write as _;
+            for _ in 0..64 {
+                let mut tmp_name = name.clone();
+                tmp_name.push(format!(".phoecord-new-{}", shortcut::random_suffix()));
+                let tmp = target.join(tmp_name);
+                let made = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&tmp);
+                let mut file = match made {
+                    Ok(f) => f,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e.into()),
+                };
+                file.write_all(text.as_bytes())?;
+                file.sync_all()?;
+                return Ok(tmp);
             }
-            return Err(e).with_context(|| format!("writing {}", path.display()));
-        }
+            bail!("no free staging name in {}", target.display())
+        })();
+        let tmp = match staged_one {
+            Ok(tmp) => tmp,
+            Err(e) => {
+                for (t, ..) in &staged {
+                    let _ = std::fs::remove_file(t);
+                }
+                return Err(e).with_context(|| format!("writing {}", path.display()));
+            }
+        };
         staged.push((tmp, path, builds));
     }
     let mut done: Vec<Installed> = Vec::new();
     let mut staged = staged.into_iter();
     while let Some((tmp, path, builds)) = staged.next() {
-        let replaced = path.exists();
+        // A link at the target is replaced itself by the rename, never written through.
+        let replaced = std::fs::symlink_metadata(&path).is_ok();
         if let Err(e) = std::fs::rename(&tmp, &path) {
             let _ = std::fs::remove_file(&tmp);
             for (t, ..) in staged {
@@ -124,8 +201,14 @@ pub fn install(log: &InstallLog, source: &Path, target: &Path) -> Result<Vec<Ins
             };
             return Err(e).with_context(|| format!("writing {} ({already})", path.display()));
         }
-        if !replaced {
-            log.record(Step::File { path: path.clone() })?;
+        if !replaced && let Err(e) = log.record(Step::File { path: path.clone() }) {
+            // The files still staged must not stay behind as litter either way.
+            for (t, ..) in staged {
+                let _ = std::fs::remove_file(t);
+            }
+            return Err(e).with_context(|| {
+                format!("{} is in place but could not be logged", path.display())
+            });
         }
         done.push(Installed {
             path,
@@ -134,7 +217,9 @@ pub fn install(log: &InstallLog, source: &Path, target: &Path) -> Result<Vec<Ins
             overridden: Vec::new(),
         });
     }
-    let present = list(target)?;
+    // The files are in place; not being able to list the folder for the override
+    // report must not turn a done install into a failed one.
+    let present = list(target).unwrap_or_default();
     for file in &mut done {
         for build in &file.builds {
             // The loader reads files in path order and the last table of a key wins.
@@ -175,13 +260,14 @@ pub fn list(dir: &Path) -> Result<Vec<Present>> {
     let mut paths: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .take(MAX_FILES)
         .collect();
     paths.sort();
     Ok(paths
         .into_iter()
         .map(|path| {
-            let builds = std::fs::read_to_string(&path)
-                .map_err(|e| e.to_string())
+            let builds = read_signature(&path)
+                .map_err(|e| format!("{e:#}"))
                 .and_then(|t| SignatureSet::parse(&t).map_err(|e| e.to_string()))
                 .map(|set| set.builds().map(|(k, _)| k.to_string()).collect());
             Present { path, builds }
@@ -196,8 +282,9 @@ mod tests {
     use crate::system::fake::{FakeSystem, env};
     use crate::uninstall::uninstall_all;
 
-    const OLD: &str = "[build.\"1.0.0.1\"]\nf = { aob = \"55 8B EC\" }";
-    const NEW: &str = "[build.\"1.0.0.1\"]\nf = { aob = \"CC CC CC\" }";
+    // A real signature name: an unknown name is refused by the table loader.
+    const OLD: &str = "[build.\"1.0.0.1\"]\nrust_alloc = { aob = \"55 8B EC\" }";
+    const NEW: &str = "[build.\"1.0.0.1\"]\nrust_alloc = { aob = \"CC CC CC\" }";
 
     struct World {
         _t: tempfile::TempDir,
@@ -261,7 +348,7 @@ mod tests {
             "[build.\"1\"]",
             "",
             "[build.\"1.0.0.2\"]
-f = { aob = \"55\" }
+rust_alloc = { aob = \"55\" }
 [build.\"1.0.0.1\"]",
         ] {
             w.put("b.toml", bad);

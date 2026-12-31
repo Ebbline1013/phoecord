@@ -15,8 +15,19 @@ pub use crate::linux::start::{ENV_OFF, Start};
 /// Set in the environment of Phoenix's crash handler, the client's own executable started again.
 pub const CRASH_PARENT: &str = "DISCORD_DESKTOP_CRASH_PARENT";
 
-/// Whether `exe` is the client's own executable: `<bundle>.app/Contents/MacOS/<name>`, not one of
-/// the helper apps inside `Contents/Frameworks`.
+/// The executable names Phoenix ships under on macOS, one per channel; the bundle is the same
+/// name with `.app` after it (`Discord Canary.app/Contents/MacOS/Discord Canary`).
+const CLIENT_NAMES: [&str; 4] = [
+    "Discord",
+    "Discord Canary",
+    "Discord PTB",
+    "Discord Development",
+];
+
+/// Whether `exe` is Phoenix's own executable: `<name>.app/Contents/MacOS/<name>` for one of
+/// [`CLIENT_NAMES`], not one of the helper apps inside `Contents/Frameworks` and not any other
+/// app that happens to share the bundle shape (the insert variable is inherited, so whatever
+/// Phoenix starts would otherwise get a worker).
 pub fn is_client_exe(exe: &str) -> bool {
     let mut parts = exe.rsplit('/');
     let (Some(name), Some(macos), Some(contents), Some(app)) =
@@ -25,17 +36,16 @@ pub fn is_client_exe(exe: &str) -> bool {
         return false;
     };
     let in_frameworks = exe.contains("/Contents/Frameworks/");
-    !name.is_empty()
-        && !name.starts_with("Discord Helper")
+    CLIENT_NAMES.contains(&name)
         && macos == "MacOS"
         && contents == "Contents"
-        && app.ends_with(".app")
+        && app.strip_suffix(".app") == Some(name)
         && !in_frameworks
 }
 
 /// Whether `exe` belongs to PhoeCord itself: `PhoeCord.app` (the window) or one of its launcher
-/// bundles (`Discord <channel> (PhoeCord).app`, executable `launch`). They match
-/// [`is_client_exe`]'s shape, and the launcher starts Phoenix with `DYLD_INSERT_LIBRARIES` in an
+/// bundles (`Discord <channel> (PhoeCord).app`, executable `launch`). The launcher starts
+/// Phoenix with `DYLD_INSERT_LIBRARIES` in an
 /// environment that PhoeCord's own helpers share, so without this check the loader would start
 /// (and log, and scan) in them for nothing. Only the bundle's name counts: PhoeCord's data folder,
 /// where the re-signed Phoenix copy lives, has "phoecord" in its path too.
@@ -65,7 +75,7 @@ pub fn decide(exe: Option<&str>, args: &[String], get: impl Fn(&str) -> Option<S
     }
     if args
         .iter()
-        .any(|a| crate::version::is_child_process(a.as_str()))
+        .any(|a| crate::version::is_child_arg(a.as_str()))
     {
         return Start::StayOut("a helper process of the client");
     }
@@ -99,17 +109,30 @@ mod tests {
             decide(Some("/usr/bin/open"), &[], none),
             Start::StayOut("not the Discord client")
         );
+        // Every channel's Phoenix, and nothing else with a bundle's shape.
+        for name in CLIENT_NAMES {
+            assert!(is_client_exe(&format!(
+                "/x/phoenix-2.0.1/{name}.app/Contents/MacOS/{name}"
+            )));
+        }
+        assert!(!is_client_exe(
+            "/Applications/Safari.app/Contents/MacOS/Safari"
+        ));
+        assert!(!is_client_exe(
+            "/x/Discord.app/Contents/MacOS/Discord Helper"
+        ));
+        assert!(!is_client_exe("/x/Other.app/Contents/MacOS/Discord"));
         for own in [
             "/Applications/PhoeCord.app/Contents/MacOS/phoecord",
             "/Applications/PhoeCord.app/Contents/MacOS/phoecord-installer",
             "/Users/u/Applications/Discord Phoenix (PhoeCord).app/Contents/MacOS/launch",
         ] {
-            assert!(is_client_exe(own), "{own} has the client's shape");
+            assert!(!is_client_exe(own), "{own} is not Phoenix");
             assert!(is_phoecord_exe(own));
-            assert_eq!(
+            assert!(matches!(
                 decide(Some(own), &[own.to_string()], none),
-                Start::StayOut("one of PhoeCord's own processes")
-            );
+                Start::StayOut(_)
+            ));
         }
         // The re-signed Phoenix copy sits in PhoeCord's data folder and is still the client.
         assert!(!is_phoecord_exe(CLIENT));

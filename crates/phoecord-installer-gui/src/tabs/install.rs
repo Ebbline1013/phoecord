@@ -336,8 +336,9 @@ impl App {
                     ],
                 ) {
                     Some(0) => {
-                        // Full Disk Access; `open` hands the link to System Settings.
-                        let _ = std::process::Command::new("open")
+                        // Full Disk Access; `open` hands the link to System Settings. By full
+                        // path, so a stray `open` earlier on PATH is never what runs.
+                        let _ = std::process::Command::new("/usr/bin/open")
                             .arg(FULL_DISK_ACCESS_URL)
                             .spawn();
                     }

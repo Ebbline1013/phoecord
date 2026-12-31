@@ -27,9 +27,10 @@ mod imp {
         os::windows::ffi::OsStrExt,
         path::Path,
         ptr,
+        sync::{Mutex, PoisonError},
     };
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE, PAPCFUNC},
+        Foundation::{CloseHandle, HANDLE, PAPCFUNC, WAIT_OBJECT_0},
         System::{
             Diagnostics::Debug::WriteProcessMemory,
             LibraryLoader::{GetModuleHandleW, GetProcAddress},
@@ -37,19 +38,69 @@ mod imp {
             Threading::{
                 CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
                 INFINITE, OpenProcess, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-                PROCESS_SYNCHRONIZE, QueueUserAPC, ResumeThread, STARTUPINFOW, WaitForSingleObject,
+                PROCESS_SYNCHRONIZE, QueueUserAPC, ResumeThread, STARTUPINFOW, TerminateProcess,
+                WaitForSingleObject,
             },
         },
     };
 
     /// A process started suspended: its main thread exists but has not run a single instruction
-    /// of its own code. Dropping without calling [`resume`] leaves it suspended forever (the
-    /// caller is expected to always resume or explicitly leak it; there is no "kill" helper here
-    /// on purpose, this module only starts processes, never ends someone else's).
+    /// of its own code. Dropping it without [`resume`] ends it: it never ran, and letting it run
+    /// after a failed injection would start the client without the loader (and its access
+    /// gate), while leaving it suspended would hang a zombie for ever. This is the one process
+    /// this module ends, and only because it started it and it has not run yet.
     pub struct Suspended {
         pid: u32,
         process: HANDLE,
         thread: HANDLE,
+    }
+
+    impl Drop for Suspended {
+        fn drop(&mut self) {
+            // SAFETY: both handles are the ones `spawn` got from `CreateProcessW`, closed
+            // here exactly once; `resume` takes the value apart under `ManuallyDrop`, so a
+            // resumed process never reaches this. Terminating a process that has not run a
+            // single instruction of its own leaves nothing half-done behind.
+            unsafe {
+                TerminateProcess(self.process, 1);
+                CloseHandle(self.thread);
+                CloseHandle(self.process);
+            }
+        }
+    }
+
+    /// The process handles [`resume`] kept, by pid, for [`wait_exit`]: holding the handle is
+    /// what keeps the pid naming this process, however fast it exits. A handle nobody waits
+    /// on is closed by the next [`resume`] once its process has ended.
+    static KEPT: Mutex<BTreeMap<u32, usize>> = Mutex::new(BTreeMap::new());
+
+    fn kept() -> std::sync::MutexGuard<'static, BTreeMap<u32, usize>> {
+        // The map guards handles only; a panic while it was held leaves them valid.
+        KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps `process` for [`wait_exit`] under `pid`, closing the kept handles of processes
+    /// that have ended meanwhile (and any older handle under the same pid).
+    fn keep_handle(pid: u32, process: HANDLE) {
+        const STILL_ACTIVE: u32 = 259;
+        let mut map = kept();
+        map.retain(|_, &mut handle| {
+            let mut code = 0u32;
+            // SAFETY: a kept handle, closed here when its process has ended, and not used
+            // after that: `retain` drops the entry with it.
+            unsafe {
+                if GetExitCodeProcess(handle as HANDLE, &mut code) != 0 && code != STILL_ACTIVE {
+                    CloseHandle(handle as HANDLE);
+                    false
+                } else {
+                    true
+                }
+            }
+        });
+        if let Some(old) = map.insert(pid, process as usize) {
+            // SAFETY: the older handle under this pid, replaced above and used nowhere else.
+            unsafe { CloseHandle(old as HANDLE) };
+        }
     }
 
     fn wide(s: &OsStr) -> Vec<u16> {
@@ -205,7 +256,11 @@ mod imp {
     /// the thread has not looked at yet.
     pub fn queue_load_library(p: &Suspended, dll: &Path) -> io::Result<()> {
         let path = wide(dll.as_os_str());
-        let len = path.len() * 2; // UTF-16 code units -> bytes
+        // UTF-16 code units -> bytes.
+        let len = path
+            .len()
+            .checked_mul(2)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "dll path is too long"))?;
 
         // SAFETY: `p.process` is a valid, still-open process handle from `spawn_suspended`.
         // `VirtualAllocEx` with `MEM_COMMIT | MEM_RESERVE` and `PAGE_READWRITE` returns a fresh,
@@ -274,54 +329,83 @@ mod imp {
     }
 
     /// Lets the target's main thread run; its queued APC (if any) fires before any of its own
-    /// code does. Returns the process id; the process and thread handles are closed here (closing
-    /// a handle does not stop the process, it only drops this process's reference to it).
+    /// code does. Returns the process id. The thread handle is closed here; the process handle
+    /// is kept for [`wait_exit`], so the pid cannot be reused under it.
+    ///
+    /// The suspend count `ResumeThread` reports must be the one `CREATE_SUSPENDED` left (1):
+    /// 0 means somebody already let it run (the queued APC may then fire late or never), more
+    /// means it is still suspended after this call, and `u32::MAX` is the call failing. Any of
+    /// those ends the process, as dropping it would, and is an error: a client that runs
+    /// without its loader, or hangs suspended, is worse than one that does not start.
     pub fn resume(p: Suspended) -> io::Result<u32> {
+        // Taken apart by hand: `Suspended`'s drop ends the process, which a resumed one must
+        // not meet.
+        let p = mem::ManuallyDrop::new(p);
         // SAFETY: `p.thread` is the valid, still-suspended thread handle from `spawn_suspended`,
-        // used here for the last time before both handles are closed below.
+        // used here for the last time before it is closed below.
         let prev = unsafe { ResumeThread(p.thread) };
-        let err = if prev == u32::MAX {
-            Some(io::Error::last_os_error())
-        } else {
-            None
-        };
-        // SAFETY: both handles came from the one `CreateProcessW` call in `spawn_suspended` and
-        // are not used anywhere else in this type; closing them here, exactly once, is final.
-        unsafe {
-            CloseHandle(p.thread);
-            CloseHandle(p.process);
+        if prev != 1 {
+            let err = if prev == u32::MAX {
+                io::Error::last_os_error()
+            } else {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("the started thread's suspend count was {prev}, not 1"),
+                )
+            };
+            // SAFETY: both handles came from the one `CreateProcessW` call in `spawn_suspended`
+            // and are not used anywhere else; ending the process and closing them here,
+            // exactly once, is final (see `Suspended`'s drop).
+            unsafe {
+                TerminateProcess(p.process, 1);
+                CloseHandle(p.thread);
+                CloseHandle(p.process);
+            }
+            return Err(err);
         }
-        match err {
-            Some(e) => Err(e),
-            None => Ok(p.pid),
-        }
+        // SAFETY: the thread handle's last use was above; closing it does not stop the thread.
+        unsafe { CloseHandle(p.thread) };
+        keep_handle(p.pid, p.process);
+        Ok(p.pid)
     }
 
     /// Blocks until process `pid` exits and returns its exit code. Only waits: it never ends the
-    /// process. Call it right after [`resume`], while `pid` can only name the process started
-    /// there (Windows reuses an id only after every handle to the old process is closed).
+    /// process. For a pid [`resume`] returned, the handle it kept is waited on, so the wait
+    /// names that process however fast it exited; any other pid is opened by id, with the reuse
+    /// race that has.
     pub fn wait_exit(pid: u32) -> io::Result<u32> {
+        let kept_handle = kept().remove(&pid).map(|h| h as HANDLE);
         // SAFETY: plain call; a null handle is checked before any use.
-        let h = unsafe {
-            OpenProcess(
-                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-                0,
-                pid,
-            )
+        let h = match kept_handle {
+            Some(h) => h,
+            None => unsafe {
+                OpenProcess(
+                    PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                    0,
+                    pid,
+                )
+            },
         };
         if h.is_null() {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: `h` is a valid process handle (kept by `resume` or opened above), closed
+        // exactly once below and not used after that.
+        let waited = unsafe { WaitForSingleObject(h, INFINITE) };
+        if waited != WAIT_OBJECT_0 {
+            let err = io::Error::last_os_error();
+            // SAFETY: as above.
+            unsafe { CloseHandle(h) };
+            return Err(err);
+        }
         let mut code = 0u32;
-        // SAFETY: `h` is the valid process handle opened above, closed exactly once below and
-        // not used after that.
-        let r = unsafe {
-            WaitForSingleObject(h, INFINITE);
+        // SAFETY: as above.
+        let ok = unsafe {
             let ok = GetExitCodeProcess(h, &mut code);
             CloseHandle(h);
             ok
         };
-        if r == 0 {
+        if ok == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(code)
@@ -348,6 +432,19 @@ mod imp {
             // Every handle is closed now, so the id names nothing (or, rarely, a reused id).
             if let Ok(code) = wait_exit(pid) {
                 assert_ne!(code, 259, "STILL_ACTIVE is never returned after a wait");
+            }
+        }
+
+        #[test]
+        fn dropping_a_suspended_process_ends_it_instead_of_hanging_it() {
+            let cmd = std::path::PathBuf::from(std::env::var_os("ComSpec").unwrap());
+            let p = spawn_suspended(&cmd, &["/c", "exit 7"]).unwrap();
+            let pid = p.pid;
+            drop(p);
+            // It never ran: it is gone, or it reads back as ended with the drop's code. The
+            // one outcome that must not happen is a wait that never returns.
+            if let Ok(code) = wait_exit(pid) {
+                assert_eq!(code, 1);
             }
         }
 

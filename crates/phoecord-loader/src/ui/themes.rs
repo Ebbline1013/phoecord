@@ -25,7 +25,7 @@
 //!   PDSTheme editor (`phoecord-installer-gui`) writes its own `theme.toml` text straight into
 //!   the themes directory ("Save to PhoeCord", task 3.1.3) without going through CSS at all.
 
-use crate::theme::{Hsla, Theme, import};
+use crate::theme::{Hsla, MAX_THEME_BYTES, Theme, import, read_capped};
 use phoecord_core::atomic;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -78,15 +78,19 @@ pub fn page(dir: &Path, active_path: &Path) -> Page {
         .collect();
     paths.sort();
 
-    let active_text = std::fs::read(active_path).ok();
-    let nothing_applied = active_text.is_none();
+    let active_read = read_capped(active_path, MAX_THEME_BYTES);
+    // Only a missing active file means nothing is applied (the default's look); one that is
+    // there but unreadable or over the cap matches no theme, like a hand edit.
+    let nothing_applied =
+        matches!(&active_read, Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    let active_text = active_read.ok();
     let mut marked = false;
     let mut entries = Vec::new();
     for path in paths {
         let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let Ok(text) = std::fs::read(&path) else {
+        let Ok(text) = read_capped(&path, MAX_THEME_BYTES) else {
             continue;
         };
         let Ok((theme, _problems)) = Theme::load(&path) else {
@@ -156,7 +160,7 @@ pub fn select(dir: &Path, id: &str, active_path: &Path) -> Result<(), ThemeError
     if !path.is_file() {
         return Err(ThemeError::NotFound(id.to_string()));
     }
-    let text = std::fs::read(&path)?;
+    let text = read_capped(&path, MAX_THEME_BYTES)?;
     atomic::write(active_path, &text)?;
     Ok(())
 }
@@ -413,7 +417,8 @@ pub fn write_shipped_files(dir: &Path) -> std::io::Result<Vec<&'static str>> {
     let mut written = Vec::new();
     for (name, bytes) in SHIPPED_FILES {
         let path = dir.join(name);
-        if std::fs::read(&path).is_ok_and(|disk| disk == *bytes) {
+        // Anything longer than the shipped bytes differs from them, so the cap is their length.
+        if read_capped(&path, bytes.len() as u64).is_ok_and(|disk| disk == *bytes) {
             continue;
         }
         if let Some(parent) = path.parent() {
@@ -581,6 +586,9 @@ const PREVIOUS: &[(&str, &[&str])] = &[
 /// themes list never picks it up.
 const RECORD_FILE: &str = ".shipped";
 
+/// The largest record read: one short line per shipped theme, so this is far over any real one.
+const MAX_RECORD_BYTES: u64 = 64 * 1024;
+
 /// SHA-256 of `bytes` with CR removed (so a CRLF checkout hashes like the LF one), as hex.
 pub(crate) fn digest(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
@@ -601,7 +609,10 @@ struct Written {
 
 fn read_record(dir: &Path) -> std::collections::BTreeMap<String, Written> {
     let mut map = std::collections::BTreeMap::new();
-    let Ok(text) = std::fs::read_to_string(dir.join(RECORD_FILE)) else {
+    let Ok(bytes) = read_capped(&dir.join(RECORD_FILE), MAX_RECORD_BYTES) else {
+        return map;
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
         return map;
     };
     for line in text.lines() {
@@ -627,6 +638,41 @@ fn write_record(dir: &Path, record: &std::collections::BTreeMap<String, Written>
     let _ = atomic::write(&dir.join(RECORD_FILE), text.as_bytes());
 }
 
+/// Records a shipped theme whose file is already in `dir` but has no record line yet (an
+/// install from before the record, or a record lost): what is on disk, as [`refresh`] would
+/// read it — its own hash when it is a shipped text, `-` when it is not. Without the line,
+/// [`seed`] cannot tell the file from a theme an update has just brought, and brings it back
+/// after the user deletes it.
+fn record_existing(
+    dir: &Path,
+    record: &mut std::collections::BTreeMap<String, Written>,
+    id: &str,
+    text: &str,
+) {
+    if record.contains_key(id) {
+        return;
+    }
+    let hash = match read_capped(&dir.join(format!("{id}.toml")), MAX_THEME_BYTES) {
+        Ok(disk) => {
+            let disk_hash = digest(&disk);
+            let shipped = disk_hash == digest(text.as_bytes())
+                || PREVIOUS
+                    .iter()
+                    .any(|(i, hs)| *i == id && hs.contains(&disk_hash.as_str()));
+            if shipped { disk_hash } else { "-".into() }
+        }
+        // There (creating it said so) but unreadable: still the user's to delete for good.
+        Err(_) => "-".into(),
+    };
+    record.insert(
+        id.to_string(),
+        Written {
+            hash,
+            noted: "-".into(),
+        },
+    );
+}
+
 /// Writes every [`SHIPPED`] theme that `dir` has no file for, and returns their ids. A file that
 /// is there, edited or not, is left alone ([`refresh`] updates the unedited ones).
 pub fn load_missing(dir: &Path) -> Result<Vec<String>, ThemeError> {
@@ -644,6 +690,8 @@ pub fn load_missing(dir: &Path) -> Result<Vec<String>, ThemeError> {
                 },
             );
             written.push((*id).to_string());
+        } else {
+            record_existing(dir, &mut record, id, text);
         }
     }
     write_record(dir, &record);
@@ -689,8 +737,27 @@ pub fn refresh(dir: &Path, active_path: &Path) -> Result<Refreshed, ThemeError> 
     let mut out = Refreshed::default();
     for (id, text) in SHIPPED {
         let path = dir.join(format!("{id}.toml"));
-        let Ok(disk) = std::fs::read(&path) else {
-            continue;
+        let disk = match read_capped(&path, MAX_THEME_BYTES) {
+            Ok(disk) => disk,
+            // Over the cap it cannot be a shipped text, so it is an edit: kept, and noted
+            // once, as an edited file below is. The size check tells that refusal from any
+            // other unreadable file, which is left for a later start as before.
+            Err(e)
+                if e.kind() == std::io::ErrorKind::InvalidData
+                    && std::fs::metadata(&path).is_ok_and(|meta| meta.len() > MAX_THEME_BYTES) =>
+            {
+                let new_hash = digest(text.as_bytes());
+                let entry = record.entry((*id).to_string()).or_default();
+                if entry.hash.is_empty() {
+                    entry.hash = "-".into();
+                }
+                if entry.noted != new_hash {
+                    entry.noted = new_hash;
+                    out.kept.push((*id).to_string());
+                }
+                continue;
+            }
+            Err(_) => continue,
         };
         let new_hash = digest(text.as_bytes());
         let disk_hash = digest(&disk);
@@ -716,7 +783,9 @@ pub fn refresh(dir: &Path, active_path: &Path) -> Result<Refreshed, ThemeError> 
             }
             continue;
         }
-        let active_old = std::fs::read(active_path).ok().filter(|a| *a == disk);
+        let active_old = read_capped(active_path, MAX_THEME_BYTES)
+            .ok()
+            .filter(|a| *a == disk);
         // The active file first: with the folder's one new and this one not written (another
         // program holds it), nothing would tell later that it is an unedited old copy.
         if active_old.is_some() {
@@ -771,6 +840,7 @@ pub fn seed(dir: &Path) -> Result<Vec<String>, ThemeError> {
     }
     write_shipped_files(dir)?;
     let mut record = read_record(dir);
+    let before = record.clone();
     let mut written = Vec::new();
     for (id, text) in SHIPPED {
         if record.contains_key(*id) {
@@ -785,9 +855,13 @@ pub fn seed(dir: &Path) -> Result<Vec<String>, ThemeError> {
                 },
             );
             written.push((*id).to_string());
+        } else {
+            // Already there with no record line: record it, or deleting it would have
+            // the next seed bring it back as if an update had just brought it.
+            record_existing(dir, &mut record, id, text);
         }
     }
-    if !written.is_empty() {
+    if record != before {
         write_record(dir, &record);
     }
     Ok(written)
@@ -799,6 +873,14 @@ mod tests {
 
     fn write_theme(dir: &Path, filename: &str, toml: &str) {
         std::fs::write(dir.join(filename), toml).unwrap();
+    }
+
+    /// A file of `len` zero bytes, sparse where the filesystem allows.
+    fn write_sparse(path: &Path, len: u64) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::File::create(path).unwrap().set_len(len).unwrap();
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
@@ -914,6 +996,34 @@ mod tests {
             Err(ThemeError::NotFound(id)) if id == "no-such-theme"
         ));
         assert!(!active_path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_oversized_theme_is_left_out_and_cannot_be_picked() {
+        let dir = temp_dir("oversized");
+        write_theme(&dir, "default.toml", DEFAULT);
+        write_sparse(&dir.join("huge.toml"), MAX_THEME_BYTES + 1);
+        let active_path = dir.join("theme.toml");
+        write_sparse(&active_path, MAX_THEME_BYTES + 1);
+
+        let page = page(&dir, &active_path);
+        let ids: Vec<&str> = page.entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, vec!["default"], "the oversized theme is left out");
+        assert!(
+            !page.entries[0].active,
+            "an oversized active file is not the missing-file default"
+        );
+
+        assert!(matches!(
+            select(&dir, "huge", &active_path),
+            Err(ThemeError::Io(_))
+        ));
+        assert_eq!(
+            std::fs::metadata(&active_path).unwrap().len(),
+            MAX_THEME_BYTES + 1,
+            "the active file is untouched"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1060,6 +1170,33 @@ mod tests {
     }
 
     #[test]
+    fn seed_records_themes_from_before_the_record_so_deleting_one_sticks() {
+        let base = temp_dir("seed-pre-record");
+        let dir = base.join("themes");
+        std::fs::create_dir_all(&dir).unwrap();
+        // An install from before the record: the files are there, `.shipped` is not.
+        for (id, text) in SHIPPED {
+            std::fs::write(dir.join(format!("{id}.toml")), text).unwrap();
+        }
+        std::fs::write(dir.join("light.toml"), "name = \"mine\"\n").unwrap();
+        assert!(seed(&dir).unwrap().is_empty(), "nothing was missing");
+        let record = read_record(&dir);
+        assert_eq!(record.len(), SHIPPED.len(), "every one recorded");
+        assert_eq!(record["light"].hash, "-", "the edited one as edited");
+        assert_eq!(
+            record["default"].hash,
+            digest(shipped("default").as_bytes())
+        );
+        // Deleting one now sticks, edited or not.
+        std::fs::remove_file(dir.join("light.toml")).unwrap();
+        std::fs::remove_file(dir.join("default.toml")).unwrap();
+        assert!(seed(&dir).unwrap().is_empty());
+        assert!(!dir.join("light.toml").exists());
+        assert!(!dir.join("default.toml").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn importing_nothing_usable_is_an_error_and_writes_no_file() {
         let dir = temp_dir("import-empty");
         let css = ":root { --not-mapped: 5px; }\n";
@@ -1180,6 +1317,45 @@ mod tests {
             assert!(refresh(&dir, &active).unwrap().updated.is_empty());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refresh_keeps_an_oversized_theme_and_reports_it_once() {
+        let dir = temp_dir("rf-oversized");
+        let active = dir.join("active.toml");
+        write_sparse(&dir.join("light.toml"), MAX_THEME_BYTES + 1);
+        let r = refresh(&dir, &active).unwrap();
+        assert!(r.updated.is_empty());
+        assert_eq!(r.kept, ["light"]);
+        assert_eq!(
+            std::fs::metadata(dir.join("light.toml")).unwrap().len(),
+            MAX_THEME_BYTES + 1,
+            "kept, not overwritten"
+        );
+        assert!(
+            refresh(&dir, &active).unwrap().kept.is_empty(),
+            "logged once"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_oversized_record_reads_as_none_and_an_oversized_shipped_file_is_rewritten() {
+        let dir = temp_dir("oversized-record");
+        write_sparse(&dir.join(RECORD_FILE), MAX_RECORD_BYTES + 1);
+        assert!(read_record(&dir).is_empty());
+
+        let moon = dir.join("fonts/MidnightMoon.ttf");
+        write_sparse(&moon, 1024 * 1024);
+        let written = write_shipped_files(&dir).unwrap();
+        assert!(written.contains(&"fonts/MidnightMoon.ttf"));
+        let shipped = SHIPPED_FILES
+            .iter()
+            .find(|(name, _)| *name == "fonts/MidnightMoon.ttf")
+            .unwrap()
+            .1;
+        assert_eq!(std::fs::read(&moon).unwrap(), shipped);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

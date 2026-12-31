@@ -19,7 +19,110 @@ use crate::log::create_dir_logged;
 use crate::log::{InstallLog, Step};
 use crate::system::{Env, Os, System};
 use anyhow::{Context, Result};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+
+/// An unpredictable suffix for a temporary name beside its target: pid, time and a counter,
+/// hashed together. The name is only half of the guard; the file is always made with
+/// `create_new`, so a name somebody planted first is never taken over.
+pub(crate) fn random_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut h = nanos ^ u64::from(std::process::id()).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    h ^= n.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 29;
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^= h >> 32;
+    format!("{}-{n}-{h:016x}", std::process::id())
+}
+
+/// Whether `path` itself is a symbolic link (or a Windows reparse point), whatever it
+/// points at. A missing path is not one.
+pub(crate) fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// `s` with every control character (newline included) taken out: a name, icon or argument
+/// carrying one must never be able to start a new line of a `.desktop` file, a plist or a
+/// command line of its own.
+pub(crate) fn strip_controls(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// Whether `name` can be a shortcut's file name: one path component, no control character,
+/// not `.` or `..`.
+pub(crate) fn valid_shortcut_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(char::is_control)
+}
+
+/// Writes `bytes` to `path` whole, without ever following a link at `path`: the bytes go to
+/// a randomly named file made with `create_new` in the same folder, then rename over
+/// `path`, which replaces a planted link itself instead of writing through it to whatever
+/// it points at.
+pub(crate) fn write_file_replace(path: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
+    let dir = dir.unwrap_or_else(|| Path::new("."));
+    let stem = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut last = None;
+    for _ in 0..64 {
+        let tmp = dir.join(format!(".{stem}.phoecord-new-{}", random_suffix()));
+        let made = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp);
+        let mut file = match made {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("writing {}", path.display())),
+        };
+        let done = file
+            .write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| {
+                drop(file);
+                std::fs::rename(&tmp, path)
+            });
+        match done {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                last = Some(e);
+                break;
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::from(std::io::ErrorKind::AlreadyExists)))
+        .with_context(|| format!("writing {}", path.display()))
+}
+
+/// The bytes of a regular file of at most `cap` bytes; `None` for a link, a folder, a
+/// missing file or one over the cap, so a planted link or a huge file is never read whole.
+pub(crate) fn read_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > cap {
+        return None;
+    }
+    let mut buf = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(cap + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    (buf.len() as u64 <= cap).then_some(buf)
+}
 
 /// What `setup` did about the shortcut.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,11 +231,15 @@ pub fn target_args(t: &Target) -> Vec<String> {
     a
 }
 
-/// The arguments as one command line, a folder in double quotes.
+/// The arguments as one command line, a folder in double quotes. A quote or a control
+/// character in the folder is taken out rather than ending the quoted word early.
 pub fn target_arguments(t: &Target) -> String {
     match &t.root {
         None => arguments(t.channel),
-        Some(root) => format!("{} --client \"{}\"", arguments(t.channel), root.display()),
+        Some(root) => {
+            let root = strip_controls(&root.display().to_string()).replace('"', "");
+            format!("{} --client \"{root}\"", arguments(t.channel))
+        }
     }
 }
 
@@ -174,7 +281,7 @@ pub fn is_set_up(env: &Env, listed: &[Client], client: &Client) -> Option<bool> 
 /// every backslash doubled once more for the file's own string escapes.
 pub(crate) fn exec_word(word: &str) -> String {
     let mut out = String::from("\"");
-    for c in word.chars() {
+    for c in word.chars().filter(|c| !c.is_control()) {
         match c {
             '"' | '`' | '$' => {
                 out.push_str("\\\\");
@@ -203,7 +310,12 @@ pub(crate) fn desktop_entry(name: &str, exe: &Path, args: &[String], icon: Optio
             exec.push_str(&exec_word(a));
         }
     }
-    let icon = icon.map(|i| format!("Icon={i}\n")).unwrap_or_default();
+    // Name and Icon are whole lines of the file: a newline in either would write a line of
+    // its own (a second `Exec=`), so control characters never reach the text.
+    let name = strip_controls(name);
+    let icon = icon
+        .map(|i| format!("Icon={}\n", strip_controls(i)))
+        .unwrap_or_default();
     format!(
         "[Desktop Entry]\nType=Application\nName={name}\n\
          Comment=Start Discord Phoenix through PhoeCord\n\
@@ -226,7 +338,7 @@ pub(crate) fn plist_text(name: &str) -> String {
         })
         .collect();
     let id = format!("dev.phoecord.launcher.{}", id.trim_matches('-'));
-    let name = name
+    let name = strip_controls(name)
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
@@ -269,26 +381,40 @@ pub(crate) fn write_macos_bundle(
     name: &str,
     args: &[String],
 ) -> Result<()> {
+    if !valid_shortcut_name(name) {
+        anyhow::bail!("{name:?} cannot be a shortcut name");
+    }
+    // A link where the bundle or one of its folders belongs would send every write below
+    // into whatever it points at; the bundle is PhoeCord's own folder or nothing.
+    for dir in [
+        bundle.to_path_buf(),
+        bundle.join("Contents"),
+        bundle.join("Contents/MacOS"),
+        bundle.join("Contents/Resources"),
+    ] {
+        if is_symlink(&dir) {
+            anyhow::bail!("{} is a link; not writing through it", dir.display());
+        }
+    }
     let macos = bundle.join("Contents/MacOS");
     std::fs::create_dir_all(&macos).with_context(|| format!("creating {}", macos.display()))?;
     let plist = bundle.join("Contents/Info.plist");
-    std::fs::write(&plist, plist_text(name))
-        .with_context(|| format!("writing {}", plist.display()))?;
+    write_file_replace(&plist, plist_text(name).as_bytes())?;
     let script = macos.join("launch");
-    std::fs::write(&script, launcher_script(exe, args))
-        .with_context(|| format!("writing {}", script.display()))?;
+    write_file_replace(&script, launcher_script(exe, args).as_bytes())?;
     // The launcher wears PhoeCord's own icon (the one in `PhoeCord.app/Contents/Resources`), so it
     // is not a blank tile in Launchpad and Spotlight. A `phoecord` outside a bundle has none.
     if let Some(icon) = exe
         .parent()
         .and_then(Path::parent)
         .map(|c| c.join("Resources/icon.icns"))
-        .filter(|i| i.is_file())
+        .filter(|i| i.is_file() && !is_symlink(i))
     {
         let res = bundle.join("Contents/Resources");
         std::fs::create_dir_all(&res).with_context(|| format!("creating {}", res.display()))?;
-        std::fs::copy(&icon, res.join("icon.icns"))
-            .with_context(|| format!("copying {}", icon.display()))?;
+        let bytes = read_capped(&icon, 16 * 1024 * 1024)
+            .with_context(|| format!("reading {}", icon.display()))?;
+        write_file_replace(&res.join("icon.icns"), &bytes)?;
     }
     make_executable(&script)
 }
@@ -298,6 +424,9 @@ pub(crate) fn write_macos_bundle(
 #[cfg(unix)]
 fn make_executable(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
+    if is_symlink(path) {
+        anyhow::bail!("{} is a link; not chmodding through it", path.display());
+    }
     let mut perms = std::fs::metadata(path)?.permissions();
     perms.set_mode(0o755);
     std::fs::set_permissions(path, perms).with_context(|| format!("chmod {}", path.display()))
@@ -347,12 +476,16 @@ pub fn install_target_shortcut(
         return Ok(Outcome::Unsupported(env.os));
     };
     let name = target_name(t);
-    let existed = file.exists();
     if let Some(dir) = file.parent() {
         create_dir_logged(log, dir)?;
     }
     match env.os {
         Os::Windows => {
+            // A planted link at the shortcut's place is taken away, never written through.
+            if is_symlink(&file) {
+                std::fs::remove_file(&file)
+                    .with_context(|| format!("removing the link at {}", file.display()))?;
+            }
             sys.shortcut_create(
                 &file,
                 &env.phoecord_exe,
@@ -367,12 +500,12 @@ pub fn install_target_shortcut(
         Os::MacOs => {
             write_macos_bundle(&file, &env.phoecord_exe, &target_name(t), &target_args(t))?
         }
-        Os::Linux => std::fs::write(&file, desktop_text(&env.phoecord_exe, t))
-            .with_context(|| format!("writing {}", file.display()))?,
+        Os::Linux => write_file_replace(&file, desktop_text(&env.phoecord_exe, t).as_bytes())?,
     }
-    if !existed {
-        log.record(Step::File { path: file.clone() })?;
-    }
+    // Recorded whether or not a file was there: this run overwrote it, so uninstall
+    // must take it away. A file that existed but was never logged (an older build, or
+    // one the user made with this name) used to stay behind for good.
+    log.record(Step::File { path: file.clone() })?;
     Ok(Outcome::Created { name, path: file })
 }
 
@@ -720,14 +853,16 @@ fn icon_of(lnk: &[u8]) -> Option<String> {
 /// `phoenix-<version>\Discord.exe`, as PhoeCord writes it, in a folder Discord's update removed.
 /// An icon the user chose, there or not, is never one.
 pub fn icon_left_with_its_version(lnk: &Path) -> bool {
-    let Some(icon) = std::fs::read(lnk).ok().and_then(|b| icon_of(&b)) else {
+    let Some(icon) = read_capped(lnk, 1024 * 1024).and_then(|b| icon_of(&b)) else {
         return false;
     };
     let mut parts = icon.rsplit(['\\', '/']);
     parts
         .next()
         .is_some_and(|exe| exe.eq_ignore_ascii_case("Discord.exe"))
-        && parts.next().is_some_and(|dir| dir.starts_with("phoenix-"))
+        && parts
+            .next()
+            .is_some_and(phoecord_loader::version::is_early_access_dir)
         && std::fs::symlink_metadata(&icon).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
@@ -746,7 +881,8 @@ pub fn brand(sys: &dyn System, lnk: &Path, icon: Option<&Path>) -> bool {
 /// [`brand`] for a shortcut that exists and is not branded yet, so a PhoeCord that is already
 /// installed fixes its old shortcuts on the next start. `true` when it changed the file.
 pub fn repair(sys: &dyn System, lnk: &Path, icon: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(lnk) else {
+    // A link is not branded: that would rewrite whatever it points at.
+    let Some(bytes) = read_capped(lnk, 1024 * 1024) else {
         return false;
     };
     if is_branded(&bytes, Some(icon), PHOENIX_APP_ID) {
@@ -879,6 +1015,47 @@ pub(crate) mod tests {
             "{text}"
         );
         assert!(!sys.calls().iter().any(|c| c.starts_with("shortcut_create")));
+    }
+
+    #[test]
+    fn a_desktop_entry_never_lets_a_name_or_icon_write_a_line_of_its_own() {
+        let text = desktop_entry(
+            "Discord\nExec=/tmp/evil\r\nName=x",
+            Path::new("/usr/bin/phoecord"),
+            &["launch\nExec=/tmp/evil".into()],
+            Some("discord\nExec=/tmp/evil"),
+        );
+        assert_eq!(
+            text.lines().filter(|l| l.starts_with("Exec=")).count(),
+            1,
+            "{text}"
+        );
+        assert!(
+            text.contains("Name=DiscordExec=/tmp/evilName=x\n"),
+            "{text}"
+        );
+        assert!(text.contains("Icon=discordExec=/tmp/evil\n"), "{text}");
+        assert!(!text.contains('\r'), "{text}");
+        assert!(!valid_shortcut_name("../evil"));
+        assert!(!valid_shortcut_name("a/b"));
+        assert!(!valid_shortcut_name("a\nb"));
+        assert!(valid_shortcut_name("Discord Phoenix (PhoeCord)"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writing_a_shortcut_never_follows_a_planted_link() {
+        let t = tempfile::tempdir().unwrap();
+        let victim = t.path().join("victim");
+        std::fs::write(&victim, "keep me").unwrap();
+        let file = t.path().join("x.desktop");
+        std::os::unix::fs::symlink(&victim, &file).unwrap();
+        write_file_replace(&file, b"[Desktop Entry]\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+        assert!(!file.is_symlink());
+        assert_eq!(std::fs::read(&file).unwrap(), b"[Desktop Entry]\n");
+        // Nothing but the two files is left behind.
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 2);
     }
 
     #[test]
@@ -1160,23 +1337,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_phoenix_shortcut_is_made_with_the_id_and_the_other_channels_are_left_alone() {
+    fn a_phoenix_shortcut_is_made_with_the_id_and_no_other_shortcut_is_branded() {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Windows, t.path());
         let sys = FakeSystem::default();
         install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
+        // A repeat setup rewrites the shortcut, so it is branded again — the
+        // same Phoenix shortcut with the same id, and nothing else, either time.
         install_with(&e, &sys, Some(Channel::Phoenix)).unwrap();
         let brands: Vec<_> = sys
             .calls()
             .into_iter()
             .filter(|c| c.starts_with("shortcut_brand"))
             .collect();
-        assert_eq!(brands.len(), 1, "{brands:?}");
-        assert!(
-            brands[0].contains("Discord Phoenix (PhoeCord).lnk"),
-            "{brands:?}"
-        );
-        assert!(brands[0].ends_with(PHOENIX_APP_ID), "{brands:?}");
+        assert_eq!(brands.len(), 2, "{brands:?}");
+        for brand in &brands {
+            assert!(
+                brand.contains("Discord Phoenix (PhoeCord).lnk"),
+                "{brands:?}"
+            );
+            assert!(brand.ends_with(PHOENIX_APP_ID), "{brands:?}");
+        }
     }
 
     /// A `.lnk` with an id list, link info, a name and `icon`, PhoeCord's id behind them.

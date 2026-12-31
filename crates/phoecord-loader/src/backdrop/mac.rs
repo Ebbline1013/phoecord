@@ -85,6 +85,10 @@ const LOOPER_FAILED: isize = 2;
 const TICK: Duration = Duration::from_millis(500);
 /// Ticks of a visible window without an emptied frame before it is given up.
 const PATIENCE: u32 = 20;
+/// The most frames, and pixels together, an animated picture may expand to in `NSImage`,
+/// which holds every frame at once: 1000 frames and 256 MB of RGBA.
+const MOST_FRAMES: usize = 1000;
+const MOST_PIXELS: u64 = 64 * 1024 * 1024;
 
 /// A frame may start from nothing: a view of ours lies under every window.
 static CLEARING: AtomicBool = AtomicBool::new(false);
@@ -270,7 +274,16 @@ unsafe fn video(file: &Path, frame: Rect) -> Result<(Id, Playing), String> {
     if !limits::is_video(file) {
         return Err("not an mp4, mov or m4v file".into());
     }
-    let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
+    // A local file only, before anything looks at it: `AVPlayer` would stream a URL and
+    // a share would be signed in to.
+    if !super::settings::is_local_path(file) {
+        return Err("not a local video file".into());
+    }
+    let meta = std::fs::metadata(file).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a local video file".into());
+    }
+    let size = meta.len();
     limits::check_file(size)?;
     let path = c_path(file)?;
     // SAFETY: AVFoundation is loaded first; its classes and messages with their signatures.
@@ -311,6 +324,15 @@ unsafe fn video(file: &Path, frame: Rect) -> Result<(Id, Playing), String> {
 
 /// The GIF of `file` in an image view.
 unsafe fn picture(file: &Path, cover: bool, frame: Rect) -> Result<(Id, Playing), String> {
+    if !super::settings::is_local_path(file) {
+        return Err("not a local picture file".into());
+    }
+    // `NSImage` expands every frame at once, so the whole expansion is counted first
+    // (one frame at a time, let go as it is read) and a picture over the bound is not
+    // handed to it. The file's own size is capped by the same read.
+    if !super::movie::Movie::expansion_within(file, MOST_FRAMES, MOST_PIXELS)? {
+        return Err("the picture expands to too much".into());
+    }
     let path = c_path(file)?;
     // SAFETY: AppKit's classes and messages with their signatures.
     unsafe {
@@ -320,6 +342,16 @@ unsafe fn picture(file: &Path, cover: bool, frame: Rect) -> Result<(Id, Playing)
             return Err("macOS cannot read this picture".into());
         }
         let Pair(width, height) = send!(image, c"size" -> Pair);
+        if !width.is_finite()
+            || !height.is_finite()
+            || width <= 0.0
+            || height <= 0.0
+            || width > 16384.0
+            || height > 16384.0
+        {
+            send!(image, c"release" -> ());
+            return Err("macOS cannot read this picture".into());
+        }
         let host = view(c"NSImageView", frame)?;
         send!(host, c"setImageScaling:" -> (), SCALE_BOTH_WAYS => usize);
         send!(host, c"setImage:" -> (), image => Id);

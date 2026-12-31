@@ -6,10 +6,189 @@
 
 use crate::log::Logger;
 
+/// `base + rva`, or `None` where it wraps: a located address is never formed by
+/// wrapping arithmetic, however the locators read the image.
+fn at(base: usize, rva: usize) -> Option<usize> {
+    (base != 0).then(|| base.checked_add(rva)).flatten()
+}
+
+/// A path as the log may show it: its length and extension, never the path itself
+/// (it holds the user's name and folders, and the log is what gets sent for support).
+fn path_for_log(path: &std::path::Path) -> String {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map_or_else(String::new, |e| format!(", .{e}"));
+    format!("<path: {} chars{ext}>", path.as_os_str().len())
+}
+
+/// Whether every `u32` RVA can be added to `base` without wrapping, so the
+/// `base + rva as usize` of the surfaces below is checked once, up front.
+fn base_fits_rvas(base: usize) -> bool {
+    base != 0 && at(base, u32::MAX as usize).is_some()
+}
+
+/// Lets what lies under the frame show while the animated background does
+/// ([`crate::backdrop`]): the frame-draw detour (`backdrop::clear::prepare`) on
+/// the function the structural `frame_draw` locator found. Returns whether it
+/// is in place. Windows x64 only; elsewhere the backdrop has its own way (or
+/// none) and this is `false`. Call it before the theme gives the animated
+/// background its first job, and not while holding the global hook set's lock
+/// (it takes that lock itself). Calling it again once it is in is a no-op
+/// `true`; `background_surface` also calls it, as a fallback for a caller that
+/// did not.
+pub fn install_frame_clear(log: &Logger, base: usize) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        if crate::backdrop::clear::ready() {
+            return true;
+        }
+        let Some(found) = crate::structural::current().map(|s| &s.targets.frame_draw) else {
+            log.log("animated background: off (no structural locators on this build)");
+            return false;
+        };
+        let draw = match found {
+            Ok(rva) => *rva,
+            Err(e) => {
+                log.log(&format!("animated background: not on this build ({e})"));
+                return false;
+            }
+        };
+        let Some(target) = at(base, draw) else {
+            log.log("animated background: off (the frame drawing's address wraps)");
+            return false;
+        };
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the frame's drawing is the unique match of the structural
+            // locator in this image.
+            Ok(mut set) => set
+                .install_new(|set| unsafe { crate::backdrop::clear::prepare(set, target) })
+                .map_err(|e| e.to_string()),
+            Err(_) => Err("hook set poisoned".into()),
+        };
+        if let Err(e) = &installed {
+            log.log(&format!("animated background: not installed ({e})"));
+        }
+        installed.is_ok()
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (log, base);
+        false
+    }
+}
+
+/// The root view's entity id, from its last render: what a theme installed by
+/// the frame watch asks to draw again.
+static FRAME_WATCH_ROOT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Whether the frame watch chain's start (or refusal) has been logged.
+static FRAME_WATCH_LOGGED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+/// Whether a frame watch was set ([`frame_watch_surface`]): the background's
+/// first application then waits for the chain, outside a draw.
+static FRAME_WATCH_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the frame watch chain runs after every frame: a background picture
+/// that waited for the hook, a theme that waits for the UI thread (installed
+/// here, the root view asked to draw again), and then the chain's tasks —
+/// the element rules' refresh among them, which is registered as a task and
+/// does nothing until a chain runs.
+#[cfg(native_hooks)]
+fn frame_watch_run(app: usize) {
+    apply_pending_background();
+    if crate::hooks::mana_theme::on_frame(app) {
+        let root = FRAME_WATCH_ROOT.load(std::sync::atomic::Ordering::Acquire);
+        if root != 0 {
+            // SAFETY: the frame callback runs on the client's UI thread, outside
+            // a draw, with its own `&mut App`; the id is the root view's own.
+            unsafe { crate::hooks::frames::notify(app, root) };
+        }
+    }
+}
+
+/// The frame watch's view hook: on the root view's render, keeps its entity
+/// id and (re)starts the chain while none is running.
+#[cfg(native_hooks)]
+struct FrameWatch;
+
+#[cfg(native_hooks)]
+impl crate::hooks::view_wrap::ViewHook for FrameWatch {
+    fn after(&self, call: &crate::hooks::view_wrap::RenderCall) {
+        use std::sync::atomic::Ordering;
+        if let Some(root) = crate::hooks::frames::entity_of(&crate::hooks::ProcessMemory, call.cx) {
+            FRAME_WATCH_ROOT.store(root, Ordering::Release);
+        }
+        if crate::hooks::frames::watching(crate::hooks::frames::now_ms()) {
+            return;
+        }
+        // SAFETY: the view wrap runs this after the root view's render, on the
+        // client's UI thread, with its own window.
+        let started = unsafe { crate::hooks::frames::start_watch(call.window) };
+        if !FRAME_WATCH_LOGGED.swap(true, Ordering::Relaxed) {
+            Logger::from_env().log(if started {
+                "frame watch: looked at after every frame (a reloaded theme and the \
+                 element rules' refresh go in without input)"
+            } else {
+                "frame watch: not started; a reloaded theme and the element rules' \
+                 refresh wait for the root view's next render"
+            });
+        }
+    }
+}
+
+/// Registers the frame watch on the root view: sets what the chain runs
+/// ([`frame_watch_run`]) from the located frame requests, so the tasks other
+/// surfaces put on the chain (the element rules' refresh) actually run. The
+/// overlay that used to own this chain is gone with the plugins; without
+/// this, those tasks and a waiting theme only moved on a redraw.
+pub fn frame_watch_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    #[cfg(native_hooks)]
+    {
+        let found = match scan.frame_requests() {
+            Ok(found) => found,
+            Err(e) => {
+                log.log(&format!(
+                    "frame watch: off ({e}); a reloaded theme and the element rules' \
+                     refresh wait for a redraw"
+                ));
+                return;
+            }
+        };
+        let (Some(schedule), Some(notify)) = (
+            at(base, found.rva as usize),
+            at(base, found.target.notify_rva as usize),
+        ) else {
+            log.log("frame watch: off (a frame function's address wraps)");
+            return;
+        };
+        // SAFETY: each address is the unique match of that function's locator
+        // in this image, and `callbacks` was read from the schedule's own code.
+        let frames =
+            unsafe { crate::hooks::frames::Frames::at(schedule, notify, found.target.callbacks) };
+        crate::hooks::frames::set_watch(frames, frame_watch_run);
+        FRAME_WATCH_SET.store(true, std::sync::atomic::Ordering::Release);
+        hooks.add(crate::hooks::found::View::App, FrameWatch);
+    }
+    #[cfg(not(native_hooks))]
+    {
+        let _ = (hooks, scan, base, log);
+    }
+}
+
 /// Hands the client's element builders to the theme's element rules (`[elements]`, hover boxes,
 /// `::before` and `::after`, font files): they are made with them. Without the builders, the
 /// text element or the styling, the rules that need them stay off and say so in the log.
 pub fn element_builders_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
+    if !base_fits_rvas(base) {
+        log.log("element rules: off (a builder address wraps)");
+        return;
+    }
     let found = match scan.element_builders() {
         Ok(found) => found,
         Err(e) => {
@@ -85,6 +264,9 @@ pub fn prepare_macos_views(
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
 ) -> Vec<&'static str> {
+    // The icon pack's hooks are put in when a pack is shown; without this the
+    // pack waited for locators that were never handed over on a Mac.
+    crate::hooks::icon_pack::start(log, base);
     prepare_views(log, set, scan, base)
 }
 
@@ -102,7 +284,12 @@ fn prepare_views(
     element_builders_surface(scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     if !skip.is_empty() {
-        log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
+        log.log(&format!(
+            "{}: leaving out {} named part(s) ({} chars)",
+            crate::hooks::skip::VAR,
+            skip.split(',').filter(|n| !n.trim().is_empty()).count(),
+            skip.len()
+        ));
     }
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
     if hooks.is_empty() {
@@ -111,8 +298,10 @@ fn prepare_views(
     }
     let locate = |view| {
         scan.view_render(view)
-            .map(|found| base + found.rva as usize)
             .map_err(|e| e.to_string())
+            .and_then(|found| {
+                at(base, found.rva as usize).ok_or_else(|| "the render's address wraps".to_owned())
+            })
     };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
@@ -173,9 +362,14 @@ pub fn prepare_mana_theme(
     theme: &crate::theme::Theme,
 ) -> Option<String> {
     use crate::hooks::mana_theme::{ID, Shape, Targets, prepare};
-    let abs = |rva: usize| base + rva;
     let overlay = match overlay {
-        Ok(o) => Some((abs(o.render), o.args)),
+        Ok(o) => match at(base, o.render) {
+            Some(render) => Some((render, o.args)),
+            None => {
+                log.log(&format!("{ID}: off (the overlay render's address wraps)"));
+                return None;
+            }
+        },
         Err(e) => {
             log.log(&format!(
                 "{ID}: no overlay render ({e}); a theme shows only once the client installs its \
@@ -184,13 +378,32 @@ pub fn prepare_mana_theme(
             None
         }
     };
+    let (
+        Some(set_global),
+        Some(global),
+        Some(sync_theme),
+        Some(sync_pool),
+        Some(drop_in_place),
+        Some(get_mut),
+    ) = (
+        at(base, found.set_global),
+        at(base, found.global),
+        at(base, found.sync_theme),
+        at(base, found.sync_pool),
+        at(base, found.drop_in_place),
+        at(base, found.get_mut),
+    )
+    else {
+        log.log(&format!("{ID}: off (a theme function's address wraps)"));
+        return None;
+    };
     let targets = Targets {
-        set_global: abs(found.set_global),
-        global: abs(found.global),
-        sync_theme: abs(found.sync_theme),
-        sync_pool: abs(found.sync_pool),
-        drop_in_place: abs(found.drop_in_place),
-        get_mut: abs(found.get_mut),
+        set_global,
+        global,
+        sync_theme,
+        sync_pool,
+        drop_in_place,
+        get_mut,
         overlay,
     };
     let hook_log: crate::hooks::guard::LogFn =
@@ -202,8 +415,9 @@ pub fn prepare_mana_theme(
         Ok(unknown) => {
             log_unknown_tokens(log, &unknown);
             Some(format!(
-                "{ID}: \"{}\" on set_global {:#x} (size {:#x}, colours {:#x}), applied {}",
-                theme.name,
+                "{ID}: a theme (name {} chars) on set_global {:#x} (size {:#x}, colours {:#x}), \
+                 applied {}",
+                theme.name.chars().count(),
                 found.set_global,
                 found.size,
                 found.colors_size,
@@ -226,10 +440,10 @@ pub fn prepare_mana_theme(
 pub fn log_unknown_tokens(log: &Logger, unknown: &[String]) {
     if !unknown.is_empty() {
         log.log(&format!(
-            "{}: {} colour(s) this build has no token for, skipped: {}",
+            "{}: {} colour(s) this build has no token for, skipped (names {} chars in all)",
             crate::hooks::mana_theme::ID,
             unknown.len(),
-            unknown.join(", ")
+            unknown.iter().map(|n| n.chars().count()).sum::<usize>()
         ));
     }
 }
@@ -242,6 +456,12 @@ pub fn log_unknown_tokens(log: &Logger, unknown: &[String]) {
 /// just picked is the one its click's frame draws, not the one picked before it. `path` is the file
 /// `theme` came from: `theme.toml`, or the theme the schedule had at the start
 /// ([`crate::ui::theme_schedule`]), which each poll asks again.
+///
+/// Start it whether or not any theme hook went in: with every hook off the
+/// schedule, the icon pack, the quick CSS and the element rules still follow
+/// the files, and a theme picked later is handed to whatever hook there is
+/// then. Starting it twice is a no-op, so a caller need not know whether
+/// another path already started it.
 pub fn watch_theme(
     path: std::path::PathBuf,
     config: std::path::PathBuf,
@@ -252,11 +472,60 @@ pub fn watch_theme(
     use crate::ui::theme_schedule::Schedule;
     use phoecord_transport::config::Config;
     use std::sync::{Arc, Mutex, PoisonError};
+    static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if WATCHING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let log = Logger::from_env();
     let mut watcher = ThemeWatcher::new(&path);
-    // The file as `install_theme` just loaded it: only later changes count.
-    let _ = watcher.poll();
-    let config_seen = file_stamp(&config);
-    let read = Config::load(&config).unwrap_or_default();
+    // The first look is not thrown away: the file may have changed (or gone)
+    // between the theme being loaded for the hook and this watch starting,
+    // and that change is the theme in force from here.
+    let mut theme = theme;
+    let mut theme_changed = false;
+    match watcher.poll() {
+        None => {}
+        Some(crate::theme::Change::Loaded(Ok((loaded, problems)))) => {
+            for p in problems {
+                log.log(&format!(
+                    "{ID}: the theme file ({}): {}: {}",
+                    path_for_log(&path),
+                    p.key,
+                    p.reason
+                ));
+            }
+            let loaded = crate::theme::Theme {
+                tint: theme.tint,
+                ..loaded
+            };
+            // The watcher's first look always loads the file; only a theme
+            // that differs from the one handed in is a change to apply.
+            theme_changed = loaded != theme;
+            theme = loaded;
+        }
+        Some(crate::theme::Change::Loaded(Err(e))) => {
+            log.log(&format!(
+                "{ID}: the theme file ({}): {e} (the current theme stays)",
+                path_for_log(&path)
+            ));
+        }
+        Some(crate::theme::Change::Removed) => {
+            theme = crate::theme::Theme {
+                tint: theme.tint,
+                ..crate::theme::Theme::default()
+            };
+            theme_changed = true;
+        }
+    }
+    // The stamp is kept only when the config it stamps was read: a config
+    // caught mid-write is looked at again on the next poll, not marked seen.
+    let stamp = file_stamp(&config);
+    let (read, config_seen) = match Config::load(&config) {
+        Ok(read) => (read, stamp),
+        // No stamp kept: a missing file is noticed when it appears, and a
+        // file that did not read is tried again on the next poll.
+        Err(_) => (Config::default(), None),
+    };
     let mut state = ThemeState {
         watcher,
         theme,
@@ -268,8 +537,8 @@ pub fn watch_theme(
         schedule: Schedule::read(&read),
         look: Default::default(),
     };
-    let log = Logger::from_env();
-    if state.quick.poll(state.looks.quick_css) {
+    warn_remap_unsupported(&state.theme, &log);
+    if theme_changed || state.quick.poll(state.looks.quick_css) {
         // The user's own CSS over the theme that is in already.
         show_theme(&state, &log);
     } else {
@@ -327,8 +596,32 @@ fn update_linked_themes() {
                 true,
                 &fetch::get,
             ) {
-                Ok(done) => log.log(&format!("theme {id}: looked for an update: {done:?}")),
-                Err(e) => log.log(&format!("theme {id}: no update ({e:?})")),
+                Ok(done) => log.log(&format!(
+                    "a linked theme (id {} chars): looked for an update: {}",
+                    id.chars().count(),
+                    match done {
+                        link::Updated::Same => "the same".to_string(),
+                        link::Updated::New { .. } => "updated".to_string(),
+                        link::Updated::Edited => "kept (edited)".to_string(),
+                        link::Updated::Held { reason } => format!("kept (held: {reason})"),
+                    }
+                )),
+                Err(e) => log.log(&format!(
+                    "a linked theme (id {} chars): no update ({})",
+                    id.chars().count(),
+                    match e {
+                        link::LinkError::Link => "not a link taken",
+                        link::LinkError::TooBig(_) => "too big",
+                        link::LinkError::NotText => "not text",
+                        link::LinkError::WebPage => "a web page",
+                        link::LinkError::Theme(_) => "the theme does not read",
+                        link::LinkError::Nothing => "nothing carried over",
+                        link::LinkError::Download(_) => "the download failed",
+                        link::LinkError::Private => "a private address",
+                        link::LinkError::Save(_) => "not saved",
+                        link::LinkError::Unknown => "not installed from a link",
+                    }
+                )),
             }
         }
         std::thread::sleep(Duration::from_secs(60 * 60));
@@ -366,23 +659,32 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
     use crate::theme::{Change, Theme};
     use crate::ui::theme_schedule::{Now, Schedule, shown_path};
     let seen = file_stamp(&state.config);
-    let config_changed = seen != state.config_seen;
-    if config_changed {
-        state.config_seen = seen;
-        // A file that does not read keeps the schedule there was.
-        if let Ok(config) = phoecord_transport::config::Config::load(&state.config) {
-            state.schedule = Schedule::read(&config);
-            let looks = crate::theme::looks::Looks::read(&config);
-            if looks.icon_pack != state.looks.icon_pack {
-                show_icons(looks.icon_pack.as_deref(), log);
+    if seen != state.config_seen {
+        // The stamp moves only once the config it stamps has been read: a
+        // file caught mid-write keeps the schedule there was and is looked
+        // at again on the next poll, instead of being marked seen unread.
+        // A file that is gone is seen as gone (its stamp is `None`).
+        match phoecord_transport::config::Config::load(&state.config) {
+            Ok(config) => {
+                state.config_seen = seen;
+                state.schedule = Schedule::read(&config);
+                let looks = crate::theme::looks::Looks::read(&config);
+                if looks.icon_pack != state.looks.icon_pack {
+                    show_icons(looks.icon_pack.as_deref(), log);
+                }
+                state.looks = looks;
+                crate::backdrop::read_settings(&state.config);
             }
-            state.looks = looks;
+            Err(_) if seen.is_none() => {
+                state.config_seen = None;
+                crate::backdrop::read_settings(&state.config);
+            }
+            Err(_) => {}
         }
-        crate::backdrop::read_settings(&state.config);
     }
     let path = shown_path(&state.config, &state.themes, &state.schedule, Now::read());
     if path != state.watcher.path() {
-        log.log(&format!("theme schedule: now {}", path.display()));
+        log.log(&format!("theme schedule: now {}", path_for_log(&path)));
         state.watcher.follow(path.clone());
     }
     let mut changed = state.quick.poll(state.looks.quick_css);
@@ -391,8 +693,8 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         Some(Change::Loaded(Ok((loaded, problems)))) => {
             for p in problems {
                 log.log(&format!(
-                    "{ID}: {}: {}: {}",
-                    path.display(),
+                    "{ID}: the theme file ({}): {}: {}",
+                    path_for_log(&path),
                     p.key,
                     p.reason
                 ));
@@ -403,16 +705,16 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
             };
             changed = true;
             log.log(&format!(
-                "{ID}: \"{}\" loaded ({} palette colours, {} [remap] entries)",
-                state.theme.name,
+                "{ID}: a theme (name {} chars) loaded ({} palette colours, {} [remap] entries)",
+                state.theme.name.chars().count(),
                 state.theme.colors.len(),
                 state.theme.remap.len()
             ));
         }
         Some(Change::Loaded(Err(e))) => {
             log.log(&format!(
-                "{ID}: {}: {e} (the current theme stays)",
-                path.display()
+                "{ID}: the theme file ({}): {e} (the current theme stays)",
+                path_for_log(&path)
             ));
         }
         Some(Change::Removed) => {
@@ -422,8 +724,8 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
             };
             changed = true;
             log.log(&format!(
-                "{ID}: {} removed: the client's own colours",
-                path.display()
+                "{ID}: the theme file ({}) removed: the client's own colours",
+                path_for_log(&path)
             ));
         }
     }
@@ -444,21 +746,54 @@ pub fn show_icons(id: Option<&str>, log: &Logger) {
     let pack = id.and_then(|id| match icon_packs::load(&dir, id) {
         Ok(pack) => {
             log.log(&format!(
-                "icon pack: {id}, {} icons, {} refused",
+                "icon pack (id {} chars): {} icons, {} refused",
+                id.chars().count(),
                 pack.icons.len(),
                 pack.refused.len()
             ));
             for (name, why) in pack.refused.iter().take(20) {
-                log.log(&format!("icon pack: {name} left out: {why}"));
+                log.log(&format!(
+                    "icon pack: an icon (name {} chars) left out: {why}",
+                    name.chars().count()
+                ));
             }
             Some(pack)
         }
         Err(why) => {
-            log.log(&format!("icon pack: {id} is not used ({why:?})"));
+            log.log(&format!(
+                "icon pack (id {} chars) is not used ({})",
+                id.chars().count(),
+                match why {
+                    icon_packs::PackError::Read(_) => "it does not read",
+                    icon_packs::PackError::Manifest(_) => "its manifest does not read",
+                    icon_packs::PackError::NoIcons => "no usable icon",
+                    icon_packs::PackError::TooBig => "too big",
+                    icon_packs::PackError::Unknown => "unknown",
+                    icon_packs::PackError::Link(_) => "its link failed",
+                }
+            ));
             None
         }
     });
     crate::hooks::icon_pack::show(pack.as_ref(), log);
+}
+
+/// Says once that a theme's `[remap]` does nothing on this system: the
+/// colour-builder detour is Windows x64's, and a theme that remaps colours
+/// would otherwise just look unapplied here.
+fn warn_remap_unsupported(theme: &crate::theme::Theme, log: &Logger) {
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    if !theme.remap.is_empty() {
+        static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            log.log(
+                "colour remap: not on this system (Windows only); the theme's [remap] \
+                 entries are not applied",
+            );
+        }
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let _ = (theme, log);
 }
 
 /// Puts the theme in force, with the user's own CSS over it, into the client.
@@ -487,7 +822,8 @@ fn show_theme(state: &ThemeState, log: &Logger) {
         #[cfg(not(windows))]
         None => {}
     }
-    #[cfg(windows)]
+    warn_remap_unsupported(theme, log);
+    #[cfg(all(windows, target_arch = "x86_64"))]
     crate::hooks::colour_remap::set_remap(&theme.remap);
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     apply_background(theme, state.look.covers, log);
@@ -515,7 +851,11 @@ fn paints(theme: &crate::theme::Theme) -> bool {
 
 /// The theme on Linux (3.4.4): the structural `ManaTheme` hook only (the palette accessor's AOB
 /// and the colour remap are Windows' for now), prepared in `set`. Returns
-/// what [`start_linux_theme`] needs once the set is installed.
+/// what [`start_linux_theme`] needs once the set is installed — always, even
+/// when the hook itself could not be prepared: the live reload then still
+/// starts, so the schedule, the icon pack and the element rules follow the
+/// files with every theme hook off. `None` is left to a caller that skipped
+/// the theme on purpose.
 pub fn prepare_linux_theme(
     log: &Logger,
     set: &mut crate::hook::HookSet,
@@ -535,35 +875,37 @@ pub fn prepare_linux_theme(
     let path = crate::ui::theme_schedule::path_at_start(
         &paths.config,
         &paths.data.join("themes"),
-        &mut |m| log.log(m),
+        // The line names the scheduled theme's full path; only its length is logged.
+        &mut |m| {
+            log.log(&format!(
+                "theme schedule: a scheduled theme at start (line {} chars)",
+                m.chars().count()
+            ))
+        },
     );
     let (theme, problems) = crate::theme::Theme::at_start(&path);
     for p in problems {
         log.log(&format!(
-            "{ID}: {}: {}: {}",
-            path.display(),
+            "{ID}: the theme file ({}): {}: {}",
+            path_for_log(&path),
             p.key,
             p.reason
         ));
     }
     if !path.is_file() {
         log.log(&format!(
-            "{ID}: no {} yet; the client keeps its own colours until a theme is picked",
-            path.display()
+            "{ID}: no theme file ({}) yet; the client keeps its own colours until a theme is picked",
+            path_for_log(&path)
         ));
     }
-    let Some(targets) = crate::structural::current().map(|s| &s.targets) else {
-        log.log(&format!("{ID}: off (no structural locators on this build)"));
-        return None;
+    let line = match crate::structural::current().map(|s| &s.targets) {
+        None => format!("{ID}: off (no structural locators on this build)"),
+        Some(targets) => match &targets.mana_theme {
+            Err(e) => format!("{ID}: off (structural locator missed: {e})"),
+            Ok(found) => prepare_mana_theme(log, set, base, found, &targets.overlay_render, &theme)
+                .unwrap_or_else(|| format!("{ID}: off (the structural hook was not prepared)")),
+        },
     };
-    let found = match &targets.mana_theme {
-        Ok(found) => found,
-        Err(e) => {
-            log.log(&format!("{ID}: off (structural locator missed: {e})"));
-            return None;
-        }
-    };
-    let line = prepare_mana_theme(log, set, base, found, &targets.overlay_render, &theme)?;
     Some(LinuxTheme {
         line,
         path,
@@ -605,6 +947,9 @@ pub fn located_images(
     if let Some(why) = crate::hooks::skip::not_run_on_mac("pictures") {
         return Err(why);
     }
+    if !base_fits_rvas(base) {
+        return Err("an image function's address wraps".to_owned());
+    }
     let found = scan.element_image().map_err(|e| e.to_string())?;
     let abs = |rva: u32| base + rva as usize;
     let slot = |rva: u32| crate::hooks::element::returns_through_slot(abs(rva));
@@ -644,6 +989,13 @@ fn located_img_picture(base: usize) -> Result<crate::hooks::image::ImgPicture, S
         .img
         .as_ref()
         .map_err(Clone::clone)?;
+    let (Some(new), Some(into_any)) = (at(base, found.new), at(base, found.into_any)) else {
+        return Err("the img function's address wraps".to_owned());
+    };
+    let location = match found.location {
+        Some(location) => Some(at(base, location).ok_or("the img location's address wraps")?),
+        None => None,
+    };
     // SAFETY: each address is the structural locator's match for that function in this image;
     // both return through a slot, called through the x86-shaped thunk.
     Ok(unsafe {
@@ -651,13 +1003,11 @@ fn located_img_picture(base: usize) -> Result<crate::hooks::image::ImgPicture, S
             new: std::mem::transmute::<
                 usize,
                 unsafe extern "C-unwind" fn(usize, usize, usize, usize),
-            >(returns_through_slot(base + found.new)),
-            into_any: std::mem::transmute::<usize, Two>(returns_through_slot(
-                base + found.into_any,
-            )),
+            >(returns_through_slot(new)),
+            into_any: std::mem::transmute::<usize, Two>(returns_through_slot(into_any)),
             size: found.size,
             style_box: found.style_box,
-            location: found.location.map(|location| base + location),
+            location,
         }
     })
 }
@@ -715,6 +1065,9 @@ pub fn prepare_linux_settings(
         log.log(&format!("settings page: off ({why})"));
         None
     };
+    if !base_fits_rvas(base) {
+        return off("a settings function's address wraps");
+    }
     let found = match structural_settings_page() {
         Ok(found) => found,
         Err(e) => return off(&e),
@@ -947,6 +1300,9 @@ pub fn prepare_macos_settings(
         log.log(&format!("settings page: off ({why})"));
         None
     };
+    if !base_fits_rvas(base) {
+        return off("a settings function's address wraps");
+    }
     let found = match structural_settings_page() {
         Ok(found) => found,
         Err(e) => return off(&e),
@@ -1177,7 +1533,10 @@ pub struct MacSettings {
 /// Points the sidebar's list call at PhoeCord's section, once the page render it opens is hooked.
 #[cfg(target_os = "macos")]
 pub fn start_macos_settings(log: &Logger, s: MacSettings) {
-    let site = s.base + s.list_call as usize;
+    let Some(site) = at(s.base, s.list_call as usize) else {
+        log.log("settings sidebar: not installed (the list call's address wraps)");
+        return;
+    };
     // SAFETY: `site` is the sidebar render's `blr` to the list's method in this client
     // (`SidebarList::Register` checked), and the section's state is prepared.
     match unsafe { crate::hooks::settings_sidebar::redirect_blr(site, s.image_end) } {
@@ -1238,7 +1597,10 @@ pub fn start_linux_settings(log: &Logger, s: LinuxSettings) {
 /// The field's constructor (`cx.new`, `(app, window)` with the entity out), the element over it,
 /// its `into_any_element` and `FieldState::value` return through the slot, which arm64 passes in
 /// `x8`: each is called through a thunk there. `Entity::read` returns a pointer and
-/// `__rust_dealloc` nothing, so they are called as they are.
+/// `__rust_dealloc` nothing, so they are called as they are. macOS only: the
+/// Linux and Windows settings pages build their fields their own way, and
+/// elsewhere this was dead code.
+#[cfg(target_os = "macos")]
 fn text_inputs(
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
@@ -1246,6 +1608,9 @@ fn text_inputs(
     #[cfg(target_os = "macos")]
     if let Some(why) = crate::hooks::skip::not_run_on_mac("text_fields") {
         return Err(why);
+    }
+    if !base_fits_rvas(base) {
+        return Err("a text field function's address wraps".to_owned());
     }
     let bar_len = crate::hooks::input::bar_len_for_build(Some(scan.build))
         .ok_or("the text field's size is not known on this build")?;
@@ -1276,6 +1641,17 @@ pub fn background_surface(
     log: &Logger,
 ) {
     use crate::hooks::{background, element};
+    // The frame watch first: it is wanted whether or not the picture's
+    // builders are found, and its chain is what the element rules' refresh
+    // and a waiting theme run on.
+    frame_watch_surface(hooks, scan, base, log);
+    // The animated background's frame clear, if the caller did not put it in
+    // before the theme (Windows; a no-op elsewhere and once it is in).
+    install_frame_clear(log, base);
+    if !base_fits_rvas(base) {
+        log.log("background: off (a builder address wraps)");
+        return;
+    }
     let abs = |rva: u32| base + rva as usize;
     let found = (|| {
         let builders = scan.element_builders().map_err(|e| e.to_string())?;
@@ -1326,12 +1702,44 @@ pub fn background_surface(
     let client =
         unsafe { background::WrapClient::new(builders, crate::hooks::ProcessMemory, hook_log) };
     background::add(hooks, client);
-    BACKGROUND_ON.store(true, std::sync::atomic::Ordering::Relaxed);
+    // `BACKGROUND_ON` is not set here: registering is not installing. The
+    // hook's first run (`background_ready`) is the proof it went in.
 }
 
-/// Whether the background surface (3.1.4) is registered: the theme's `[background]` is then
-/// served and drawn.
+/// Whether the background hook (3.1.4) is installed and has run: the theme's
+/// `[background]` is then served and drawn. Set by [`background_ready`] from
+/// the hook itself, never at registration, so a prepare or install that
+/// failed (or was rolled back) does not claim a background that is not there.
 pub static BACKGROUND_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The background picture asked for before the hook had run, to apply once
+/// it does ([`background_ready`], then the frame watch or the hook itself).
+static PENDING_BACKGROUND: std::sync::Mutex<Option<(crate::theme::Theme, bool)>> =
+    std::sync::Mutex::new(None);
+
+/// The background hook ran for the first time: it is installed. A picture
+/// asked for before that is applied now — on the frame watch's next run
+/// (outside a draw) where a watch is set, else here.
+pub(crate) fn background_ready() {
+    use std::sync::atomic::Ordering;
+    if BACKGROUND_ON.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if !FRAME_WATCH_SET.load(Ordering::Acquire) {
+        apply_pending_background();
+    }
+}
+
+/// Applies the background picture that waited for the hook, if any.
+fn apply_pending_background() {
+    let pending = PENDING_BACKGROUND
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some((theme, covered)) = pending {
+        apply_background(&theme, covered, &Logger::from_env());
+    }
+}
 
 /// The client's `Svg` builders, for the icon buttons.
 pub fn located_icons(base: usize) -> Result<crate::hooks::element::Icons, String> {
@@ -1343,20 +1751,25 @@ pub fn located_icons(base: usize) -> Result<crate::hooks::element::Icons, String
         .svg
         .as_ref()
         .map_err(Clone::clone)?;
+    let (Some(new), Some(path), Some(into_any)) = (
+        at(base, found.new),
+        at(base, found.path),
+        at(base, found.into_any),
+    ) else {
+        return Err("an Svg function's address wraps".to_owned());
+    };
     // SAFETY: each address is the structural locator's match for that function in this image.
     Ok(unsafe {
         Icons {
             new: std::mem::transmute::<usize, Two>(crate::hooks::element::returns_through_slot(
-                base + found.new,
+                new,
             )),
             path: std::mem::transmute::<
                 usize,
                 unsafe extern "C-unwind" fn(usize, usize, *const u8, usize),
-            >(crate::hooks::element::returns_through_slot(
-                base + found.path,
-            )),
+            >(crate::hooks::element::returns_through_slot(path)),
             into_any: std::mem::transmute::<usize, Two>(
-                crate::hooks::element::returns_through_slot(base + found.into_any),
+                crate::hooks::element::returns_through_slot(into_any),
             ),
             style_box: found.style_box,
             size: found.size,
@@ -1367,8 +1780,17 @@ pub fn located_icons(base: usize) -> Result<crate::hooks::element::Icons, String
 pub(crate) fn apply_background(theme: &crate::theme::Theme, covered: bool, log: &Logger) {
     use crate::theme::serve::PictureServer;
     static SERVER: std::sync::OnceLock<Option<PictureServer>> = std::sync::OnceLock::new();
-    if !crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed) {
-        return;
+    // Before the hook has run, the ask is kept, not dropped: it is applied
+    // when the hook proves installed (`background_ready`). The lock is held
+    // across the check so an ask racing that first run cannot be stranded.
+    {
+        let mut pending = PENDING_BACKGROUND
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !BACKGROUND_ON.load(std::sync::atomic::Ordering::Acquire) {
+            *pending = Some((theme.clone(), covered));
+            return;
+        }
     }
     crate::hooks::background::set_cover(
         theme
@@ -1391,7 +1813,10 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, covered: bool, log: 
                 let _ = server.set(None);
             }
             crate::hooks::background::set_url(Some(url));
-            log.log(&format!("background: {url}"));
+            log.log(&format!(
+                "background: a picture at a URL ({} chars)",
+                url.chars().count()
+            ));
             return;
         }
         None => None,
@@ -1416,7 +1841,10 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, covered: bool, log: 
     match server.set(Some(file)) {
         Ok(url) => {
             crate::hooks::background::set_url(url.as_deref());
-            log.log(&format!("background: {}", file.display()));
+            log.log(&format!(
+                "background: a picture file ({})",
+                path_for_log(file)
+            ));
         }
         Err(e) => {
             crate::hooks::background::set_url(None);

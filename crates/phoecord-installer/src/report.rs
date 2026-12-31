@@ -51,7 +51,10 @@ impl Sources {
     pub fn this_machine(data: PathBuf, config: PathBuf) -> Sources {
         let home = dirs::home_dir();
         let output = |program: &str, args: &[&str]| {
-            std::process::Command::new(program)
+            // By absolute path with a fixed `PATH`, never a same-named
+            // program a planted folder put first.
+            crate::system::tool_command(program)
+                .ok()?
                 .args(args)
                 .output()
                 .ok()
@@ -70,7 +73,7 @@ impl Sources {
             ),
         ];
         if cfg!(target_os = "macos")
-            && let Some(v) = output("/usr/bin/sw_vers", &["-productVersion"])
+            && let Some(v) = output("sw_vers", &["-productVersion"])
         {
             info.push(("macos".into(), v));
         }
@@ -85,10 +88,20 @@ impl Sources {
             user: std::env::var("USER")
                 .or_else(|_| std::env::var("USERNAME"))
                 .ok(),
+            // The host name on every OS, so the redactor can mask it wherever it appears:
+            // macOS asks `scutil`, Windows keeps it in the environment, elsewhere the
+            // `hostname` command or `/etc/hostname` says it.
             host: if cfg!(target_os = "macos") {
-                output("/usr/sbin/scutil", &["--get", "LocalHostName"])
+                output("scutil", &["--get", "LocalHostName"]).or_else(|| output("hostname", &[]))
+            } else if cfg!(windows) {
+                std::env::var("COMPUTERNAME").ok().filter(|s| !s.is_empty())
             } else {
-                None
+                output("hostname", &[]).or_else(|| {
+                    std::fs::read_to_string("/etc/hostname")
+                        .ok()
+                        .map(|t| t.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                })
             },
             data,
             config,
@@ -98,10 +111,21 @@ impl Sources {
     }
 }
 
-/// The end of the file, from a line's start, at most `max` bytes.
+/// The end of the file, from a line's start, at most `max` bytes. Only a
+/// regular file is read: a link where a log was would have the report carry
+/// whatever the link points at (a key, another program's log), so it is
+/// skipped like a missing file. The read is capped at `max` bytes however
+/// large the file is.
 fn tail(path: &Path, max: usize) -> Option<String> {
     use std::io::{Read, Seek, SeekFrom};
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return None;
+    }
     let mut f = std::fs::File::open(path).ok()?;
+    if !f.metadata().ok()?.is_file() {
+        return None;
+    }
     let len = f.metadata().ok()?.len();
     let from = len.saturating_sub(max as u64);
     f.seek(SeekFrom::Start(from)).ok()?;
@@ -114,20 +138,73 @@ fn tail(path: &Path, max: usize) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The config keys a report may carry, and only in the shapes named here: everything else
+/// in `config.toml` (paths in `also_inject`, themes, replacement rules, keys a newer or
+/// older PhoeCord wrote) stays out, whatever it holds.
+const CONFIG_ALLOWED: &[&str] = &[
+    "language",
+    "phoenix.release",
+    "phoenix.build",
+    "phoenix.share_data",
+    "phoenix.no_expiry",
+    "phoenix.no_tray",
+    "phoenix.also_inject (count)",
+];
+
 /// The language and how Discord is run; nothing else of the config.
 fn config_summary(path: &Path) -> String {
-    let Some(table) = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| t.parse::<toml::Table>().ok())
-    else {
+    let Some(table) = tail(path, 256 * 1024).and_then(|t| t.parse::<toml::Table>().ok()) else {
         return "config.toml is missing or cannot be read\n".into();
     };
     let mut out = String::new();
-    if let Some(v) = table.get("language") {
-        out += &format!("language = {v}\n");
-    }
-    if let Some(v) = table.get("phoenix") {
-        out += &format!("phoenix = {v}\n");
+    for key in CONFIG_ALLOWED {
+        let value = match *key {
+            // A language tag, not free text: anything else is not a language.
+            "language" => table
+                .get("language")
+                .and_then(|v| v.as_str())
+                .filter(|v| {
+                    (2..=16).contains(&v.len())
+                        && v.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+                })
+                .map(|v| format!("language = \"{v}\"\n")),
+            "phoenix.release" => table
+                .get("phoenix")
+                .and_then(|v| v.get("release"))
+                .and_then(|v| v.as_str())
+                .filter(|v| matches!(*v, "stable" | "canary"))
+                .map(|v| format!("phoenix.release = \"{v}\"\n")),
+            // A build is `latest`, `installed` or a version number, never a path.
+            "phoenix.build" => table
+                .get("phoenix")
+                .and_then(|v| v.get("build"))
+                .and_then(|v| v.as_str())
+                .filter(|v| {
+                    matches!(*v, "latest" | "installed")
+                        || (!v.is_empty()
+                            && v.len() <= 32
+                            && v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+                })
+                .map(|v| format!("phoenix.build = \"{v}\"\n")),
+            "phoenix.share_data" | "phoenix.no_expiry" | "phoenix.no_tray" => {
+                let name = key.strip_prefix("phoenix.").expect("a phoenix key");
+                table
+                    .get("phoenix")
+                    .and_then(|v| v.get(name))
+                    .and_then(|v| v.as_bool())
+                    .map(|v| format!("phoenix.{name} = {v}\n"))
+            }
+            // How many extra DLLs are injected, never where they live.
+            "phoenix.also_inject (count)" => table
+                .get("phoenix")
+                .and_then(|v| v.get("also_inject"))
+                .and_then(|v| v.as_array())
+                .map(|v| format!("phoenix.also_inject = {} path(s)\n", v.len())),
+            _ => None,
+        };
+        if let Some(line) = value {
+            out += &line;
+        }
     }
     out
 }
@@ -142,8 +219,17 @@ fn crash_reports(dir: &Path, now: SystemTime) -> Vec<(String, String)> {
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
             let lower = name.to_ascii_lowercase();
-            let ours = lower.starts_with("discord") || lower.starts_with("phoecord");
-            let at = e.metadata().ok()?.modified().ok()?;
+            // `Discord-...` / `phoecord-...`, not any name that merely starts alike.
+            let ours = ["discord", "phoecord"].iter().any(|base| {
+                lower
+                    .strip_prefix(base)
+                    .is_some_and(|rest| rest.starts_with(['-', '_', '.']))
+            });
+            let meta = e.path().symlink_metadata().ok()?;
+            if !meta.is_file() || meta.file_type().is_symlink() {
+                return None;
+            }
+            let at = meta.modified().ok()?;
             let fresh = now.duration_since(at).map_or(true, |age| age <= CRASH_AGE);
             (ours && lower.ends_with(".ips") && fresh).then(|| (at, name, e.path()))
         })
@@ -157,6 +243,29 @@ fn crash_reports(dir: &Path, now: SystemTime) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `discord-desktop.log` and its numbered rotations, exactly: not
+/// `discord-desktop.log.bak`, not `discord-desktop.logger`.
+fn is_desktop_log(lower: &str) -> bool {
+    match lower.strip_prefix("discord-desktop.log") {
+        Some("") => true,
+        Some(rest) => rest
+            .strip_prefix('.')
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())),
+        None => false,
+    }
+}
+
+/// `libdiscord.log` and its numbered rotations (`libdiscord.1.log`), exactly.
+fn is_libdiscord_log(lower: &str) -> bool {
+    if lower == "libdiscord.log" {
+        return true;
+    }
+    lower
+        .strip_prefix("libdiscord.")
+        .and_then(|rest| rest.strip_suffix(".log"))
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
 /// Phoenix's log files in `dir` as `(name, text)`: `discord-desktop.log` and its rotations (newest
 /// first, `PHOENIX_BUDGET` bytes in all) and the end of the newest `libdiscord*.log`
 /// (`LIBDISCORD_BUDGET`). Not the `.lock` file, not `discord_clips.log`. `None`: no such folder.
@@ -167,16 +276,18 @@ fn phoenix_logs(dir: &Path) -> Option<Vec<(String, String)>> {
         let Ok(name) = e.file_name().into_string() else {
             continue;
         };
-        let Ok(meta) = e.metadata() else { continue };
-        if !meta.is_file() {
+        let Ok(meta) = e.path().symlink_metadata() else {
+            continue;
+        };
+        if !meta.is_file() || meta.file_type().is_symlink() {
             continue;
         }
         let lower = name.to_ascii_lowercase();
         let at = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         let entry = (at, name, e.path());
-        if lower.starts_with("discord-desktop.log") {
+        if is_desktop_log(&lower) {
             desktop.push(entry);
-        } else if lower.starts_with("libdiscord") && lower.contains(".log") {
+        } else if is_libdiscord_log(&lower) {
             lib.push(entry);
         }
     }
@@ -254,14 +365,36 @@ fn mask_phoenix_log(text: &str) -> String {
 
 /// Writes the report's files, masked, into `dir` (made here).
 pub fn stage(src: &Sources, dir: &Path, now: SystemTime) -> Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    stage_listed(src, dir, now).map(|_| ())
+}
+
+/// [`stage`], answering with the names written, in order: the zip is made
+/// from exactly this list, never from whatever a later listing of the
+/// staging folder finds there.
+fn stage_listed(src: &Sources, dir: &Path, now: SystemTime) -> Result<Vec<String>> {
+    make_private_dir(dir)?;
     let home = src.home.as_ref().and_then(|h| h.to_str());
     let mut red = Redactor::new(home, src.user.as_deref(), src.host.as_deref());
-    let mut put = |name: &str, text: &str| {
+    let mut names: Vec<String> = Vec::new();
+    let mut put = |name: &str, text: &str, names: &mut Vec<String>| -> Result<()> {
+        // A plain name in the staging folder, created new: a file or link
+        // already there under a report name is never written through.
+        if name.is_empty() || name.contains(['/', '\\']) || name == ".." {
+            anyhow::bail!("not a report file name: {name}");
+        }
         let path = dir.join(name);
-        std::fs::write(&path, red.redact(text))
-            .with_context(|| format!("writing {}", path.display()))
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .with_context(|| format!("writing {}", path.display()))?;
+        use std::io::Write as _;
+        file.write_all(red.redact(text).as_bytes())
+            .with_context(|| format!("writing {}", path.display()))?;
+        names.push(name.to_string());
+        Ok(())
     };
+    let phoenix = src.phoenix_logs.as_deref().and_then(phoenix_logs);
     let mut info: String = src
         .info
         .iter()
@@ -271,52 +404,150 @@ pub fn stage(src: &Sources, dir: &Path, now: SystemTime) -> Result<()> {
         "verbose logs: {}\n",
         phoecord_core::verbose::is_on(&src.data)
     );
-    put("info.txt", &info)?;
-    put("config-summary.txt", &config_summary(&src.config))?;
+    if phoenix.as_ref().is_none_or(|files| files.is_empty()) {
+        info += "Discord Phoenix log: not found\n";
+    }
+    put("info.txt", &info, &mut names)?;
+    put(
+        "config-summary.txt",
+        &config_summary(&src.config),
+        &mut names,
+    )?;
     for name in FILES {
         if let Some(text) = tail(&src.data.join(name), TAIL) {
-            put(name.rsplit('/').next().unwrap_or(name), &text)?;
+            put(name.rsplit('/').next().unwrap_or(name), &text, &mut names)?;
         }
     }
-    let phoenix = src.phoenix_logs.as_deref().and_then(phoenix_logs);
-    match phoenix {
-        Some(files) if !files.is_empty() => {
-            for (name, text) in files {
-                put(&format!("phoenix-{name}"), &mask_phoenix_log(&text))?;
-            }
-        }
-        _ => {
-            let mut info = std::fs::read_to_string(dir.join("info.txt")).unwrap_or_default();
-            info += "Discord Phoenix log: not found\n";
-            std::fs::write(dir.join("info.txt"), info)?;
+    if let Some(files) = phoenix {
+        for (name, text) in files {
+            put(
+                &format!("phoenix-{name}"),
+                &mask_phoenix_log(&text),
+                &mut names,
+            )?;
         }
     }
     if let Some(crashes) = &src.crashes {
         for (name, text) in crash_reports(crashes, now) {
-            put(&format!("crash-{name}"), &text)?;
+            put(&format!("crash-{name}"), &text, &mut names)?;
         }
     }
-    Ok(())
+    Ok(names)
 }
 
-/// Every file of `dir` into a zip at `zip`, under a top folder named like `dir`.
-fn write_zip(dir: &Path, zip: &Path) -> Result<()> {
-    use std::io::Write;
+/// Make `dir` as a folder only its owner can enter (`0700` on Unix), or
+/// accept it while it already is a plain folder. A link in its place is
+/// refused: the report's masked logs must not land wherever it points.
+fn make_private_dir(dir: &Path) -> Result<()> {
+    match dir.symlink_metadata() {
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => return Ok(()),
+        Ok(_) => anyhow::bail!("{} is not a plain folder", dir.display()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).with_context(|| format!("checking {}", dir.display()));
+        }
+        Err(_) => {}
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder
+        .create(dir)
+        .with_context(|| format!("creating {}", dir.display()))
+}
+
+/// The named files of `dir` into a zip at `zip`, under a top folder named
+/// like `dir`. The zip is created new: a file or link already there under
+/// the report's predictable name is never truncated or written through, the
+/// caller picks the next name instead. Each staged file is checked to still
+/// be a regular file and read with a cap, so a link swapped in after staging
+/// contributes nothing.
+fn write_zip(dir: &Path, zip: &Path, names: &[String]) -> Result<()> {
+    use std::io::{Read as _, Write as _};
     let top = dir.file_name().and_then(|n| n.to_str()).unwrap_or("logs");
-    let file = std::fs::File::create(zip).with_context(|| format!("creating {}", zip.display()))?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let file = options
+        .open(zip)
+        .with_context(|| format!("creating {}", zip.display()))?;
     let mut w = zip::ZipWriter::new(file);
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
-    for e in std::fs::read_dir(dir)?.flatten() {
-        if !e.path().is_file() {
-            continue;
+    for name in names {
+        let path = dir.join(name);
+        let meta = path
+            .symlink_metadata()
+            .with_context(|| format!("checking {}", path.display()))?;
+        if !meta.is_file() || meta.file_type().is_symlink() {
+            anyhow::bail!("{} is not a regular file", path.display());
         }
-        let name = format!("{top}/{}", e.file_name().to_string_lossy());
-        w.start_file(name, opts)?;
-        w.write_all(&std::fs::read(e.path())?)?;
+        let mut bytes = Vec::new();
+        std::fs::File::open(&path)
+            .and_then(|f| f.take((TAIL + 1024 * 1024) as u64).read_to_end(&mut bytes))
+            .with_context(|| format!("reading {}", path.display()))?;
+        w.start_file(format!("{top}/{name}"), opts)?;
+        w.write_all(&bytes)?;
     }
     w.finish()?;
     Ok(())
+}
+
+/// A suffix nobody can guess ahead of time, from the OS random source: the
+/// report's staging folder sits in the shared temp folder, and a name that
+/// can be predicted can be planted as a link before the report is written
+/// into it.
+fn random_suffix() -> String {
+    let mut bytes = [0u8; 16];
+    if !fill_random(&mut bytes) {
+        // No OS random source answered: the OS-seeded hash keys, the pid, the
+        // clock and a per-process counter still make the name unguessable
+        // ahead of time, and `create_dir` below refuses a planted folder.
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        for chunk in bytes.chunks_mut(8) {
+            let mut hasher = RandomState::new().build_hasher();
+            hasher.write_u32(std::process::id());
+            hasher.write_u128(
+                SystemTime::now()
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos()),
+            );
+            hasher.write_u64(COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            chunk.copy_from_slice(&hasher.finish().to_le_bytes()[..chunk.len()]);
+        }
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(unix)]
+fn fill_random(bytes: &mut [u8]) -> bool {
+    use std::io::Read as _;
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(bytes))
+        .is_ok()
+}
+
+#[cfg(windows)]
+fn fill_random(bytes: &mut [u8]) -> bool {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn SystemFunction036(buffer: *mut u8, length: u32) -> u8;
+    }
+    // SAFETY: `bytes` is writable for its whole length.
+    unsafe { SystemFunction036(bytes.as_mut_ptr(), bytes.len() as u32) != 0 }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn fill_random(_bytes: &mut [u8]) -> bool {
+    false
 }
 
 /// `phoecord-logs-<time>.zip` in `out`.
@@ -332,15 +563,59 @@ pub fn collect(src: &Sources, out: &Path) -> Result<PathBuf> {
         t.minute(),
         t.second()
     );
-    let work = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    // Made here and only here, owner-only, under a random name: `create_dir`
+    // fails on a folder or link that is already there, so a planted one is
+    // never written into; a fresh name is tried instead.
+    let mut work = None;
+    for _ in 0..16 {
+        let candidate =
+            std::env::temp_dir().join(format!("{name}-{}-{}", std::process::id(), random_suffix()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            builder.mode(0o700);
+        }
+        match builder.create(&candidate) {
+            Ok(()) => {
+                work = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(e).with_context(|| format!("creating {}", candidate.display()));
+            }
+        }
+    }
+    let work = work.context("creating the report's temporary folder")?;
     let stage_dir = work.join(&name);
-    let zip = out.join(format!("{name}.zip"));
-    let result = stage(src, &stage_dir, now).and_then(|()| {
+    let result = stage_listed(src, &stage_dir, now).and_then(|names| {
         std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
-        write_zip(&stage_dir, &zip)
+        // A report from the same second is not overwritten, and a planted
+        // link of that name is not written through: the zip is created new
+        // under the first free name.
+        let mut zip = out.join(format!("{name}.zip"));
+        for n in 2..1000 {
+            match write_zip(&stage_dir, &zip, &names) {
+                Ok(()) => return Ok(zip),
+                Err(e)
+                    if e.downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists) =>
+                {
+                    zip = out.join(format!("{name}-{n}.zip"));
+                }
+                Err(e) => {
+                    // No half-written report under a name that looks done.
+                    let _ = std::fs::remove_file(&zip);
+                    return Err(e);
+                }
+            }
+        }
+        anyhow::bail!("no free name for the report in {}", out.display())
     });
-    let _ = std::fs::remove_dir_all(&work);
-    result.map(|()| zip)
+    // Only the folder made above, and a link swapped in for it would lose only the link.
+    let _ = crate::uninstall::remove_tree(&work);
+    result
 }
 
 #[cfg(test)]
@@ -488,6 +763,62 @@ mod tests {
             names.iter().any(|n| n.ends_with("/loader.log")),
             "{names:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_log_is_not_read_into_the_report() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        let secret = root.join("secret.txt");
+        write(&secret, "the secret\n");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("data/loader.log")).unwrap();
+        write(&root.join("data/phoecord.log"), "ordinary\n");
+        std::fs::create_dir_all(root.join("phoenix/logs")).unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("phoenix/logs/discord-desktop.log")).unwrap();
+        std::fs::create_dir_all(root.join("crashes")).unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("crashes/Discord-1.ips")).unwrap();
+        let out = root.join("out");
+        let names = stage_listed(&sources(root), &out, SystemTime::now()).unwrap();
+        assert!(!names.iter().any(|n| n == "loader.log"), "{names:?}");
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.starts_with("phoenix-") || n.starts_with("crash-")),
+            "{names:?}"
+        );
+        for name in &names {
+            let text = std::fs::read_to_string(out.join(name)).unwrap();
+            assert!(!text.contains("the secret"), "{name}: {text}");
+        }
+        // The staging folder is owner-only.
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&out).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn the_zip_holds_only_the_staged_list_and_never_truncates() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        write(&root.join("data/loader.log"), "x\n");
+        let out = root.join("stage");
+        let names = stage_listed(&sources(root), &out, SystemTime::now()).unwrap();
+        // Planted after staging: not in the list, so not in the zip.
+        write(&out.join("planted.txt"), "planted\n");
+        let zip = root.join("report.zip");
+        write_zip(&out, &zip, &names).unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+        let inside: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
+            .collect();
+        assert!(!inside.iter().any(|n| n.contains("planted")), "{inside:?}");
+        assert_eq!(inside.len(), names.len());
+        // A second write to the same name refuses instead of truncating it.
+        let before = std::fs::read(&zip).unwrap();
+        assert!(write_zip(&out, &zip, &names).is_err());
+        assert_eq!(std::fs::read(&zip).unwrap(), before);
     }
 
     #[test]

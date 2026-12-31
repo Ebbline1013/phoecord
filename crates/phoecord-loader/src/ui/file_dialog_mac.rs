@@ -2,7 +2,8 @@
 //! system's own, asked for through `osascript` (AppleScript's `choose file`, `choose file name`
 //! and `display dialog`), so the loader links no AppKit. Each call blocks until the user answers,
 //! so call them on a thread of PhoeCord's, never the client's UI thread. A dialog that cannot be
-//! shown (no `osascript`) is `None`, as a cancel.
+//! shown (no `osascript`) is `None`, as a cancel. It is run by absolute path from a system
+//! folder ([`super::system_program`]), never by a bare name the client's `PATH` resolves.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -67,7 +68,7 @@ fn save_script(title: &str, name: &str) -> String {
 
 /// Runs `script`; what it printed (without the line end), `None` on cancel or when it cannot run.
 fn run(script: &str) -> Option<String> {
-    let out = Command::new("osascript")
+    let out = Command::new(super::system_program("osascript")?)
         .args(["-e", script])
         .stdin(std::process::Stdio::null())
         .output()

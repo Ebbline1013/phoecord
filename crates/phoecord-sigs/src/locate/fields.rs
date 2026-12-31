@@ -585,7 +585,7 @@ fn pick_text_get(ix: &Index<'_>, rich: &[Func<'_>]) -> Found<(usize, usize, usiz
         .filter(|&(_, count)| count >= 3)
         .map(|(func, count)| (count, func))
         .collect::<Vec<_>>();
-    match clear_winner("FieldState text_get", ranked.iter().copied(), 2) {
+    match clear_winner("FieldState text_get", ranked.iter().copied(), 2, 3) {
         Ok(text_get) => complete(text_get),
         Err(ambiguous) => {
             let called = ranked
@@ -1042,6 +1042,7 @@ fn placeholder_slot(ix: &Index<'_>, size: usize) -> Option<usize> {
         votes
             .into_iter()
             .filter_map(|(slot, count)| Some((usize::try_from(count).ok()?, slot))),
+        2,
         2,
     )
     .ok()

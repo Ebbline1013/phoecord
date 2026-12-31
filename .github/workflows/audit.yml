@@ -1,0 +1,50 @@
+name: Audit
+
+# Known vulnerabilities in the Rust dependencies (RustSec database), through cargo-audit.
+# Weekly, because an advisory can land without any commit here; and whenever Cargo.lock
+# changes. A find fails the run: look at it, update or pin around it, or ignore it in
+# .cargo/audit.toml with the reason written there.
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  push:
+    branches: [main]
+    paths: [Cargo.lock, Cargo.toml, ".github/workflows/audit.yml"]
+  pull_request:
+    paths: [Cargo.lock, Cargo.toml, ".github/workflows/audit.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_AUDIT_VERSION: "0.23.0"
+
+jobs:
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: audit
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: true
+      # Built from crates.io at a pinned version, like the packaging tools; the cache above
+      # keeps it between runs (cache-bin).
+      - name: Install cargo-audit
+        run: |
+          if ! cargo audit --version 2>/dev/null | grep -q " $CARGO_AUDIT_VERSION\$"; then
+            cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION"
+          fi
+      - run: cargo audit --deny warnings

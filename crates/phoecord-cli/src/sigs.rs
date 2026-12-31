@@ -157,8 +157,8 @@ mod tests {
 
     fn found() -> Vec<check::Line> {
         vec![
-            ("http_send".into(), Ok("0x0041c510".into())),
-            ("views".into(), Ok("162 named at 0x140376340".into())),
+            ("rust_alloc".into(), Ok("0x0041c510".into())),
+            ("frame_schedule".into(), Ok("0x0049e5f0".into())),
             ("gateway_frame".into(), Err("2 candidates at 0x1234".into())),
         ]
     }
@@ -166,11 +166,13 @@ mod tests {
     #[test]
     fn targets_carry_rvas_and_others_their_status() {
         let l10n = Localizer::new("en");
-        let text = lines(&found(), true, &l10n).join("\n");
+        let text = lines(&found(), true, &l10n)
+            .join("\n")
+            .replace(['\u{2068}', '\u{2069}'], "");
         for part in [
-            "http_send",
+            "rust_alloc",
             "0x0041c510",
-            "views",
+            "frame_schedule",
             "2 candidates",
             "Found 2 of 3",
         ] {
@@ -190,7 +192,9 @@ mod tests {
         ];
         for lang in ["en", "ru", "pl", "es", "tr", "id", "ar", "ja"] {
             let l10n = Localizer::new(lang);
-            let text = section("cli-sigs-runtime", &names, true, &l10n).join("\n");
+            let text = section("cli-sigs-runtime", &names, true, &l10n)
+                .join("\n")
+                .replace(['\u{2068}', '\u{2069}'], "");
             for part in [
                 "1",
                 "2",
@@ -201,7 +205,9 @@ mod tests {
                 assert!(text.contains(part), "{lang}: {part} not in {text}");
             }
             assert!(!text.contains("cli-sigs-runtime"), "{lang}: {text}");
-            let bare = section("cli-sigs-runtime", &names, false, &l10n).join("\n");
+            let bare = section("cli-sigs-runtime", &names, false, &l10n)
+                .join("\n")
+                .replace(['\u{2068}', '\u{2069}'], "");
             assert!(!bare.contains("0x"), "{lang}: {bare}");
         }
     }
@@ -209,8 +215,10 @@ mod tests {
     #[test]
     fn without_addresses_no_address_is_printed() {
         let l10n = Localizer::new("ru");
-        let text = lines(&found(), false, &l10n).join("\n");
+        let text = lines(&found(), false, &l10n)
+            .join("\n")
+            .replace(['\u{2068}', '\u{2069}'], "");
         assert!(!text.contains("0x"), "{text}");
-        assert!(text.contains("http_send"), "{text}");
+        assert!(text.contains("rust_alloc"), "{text}");
     }
 }

@@ -21,8 +21,9 @@ const REDIRECTS: u32 = 4;
 const REFUSED: &str = "phoecord: an address of this network";
 
 /// Whether `ip` is an address on the internet, not one of this computer, its network or a
-/// reserved range.
-fn is_public(ip: IpAddr) -> bool {
+/// reserved range. Also the picture link check's (`super::is_picture_link`), so a background
+/// picture is held to the same addresses a fetch is.
+pub(crate) fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => public_v4(ip),
         IpAddr::V6(ip) => public_v6(ip),
@@ -91,6 +92,22 @@ impl Resolver for Public {
 pub fn get(url: &str, most: u64) -> Result<Vec<u8>, LinkError> {
     if !url.starts_with("https://") {
         return Err(LinkError::Link);
+    }
+    // No name and password in the link, whoever calls this: `normalize` refuses them, and a
+    // caller that skipped it must not have credentials sent on its behalf. An address written
+    // out is refused here too, before the resolver is asked; a name is the resolver's check.
+    let authority = url[8..].split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return Err(LinkError::Link);
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    if let Ok(ip) = host.parse::<IpAddr>()
+        && !is_public(ip)
+    {
+        return Err(LinkError::Private);
     }
     let config = Config::builder()
         .https_only(true)
@@ -172,5 +189,9 @@ mod tests {
             assert_eq!(get(url, 10), Err(LinkError::Private), "{url}");
         }
         assert_eq!(get("http://1.1.1.1/x.toml", 10), Err(LinkError::Link));
+        assert_eq!(
+            get("https://me:pw@example.com/x.toml", 10),
+            Err(LinkError::Link)
+        );
     }
 }

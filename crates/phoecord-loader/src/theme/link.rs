@@ -8,17 +8,22 @@
 //!
 //! What a theme was installed from is kept in [`FILE`] in the themes folder: the link, what
 //! PhoeCord wrote (so a theme the user edited is told from one that is as it came) and whether it
-//! may update by itself, which is off until the user turns it on.
+//! may update by itself, which is off until the user turns it on. What the user saw when they
+//! installed it is kept too (the background picture's host, the local files left out): an
+//! update by itself that would move the picture to another host, or name a local file it did
+//! not name before, is held instead of applied and the reason kept there, for a manual update
+//! to apply once the user has seen it.
 
-use super::elements::Src;
-use super::{Picture, Theme, import};
+use super::{MAX_THEME_BYTES, Picture, Theme, import, is_picture_link, read_capped};
 use crate::ui::themes::{self, SHIPPED_FILES, ThemeError};
 use phoecord_core::atomic;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The largest theme a link may hold, in bytes.
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
@@ -28,6 +33,8 @@ pub const MAX_LINK: usize = 2048;
 pub const FILE: &str = ".links.json";
 /// A theme that updates by itself is looked at this often.
 pub const EVERY: u64 = 24 * 60 * 60;
+/// The largest [`FILE`] read, in bytes.
+const MAX_LINKS_BYTES: u64 = 4 * 1024 * 1024;
 /// How many names a line about what is lost lists.
 const NAMED: usize = 8;
 
@@ -55,6 +62,7 @@ pub const KEYS: &[&str] = &[
     "theme-link-lost-files",
     "theme-link-lost-entries",
     "theme-link-same",
+    "theme-link-held",
     "theme-link-updated",
     "theme-link-updated-copy",
 ];
@@ -349,47 +357,30 @@ fn read_css(url: &str, css: &str) -> Result<Preview, LinkError> {
 }
 
 fn read_toml(url: &str, text: &str) -> Result<Preview, LinkError> {
-    let table: toml::Table = text
+    let _: toml::Table = text
         .parse()
         .map_err(|e: toml::de::Error| LinkError::Theme(e.message().to_string()))?;
     if !is_theme(text) {
         return Err(LinkError::Theme("[colors]".into()));
     }
-    // The rules a file beside the theme holds are not in the link: read without it, so nothing
-    // of this computer's is looked at for a theme that is not installed.
-    let mut alone = table.clone();
-    let mut lost_files = Vec::new();
-    if let Some(toml::Value::Table(elements)) = alone.get_mut("elements")
-        && let Some(file) = elements.remove("file")
-        && let Some(file) = file.as_str()
-    {
-        lost_files.push(file.to_string());
-    }
-    let alone = toml::to_string(&alone).map_err(|e| LinkError::Theme(e.to_string()))?;
+    // The files a theme names beside itself are not in the link, and the text that would
+    // be saved does not name them either: a link theme must not point at files of this
+    // computer (an `[elements]` file, a background picture, a font) once installed.
+    let bytes = text.len();
+    let (text, lost_files) = without_local_files(text);
     let (theme, problems) =
-        Theme::from_toml(&alone, &stem(url)).map_err(|e| LinkError::Theme(e.to_string()))?;
-    let mut picture = None;
-    match theme.background.as_ref().and_then(|b| b.image.as_ref()) {
-        Some(Picture::File(file)) => lost_files.push(file.display().to_string()),
-        Some(Picture::Url(link)) => picture = host(link).map(str::to_string),
-        None => {}
-    }
-    for face in theme.elements.iter().flat_map(|e| &e.faces) {
-        // The fonts of the shipped themes are in the folder already.
-        if let Src::Url(file) = &face.src
-            && !SHIPPED_FILES.iter().any(|(name, _)| name == file)
-            && !lost_files.contains(file)
-        {
-            lost_files.push(file.clone());
-        }
-    }
+        Theme::from_toml(&text, &stem(url)).map_err(|e| LinkError::Theme(e.to_string()))?;
+    let picture = match theme.background.as_ref().and_then(|b| b.image.as_ref()) {
+        Some(Picture::Url(link)) => host(link).map(str::to_string),
+        _ => None,
+    };
     let clean = |s: &str| s.chars().filter(|c| !c.is_control()).take(80).collect();
     Ok(Preview {
         url: url.to_string(),
         name: clean(&theme.name),
         author: theme.author.as_deref().map(clean),
-        bytes: text.len(),
-        text: text.to_string(),
+        bytes,
+        text,
         css: false,
         colours: theme.colors.len(),
         rules: theme.elements.as_ref().map_or(0, |e| e.dark.rules.len()),
@@ -399,6 +390,231 @@ fn read_toml(url: &str, text: &str) -> Result<Preview, LinkError> {
         lost_files,
         lost_entries: problems.into_iter().map(|p| p.key).collect(),
     })
+}
+
+/// `text` (a `theme.toml`) with every reference to a file of this computer taken out, and
+/// the files named, in the order they are met: `[elements]`' `file`, a `[background]`
+/// picture that is not a public `https` link ([`is_picture_link`]), and each `@font-face`
+/// whose `src` is a `url()`
+/// other than one of the shipped fonts (those are in the themes folder already, and a
+/// `local()` family names no file). Text with none of those is returned as it stands;
+/// text with some is written back from its table, so its comments go with them.
+fn without_local_files(text: &str) -> (String, Vec<String>) {
+    let Ok(mut table) = text.parse::<toml::Table>() else {
+        // Not a theme table at all: nothing of it is saved, rather than whatever local
+        // references it names unchecked.
+        return ("[colors]\n".to_string(), Vec::new());
+    };
+    let (mut file_lost, mut picture_lost, mut font_lost) = (Vec::new(), Vec::new(), Vec::new());
+    let mut changed = false;
+    if let Some(toml::Value::Table(elements)) = table.get_mut("elements") {
+        if let Some(file) = elements.remove("file") {
+            changed = true;
+            if let Some(file) = file.as_str().map(str::trim).filter(|f| !f.is_empty()) {
+                file_lost.push(file.to_string());
+            }
+        }
+        for key in ["css", "server_row", "server_row_top", "server_row_bottom"] {
+            if let Some(toml::Value::String(css)) = elements.get_mut(key) {
+                let (clean, lost) = without_local_font_faces(css);
+                if !lost.is_empty() {
+                    changed = true;
+                    *css = clean;
+                    font_lost.extend(lost);
+                }
+            }
+        }
+    }
+    if let Some(toml::Value::Table(background)) = table.get_mut("background")
+        && let Some(image) = background.get("image").and_then(|v| v.as_str())
+        && !image.trim().is_empty()
+        && !is_picture_link(image.trim())
+    {
+        picture_lost.push(image.trim().to_string());
+        background.remove("image");
+        changed = true;
+    }
+    let mut lost = file_lost;
+    lost.extend(picture_lost);
+    for font in font_lost {
+        if !lost.contains(&font) {
+            lost.push(font);
+        }
+    }
+    if !changed {
+        return (text.to_string(), lost);
+    }
+    match toml::to_string(&table) {
+        Ok(clean) => (clean, lost),
+        // A table read from text writes back; if it somehow does not, nothing of the
+        // original is saved rather than the references this took out.
+        Err(_) => ("[colors]\n".to_string(), lost),
+    }
+}
+
+/// `css` without the `@font-face` blocks whose `src` names a file that is not shipped,
+/// and those files. A block in a comment or a string is not a face and stays.
+fn without_local_font_faces(css: &str) -> (String, Vec<String>) {
+    let bytes = css.as_bytes();
+    let (mut out, mut lost) = (String::with_capacity(css.len()), Vec::new());
+    let (mut kept, mut at) = (0, 0);
+    while at < bytes.len() {
+        if bytes[at..].starts_with(b"/*") {
+            at = skip_comment(bytes, at);
+            continue;
+        }
+        if matches!(bytes[at], b'"' | b'\'') {
+            at = skip_string(bytes, at);
+            continue;
+        }
+        if bytes[at] == b'@'
+            && css[at..]
+                .get(..10)
+                .is_some_and(|word| word.eq_ignore_ascii_case("@font-face"))
+            && !bytes
+                .get(at + 10)
+                .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            && let Some((open, close)) = block_span(bytes, at + 10)
+        {
+            let urls = font_face_urls(&css[open + 1..close]);
+            let shipped = |url: &String| {
+                let plain = url.trim_start_matches("./").replace('\\', "/");
+                SHIPPED_FILES.iter().any(|(name, _)| *name == plain)
+            };
+            let local: Vec<&String> = urls.iter().filter(|url| !shipped(url)).collect();
+            if !local.is_empty() {
+                out.push_str(&css[kept..at]);
+                lost.extend(local.into_iter().cloned());
+                at = (close + 1).min(bytes.len());
+                kept = at;
+                continue;
+            }
+            at = (close + 1).min(bytes.len());
+            continue;
+        }
+        at += 1;
+    }
+    out.push_str(&css[kept..]);
+    (out, lost)
+}
+
+/// Past the comment starting at `at`, or the end of the text.
+fn skip_comment(bytes: &[u8], at: usize) -> usize {
+    let mut at = at + 2;
+    while at + 1 < bytes.len() {
+        if bytes[at..].starts_with(b"*/") {
+            return at + 2;
+        }
+        at += 1;
+    }
+    bytes.len()
+}
+
+/// Past the string starting at `at`, or the end of its line.
+fn skip_string(bytes: &[u8], at: usize) -> usize {
+    let quote = bytes[at];
+    let mut at = at + 1;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b'\n' => return at,
+            byte if byte == quote => return at + 1,
+            _ => at += 1,
+        }
+    }
+    at.min(bytes.len())
+}
+
+/// The `{` after `at` (only whitespace and comments between) and its matching `}`, as
+/// byte offsets, or `None` when what follows is no block.
+fn block_span(bytes: &[u8], mut at: usize) -> Option<(usize, usize)> {
+    loop {
+        match bytes.get(at) {
+            Some(b) if b.is_ascii_whitespace() => at += 1,
+            Some(_) if bytes[at..].starts_with(b"/*") => at = skip_comment(bytes, at),
+            Some(b'{') => break,
+            _ => return None,
+        }
+    }
+    let open = at;
+    let mut depth = 0usize;
+    while at < bytes.len() {
+        if bytes[at..].starts_with(b"/*") {
+            at = skip_comment(bytes, at);
+            continue;
+        }
+        match bytes[at] {
+            b'"' | b'\'' => at = skip_string(bytes, at),
+            b'{' => {
+                depth += 1;
+                at += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                at += 1;
+                if depth == 0 {
+                    return Some((open, at - 1));
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    // A block that is never closed runs to the end, as the rules reader reads it.
+    Some((open, bytes.len()))
+}
+
+/// Every `url(…)` value in an `@font-face` body, quoted or bare.
+fn font_face_urls(body: &str) -> Vec<String> {
+    let bytes = body.as_bytes();
+    let (mut urls, mut at) = (Vec::new(), 0);
+    while at < bytes.len() {
+        if bytes[at..].starts_with(b"/*") {
+            at = skip_comment(bytes, at);
+            continue;
+        }
+        if matches!(bytes[at], b'"' | b'\'') {
+            at = skip_string(bytes, at);
+            continue;
+        }
+        let named = body[at..]
+            .get(..4)
+            .is_some_and(|word| word.eq_ignore_ascii_case("url("))
+            && !bytes[..at]
+                .last()
+                .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+        if !named {
+            at += 1;
+            continue;
+        }
+        at += 4;
+        while bytes.get(at).is_some_and(|b| b.is_ascii_whitespace()) {
+            at += 1;
+        }
+        let value = match bytes.get(at) {
+            Some(&quote @ (b'"' | b'\'')) => {
+                let start = at + 1;
+                let end = skip_string(bytes, at);
+                at = end;
+                let inner = if end > start && bytes[end - 1] == quote {
+                    end - 1
+                } else {
+                    end
+                };
+                body[start..inner].to_string()
+            }
+            _ => {
+                let start = at;
+                while at < bytes.len() && bytes[at] != b')' {
+                    at += 1;
+                }
+                body[start..at].trim().to_string()
+            }
+        };
+        if !value.is_empty() {
+            urls.push(value);
+        }
+    }
+    urls
 }
 
 /// How a link's bytes are got: [`super::fetch::get`], or a test's own.
@@ -424,13 +640,129 @@ pub struct Link {
     /// When it was last looked at, in seconds since 1970.
     #[serde(default)]
     pub checked: u64,
+    /// The host the background picture was loaded from when the user installed (or last
+    /// updated by hand) the theme; an update by itself to another host is held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+    /// The local files the theme named then, which were left out of what was saved; an
+    /// update by itself naming one more is held.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local: Vec<String>,
+    /// Why the last update by itself was held, when one was: the theme stayed as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
 }
 
-/// One change of [`FILE`] at a time.
+/// The host of the background picture `text` names, when it names a link.
+fn picture_host(text: &str) -> Option<String> {
+    let (theme, _) = Theme::from_toml(text, "theme").ok()?;
+    match theme.background.as_ref().and_then(|b| b.image.as_ref()) {
+        Some(Picture::Url(link)) => host(link).map(str::to_string),
+        _ => None,
+    }
+}
+
+/// Why an update by itself is held: the picture moved to another host than `was`, or the
+/// theme names a local file it did not name in `known`. `None` when neither.
+fn held_reason(
+    was: Option<&str>,
+    known: &[String],
+    preview: &Preview,
+    lost: &[String],
+) -> Option<String> {
+    if preview.picture.as_deref() != was {
+        return Some(format!(
+            "the background picture moved from {} to {}",
+            was.unwrap_or("no picture"),
+            preview.picture.as_deref().unwrap_or("no picture")
+        ));
+    }
+    let added: Vec<&String> = lost.iter().filter(|file| !known.contains(file)).collect();
+    (!added.is_empty()).then(|| {
+        format!(
+            "the theme now names local files: {}",
+            added
+                .iter()
+                .map(|file| file.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })
+}
+
+/// One change of [`FILE`] at a time in this process; [`FileLock`] is the same between
+/// processes (the loader and the setup can both hold the themes folder).
 static WRITING: Mutex<()> = Mutex::new(());
 
+/// A lock file in the themes folder (not a `.toml`, so it is never listed), held while
+/// one theme updates or [`FILE`] changes. It is made with `create_new`, so exactly one
+/// holder has it; one left by a process that died is taken over once it is `stale` old,
+/// and the token in it tells a holder its file is still its own before it removes it.
+struct FileLock {
+    path: PathBuf,
+    token: String,
+}
+
+impl FileLock {
+    fn acquire(path: PathBuf, wait: Duration, stale: Duration) -> std::io::Result<FileLock> {
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        let token = format!(
+            "{}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos()),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        );
+        let deadline = Instant::now() + wait;
+        loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    if let Err(e) = file.write_all(token.as_bytes()) {
+                        drop(file);
+                        let _ = std::fs::remove_file(&path);
+                        return Err(e);
+                    }
+                    return Ok(FileLock { path, token });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let old = std::fs::metadata(&path)
+                        .and_then(|meta| meta.modified())
+                        .ok()
+                        .and_then(|modified| modified.elapsed().ok())
+                        .is_some_and(|age| age > stale);
+                    if old {
+                        let _ = std::fs::remove_file(&path);
+                        continue;
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "another update of this theme is running",
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        if read_capped(&self.path, 256).is_ok_and(|bytes| bytes == self.token.as_bytes()) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 fn read_links(dir: &Path) -> BTreeMap<String, Link> {
-    std::fs::read(dir.join(FILE))
+    read_capped(&dir.join(FILE), MAX_LINKS_BYTES)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -438,6 +770,18 @@ fn read_links(dir: &Path) -> BTreeMap<String, Link> {
 
 fn change(dir: &Path, change: impl FnOnce(&mut BTreeMap<String, Link>)) -> std::io::Result<()> {
     let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    // Between processes too, so an install in one and an update in the other cannot
+    // each read [`FILE`], change their own entry, and write the other's away. A folder
+    // that is not there yet has nothing to lock (and nothing to change).
+    let _file = match FileLock::acquire(
+        dir.join(".links.lock"),
+        Duration::from_secs(10),
+        Duration::from_secs(60),
+    ) {
+        Ok(lock) => Some(lock),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
     let before = read_links(dir);
     let mut links = before.clone();
     change(&mut links);
@@ -483,16 +827,39 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// The text of `preview` as it would be saved, and every local file it
+/// names: the ones `read` already took out (`preview.lost_files`, which the
+/// cleaned text no longer names) and any the cleaning here takes out of a
+/// preview that still names them. Either alone would lose the other half:
+/// an update by itself naming a local file for the first time is held by
+/// this list, and what is recorded at install is what it is compared to.
+fn saved_text(preview: &Preview) -> (String, Vec<String>) {
+    let (text, named) = without_local_files(&preview.text);
+    let mut local = preview.lost_files.clone();
+    for file in named {
+        if !local.contains(&file) {
+            local.push(file);
+        }
+    }
+    (text, local)
+}
+
 /// Saves what [`look`] found as a new theme of `dir` and keeps its link. Returns the theme's id.
 pub fn install(dir: &Path, preview: &Preview) -> Result<String, LinkError> {
     // Before the folder is made, so a first run still gets the shipped themes.
     themes::seed(dir)?;
-    let id = themes::save_new(dir, &preview.name, &preview.text)?;
+    // Again here, not only in `read`: what is saved names no file of this computer,
+    // whatever preview it came from.
+    let (text, local) = saved_text(preview);
+    let id = themes::save_new(dir, &preview.name, &text)?;
     let link = Link {
         url: preview.url.clone(),
-        hash: themes::digest(preview.text.as_bytes()),
+        hash: themes::digest(text.as_bytes()),
         auto: false,
         checked: now(),
+        picture: preview.picture.clone().or_else(|| picture_host(&text)),
+        local,
+        held: None,
     };
     change(dir, |links| {
         links.insert(id.clone(), link);
@@ -512,6 +879,10 @@ pub enum Updated {
     },
     /// It would have updated by itself, but the user edited it: it stays.
     Edited,
+    /// It would have updated by itself, but what it brings changed in a way the user did
+    /// not see when they installed it (another picture host, a local file named): it stays,
+    /// and the reason is kept in [`FILE`] too.
+    Held { reason: String },
 }
 
 impl Updated {
@@ -519,6 +890,11 @@ impl Updated {
     pub fn text(&self, name: &str, say: Say<'_>) -> String {
         match self {
             Updated::Same | Updated::Edited => say("theme-link-same", &[("name", name)]),
+            // Held is not "up to date": the link has something new, kept back for the
+            // user to look at first, and the reason is said with it.
+            Updated::Held { reason } => {
+                say("theme-link-held", &[("name", name), ("reason", reason)])
+            }
             Updated::New { copy: None } => say("theme-link-updated", &[("name", name)]),
             Updated::New { copy: Some(copy) } => {
                 say("theme-link-updated-copy", &[("name", name), ("copy", copy)])
@@ -530,6 +906,14 @@ impl Updated {
 /// Fetches the theme `id` again from its link. `active` is the file the client's theme is read
 /// from: a copy of the old text there becomes the new one. With `by_itself` a theme the user
 /// edited is left alone; else the edited one is saved beside it first.
+///
+/// One update of a theme at a time, in this process and any other: the theme's lock is
+/// held from the first read to the write, so two updates cannot fetch over each other
+/// and leave the file and its hash from different texts. The link and the file are also
+/// read again just before writing, because the fetch takes time: a theme edited,
+/// deleted or forgotten meanwhile is met as it then is, not overwritten from the stale
+/// read (an edit is kept as a copy, or stops an update by itself, exactly as one made
+/// before the fetch would).
 pub fn update(
     dir: &Path,
     id: &str,
@@ -537,6 +921,20 @@ pub fn update(
     by_itself: bool,
     get: Get<'_>,
 ) -> Result<Updated, LinkError> {
+    // The id is a file name here, so it is the bare kind `links` keeps.
+    if !themes::is_bare_id(id) {
+        return Err(LinkError::Unknown);
+    }
+    let _lock = match FileLock::acquire(
+        dir.join(format!(".{id}.update.lock")),
+        Duration::from_secs(90),
+        Duration::from_secs(600),
+    ) {
+        Ok(lock) => lock,
+        // No themes folder is no installed theme.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(LinkError::Unknown),
+        Err(e) => return Err(e.into()),
+    };
     let link = links(dir).remove(id).ok_or(LinkError::Unknown)?;
     // Also when it fails: a link that is gone is not asked every minute.
     change(dir, |links| {
@@ -545,36 +943,92 @@ pub fn update(
         }
     })?;
     let path = dir.join(format!("{id}.toml"));
-    let old = std::fs::read(&path)?;
+    let old = read_capped(&path, MAX_THEME_BYTES)?;
+    if themes::digest(&old) != link.hash && by_itself {
+        return Ok(Updated::Edited);
+    }
+    let preview = look(&link.url, get)?;
+    // Again here, not only in `read`: what is saved names no file of this computer,
+    // on the manual and the by-itself path alike.
+    let (text, lost) = saved_text(&preview);
+    if by_itself {
+        // What the user saw is the record's; a record from before it was kept is read
+        // from the theme as it stands for the picture, and any local file is new to it.
+        let was = link
+            .picture
+            .clone()
+            .or_else(|| picture_host(&String::from_utf8_lossy(&old)));
+        if let Some(reason) = held_reason(was.as_deref(), &link.local, &preview, &lost) {
+            let kept = reason.clone();
+            change(dir, |links| {
+                if let Some(link) = links.get_mut(id).filter(|l| l.url == preview.url) {
+                    link.held = Some(kept);
+                }
+            })?;
+            return Ok(Updated::Held { reason });
+        }
+    }
+    let new = text.as_bytes();
+    let hash = themes::digest(new);
+    // Just before writing, as the folder is now.
+    let link = links(dir)
+        .remove(id)
+        .filter(|current| current.url == link.url)
+        .ok_or(LinkError::Unknown)?;
+    let old = read_capped(&path, MAX_THEME_BYTES)?;
     let edited = themes::digest(&old) != link.hash;
     if edited && by_itself {
         return Ok(Updated::Edited);
     }
-    let preview = look(&link.url, get)?;
-    let new = preview.text.as_bytes();
-    let hash = themes::digest(new);
     if themes::digest(&old) == hash {
         change(dir, |links| {
-            if let Some(link) = links.get_mut(id) {
+            if let Some(link) = links.get_mut(id).filter(|l| l.url == preview.url) {
                 link.hash = hash;
+                link.picture = preview.picture.clone();
+                link.local = lost.clone();
+                link.held = None;
             }
         })?;
         return Ok(Updated::Same);
     }
-    let copy = match edited {
+    let mut copy = match edited {
         true => {
             let text = String::from_utf8_lossy(&old);
             Some(themes::save_new(dir, &format!("{id}-edited"), &text)?)
         }
         false => None,
     };
-    if std::fs::read(active).is_ok_and(|text| text == old) {
+    // Once more, with nothing left but the writes: an edit made while the copy above was
+    // saved is met the same way, not overwritten from the read before it.
+    let latest = read_capped(&path, MAX_THEME_BYTES)?;
+    if latest != old {
+        if themes::digest(&latest) == hash {
+            change(dir, |links| {
+                if let Some(link) = links.get_mut(id).filter(|l| l.url == preview.url) {
+                    link.hash = hash;
+                    link.picture = preview.picture.clone();
+                    link.local = lost.clone();
+                    link.held = None;
+                }
+            })?;
+            return Ok(Updated::Same);
+        }
+        if by_itself {
+            return Ok(Updated::Edited);
+        }
+        let text = String::from_utf8_lossy(&latest);
+        copy = Some(themes::save_new(dir, &format!("{id}-edited"), &text)?);
+    }
+    if read_capped(active, MAX_THEME_BYTES).is_ok_and(|text| text == old) {
         atomic::write(active, new)?;
     }
     atomic::write(&path, new)?;
     change(dir, |links| {
-        if let Some(link) = links.get_mut(id) {
+        if let Some(link) = links.get_mut(id).filter(|link| link.url == preview.url) {
             link.hash = hash;
+            link.picture = preview.picture.clone();
+            link.local = lost;
+            link.held = None;
         }
     })?;
     Ok(Updated::New { copy })
@@ -669,7 +1123,12 @@ mod tests {
         assert_eq!((p.colours, p.rules, p.css), (1, 1, false));
         assert_eq!(p.lost_files, ["sea.css", "sea.png", "x.ttf"]);
         assert_eq!(p.lost_entries, ["odd"]);
-        assert_eq!(p.text, text);
+        // What would be saved names none of the lost files; the shipped font stays.
+        for gone in ["sea.css", "sea.png", "x.ttf"] {
+            assert!(!p.text.contains(gone), "{gone} in {}", p.text);
+        }
+        assert!(p.text.contains("fonts/Figtree-Regular.ttf"), "{}", p.text);
+        assert_eq!(p.bytes, text.len(), "the size of what the link holds");
         let link = "[colors]\n[background]\nimage = \"https://pics.example/a.png\"\n";
         let p = read("https://example.com/raw", link.as_bytes()).unwrap();
         assert_eq!(p.picture.as_deref(), Some("pics.example"));
@@ -784,6 +1243,249 @@ mod tests {
         assert!(links(&dir).is_empty());
         themes::save_new(&dir, "Sea", "name = \"Sea\"\n[colors]\n").unwrap();
         assert!(links(&dir).is_empty());
+    }
+
+    /// However a theme arrives — installed, updated by hand, or updated by itself —
+    /// what is saved names no file of this computer.
+    #[test]
+    fn a_saved_theme_names_no_local_file_on_any_path() {
+        let local = "name = \"Sea\"\n[colors]\ntext-default = \"#ffffff\"\n\
+            [background]\nimage = \"../mine.png\"\n\
+            [elements]\nfile = \"mine.css\"\ncss = '''\
+            @font-face { font-family: \"X\"; src: url(\"mine.ttf\"); }\n\
+            @font-face { font-family: \"Y\"; src: local(\"Figtree\"); }\n\
+            #a { gap: 1px; }'''\n";
+        let (clean, lost) = without_local_files(local);
+        assert_eq!(lost, ["mine.css", "../mine.png", "mine.ttf"]);
+        for gone in ["mine.css", "mine.png", "mine.ttf"] {
+            assert!(!clean.contains(gone), "{gone} in {clean}");
+        }
+        assert!(clean.contains("local(\\\"Figtree\\\")") || clean.contains("Figtree"));
+        // A face in a comment is no face; an unquoted url and an http picture are files.
+        let (clean, lost) = without_local_files(
+            "[colors]\n[background]\nimage = \"http://example.com/a.png\"\n[elements]\n\
+             css = '''/* @font-face { src: url(kept.ttf); } */\n\
+             @font-face { font-family: \"X\"; src: url(gone.ttf); }'''\n",
+        );
+        assert_eq!(lost, ["http://example.com/a.png", "gone.ttf"]);
+        assert!(clean.contains("kept.ttf"), "{clean}");
+
+        let (_t, dir, active) = folder();
+        // Even a preview that still names local files is cleaned on the way in.
+        let preview = Preview {
+            url: "https://example.com/sea.toml".into(),
+            name: "Sea".into(),
+            author: None,
+            bytes: local.len(),
+            text: local.to_string(),
+            css: false,
+            colours: 1,
+            rules: 1,
+            picture: None,
+            lost_vars: Vec::new(),
+            lost_imports: 0,
+            lost_files: Vec::new(),
+            lost_entries: Vec::new(),
+        };
+        let id = install(&dir, &preview).unwrap();
+        let saved = std::fs::read_to_string(dir.join("sea.toml")).unwrap();
+        assert!(!saved.contains("mine."), "{saved}");
+        // And on the way back, by hand and by itself.
+        let newer = local.replace("#ffffff", "#eeeeee");
+        let get = |_: &str, _: u64| Ok(newer.clone().into_bytes());
+        assert_eq!(
+            update(&dir, &id, &active, false, &get),
+            Ok(Updated::New { copy: None })
+        );
+        let saved = std::fs::read_to_string(dir.join("sea.toml")).unwrap();
+        assert!(
+            !saved.contains("mine.") && saved.contains("#eeeeee"),
+            "{saved}"
+        );
+        let newest = local.replace("#ffffff", "#dddddd");
+        let get = |_: &str, _: u64| Ok(newest.clone().into_bytes());
+        assert_eq!(
+            update(&dir, &id, &active, true, &get),
+            Ok(Updated::New { copy: None })
+        );
+        let saved = std::fs::read_to_string(dir.join("sea.toml")).unwrap();
+        assert!(
+            !saved.contains("mine.") && saved.contains("#dddddd"),
+            "{saved}"
+        );
+    }
+
+    /// What changes while the fetch is out is met as it then is: an edit is kept (or
+    /// stops an update by itself), and a forgotten theme is not written back.
+    #[test]
+    fn what_changes_during_the_fetch_is_not_overwritten() {
+        let (_t, dir, active) = folder();
+        let get = |_: &str, _: u64| Ok(TOML.as_bytes().to_vec());
+        let id = install(&dir, &look("https://example.com/sea.toml", &get).unwrap()).unwrap();
+        let path = dir.join("sea.toml");
+        let edited = "name = \"Mine\"\n[colors]\n";
+        let new = TOML.replace("#ffffff", "#eeeeee");
+        // Edited during the fetch, updated by itself: it stays.
+        let during = {
+            let path = path.clone();
+            let new = new.clone();
+            move |_: &str, _: u64| {
+                std::fs::write(&path, edited).unwrap();
+                Ok(new.clone().into_bytes())
+            }
+        };
+        assert_eq!(
+            update(&dir, &id, &active, true, &during),
+            Ok(Updated::Edited)
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
+        // Edited during the fetch, updated by hand: the edit is the copy kept.
+        std::fs::write(&path, TOML).unwrap();
+        let during = {
+            let path = path.clone();
+            let new = new.clone();
+            move |_: &str, _: u64| {
+                std::fs::write(&path, edited).unwrap();
+                Ok(new.clone().into_bytes())
+            }
+        };
+        assert_eq!(
+            update(&dir, &id, &active, false, &during),
+            Ok(Updated::New {
+                copy: Some("sea-edited".to_string())
+            })
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), new);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("sea-edited.toml")).unwrap(),
+            edited
+        );
+        // Forgotten during the fetch: nothing is written.
+        let during = {
+            let dir = dir.clone();
+            let new = TOML.replace("#ffffff", "#dddddd");
+            move |_: &str, _: u64| {
+                forget(&dir, "sea");
+                Ok(new.clone().into_bytes())
+            }
+        };
+        assert_eq!(
+            update(&dir, &id, &active, false, &during),
+            Err(LinkError::Unknown)
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), new);
+    }
+
+    /// Two updates of one theme at once run one after the other, and the file and its
+    /// recorded hash are the same text at the end.
+    #[test]
+    fn two_updates_of_one_theme_do_not_run_together() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (_t, dir, active) = folder();
+        let get = |_: &str, _: u64| Ok(TOML.as_bytes().to_vec());
+        install(&dir, &look("https://example.com/sea.toml", &get).unwrap()).unwrap();
+        let (inside, most) = (
+            std::sync::Arc::new(AtomicUsize::new(0)),
+            std::sync::Arc::new(AtomicUsize::new(0)),
+        );
+        let new = TOML.replace("#ffffff", "#eeeeee");
+        let threads: Vec<_> = (0..2)
+            .map(|_| {
+                let (dir, active, new) = (dir.clone(), active.clone(), new.clone());
+                let (inside, most) = (inside.clone(), most.clone());
+                std::thread::spawn(move || {
+                    let get = move |_: &str, _: u64| {
+                        let now = inside.fetch_add(1, Ordering::SeqCst) + 1;
+                        most.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(50));
+                        inside.fetch_sub(1, Ordering::SeqCst);
+                        Ok(new.clone().into_bytes())
+                    };
+                    update(&dir, "sea", &active, false, &get)
+                })
+            })
+            .collect();
+        let mut results: Vec<_> = threads
+            .into_iter()
+            .map(|thread| thread.join().unwrap())
+            .collect();
+        results.sort_by_key(|result| format!("{result:?}"));
+        assert_eq!(most.load(Ordering::SeqCst), 1, "one fetch at a time");
+        assert_eq!(
+            results,
+            [Ok(Updated::New { copy: None }), Ok(Updated::Same)]
+        );
+        let saved = std::fs::read(dir.join("sea.toml")).unwrap();
+        assert_eq!(saved, new.as_bytes());
+        assert_eq!(links(&dir)["sea"].hash, themes::digest(&saved));
+        assert!(
+            !dir.join(".sea.update.lock").exists() && !dir.join(".links.lock").exists(),
+            "the locks are gone afterwards"
+        );
+    }
+
+    /// An update by itself that moves the picture to another host, or names a local file
+    /// it did not name, is held and recorded; by hand it applies, and then it is the known
+    /// one. A picture on this computer's own network is left out of what is saved at all.
+    #[test]
+    fn an_update_by_itself_that_changes_what_was_seen_is_held() {
+        let (_t, dir, active) = folder();
+        let first = "name = \"Sea\"\n[colors]\ntext-default = \"#ffffff\"\n\
+            [background]\nimage = \"https://pics.example/a.png\"\n";
+        let get = |_: &str, _: u64| Ok(first.as_bytes().to_vec());
+        let id = install(&dir, &look("https://example.com/sea.toml", &get).unwrap()).unwrap();
+        assert_eq!(links(&dir)["sea"].picture.as_deref(), Some("pics.example"));
+
+        let moved = first.replace("pics.example", "other.example");
+        let get = |_: &str, _: u64| Ok(moved.clone().into_bytes());
+        let held = update(&dir, &id, &active, true, &get).unwrap();
+        assert!(matches!(held, Updated::Held { .. }), "{held:?}");
+        // Said as held, with the reason, not as up to date.
+        let said = held.text("Sea", &say);
+        assert!(said.starts_with("theme-link-held"), "{said}");
+        assert!(said.contains("other.example"), "{said}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("sea.toml")).unwrap(),
+            first
+        );
+        assert!(
+            links(&dir)["sea"]
+                .held
+                .as_deref()
+                .is_some_and(|why| why.contains("other.example")),
+            "{:?}",
+            links(&dir)["sea"].held
+        );
+        // By hand it applies, the record follows, and by itself it is then the same.
+        assert_eq!(
+            update(&dir, &id, &active, false, &get),
+            Ok(Updated::New { copy: None })
+        );
+        assert_eq!(links(&dir)["sea"].picture.as_deref(), Some("other.example"));
+        assert!(links(&dir)["sea"].held.is_none());
+        assert_eq!(update(&dir, &id, &active, true, &get), Ok(Updated::Same));
+
+        // A local file named for the first time is held the same way.
+        let local = format!("{moved}[elements]\nfile = \"mine.css\"\n");
+        let get = |_: &str, _: u64| Ok(local.clone().into_bytes());
+        let held = update(&dir, &id, &active, true, &get).unwrap();
+        assert!(matches!(held, Updated::Held { .. }), "{held:?}");
+        assert!(
+            !std::fs::read_to_string(dir.join("sea.toml"))
+                .unwrap()
+                .contains("mine.css")
+        );
+        assert_eq!(
+            update(&dir, &id, &active, false, &get),
+            Ok(Updated::New { copy: None })
+        );
+        assert_eq!(links(&dir)["sea"].local, ["mine.css"]);
+        assert_eq!(update(&dir, &id, &active, true, &get), Ok(Updated::Same));
+
+        let (clean, lost) =
+            without_local_files("[colors]\n[background]\nimage = \"https://127.0.0.1/a.png\"\n");
+        assert_eq!(lost, ["https://127.0.0.1/a.png"]);
+        assert!(!clean.contains("127.0.0.1"), "{clean}");
     }
 
     #[test]

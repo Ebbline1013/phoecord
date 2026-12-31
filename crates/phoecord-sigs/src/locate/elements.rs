@@ -606,17 +606,26 @@ pub fn element_styles(
     ix: &Index<'_>,
     gpui: &Gpui,
     layout: &GpuiLayout,
-    svg: &SvgBuilders,
-    img: &ImgBuilders,
+    svg: Option<&SvgBuilders>,
+    img: Option<&ImgBuilders>,
 ) -> Found<ElementStyles> {
     let size = layout.div.interactivity_size;
     let style = style_box(ix, gpui.div_style_mut, layout.div.interactivity)?;
     let hover = hover_slot(ix, style, layout.style.mouse_cursor)?;
-    let (svg, img) = (svg.style_box, img.style_box);
-    if style != svg || style != img {
-        return Err(format!(
-            "the base style box is at {style:#x}, an Svg's {svg:#x}, an Img's {img:#x}"
-        ));
+    // Svg and Img only corroborate the box where they were found: either
+    // missing leaves the Div's own evidence standing.
+    let boxes = [
+        ("an Svg's", svg.map(|s| s.style_box)),
+        ("an Img's", img.map(|i| i.style_box)),
+    ];
+    for (what, found) in boxes {
+        if let Some(found) = found
+            && style != found
+        {
+            return Err(format!(
+                "the base style box is at {style:#x}, {what} {found:#x}"
+            ));
+        }
     }
     if style == hover || style.max(hover) + 8 > size {
         return Err(format!(
@@ -1209,10 +1218,13 @@ pub fn element_rules(ix: &Index<'_>) -> Found<ElementRules> {
     let ids = element_ids(ix)?;
     let gpui = crate::locate::gpui::gpui(ix)?;
     let layout = crate::locate::gpui_layout::gpui_layouts(ix, &gpui)?;
-    let svg = crate::locate::svg::svg_builders(ix)?;
-    let img = crate::locate::image::img_builders(ix, layout.div.interactivity_size)?;
-    let styles = element_styles(ix, &gpui, &layout, &svg, &img)?;
-    let svg_layout = crate::locate::svg::svg_layout(ix, &svg);
+    let svg = crate::locate::svg::svg_builders(ix).ok();
+    let img = crate::locate::image::img_builders(ix, layout.div.interactivity_size).ok();
+    let styles = element_styles(ix, &gpui, &layout, svg.as_ref(), img.as_ref())?;
+    let svg_layout = match &svg {
+        Some(svg) => crate::locate::svg::svg_layout(ix, svg),
+        None => Err("the Svg builders were not found".to_owned()),
+    };
     let nodes = node_layout(ix);
     let paints = crate::locate::paint::paints(ix);
     let effects = paints

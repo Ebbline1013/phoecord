@@ -142,6 +142,18 @@ pub struct App {
     pub update_error: Option<String>,
     /// The "Check for updates" button's state (`crate::update::check_now`).
     pub update_check: crate::update::CheckState,
+    /// "Update now" is installing on a worker (`crate::update::install_now`):
+    /// the button waits, and the window does not close under it.
+    pub update_installing: bool,
+    /// The Discord build check failed to run at all and is held back until this
+    /// window time before it is tried again, with why it failed: without the
+    /// hold, the row would start it again every frame (a network request and a
+    /// panic each time). `discord.step` stays `Checking` while it is held, so
+    /// the row starts nothing else either.
+    discord_check_retry: Option<(f64, String)>,
+    /// When the Discord build check's failure was last toasted, so a check that
+    /// keeps failing says so once in a while, not every retry.
+    discord_check_toasted: Option<f64>,
     /// What the window offers (portable mode hides what would write to the PC).
     pub actions: crate::portable_ui::Actions,
     /// Phoenix Stable and Canary and their downloads (`crate::discord_build`).
@@ -152,7 +164,9 @@ pub struct App {
     next_toast: u64,
 }
 
-const REDUCE_KEY: &str = "reduce_motion";
+/// Where "Reduce motion" is kept in eframe storage; the update splash reads
+/// the same key from the same file (`crate::update_splash`).
+pub(crate) const REDUCE_KEY: &str = "reduce_motion";
 /// The age of the open tab (`motion::age`), for staggered entrances; reset on every tab change.
 pub const TAB_AGE: &str = "tab-age";
 /// The sounds switch; on unless it was turned off (PDSTheme's `sound` setting, default true).
@@ -216,6 +230,9 @@ impl App {
             update_note: None,
             update_error: None,
             update_check: crate::update::CheckState::Idle,
+            update_installing: false,
+            discord_check_retry: None,
+            discord_check_toasted: None,
             actions,
             discord: crate::discord_build::State::default(),
             dialog: None,
@@ -281,6 +298,10 @@ impl App {
         if let Note::Failed(why) = &n {
             self.update_error = Some(why.clone());
         }
+        if matches!(n, Note::Applied { .. }) {
+            // The update went in: an error kept from before it is settled.
+            self.update_error = None;
+        }
         self.toast(ctx, text, tone);
         // Two sentences with something to do: longer on the screen than a plain word.
         if matches!(n, Note::Waiting(_))
@@ -291,13 +312,16 @@ impl App {
         self.update_note = Some(n);
     }
 
-    /// "Update now", in Settings and in the sidebar. Only a failure comes back.
-    pub fn update_now(&mut self, ctx: &egui::Context) {
-        if let Err(why) = crate::update::install_now(&self.backend.mode) {
-            let t = self.tr.f("gui-update-failed", &[("why", &why)]);
-            self.toast(ctx, t, Tone::Danger);
-            self.update_error = Some(why);
+    /// "Update now", in Settings and in the sidebar. It runs on a worker
+    /// (`crate::update::install_now`); the answer comes back as
+    /// [`Msg::UpdateInstalled`], and on success this process exits instead.
+    /// One at a time: a second click while it runs starts nothing.
+    pub fn update_now(&mut self, _ctx: &egui::Context) {
+        if self.update_installing {
+            return;
         }
+        self.update_installing = true;
+        crate::update::install_now(&self.backend);
     }
 
     /// The sidebar's word about a downloaded update, with "Update now", above `bottom` and below
@@ -333,7 +357,9 @@ impl App {
         let resp = if rail {
             widgets::icon_button(&mut child, icon::ARROW_CIRCLE_UP, &label, false)
         } else {
-            Button::new(&label, Kind::Primary).show(&mut child)
+            Button::new(&label, Kind::Primary)
+                .busy(self.update_installing)
+                .show(&mut child)
         };
         if resp.on_hover_text(tip).clicked() {
             self.update_now(&ui.ctx().clone());
@@ -423,10 +449,40 @@ impl App {
                             page: page.clone(),
                         });
                     }
+                    // A check asked for by hand that came back clean settles an
+                    // error kept from an earlier background check.
+                    crate::update::CheckState::UpToDate(_) => self.update_error = None,
                     _ => {}
                 }
                 self.update_check = st;
             }
+            Msg::UpdateInstalled(r) => {
+                self.update_installing = false;
+                match r {
+                    Ok(()) => {
+                        // Nothing was left to install: the note was stale, or
+                        // another start is installing it. The offer goes away
+                        // instead of inviting a click that does nothing again.
+                        if self
+                            .update_note
+                            .as_ref()
+                            .is_some_and(|n| n.installable().is_some())
+                        {
+                            self.update_note = None;
+                        }
+                    }
+                    Err(why) => {
+                        let t = self.tr.f("gui-update-failed", &[("why", &why)]);
+                        self.toast(ctx, t, Tone::Danger);
+                        self.update_error = Some(why);
+                    }
+                }
+            }
+            Msg::UpdateFailed(why) => {
+                // The background check failed: no toast, the Settings line.
+                self.update_error = Some(why);
+            }
+            Msg::JobFailed { name, why } => self.job_failed(ctx, &name, why),
             Msg::DiscordBuild(e) => {
                 let now = ctx.input(|i| i.time);
                 if let Some(v) = self.discord.handle(e, now) {
@@ -508,6 +564,82 @@ impl App {
                 }
             }
             Msg::Theme(done) => self.theme_fetched(ctx, done),
+        }
+    }
+
+    /// A job that could not report in its own shape (its thread could not be
+    /// started, or it panicked): fold it into that job's own failure state, so
+    /// no busy flag is left standing, and say why. The names are the ones given
+    /// to `Backend::spawn_job` / `Backend::spawn` at each call site.
+    fn job_failed(&mut self, ctx: &egui::Context, name: &str, why: String) {
+        use crate::discord_build::{Fail, Step};
+        let err_toast = |app: &mut App| {
+            let t = app.tr.f("gui-err-io", &[("why", &why)]);
+            app.toast(ctx, t, Tone::Danger);
+        };
+        match name {
+            "discord-build-check" => {
+                // Held back before the row tries again (see
+                // `discord_check_retry`); the step stays `Checking` meanwhile.
+                let now = ctx.input(|i| i.time);
+                self.discord.step = Step::Checking;
+                self.discord_check_retry = Some((now + 30.0, why.clone()));
+                if self
+                    .discord_check_toasted
+                    .is_none_or(|at| now - at >= 300.0)
+                {
+                    self.discord_check_toasted = Some(now);
+                    err_toast(self);
+                }
+            }
+            "discord-build-download" | "discord-phoenix-install" => {
+                self.discord.step = Step::Failed(Fail::Other(why));
+            }
+            "discord-build-remove" => {
+                // Shown on the row, like a removal that answered with an error.
+                self.discord.removing = None;
+                self.discord.remove_error = Some(why);
+                self.discord.stale = true;
+            }
+            "theme-link" => {
+                // The dialog's own busy state cannot be reached from here, and
+                // the fetch it waits for is gone: close it and say why. A fetch
+                // whose dialog was already closed stays silent, like its answer
+                // would have.
+                if matches!(self.dialog, Some(Dialog::ThemeLink(_))) {
+                    self.close_dialog();
+                    err_toast(self);
+                }
+            }
+            "theme-update" => {
+                // Which theme it was is not in the message, and the queued
+                // updates behind it still run and write their files: clear the
+                // whole busy map (their answers then read as stale and change
+                // nothing) rather than leave one theme busy for good.
+                self.themes.updating_themes.clear();
+                self.themes.cards.stale();
+                err_toast(self);
+            }
+            "report" => self.logs_collected(ctx, Err(why)),
+            "profile-add" | "profile-shortcut" | "profile-remove" => {
+                // The profile job slot cannot be reached from here either. Only
+                // one profile job runs at a time and the dead one sends nothing
+                // else, so starting the group over (the typed name goes with
+                // it) cannot be answered by a stale job.
+                self.profiles = Default::default();
+                err_toast(self);
+            }
+            "update-check" => self.update_error = Some(why),
+            "update-check-now" => {
+                self.update_check = crate::update::CheckState::Failed(why);
+            }
+            "update-install" => {
+                self.update_installing = false;
+                let t = self.tr.f("gui-update-failed", &[("why", &why)]);
+                self.toast(ctx, t, Tone::Danger);
+                self.update_error = Some(why);
+            }
+            _ => err_toast(self),
         }
     }
 
@@ -957,9 +1089,28 @@ impl App {
         }
     }
 
-    /// Ask before closing the window while a job changes the machine.
+    /// Ask before closing the window while a job changes the machine. Every
+    /// user-started job counts, queued ones too (`protected_jobs`): install,
+    /// uninstall, the update install, a Discord build download or removal, a
+    /// profile or theme job, collecting logs, a launch being watched. The
+    /// jobs the window starts by itself (the update check, the Discord build
+    /// check) do not: abandoning them loses nothing. The flags beside the
+    /// count cover the same jobs from the window's side, so a job whose
+    /// message has not been folded in yet still holds the window.
     fn busy(&self) -> bool {
-        matches!(self.flow, Flow::Installing { .. } | Flow::Uninstalling)
+        use crate::discord_build::Step;
+        self.backend.protected_jobs() > 0
+            || matches!(self.flow, Flow::Installing { .. } | Flow::Uninstalling)
+            || self.launching
+            || self.collecting_logs
+            || self.update_check.is_checking()
+            || self.update_installing
+            || self.discord.removing.is_some()
+            || matches!(
+                self.discord.step,
+                Step::Downloading { .. } | Step::Unpacking
+            )
+            || !self.themes.updating_themes.is_empty()
     }
 }
 
@@ -973,8 +1124,21 @@ impl eframe::App for App {
         if fit {
             crate::window::fit(ctx, &mut self.window_tries);
         }
+        // A status poller that died comes back instead of the status quietly
+        // going stale for the rest of the run.
+        self.backend.ensure_status_poller();
         while let Ok(m) = self.rx.try_recv() {
             self.handle(ctx, m);
+        }
+        // The Discord build check's hold is over: its failure stands on the
+        // row, and the row tries again where nothing was found yet.
+        if let Some((at, why)) = &self.discord_check_retry
+            && ctx.input(|i| i.time) >= *at
+        {
+            let why = why.clone();
+            self.discord_check_retry = None;
+            self.discord.step =
+                crate::discord_build::Step::Failed(crate::discord_build::Fail::Other(why));
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.busy() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1043,6 +1207,12 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string(REDUCE_KEY, self.reduce_motion.to_string());
         storage.set_string(SOUNDS_KEY, self.sounds.enabled().to_string());
+        // A kept project that could not be read is put aside whole before the
+        // defaults standing in for it replace it, even if the themes tab was
+        // never opened (opening it writes the same text to a `.bak` file).
+        if let Some(t) = self.themes.corrupt_backup() {
+            storage.set_string(crate::tabs::themes::STORE_BAK_KEY, t.to_string());
+        }
         storage.set_string(
             crate::tabs::themes::STORE_KEY,
             self.themes.project.to_json(),

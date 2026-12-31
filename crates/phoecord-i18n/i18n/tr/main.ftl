@@ -1,10 +1,6 @@
 # PhoeCord ortak metinleri (Türkçe).
 # Her mesajın kimliği ve { $variables } değişkenleri ../en/main.ftl ile aynıdır.
 
-plugin-enabled = { $name } eklentisi açıldı.
-
-proxy-stopped = Proxy durdu.
-
 # CLI: setup, uninstall, paths
 cli-intro =
     PhoeCord, Discord Phoenix için yerel bir moddur: temalar, Quick CSS ve Discord içindeki PhoeCord ayar sayfaları.
@@ -39,6 +35,7 @@ cmd-setup = İlk kurulum: yapılandırmayı yaz, Discord kısayollarını PhoeCo
 cmd-uninstall = `setup`ın yaptıklarını geri al: otomatik başlatma, kısayollar, oluşturulan dosyalar (yapılandırman kalır)
 cmd-log = PhoeCord'un kendi günlüğünün en yeni satırlarını göster
 cmd-paths = Yapılandırmanın, temaların ve ayarların nerede olduğunu yazdır
+cmd-stop = Bu kurulumun çalışan PhoeCord işlemlerini durdur
 cli-help-usage = Kullanım:
 cli-help-commands = Komutlar
 cli-help-options = Seçenekler
@@ -50,8 +47,13 @@ cli-arg-log-n = Gösterilecek kayıt sayısı (varsayılan 20)
 
 # CLI: launch
 cli-starting = { $program } başlatılıyor
+cli-fingerprint-reason = Discord'u açmak için kimliğinizi doğrulayın
+cli-fingerprint-cancelled = doğrulama iptal edildi; Discord başlatılmadı
+cli-fingerprint-unavailable = parmak izi doğrulaması kullanılamıyor ({ $why }); Discord başlatılmadı
+cli-fingerprint-failed = doğrulama geçilemedi ({ $why }); Discord başlatılmadı
 cli-err-start-discord = Discord başlatılamadı
 cli-err-also-inject-missing = { $path } yok (--also-inject seçeneğinden veya config.toml içindeki [phoenix] also_inject ayarından); Discord Phoenix başlatılmadı
+cli-also-inject-hash-mismatch = { $path }, config.toml içinde onun için kaydedilen özetle ([phoenix] also_inject_hashes) eşleşmiyor; Discord Phoenix başlatılmadı. Onu kendin güncellediysen yeni dosyayı kabul etmek için config.toml içindeki özet satırını sil
 cli-err-no-discord-linux = PATH içinde Discord bulunamadı; komutu belirt: phoecord launch -- /path/to/discord
 cli-err-no-discord-windows = %LOCALAPPDATA% içinde Discord bulunamadı; komutu belirt: phoecord launch -- C:\path\to\Discord.exe
 cli-err-no-discord-macos = /Applications içinde Discord bulunamadı; komutu belirt: phoecord launch -- /path/to/Discord
@@ -84,16 +86,13 @@ cli-arg-accept-terms = Koşullar sorusunu atlar: TERMS.md dosyasını okudun ve 
 # Bug fixes 1.4.8
 cli-uninstall-stopped = eski PhoeCord proxy'si durduruldu (süreç { $pid })
 cli-uninstall-stop-failed = çalışan eski PhoeCord proxy'si durdurulamadı: { $why }
-cli-arg-channel = Başlatılacak Discord: stable, ptb, canary veya phoenix (birden fazlası kuruluysa gerekir; Phoenix yalnızca adı verilirse başlatılır)
+cli-arg-channel = Başlatılacak Discord: phoenix, PhoeCord'un başlattığı tek istemci
 cli-err-channel-not-installed = Discord { $channel } kurulu değil
 cli-err-phoenix-not-installed = Discord Phoenix kurulu değil. Kurmak için: phoecord phoenix install (veya PhoeCord uygulamasının Kur sekmesi). PhoeCord onu %LOCALAPPDATA%\DiscordPhoenix\app klasöründe arar; seninki başka yerdeyse: phoecord launch -- C:\path\to\Discord.exe
 cli-err-phoenix-build-missing = Discord Phoenix { $version } sürümü bu PC'de yok, bu yüzden hiçbir şey başlatılmadı. Buradaki sürümler: { $builds }. Bunlardan birini --build ile ver veya yayındaki en yeni sürüm için --build latest kullan.
 cli-err-phoenix-client-missing = { $dir } klasöründe Discord Phoenix yok, bu yüzden hiçbir şey başlatılmadı. Bir Phoenix kurulumunun veya DiscordPhoenix\phoecord-builds içindeki bir sürümün klasörünü ver.
 cli-err-phoenix-build-conflict = --client, Discord Phoenix { $client } sürümünü gösteriyor ama --build ile { $build } isteniyor; yalnızca birini ver.
-cli-err-several-clients = birden fazla Discord istemcisi kurulu, bu yüzden senin yerine seçim yapılmadı. --channel ile belirt:
-    { $list }
 cli-start-failed-log = Ayrıntılar günlükte: { $path }
-cli-arg-setup-channel = Başlat menüsüne bu Discord'u PhoeCord üzerinden başlatan bir kısayol ekler: stable, ptb, canary veya phoenix (varsayılan: kurulu olan tek Discord, Phoenix hariç)
 cli-shortcut-created = "{ $name }" kısayolu eklendi: { $path }
 cli-shortcut-unsupported = Bu sistemde kısayol yok; Discord'u `phoecord launch --channel { $channel }` ile başlat.
 cli-shortcut-skipped = Kısayol eklenmedi: { $why }
@@ -264,7 +263,6 @@ gui-credits-anime = NotAnotherAnimeTheme teması: yapımcı: puckzxz (Unlicense)
 cli-step-loader-wanted = Discord { $channel } için yükleyici tercihi
 cli-step-loader-copy = yükleyici DLL'i { $path }
 cli-kept-not-ours = başka bir program değiştirmiş, yerinde bırakıldı
-cli-arg-setup-loader = Seçilen Discord'a yerel yükleyiciyi de (version.dll) kurar; yalnızca Windows. Her `phoecord launch` ve otomatik başlatma, Discord güncellemesinden sonra onu yerine geri koyar
 
 # phoecord dev
 cmd-dev = Geliştiriciler için araçlar
@@ -549,20 +547,11 @@ cli-err-in-process-windows-only = Discord Phoenix kurulumu bu sistemde henüz de
 cli-err-in-process-no-loader = Discord Phoenix süreç içinde çalışamıyor: { $path } yolunda yükleyici yok (`cargo build -p phoecord-loader --release` çıktısındaki `phoecord_loader.dll` dosyasını oraya `version.dll` adıyla kopyala ya da kurulu PhoeCord'u başlat)
 
 # Phoenix: the PhoeCord settings tab (task 2.3.3)
-phoenix-settings-on = Açık
-phoenix-settings-off = Kapalı
 phoenix-settings-save-failed = Ayar kaydedilemedi
 phoenix-sidebar-heading = PhoeCord
 phoenix-sidebar-phoecord = PhoeCord
 phoenix-sidebar-themes = Temalar
 phoenix-sidebar-backup = Yedekle ve geri yükle
-
-# Phoenix: the overlay over the client (task 2.3.21)
-overlay-more =
-    { $count ->
-        [one] { $count } bildirim daha
-       *[other] { $count } bildirim daha
-    }
 
 # Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)
 phoenix-pc-title = PhoeCord
@@ -582,6 +571,10 @@ phoenix-pc-no-expiry = Süresi dolmuş Discord sürümünü kullanmaya devam et
 phoenix-pc-no-expiry-hint = Discord bir sürümü oluşturulmasından 14 gün sonra durdurur ve "Build expired" gösterir. Bunu yok saymak için aç. Varsayılan olarak kapalıdır; Discord çok eski bir sürümde hesabı yine de reddedebilir.
 phoenix-pc-discord-tray = Discord'un kendi tepsi simgesi
 phoenix-pc-discord-tray-hint = Discord'un bildirim alanındaki simgesi. Kapalıyken Discord onsuz açılır (PhoeCord'un simgesi kalır) ve kapatılan pencere tepsiye değil görev çubuğuna gider. Varsayılan olarak açıktır.
+phoenix-pc-fingerprint = Parmak izi kilidi
+phoenix-pc-fingerprint-hint = Discord açılmadan önce Windows Hello veya Touch ID sorar (PIN ya da parola da olur). Siz yokken birinin Discord'u PhoeCord kısayolundan açmasını engeller; Phoenix'i doğrudan başlatmak ya da config.toml dosyasını elle düzenlemek yine içeri alır. Açmak ve kapatmak da burada bir kez sorar.
+phoenix-pc-fingerprint-err-unavailable = Bu bilgisayarda parmak izi doğrulaması kullanılamıyor ({ $why }), bu yüzden kilit değiştirilmedi.
+phoenix-pc-fingerprint-err-failed = Doğrulama geçilemedi, bu yüzden parmak izi kilidi değiştirilmedi.
 phoenix-pc-updates = PhoeCord güncellemelerini otomatik kur
 phoenix-pc-updates-hint = PhoeCord en fazla saatte bir yeni imzalı sürüm arar ve onu bir sonraki başlatmada kurar.
 phoenix-pc-needs-restart = Discord yeniden başladıktan sonra uygulanır.
@@ -689,6 +682,7 @@ theme-link-lost-entries = PhoeCord'un okumadığı kayıtlar: { $count } ({ $nam
 theme-link-same = “{ $name }” güncel.
 theme-link-updated = “{ $name }” güncellendi.
 theme-link-updated-copy = “{ $name }” güncellendi. Onu değiştirmiştin: senin sürümün { $copy } olarak saklandı.
+theme-link-held = Güncelleme bekletildi ve kendiliğinden uygulanmadı: { $reason }. Uygulamak için temayı elle güncelle.
 theme-link-err-link = PhoeCord bu bağlantıyı kabul etmez. https:// ile başlamalı
 theme-link-err-size = Dosya { $kb } KB'den büyük, bu çok fazla.
 theme-link-err-text = Bağlantıda metin yok.
@@ -710,6 +704,7 @@ phoenix-backup-export-pick = PhoeCord yedeğini kaydet
 phoenix-backup-import-pick = Bir PhoeCord yedeği seç
 phoenix-backup-exported = Yedek kaydedildi.
 phoenix-backup-theme-left-out = Etkin tema dosyası bozuk, bu yüzden yedekte tema yok.
+phoenix-backup-quick-css-left-out = Quick CSS metin olarak okunamadı, bu yüzden yedekte yok.
 phoenix-backup-confirm-title = Bu yedek içe aktarılsın mı?
 phoenix-backup-confirm-yes = İçe aktar ve üzerine yaz
 phoenix-backup-nothing = Hiçbir şey değişmiyor: ayarların zaten aynı.
@@ -732,6 +727,8 @@ phoenix-backup-err-config = Ayarlar kaydedilemedi: { $why }
 
 # Phoenix: PhoeCord's settings pages as drawn (task 2.3.24)
 phoenix-section-ok = Tamam
+phoenix-section-busy = Başka bir şey hâlâ çalışıyor. Birazdan tekrar deneyin.
+phoenix-section-config-broken = config.toml okunamadı, bu yüzden düzeltilene kadar bu ayarlar devre dışı.
 phoenix-section-read-only = Metinler, sayılar ve listeler şimdilik burada yalnızca gösteriliyor: onları config.toml dosyasında değiştir.
 phoenix-section-empty = (boş)
 phoenix-section-more = …ve { $count } tane daha
@@ -791,6 +788,10 @@ gui-theme-project-filter = PDSTheme projesi
 gui-theme-project-saved = Proje kaydedildi
 gui-theme-project-loaded = Proje açıldı
 gui-theme-project-open-failed = Proje açılamadı: { $error }
+gui-theme-project-open-anyway-title = Proje yine de açılsın mı?
+gui-theme-project-open-anyway-body = Düzenleyicide kaydedilmemiş değişiklikler var. Başka bir proje açmak onları değiştirir.
+gui-theme-project-corrupt = Kaydedilmiş tema projesi okunamadığı için bütünüyle { $path } konumuna ayrıldı. Düzenleyici varsayılanlarla başlıyor.
+gui-theme-save-stopped = kaydetme durdu
 gui-theme-reset = Her şeyi sıfırla
 gui-theme-reset-title = Tema sıfırlansın mı?
 gui-theme-reset-body = Renkler, yazı tipleri ve arka plan varsayılana döner. Bu işlem geri alınamaz.
@@ -943,7 +944,6 @@ cli-early-access-setup = Discord Phoenix (erken erişim) hazır: "Discord Phoeni
 cmd-autostart = PhoeCord'un yönettiği otomatik başlatma girdileri
 cmd-autostart-discord = Windows açılışında Discord'u kendi otomatik başlatma girdisi yerine PhoeCord üzerinden açar (Windows): `on` veya `off`
 cli-arg-autostart-discord-state = on: PhoeCord'un otomatik başlatma girdisini ekler ve Discord'unkileri kaldırır (`off` ve `uninstall` bunları geri koyar); off: bunları geri koyar
-cli-arg-autostart-discord-channel = Windows açılışında açılacak Discord: stable, ptb, canary veya phoenix (varsayılan: kurulu olan tek Discord)
 cmd-shortcuts = PhoeCord'un yönettiği, Discord'un kendi kısayolları
 cmd-shortcuts-discord = Discord'un Başlat menüsü, masaüstü ve görev çubuğu kısayolları onu PhoeCord üzerinden açsın (Windows): `on` veya `off`
 cli-arg-shortcuts-discord-state = on: Discord'un kendi kısayolları Discord'u PhoeCord üzerinden açar (`off` ve `uninstall` onları eski hâline getirir); off: eski hâline getirir
@@ -1004,6 +1004,11 @@ gui-pt-link = Bağlantıdan
 gui-pt-from = Kaynak: { $host }
 gui-pt-installed = “{ $name }” kuruldu.
 gui-pt-busy = Bağlantı okunuyor…
+gui-pt-edit-ask-title = “{ $name }” yine de düzenleyicide açılsın mı?
+gui-pt-edit-ask-body = Düzenleyicide kaydedilmemiş değişiklikler var. “{ $name }” açılırsa renkleri değişir; geri kalan her şey olduğu gibi kalır.
+gui-pt-broken = Bu tema dosyası okunamadı
+gui-pt-delete-broken-body = “{ $name }”, PhoeCord'un okuyamadığı bir tema dosyası. Varsa resmi ve bağlantı kaydıyla birlikte tema klasöründen kaldırılacak.
+gui-pt-deleted-partly = “{ $name }” silindi ama bir kısmı kaldırılamadı: { $error }
 gui-theme-identity-unsaved = Sürüm, açıklama ve yapımcı yalnızca dışa aktarılan CSS'e yazılır, PhoeCord temasına yazılmaz.
 
 # The card after a Discord update (hooks not found on a new build).

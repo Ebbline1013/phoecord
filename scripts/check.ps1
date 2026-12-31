@@ -14,9 +14,10 @@ function Invoke-Step([string]$name, [scriptblock]$body) {
 }
 
 Invoke-Step 'cargo fmt --all --check' { cargo fmt --all --check }
-Invoke-Step 'cargo clippy --workspace --all-targets -- -D warnings' { cargo clippy --workspace --all-targets -- -D warnings }
-Invoke-Step 'cargo test --workspace' { cargo test --workspace }
+Invoke-Step 'cargo clippy --workspace --all-targets --locked -- -D warnings' { cargo clippy --workspace --all-targets --locked -- -D warnings }
+Invoke-Step 'cargo test --workspace --locked' { cargo test --workspace --locked }
 Invoke-Step 'gen_decisions.py --check' { & $py scripts/gen_decisions.py --check }
+Invoke-Step 'check_code_map.py' { & $py scripts/check_code_map.py }
 Invoke-Step 'check_i18n.py' { & $py -I scripts/check_i18n.py }
 
 Write-Host ""

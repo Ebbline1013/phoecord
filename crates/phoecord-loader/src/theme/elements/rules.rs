@@ -88,8 +88,24 @@ pub struct Index {
     patterns: Vec<u32>,
     /// Container rules a container without an ID may match: those ending in `div`.
     divs: Vec<u32>,
-    /// The other rules, by what they end in.
-    others: Vec<(Target, u32)>,
+    /// The other rules, filed by what they end in, so finding one kind
+    /// while painting is not a scan of every other kind.
+    others: [Vec<u32>; 9],
+}
+
+/// Where a target's rules are filed in [`Index::others`].
+const fn slot(target: Target) -> usize {
+    match target {
+        Target::Div => 0,
+        Target::Svg => 1,
+        Target::Node => 2,
+        Target::Text => 3,
+        Target::Image => 4,
+        Target::Icon => 5,
+        Target::Box => 6,
+        Target::Before => 7,
+        Target::After => 8,
+    }
 }
 
 impl Index {
@@ -99,7 +115,7 @@ impl Index {
         for (number, rule) in (0u32..).zip(rules) {
             let last = rule.selector.last();
             if last.target != Target::Div {
-                index.others.push((last.target, number));
+                index.others[slot(last.target)].push(number);
                 continue;
             }
             match last.pattern() {
@@ -142,15 +158,12 @@ impl Index {
 
     /// The rules ending in `target`, which is not a container.
     pub fn ending_in(&self, target: Target) -> impl Iterator<Item = u32> + '_ {
-        self.others
-            .iter()
-            .filter(move |&&(ends, _)| ends == target)
-            .map(|&(_, number)| number)
+        self.others[slot(target)].iter().copied()
     }
 
     #[must_use]
     pub fn any_ending_in(&self, target: Target) -> bool {
-        self.ending_in(target).next().is_some()
+        !self.others[slot(target)].is_empty()
     }
 
     #[must_use]

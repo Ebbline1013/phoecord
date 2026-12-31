@@ -12,7 +12,6 @@ use crate::{
     Found,
     index::{Index, Isa},
     locate::{
-        CodePatch,
         autocomplete::Autocomplete,
         calls::CallButtons,
         channel::SidebarWidths,
@@ -23,8 +22,8 @@ use crate::{
         elements::{ElementIds, ElementLayout, ElementRules},
         folder_icon::FolderGrid,
         frames::WindowRefresh,
-        friends_page::{FriendsPage, TabLabel},
-        home_nav::{NavSlot, Row},
+        friends_page::FriendsPage,
+        home_nav::NavSlot,
         http::{RequestLayout, ResponseLayout},
         loading_tip::LoadingTip,
         mana_theme::ManaTheme,
@@ -35,7 +34,7 @@ use crate::{
         mosaic::Mosaic,
         panel_height::PanelHeight,
         quick_switcher::QuickSwitcher,
-        reactions::{BurstPicker, BurstToggle},
+        reactions::BurstToggle,
         settings_menu::SettingsMenu,
         settings_page::SettingsPageFns,
         sounds::SoundCommands,
@@ -83,24 +82,24 @@ pub struct OverlayRender {
 /// The names [`Targets::report`] prints, the signature names of `signatures/*.toml` where one
 /// exists, in its order.
 pub const NAMES: &[&str] = &[
-    "http_send",
-    "http_poll",
-    "http request layout",
-    "http response layout",
     "rust_alloc",
     "rust_dealloc",
-    "gateway_inflate",
-    "gateway_frame",
-    "gateway_send",
-    "gateway_send_text",
     "frame_schedule",
     "app_notify",
-    "bytes_static_vtable",
-    "client_state",
-    "mana_theme",
     "overlay_render",
-    "message update parse",
+    "mana_theme",
 ];
+
+/// One locator, panics turned into its miss: a locator bug on a new build
+/// must turn off only its own target, never take the loader down.
+pub(crate) fn guard<T>(what: &str, run: impl FnOnce() -> Found<T>) -> Found<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+        Ok(found) => found,
+        Err(_) => Err(format!("the {what} locator panicked")),
+    }
+}
+
+const UNUSED: &str = "not used by this loader";
 
 /// Every target, each located on its own.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -690,15 +689,6 @@ pub struct Patch {
 }
 
 impl Patch {
-    fn of(found: CodePatch, rva: impl Fn(usize) -> usize) -> Patch {
-        Patch {
-            site: rva(found.site),
-            len: found.len,
-            shipped: found.shipped,
-            patched: found.patched,
-        }
-    }
-
     /// The bytes the build has at `site`.
     pub fn shipped(&self) -> &[u8] {
         &self.shipped[..self.len.min(8)]
@@ -1009,84 +999,20 @@ impl Tweaks {
         }
     }
 
-    /// Runs every tweak's locator on `ix`; `rva` turns an address into an RVA.
+    /// Only the builders the loader draws with; the plugin-era tweaks are
+    /// no longer computed.
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
-        use crate::locate::{
-            animate, call_idle, color_sighted, composer, counts, forward, message_buttons,
-            message_fade, muted_media, onboarding, phone_mark, playback_speed, profile_roles,
-            reactions, relative_time, settings_fade, spotify, streamer_mode,
-        };
-        let go_live = crate::locate::go_live::go_live(ix);
-        let pfw = crate::locate::permission_editor::warnings(ix);
-        Tweaks {
-            spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
-            spotify_idle_activity: spotify::idle_activity(ix).map(|p| Patch::of(p, rva)),
-            quick_reactions: reactions::quick_reaction_take(ix).and_then(|site| {
-                let code: [u8; 4] = ix
-                    .image
-                    .read(site, 4)
-                    .and_then(|b| b.try_into().ok())
-                    .ok_or_else(|| format!("quick reaction count at {site:#x} unreadable"))?;
-                Ok((rva(site), code))
-            }),
-            more_accounts: crate::locate::more_accounts::limits(ix).map(|all| {
-                all.into_iter()
-                    .map(|l| crate::locate::more_accounts::Limit {
-                        site: rva(l.site),
-                        ..l
-                    })
-                    .collect()
-            }),
-            stay_after_forward: forward::stay_after_forward(ix).map(|p| Patch::of(p, rva)),
-            composer_gift: composer::composer_gift(ix).map(|p| Patch::of(p, rva)),
-            expand_roles: profile_roles::expand_roles(ix).map(|p| p.map(|p| Patch::of(p, rva))),
-            call_idle_dm: call_idle::dm_idle_patch(ix).map(|p| Patch::of(p, rva)),
-            call_idle_afk: call_idle::guild_afk_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
-            no_friend_count: counts::friend_requests_patches(ix)
-                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
-            no_message_fade: message_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
-            onboarding_delay: onboarding::delay_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
-            status_shape: color_sighted::shape_patches(ix)
-                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
-            round_down: relative_time::floor_patches(ix)
-                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
-            muted_badge: muted_media::muted_patch(ix).map(|p| Patch::of(p, rva)),
-            message_buttons: message_buttons::expanded_patch(ix).map(|p| Patch::of(p, rva)),
-            phone_mark: phone_mark::any_status(ix)
-                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
-            phone_mark_view: phone_mark::any_status_view(ix).map(|p| Patch::of(p, rva)),
-            mark_shape: phone_mark::mark_shape(ix).map(rva),
-            mark_at_rest: phone_mark::mark_at_rest(ix).map(rva),
-            on_mobile: phone_mark::on_mobile(ix).map(rva),
-            streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
-            go_live_cameras: go_live
-                .clone()
-                .and_then(|go| crate::locate::go_live::cameras(ix, &go))
-                .map(|c| c.map(rva)),
-            go_live: go_live.map(|g| g.map(rva)),
-            self_mute: crate::locate::self_mute::self_mute(ix).map(|m| m.map(rva)),
-            voice_gateway: crate::locate::voice_gateway::text_decoder(ix).map(rva),
-            stream_gates: crate::locate::stream::requirement_gates(ix)
-                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
-            stream_hd: crate::locate::stream::hd_gate_patch(ix).map(|p| Patch::of(p, rva)),
-            animate_emoji: animate::emoji_patch(ix).map(|p| Patch::of(p, rva)),
-            animate_gifs: animate::gif_patch(ix).map(|p| Patch::of(p, rva)),
-            animate_stickers: animate::sticker_patch(ix).map(|p| Patch::of(p, rva)),
-            animate_hover: animate::hover_patch(ix).map(|p| Patch::of(p, rva)),
-            settings_fade: settings_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
-            video_speed: playback_speed::video(ix)
-                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
-            voice_speed: playback_speed::voice(ix)
-                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
-            pfw_lockout: pfw.clone().map(|w| Patch::of(w.lockout, rva)),
-            pfw_onboarding: pfw.map(|w| Patch::of(w.onboarding, rva)),
-            svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
+        let mut tweaks = Tweaks::missed(UNUSED);
+        tweaks.svg = guard("svg builders", || {
+            crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
                 path: rva(s.path),
                 into_any: rva(s.into_any),
                 ..s
-            }),
-            img: crate::locate::gpui::gpui(ix)
+            })
+        });
+        tweaks.img = guard("img builders", || {
+            crate::locate::gpui::gpui(ix)
                 .and_then(|gpui| crate::locate::gpui_layout::gpui_layouts(ix, &gpui))
                 .and_then(|layouts| {
                     crate::locate::image::img_builders(ix, layouts.div.interactivity_size)
@@ -1098,12 +1024,9 @@ impl Tweaks {
                     inline_prepaint: i.inline_prepaint.map(rva),
                     location: i.location.map(rva),
                     ..i
-                }),
-            nav_nitro: nav(ix, Row::Nitro, rva),
-            nav_shop: nav(ix, Row::Shop, rva),
-            nav_quests: nav(ix, Row::Quests, rva),
-            nav_icymi: nav(ix, Row::Icymi, rva),
-        }
+                })
+        });
+        tweaks
     }
 
     /// One line per tweak, `(name, Ok(RVA) or Err(why))`, in [`TWEAK_NAMES`]' order. Kept apart
@@ -1370,14 +1293,6 @@ impl Tweaks {
     }
 }
 
-/// A row's slot found by `locate::home_nav`, as RVAs (a null `visible` stays 0).
-fn nav(ix: &Index<'_>, row: Row, rva: impl Fn(usize) -> usize) -> Found<NavSlot> {
-    crate::locate::home_nav::nav_slot(ix, row).map(|n| NavSlot {
-        slot: rva(n.slot),
-        visible: if n.visible == 0 { 0 } else { rva(n.visible) },
-    })
-}
-
 /// [`Tweaks::report`]'s line for a row's slot.
 fn nav_line(n: &Found<NavSlot>) -> Result<String, String> {
     n.as_ref()
@@ -1386,64 +1301,6 @@ fn nav_line(n: &Found<NavSlot>) -> Result<String, String> {
 }
 
 /// [`crate::locate::server_row::nodes`] as RVAs from `base`.
-fn server_row_nodes(ix: &Index<'_>, base: usize) -> Found<crate::locate::server_row::RailNodes> {
-    let rva = |addr: usize| addr.wrapping_sub(base);
-    crate::locate::server_row::nodes(ix).map(|nodes| crate::locate::server_row::RailNodes {
-        render: rva(nodes.render),
-        into_any: rva(nodes.into_any),
-        area: rva(nodes.area),
-    })
-}
-
-/// [`ServerRow`] with its code as RVAs from `base`.
-fn server_row(ix: &Index<'_>, base: usize) -> Found<ServerRow> {
-    use crate::locate::server_row as row;
-    let rva = |addr: usize| addr.wrapping_sub(base);
-    let folders = row::folders(ix)?;
-    let width = row::rail_width(ix)?;
-    let (area, area_node) = match row::folder_area(ix) {
-        Ok(area) => (area, false),
-        Err(div) => row::nodes(ix)
-            .map(|nodes| (nodes.area, true))
-            .map_err(|node| format!("{div}; as nodes: {node}"))?,
-    };
-    let parts = if area_node {
-        row::folder_parts(ix, area).map(|parts| row::FolderParts {
-            child_node: rva(parts.child_node),
-            backdrop: rva(parts.backdrop),
-            tile: rva(parts.tile),
-            servers: rva(parts.servers),
-            list: rva(parts.list),
-        })
-    } else {
-        Err("an open folder is no node on this build".into())
-    };
-    let entries = row::nodes(ix)
-        .and_then(|nodes| row::entry_parts(ix, nodes.into_any))
-        .map(|parts| row::EntryParts {
-            into_any: rva(parts.into_any),
-            line: rva(parts.line),
-            entry: rva(parts.entry),
-        });
-    Ok(ServerRow {
-        folders: row::Folders {
-            contains: rva(folders.contains),
-            ..folders
-        },
-        area: rva(area),
-        area_node,
-        parts,
-        entries,
-        transition: rva(row::folder_transition(ix)?),
-        width: row::RailWidth {
-            func: rva(width.func),
-            beside: width.beside.into_iter().map(rva).collect(),
-            boxes: rva(width.boxes),
-            boxed: rva(width.boxed),
-        },
-    })
-}
-
 impl Targets {
     /// Whether everything a full start rests on was found: the transport (`send`, the allocator,
     /// the gateway's frames and `send_text`, the frame requests, `ClientState`) and the struct
@@ -1452,14 +1309,33 @@ impl Targets {
     /// misses.
     #[must_use]
     pub fn core_found(&self) -> bool {
-        self.http.is_ok()
-            && self.allocator.is_ok()
-            && self.gateway_frames.is_ok()
-            && self.gateway_send_text.is_ok()
+        self.allocator.is_ok()
             && self.frames.is_ok()
-            && self.client_state.is_ok()
+            && self.mana_theme.is_ok()
+            && self.overlay_render.is_ok()
             && self.layouts.switch_row.is_ok()
             && self.layouts.settings_page_byte.is_ok()
+    }
+
+    /// Whether enough of what the loader uses was found to cache: a
+    /// mostly-miss result (wrong image, transient unreadable code) must
+    /// not stick in the per-build cache and shadow a later good locate.
+    #[must_use]
+    pub fn worth_keeping(&self) -> bool {
+        let used = [
+            self.allocator.is_ok(),
+            self.frames.is_ok(),
+            self.mana_theme.is_ok(),
+            self.overlay_render.is_ok(),
+            self.settings_page.is_ok(),
+            self.element_ids.is_ok(),
+            self.element_rules.is_ok(),
+            self.layouts.switch_row.is_ok(),
+            self.layouts.settings_page_byte.is_ok(),
+            self.table.iter().any(|(_, found)| found.is_ok()),
+            self.view_renders.iter().any(|(_, found)| found.is_ok()),
+        ];
+        used.iter().filter(|&&ok| ok).count() * 2 >= used.len()
     }
 
     /// Targets that all miss with `why`.
@@ -1568,310 +1444,139 @@ impl Targets {
             _ => return Targets::missed_all("not an x86-64 Windows or Linux image"),
         };
         let rva = |addr: usize| addr.wrapping_sub(base);
-        // The costly groups run at once: each asks the index its own questions, and what they
-        // share is worked out once (`Index::memo`).
+        // Only what the loader still uses is computed, each locator guarded
+        // so a panic is its own miss. The plugin-era fields stay in the
+        // struct for cache compatibility and answer UNUSED.
         let (((tweaks, view_renders), (table, layouts)), (element_rules, window_refresh)) =
             crate::both(
                 || {
                     crate::both(
-                        || crate::both(|| Tweaks::locate(ix, rva), || view_renders(ix, rva)),
                         || {
                             crate::both(
-                                || crate::table::locate(ix, &rva),
-                                || crate::table::Layouts::locate(ix, &rva),
+                                || Tweaks::locate(ix, rva),
+                                || guard("view renders", || Ok(view_renders(ix, rva))),
+                            )
+                        },
+                        || {
+                            crate::both(
+                                || guard("table names", || Ok(crate::table::locate(ix, &rva))),
+                                || guard("layouts", || Ok(crate::table::Layouts::locate(ix, &rva))),
                             )
                         },
                     )
                 },
                 || {
                     crate::both(
-                        || crate::locate::elements::element_rules(ix),
-                        || crate::locate::frames::window_refresh(ix),
+                        || {
+                            guard("element rules", || {
+                                crate::locate::elements::element_rules(ix)
+                            })
+                        },
+                        || {
+                            guard("window refresh", || {
+                                crate::locate::frames::window_refresh(ix)
+                            })
+                        },
                     )
                 },
             );
-        let http = crate::locate::http::http_transport(ix);
-        let allocator = match &http {
-            Ok(found) => match (found.host_alloc, found.host_dealloc) {
-                (Some(alloc), Some(dealloc)) => Ok(Allocator { alloc, dealloc }),
-                _ => Err("the host allocator was not found from send".to_owned()),
-            },
-            Err(_) => Err("needs the http transport".to_owned()),
-        };
+        let table = table.unwrap_or_default();
+        let layouts = layouts.unwrap_or_else(|why| crate::table::Layouts::missed(&why));
+        let view_renders = view_renders.unwrap_or_default();
+        // The allocator stands alone now: GPUI's switch row names
+        // `alloc_or_oom`, whose first call is `__rust_alloc`.
+        let allocator = guard("allocator", || {
+            let gpui = crate::locate::gpui::gpui(ix)
+                .map_err(|why| format!("needs the GPUI builders ({why})"))?;
+            crate::locate::http::host_allocator(ix, gpui.alloc_or_oom)
+                .map(|(alloc, dealloc)| Allocator { alloc, dealloc })
+        });
         let frames = allocator
             .as_ref()
             .map_err(|_| "needs the host allocator".to_owned())
-            .and_then(|a| transport::frame_requests(ix, a.alloc))
+            .and_then(|a| guard("frame requests", || transport::frame_requests(ix, a.alloc)))
             .map(|f| transport::FrameRequests {
                 schedule: rva(f.schedule),
                 callbacks: f.callbacks,
                 closure_vtable: rva(f.closure_vtable),
                 notify: rva(f.notify),
             });
-        let voice_user_row = crate::locate::voice_user_row::voice_user_row(ix);
+        fn unused<T>() -> Result<T, String> {
+            Err(UNUSED.to_owned())
+        }
         Targets {
-            http: http.map(|h| Http {
-                send: rva(h.send_fn),
-                poll_vtable: rva(h.poll_vtable),
-                poll: rva(h.poll_fn),
-                request: h.request,
-                response: h.response,
-            }),
+            http: unused(),
             allocator: allocator.map(|a| Allocator {
                 alloc: rva(a.alloc),
                 dealloc: rva(a.dealloc),
             }),
-            gateway_frames: transport::gateway_frames(ix).map(|g| transport::GatewayFrames {
-                inflate: rva(g.inflate),
-                frame: rva(g.frame),
-            }),
-            gateway_send: transport::gateway_send(ix).map(rva),
-            gateway_send_text: transport::gateway_send_text(ix).map(rva),
+            gateway_frames: unused(),
+            gateway_send: unused(),
+            gateway_send_text: unused(),
             frames,
-            bytes_static: transport::bytes_static(ix).map(rva),
-            client_state: transport::client_state(ix).map(|c| transport::ClientStateSerializer {
-                func: rva(c.func),
-                ..c
-            }),
-            mana_theme: crate::locate::mana_theme::mana_theme(ix).map(|t| ManaTheme {
-                set_global: rva(t.set_global),
-                global: rva(t.global),
-                sync_pool: rva(t.sync_pool),
-                sync_theme: rva(t.sync_theme),
-                drop_in_place: rva(t.drop_in_place),
-                get_mut: rva(t.get_mut),
-                ..t
-            }),
-            overlay_render: overlay_render(ix).map(|o| OverlayRender {
+            bytes_static: unused(),
+            client_state: unused(),
+            mana_theme: guard("mana theme", || crate::locate::mana_theme::mana_theme(ix)).map(
+                |t| ManaTheme {
+                    set_global: rva(t.set_global),
+                    global: rva(t.global),
+                    sync_pool: rva(t.sync_pool),
+                    sync_theme: rva(t.sync_theme),
+                    drop_in_place: rva(t.drop_in_place),
+                    get_mut: rva(t.get_mut),
+                    ..t
+                },
+            ),
+            overlay_render: guard("overlay render", || overlay_render(ix)).map(|o| OverlayRender {
                 render: rva(o.render),
                 ..o
             }),
             tweaks,
-            calls: crate::locate::calls::call_buttons(ix).map(|c| CallButtons {
-                func: rva(c.func),
-                video: c.video,
-            }),
-            collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
-            sidebar_widths: crate::locate::channel::sidebar_widths(ix).map(|w| SidebarWidths {
-                width: rva(w.width),
-                save: rva(w.save),
-                rail: rva(w.rail),
-            }),
-            loading_tip: crate::locate::loading_tip::loading_tip(ix).map(|t| LoadingTip {
-                pick: rva(t.pick),
-                ..t
-            }),
-            sounds: crate::locate::sounds::sound_commands(ix).map(|s| SoundCommands {
-                send: rva(s.send),
-                ..s
-            }),
-            gif_send: crate::locate::gif_send::send(ix).map(rva),
-            burst_toggle: crate::locate::reactions::burst_toggle(ix).map(|t| BurstToggle {
-                model: rva(t.model),
-                picker: match t.picker {
-                    BurstPicker::New(new) => BurstPicker::New(rva(new)),
-                    id @ BurstPicker::Id(_) => id,
-                },
-                ..t
-            }),
-            autocomplete: crate::locate::autocomplete::autocomplete(ix).map(|a| Autocomplete {
-                build: rva(a.build),
-                collect: rva(a.collect),
-                ..a
-            }),
-            quick_switcher: crate::locate::quick_switcher::quick_switcher(ix).map(|q| {
-                QuickSwitcher {
-                    search: rva(q.search),
-                    drop_row: rva(q.drop_row),
-                    ..q
-                }
-            }),
-            friends_page: crate::locate::friends_page::friends_page(ix).map(|f| FriendsPage {
-                list: rva(f.list),
-                gather: rva(f.gather),
-                label: f.label.map(|l| TabLabel {
-                    text: rva(l.text),
-                    ..l
-                }),
-                ..f
-            }),
-            edit_last: crate::locate::edit_last::edit_last(ix).map(|e| EditLast {
-                check: rva(e.check),
-                ..e
-            }),
-            voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
-                joins: v.joins.into_iter().map(rva).collect(),
-                ..v
-            }),
-            voice_switch: crate::locate::voice_switch::switch_confirm(ix).map(|v| match v {
-                crate::locate::voice_switch::SwitchConfirm::Check(at) => {
-                    crate::locate::voice_switch::SwitchConfirm::Check(rva(at))
-                }
-                before => before,
-            }),
-            global_key: if ix.image.format == crate::image::Format::Pe {
-                crate::locate::global_key::global_key(ix).map(rva)
-            } else {
-                Err("not a Windows build".to_owned())
-            },
-            ctrl_enter: crate::locate::ctrl_enter::ctrl_enter(ix).map(|c| CtrlEnter {
-                dispatch: rva(c.dispatch),
-                drop_event: rva(c.drop_event),
-                observer: rva(c.observer),
-                render: rva(c.render),
-                div_id: rva(c.div_id),
-                ..c
-            }),
-            text_selection: crate::locate::text_selection::text_selection(ix.image),
-            message_update_parse: ix.registry().and_then(|registry| {
-                let id = registry
-                    .id("MESSAGE_UPDATE")
-                    .ok_or("the registry has no MESSAGE_UPDATE")?;
-                crate::locate::message::update_parse(ix, registry.entry(id).handler).map(|p| {
-                    UpdateParse {
-                        func: rva(p.func),
-                        ..p
-                    }
-                })
-            }),
-            composer_draft: crate::locate::composer_draft::composer_draft(ix),
-            resolve_font: crate::locate::resolve_font(ix).map(|f| rva(f.start)),
-            pane_commands: crate::locate::chat::pane_commands(ix).map(|p| PaneCommands {
-                reply: rva(p.reply),
-                edit: rva(p.edit),
-                selection_down: p.selection_down.map(rva),
-                start: p.start.map(rva),
-                ..p
-            }),
-            user_menu: crate::locate::menu::user_menu_builder(ix).map(rva),
-            rail: crate::locate::rail::item(ix).and_then(|item| {
-                let list = crate::locate::rail::list(ix)?;
-                Ok(Rail {
-                    item: rva(item),
-                    render: rva(list.render),
-                    field: list.field,
-                    borrow: list.borrow,
-                    remeasure: rva(list.remeasure),
-                    node: list.node,
-                })
-            }),
-            server_row: server_row(ix, base),
-            server_row_nodes: server_row_nodes(ix, base),
-            folder_switch: crate::locate::folder_switch::folder_switch(ix).map(|f| {
-                crate::locate::folder_switch::FolderSwitch {
-                    toggle: rva(f.toggle),
-                    ..f
-                }
-            }),
-            rail_tooltips: crate::locate::server_row::tooltips(ix).map(|found| {
-                found
-                    .into_iter()
-                    .map(|t| crate::locate::server_row::Tooltip {
-                        entry: rva(t.entry),
-                        ..t
-                    })
-                    .collect()
-            }),
-            open_server: crate::locate::rail::open_server(ix).map(|o| OpenServer {
-                item: rva(o.item),
-                field: o.field,
-            }),
-            server_tooltip: crate::locate::server_tooltip::tooltip(ix).map(|t| ServerTooltip {
-                render: rva(t.render),
-                guild: t.guild,
-            }),
-            mosaic: crate::locate::mosaic::mosaic(ix).map(|m| Mosaic {
-                func: rva(m.func),
-                child: rva(m.child),
-                ..m
-            }),
-            folder_grid: crate::locate::folder_icon::checked(ix).map(|g| FolderGrid {
-                grid: rva(g.grid),
-                layer: rva(g.layer),
-                source: rva(g.source),
-                folder_id: rva(g.folder_id),
-                drop_source: g.drop_source.map(rva),
-                icon_source: g.icon_source.map(rva),
-                glyph: g.glyph.map(|g| crate::locate::folder_icon::GlyphCall {
-                    glyph: rva(g.glyph),
-                    caller: (rva(g.caller.0), rva(g.caller.1)),
-                    ..g
-                }),
-                ..g
-            }),
-            frame_draw: crate::locate::frame_draw::frame_draw(ix).map(rva),
-            taskbar_overlay: crate::locate::system_badge::taskbar_overlay(ix).map(rva),
-            tray_icon: crate::locate::system_badge::tray_icon(ix).map(|t| TrayIcon {
-                picker: rva(t.picker),
-                ..t
-            }),
-            mention_avatars: crate::locate::mention_avatars::mention_avatars(ix).map(|m| {
-                MentionAvatars {
-                    walk: rva(m.walk),
-                    run_push: rva(m.run_push),
-                    inline_push: rva(m.inline_push),
-                    emoji_url: rva(m.emoji_url),
-                    chat: m.chat.map(|mut chat| {
-                        chat.render = rva(chat.render);
-                        chat.source_vtable = rva(chat.source_vtable);
-                        chat
-                    }),
-                    highlight: m.highlight.map(|mut h| {
-                        h.prepaint = rva(h.prepaint);
-                        h.collect = rva(h.collect);
-                        h.image_prepaint = rva(h.image_prepaint);
-                        h.wrapper.build = rva(h.wrapper.build);
-                        h.wrapper.clickable = rva(h.wrapper.clickable);
-                        h.wrapper.child = rva(h.wrapper.child);
-                        h
-                    }),
-                    ..m
-                }
-            }),
-            member_header: crate::locate::member_header::member_header(ix).map(|h| MemberHeader {
-                items: rva(h.items),
-                builder: rva(h.builder),
-                theme: rva(h.theme),
-                ..h
-            }),
-            voice_name_view: crate::locate::voice_name_view::voice_name_view(ix, &voice_user_row)
-                .map(|v| VoiceNameView {
-                    render: rva(v.render),
-                    theme: rva(v.theme),
-                    ..v
-                }),
-            voice_user_row: voice_user_row.map(|v| VoiceUserRow {
-                builder: rva(v.builder),
-                theme: rva(v.theme),
-                ..v
-            }),
-            hover_bar: crate::locate::hover_bar::hover_bar(ix).map(|h| {
-                crate::locate::hover_bar::HoverBar {
-                    mount: h.mount.map(|m| m.map(rva)),
-                    component: h.component.map(|c| c.map(rva)),
-                    node_component: h.node_component.map(|c| c.map(rva)),
-                    build: rva(h.build),
-                    wrap: rva(h.wrap),
-                    button: rva(h.button),
-                    append: rva(h.append),
-                }
-            }),
-            avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
-                build: rva(v.build),
-                open: v.open.map(rva),
-                ..v
-            }),
-            settings_menu: crate::locate::settings_menu::settings_menu(ix).map(|m| SettingsMenu {
-                builder: rva(m.builder),
-                finish_call: rva(m.finish_call),
-                menu_new: rva(m.menu_new),
-                submenu: rva(m.submenu),
-                row_new: rva(m.row_new),
-                grow: rva(m.grow),
-                ..m
-            }),
-            image_into_any: crate::locate::image::image_into_any(ix)
-                .map(|(f, size)| (rva(f), size)),
+            calls: unused(),
+            collapse_channels: unused(),
+            sidebar_widths: unused(),
+            loading_tip: unused(),
+            sounds: unused(),
+            gif_send: unused(),
+            burst_toggle: unused(),
+            autocomplete: unused(),
+            quick_switcher: unused(),
+            friends_page: unused(),
+            edit_last: unused(),
+            voice_join: unused(),
+            voice_switch: unused(),
+            global_key: unused(),
+            ctrl_enter: unused(),
+            text_selection: unused(),
+            message_update_parse: unused(),
+            composer_draft: unused(),
+            resolve_font: guard("resolve font", || crate::locate::resolve_font(ix))
+                .map(|f| rva(f.start)),
+            pane_commands: unused(),
+            user_menu: unused(),
+            rail: unused(),
+            server_row: unused(),
+            server_row_nodes: unused(),
+            folder_switch: unused(),
+            rail_tooltips: unused(),
+            open_server: unused(),
+            server_tooltip: unused(),
+            mosaic: unused(),
+            folder_grid: unused(),
+            frame_draw: unused(),
+            taskbar_overlay: unused(),
+            tray_icon: unused(),
+            mention_avatars: unused(),
+            member_header: unused(),
+            voice_name_view: unused(),
+            voice_user_row: unused(),
+            hover_bar: unused(),
+            avatar_viewer: unused(),
+            settings_menu: unused(),
+            image_into_any: guard("image into_any", || {
+                crate::locate::image::image_into_any(ix)
+            })
+            .map(|(f, size)| (rva(f), size)),
             traced_views: view_renders
                 .iter()
                 .filter(|(_, (_, traced))| *traced)
@@ -1882,60 +1587,66 @@ impl Targets {
                 .map(|(name, (found, _))| (name, found))
                 .collect(),
             table,
-            settings_page: crate::locate::settings_page::settings_page(ix).map(|s| {
-                SettingsPageFns {
-                    render: rva(s.render),
-                    switch_row: rva(s.switch_row),
-                    switch_label: rva(s.switch_label),
-                    switch_into_any: rva(s.switch_into_any),
-                }
+            settings_page: guard("settings page", || {
+                crate::locate::settings_page::settings_page(ix)
+            })
+            .map(|s| SettingsPageFns {
+                render: rva(s.render),
+                switch_row: rva(s.switch_row),
+                switch_label: rva(s.switch_label),
+                switch_into_any: rva(s.switch_into_any),
             }),
-            access_gate: crate::locate::access_gate(ix)
-                .map(|f| rva(f.start))
-                .or_else(|_| crate::locate::access_gate_compare(ix).map(rva)),
-            access_enforced: crate::locate::access_enforced(ix).map(|f| rva(f.start)),
-            alert_hold: crate::locate::alert_hold::alert_hold(ix).map(rva),
-            access_enforced_inlined: crate::locate::access_enforced_inlined(ix)
-                .map(|sites| sites.into_iter().map(&rva).collect()),
-            build_expiry: crate::locate::build_expiry::state(ix).map(|e| {
-                crate::locate::build_expiry::BuildExpiry {
-                    state: rva(e.state),
-                    tail: rva(e.tail),
-                    len: e.len,
-                }
+            access_gate: guard("access gate", || {
+                crate::locate::access_gate(ix)
+                    .map(|f| rva(f.start))
+                    .or_else(|_| crate::locate::access_gate_compare(ix).map(rva))
             }),
-            element_ids: crate::locate::elements::element_ids(ix).map(|e| ElementIds {
-                layout: ElementLayout {
-                    div_layout: rva(e.layout.div_layout),
-                    children_layout: rva(e.layout.children_layout),
-                    ..e.layout
+            access_enforced: guard("access enforced", || {
+                crate::locate::access_enforced(ix).map(|f| rva(f.start))
+            }),
+            alert_hold: guard("alert hold", || {
+                crate::locate::alert_hold::alert_hold(ix).map(rva)
+            }),
+            access_enforced_inlined: guard("access enforced inlined", || {
+                crate::locate::access_enforced_inlined(ix)
+                    .map(|sites| sites.into_iter().map(&rva).collect())
+            }),
+            build_expiry: guard("build expiry", || {
+                crate::locate::build_expiry::state(ix).map(|e| {
+                    crate::locate::build_expiry::BuildExpiry {
+                        state: rva(e.state),
+                        tail: rva(e.tail),
+                        len: e.len,
+                    }
+                })
+            }),
+            element_ids: guard("element ids", || crate::locate::elements::element_ids(ix)).map(
+                |e| ElementIds {
+                    layout: ElementLayout {
+                        div_layout: rva(e.layout.div_layout),
+                        children_layout: rva(e.layout.children_layout),
+                        ..e.layout
+                    },
+                    ..e
                 },
-                ..e
-            }),
+            ),
             element_rules: element_rules.map(|e| e.map_code(rva)),
-            add_fonts: crate::locate::add_fonts(ix).map(rva),
-            name_font: crate::locate::name_font(ix)
-                .and_then(|func| crate::locate::hookable(ix, func).map(|_| rva(func))),
+            add_fonts: guard("add fonts", || crate::locate::add_fonts(ix).map(rva)),
+            name_font: guard("name font", || {
+                crate::locate::name_font(ix)
+                    .and_then(|func| crate::locate::hookable(ix, func).map(|_| rva(func)))
+            }),
             window_refresh: window_refresh.map(|w| WindowRefresh {
                 set_dirty: rva(w.set_dirty),
                 ..w
             }),
-            panel_height: crate::locate::user_panel::user_panels(ix)
-                .and_then(|p| crate::locate::panel_height::panel_height(ix, p.render))
-                .map(|p| PanelHeight {
-                    scale: rva(p.scale),
-                    scale_key: rva(p.scale_key),
-                    ..p
-                }),
-            layout_bounds: crate::locate::elements::layout_bounds(ix).map(rva),
-            read_from_primary: crate::locate::middle_paste::read_from_primary(ix).map(rva),
-            middle_press: crate::locate::middle_paste::middle_press(ix.image).map(|p| {
-                crate::locate::middle_paste::MiddlePress {
-                    press: rva(p.press),
-                    ..p
-                }
+            panel_height: unused(),
+            layout_bounds: guard("layout bounds", || {
+                crate::locate::elements::layout_bounds(ix).map(rva)
             }),
-            text_area: crate::locate::fields::text_area(ix).map(|a| {
+            read_from_primary: unused(),
+            middle_press: unused(),
+            text_area: guard("text area", || crate::locate::fields::text_area(ix)).map(|a| {
                 crate::locate::fields::TextArea {
                     new: rva(a.new),
                     area: rva(a.area),
@@ -1943,619 +1654,26 @@ impl Targets {
                     ..a
                 }
             }),
-            bundled_icons: crate::locate::svg::bundled_icons(ix).map(|i| {
-                crate::locate::svg::BundledIcons {
+            bundled_icons: guard("bundled icons", || crate::locate::svg::bundled_icons(ix)).map(
+                |i| crate::locate::svg::BundledIcons {
                     load: rva(i.load),
                     path: rva(i.path),
-                }
-            }),
-            emoji_art: crate::locate::emoji_art::locate(ix)
-                .and_then(|art| crate::locate::hookable(ix, art.func).map(|_| art))
-                .map(|art| art.moved(rva)),
+                },
+            ),
+            emoji_art: unused(),
             layouts,
         }
     }
 
-    /// `call_buttons`, `channel_sidebar`'s column, `pane_commands`, `avatar_viewer`, `mosaic`,
-    /// `folder_grid` and `mention_avatars`, apart from [`Targets::report`] like
-    /// [`Tweaks::report`]: a plugin's miss is not a failed build check.
+    /// The used targets apart from [`Targets::report`], like
+    /// [`Tweaks::report`]: a miss is not a failed build check.
     pub fn calls_report(&self) -> Vec<(&'static str, Result<String, String>)> {
         vec![
-            (
-                "call_buttons",
-                self.calls
-                    .as_ref()
-                    .map(|c| format!("{:#010x} (video +{:#x})", c.func, c.video))
-                    .map_err(Clone::clone),
-            ),
             (
                 "resolve_font",
                 self.resolve_font
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "loading_tip",
-                self.loading_tip
-                    .as_ref()
-                    .map(|t| format!("pick {:#010x}, {} tips", t.pick, t.count))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "sounds",
-                self.sounds
-                    .as_ref()
-                    .map(|s| {
-                        format!(
-                            "send {:#010x}, play {:#x} (name +{:#x}, volume +{:#x}), ring {:#x} (name +{:#x}, volume +{:#x}), secret tones {}",
-                            s.send,
-                            s.play.tag,
-                            s.play.name,
-                            s.play.volume,
-                            s.ring.tag,
-                            s.ring.name,
-                            s.ring.volume,
-                            s.secret_tones
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "ctrl_enter",
-                self.ctrl_enter
-                    .as_ref()
-                    .map(|c| {
-                        format!(
-                            "dispatch {:#010x}, observer {:#010x} ({:?}), {} {:#010x} (editor +{:#x}), Div::id {:#010x}",
-                            c.dispatch,
-                            c.observer,
-                            c.observer_args,
-                            if c.bar { "button row" } else { "field render" },
-                            c.render,
-                            c.editor,
-                            c.div_id
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "composer_draft",
-                self.composer_draft
-                    .as_ref()
-                    .map(|d| format!("{d:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "gif_send",
-                self.gif_send
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "burst_toggle",
-                self.burst_toggle
-                    .as_ref()
-                    .map(|t| format!("{t:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "autocomplete",
-                self.autocomplete
-                    .as_ref()
-                    .map(|a| format!("{a:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "quick_switcher",
-                self.quick_switcher
-                    .as_ref()
-                    .map(|q| format!("{q:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "friends_page",
-                self.friends_page
-                    .as_ref()
-                    .map(|f| format!("{f:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            // The rows are ordered without it, so its miss has a line of its own.
-            (
-                "friends_tabs",
-                self.friends_page
-                    .as_ref()
-                    .map_err(Clone::clone)
-                    .and_then(|f| f.label.as_ref().map_err(Clone::clone))
-                    .map(|l| format!("{l:x?}")),
-            ),
-            (
-                "edit_last",
-                self.edit_last
-                    .as_ref()
-                    .map(|e| format!("{e:x?}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "voice_join",
-                self.voice_join
-                    .as_ref()
-                    .map(|v| {
-                        let joins: Vec<String> =
-                            v.joins.iter().map(|j| format!("{j:#010x}")).collect();
-                        format!("{} (channel at arg {})", joins.join(", "), v.channel_arg)
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "voice_switch",
-                self.voice_switch
-                    .as_ref()
-                    .map(|v| match v {
-                        crate::locate::voice_switch::SwitchConfirm::Check(at) => {
-                            format!("{at:#010x}")
-                        }
-                        before => format!("{before:?}"),
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "global_key",
-                self.global_key
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "channel_sidebar_column",
-                self.collapse_channels
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "sidebar_widths",
-                self.sidebar_widths
-                    .as_ref()
-                    .map(|w| {
-                        format!(
-                            "width {:#010x}, save {:#010x}, rail {:#010x}",
-                            w.width, w.save, w.rail
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "server_list",
-                self.rail
-                    .as_ref()
-                    .map(|r| {
-                        format!(
-                            "entries {:#010x}, render {:#010x}{}, remeasure {:#010x} (list +{:#x}, borrow +{:#x})",
-                            r.item,
-                            r.render,
-                            if r.node { " (gives a node)" } else { "" },
-                            r.remeasure,
-                            r.field,
-                            r.borrow
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "server_row",
-                self.server_row
-                    .as_ref()
-                    .map(|r| {
-                        format!(
-                            "list width {:#010x} ({} calls beside the list), box {:#010x}, folder area {:#010x}{}{}{}, transition {:#010x}, open folders +{:#x}",
-                            r.width.func,
-                            r.width.beside.len(),
-                            r.width.boxed,
-                            r.area,
-                            if r.area_node { " (a node)" } else { "" },
-                            match &r.parts {
-                                Ok(p) => format!(
-                                    ", put together at {:#010x}, {:#010x}, {:#010x}, {:#010x}",
-                                    p.backdrop, p.tile, p.servers, p.list
-                                ),
-                                Err(e) if r.area_node => format!(", its parts not found: {e}"),
-                                Err(_) => String::new(),
-                            },
-                            match &r.entries {
-                                Ok(p) => {
-                                    format!(", line at {:#010x}, entries at {:#010x}", p.line, p.entry)
-                                }
-                                Err(e) if r.area_node => format!(", its entries not found: {e}"),
-                                Err(_) => String::new(),
-                            },
-                            r.transition,
-                            r.folders.open
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "folder_switch",
-                self.folder_switch
-                    .as_ref()
-                    .map(|f| format!("click {:#010x}, server id at +{:#x}", f.toggle, f.server_id))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "rail_tooltips",
-                self.rail_tooltips
-                    .as_ref()
-                    .map(|found| {
-                        let found: Vec<String> = found
-                            .iter()
-                            .map(|t| match t.field {
-                                None => format!("{:#010x} (side at arg {})", t.entry, t.placement),
-                                Some(field) => format!(
-                                    "call {:#010x} (side at arg {} +{field:#x})",
-                                    t.entry, t.placement
-                                ),
-                            })
-                            .collect();
-                        found.join(", ")
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "open_server",
-                self.open_server
-                    .as_ref()
-                    .map(|o| format!("entries {:#010x}, open server at +{:#x}", o.item, o.field))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "server_tooltip",
-                self.server_tooltip
-                    .as_ref()
-                    .map(|t| format!("render {:#010x}, server id at +{:#x}", t.render, t.guild))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "pane_commands",
-                self.pane_commands
-                    .as_ref()
-                    .map(|p| {
-                        let start = p
-                            .start
-                            .map_or_else(|| "none".to_owned(), |s| format!("{s:#010x}"));
-                        format!(
-                            "reply {:#010x}, edit {:#010x}, start {start}",
-                            p.reply, p.edit
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "settings_menu",
-                self.settings_menu
-                    .as_ref()
-                    .map(|m| {
-                        format!(
-                            "{:#010x}, finish call {:#010x}, Menu::new {:#010x} ({:#x}), submenu {:#010x}, Row::new {:#010x}, grow {:#010x} ({:#x}), separator {}, heading {} (+{:#x})",
-                            m.builder,
-                            m.finish_call,
-                            m.menu_new,
-                            m.menu_size,
-                            m.submenu,
-                            m.row_new,
-                            m.grow,
-                            m.entry_size,
-                            m.separator,
-                            m.heading,
-                            m.title
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "avatar_viewer",
-                self.avatar_viewer
-                    .as_ref()
-                    .map(|v| {
-                        format!(
-                            "{:#010x}, items +{:#x}, hide options +{:#x}, copy +{:#x}, save +{:#x}, open {:x?}, size {:x?}",
-                            v.build, v.items, v.hide_options, v.copy, v.save, v.open, v.size
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "mosaic",
-                self.mosaic
-                    .as_ref()
-                    .map(|m| {
-                        format!(
-                            "{:#010x}, child {:#010x}, items +{:#x}/+{:#x}, stride {:#x}, files {:x?}",
-                            m.func, m.child, m.items_ptr, m.items_len, m.stride, m.files_len
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "taskbar_overlay",
-                self.taskbar_overlay
-                    .as_ref()
-                    .map(|f| format!("{f:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "tray_icon",
-                self.tray_icon
-                    .as_ref()
-                    .map(|t| format!("{:#010x} (unread {}, plain {})", t.picker, t.unread, t.plain))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "folder_grid",
-                self.folder_grid
-                    .as_ref()
-                    .map(|g| {
-                        format!(
-                            "{:#010x} ({:?} args{}), layer {:#010x} (mask {:#x}), source {:#010x}, \
-                             {:x?}",
-                            g.grid,
-                            g.args,
-                            if g.takes_name { ", with the name" } else { "" },
-                            g.layer,
-                            g.mask_size,
-                            g.source,
-                            g.layout
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "mention_avatars",
-                self.mention_avatars
-                    .as_ref()
-                    .map(|m| {
-                        format!(
-                            "walk {:#010x}, run push {:#010x} ({} user runs), inline push \
-                             {:#010x}, emoji URL {:#010x}",
-                            m.walk, m.run_push, m.user_runs, m.inline_push, m.emoji_url
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "voice_user_row",
-                self.voice_user_row
-                    .as_ref()
-                    .map(|v| {
-                        format!(
-                            "voice user row builder {:#010x} ({} args, theme lookup {:#010x}), name colour at palette +{:#x}",
-                            v.builder, v.args, v.theme, v.name_at
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "voice_name_view",
-                self.voice_name_view
-                    .as_ref()
-                    .map(|v| {
-                        format!(
-                            "voice name view {:#010x} (theme lookup {:#010x}), name colour at palette +{:#x}",
-                            v.render, v.theme, v.name_at
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "member_header",
-                self.member_header
-                    .as_ref()
-                    .map(|h| {
-                        format!(
-                            "header builder {:#010x} ({} args, theme lookup {:#010x}), item builder {:#010x}",
-                            h.builder, h.args, h.theme, h.items
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "hover_bar",
-                self.hover_bar
-                    .as_ref()
-                    .map(|h| {
-                        format!(
-                            "build {:#010x}, wrap {:#010x}, button {:#010x}, append {:#010x}, node ABI {}",
-                            h.build,
-                            h.wrap,
-                            h.button,
-                            h.append,
-                            if h.component.is_some() || h.node_component.is_some() {
-                                "found"
-                            } else {
-                                "missed"
-                            }
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "read_from_primary",
-                self.read_from_primary
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "middle_press",
-                self.middle_press
-                    .as_ref()
-                    .map(|p| {
-                        format!(
-                            "{:#010x}, window in captures +{:#x}, focus handle +{:#x}, armed \
-                             +{:#x}, window focus +{:#x}",
-                            p.press, p.captures_window, p.focus_handle, p.armed, p.window_focus
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "text_area",
-                self.text_area
-                    .as_ref()
-                    .map(|a| {
-                        format!(
-                            "new {:#010x}, area {:#010x}, into any {:#010x}, {:#x} bytes, rows \
-                             {:x?}, placeholder +{:#x}",
-                            a.new, a.area, a.into_any, a.size, a.rows, a.placeholder
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "bundled_icons",
-                self.bundled_icons
-                    .as_ref()
-                    .map(|i| format!("load {:#010x}, path {:#010x}", i.load, i.path))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "emoji_art",
-                self.emoji_art
-                    .as_ref()
-                    .map(|a| {
-                        format!(
-                            "reader {:#010x}, {} names, {} sheets",
-                            a.func,
-                            a.count,
-                            a.sheets.len()
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "access_gate",
-                self.access_gate
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "build_expiry",
-                self.build_expiry
-                    .as_ref()
-                    .map(|e| format!("state {:#010x}, tail {:#010x}, {} bytes", e.state, e.tail, e.len))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "access_enforced",
-                self.access_enforced
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "alert_hold",
-                self.alert_hold
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "element_ids",
-                self.element_ids
-                    .as_ref()
-                    .map(|e| {
-                        format!(
-                            "div layout {:#010x}, children {:#010x}, element id +{:#x}, \
-                             interactivity +{:#x}, ID stack {:x?}, names {:x?}",
-                            e.layout.div_layout,
-                            e.layout.children_layout,
-                            e.layout.element_id,
-                            e.interactivity,
-                            e.layout.id_stack,
-                            e.layout.names
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "element_rules",
-                self.element_rules
-                    .as_ref()
-                    .map(|e| {
-                        let code = e
-                            .code()
-                            .iter()
-                            .map(|(what, at)| format!("{what} {at:#010x}"))
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        let miss = |part: &str, why: Option<&String>| {
-                            why.map(|why| format!("; no {part} ({why})"))
-                                .unwrap_or_default()
-                        };
-                        let scale = e
-                            .paints
-                            .as_ref()
-                            .ok()
-                            .and_then(|paints| paints.scale)
-                            .map(|at| format!("; window scale +{at:#x}"))
-                            .unwrap_or_default();
-                        let scene = e
-                            .effects
-                            .as_ref()
-                            .map(|effects| format!("; scene +{:#x}", effects.scene))
-                            .unwrap_or_default();
-                        format!(
-                            "{code}; styles {:x?}{scale}{scene}{}{}{}{}",
-                            e.styles,
-                            miss("svg layout", e.svg.as_ref().err()),
-                            miss("layout request", e.nodes.as_ref().err()),
-                            miss("paints", e.paints.as_ref().err()),
-                            miss("effect layers", e.effects.as_ref().err()),
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "add_fonts",
-                self.add_fonts
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "name_font",
-                self.name_font
-                    .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "window_refresh",
-                self.window_refresh
-                    .as_ref()
-                    .map(|w| {
-                        format!(
-                            "set_dirty {:#010x}{}, invalidator +{:#x}, refreshing +{:#x}",
-                            w.set_dirty,
-                            if w.by_ref { " (by reference)" } else { "" },
-                            w.invalidator,
-                            w.refreshing
-                        )
-                    })
-                    .map_err(Clone::clone),
-            ),
-            (
-                "panel_height",
-                self.panel_height
-                    .as_ref()
-                    .map(|p| {
-                        format!(
-                            "state argument {}, extra +{:#x}, height +{:#x} (shared +{:#x}), scale {:#010x} ({:#010x})",
-                            p.state_arg, p.extra, p.height, p.shared, p.scale, p.scale_key
-                        )
-                    })
                     .map_err(Clone::clone),
             ),
             (
@@ -2572,27 +1690,7 @@ impl Targets {
     /// and `phoecord check` print.
     pub fn report(&self) -> Vec<(&'static str, Result<String, String>)> {
         let hex = |v: usize| format!("{v:#010x}");
-        let http = self.http.as_ref().map_err(Clone::clone);
         vec![
-            ("http_send", http.clone().map(|h| hex(h.send))),
-            (
-                "http_poll",
-                http.clone()
-                    .map(|h| format!("vtable {} (poll {})", hex(h.poll_vtable), hex(h.poll))),
-            ),
-            (
-                "http request layout",
-                http.clone().map(|h| {
-                    format!(
-                        "body {:#x} url {:#x} method {:#x} size {:#x}",
-                        h.request.body, h.request.url, h.request.method, h.request.size
-                    )
-                }),
-            ),
-            (
-                "http response layout",
-                http.and_then(|h| h.response.clone().map(|r| format!("{r:x?}"))),
-            ),
             (
                 "rust_alloc",
                 self.allocator
@@ -2608,34 +1706,6 @@ impl Targets {
                     .map_err(Clone::clone),
             ),
             (
-                "gateway_inflate",
-                self.gateway_frames
-                    .as_ref()
-                    .map(|g| hex(g.inflate))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "gateway_frame",
-                self.gateway_frames
-                    .as_ref()
-                    .map(|g| hex(g.frame))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "gateway_send",
-                self.gateway_send
-                    .as_ref()
-                    .map(|v| hex(*v))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "gateway_send_text",
-                self.gateway_send_text
-                    .as_ref()
-                    .map(|v| hex(*v))
-                    .map_err(Clone::clone),
-            ),
-            (
                 "frame_schedule",
                 self.frames
                     .as_ref()
@@ -2647,27 +1717,6 @@ impl Targets {
                 self.frames
                     .as_ref()
                     .map(|f| hex(f.notify))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "bytes_static_vtable",
-                self.bytes_static
-                    .as_ref()
-                    .map(|v| hex(*v))
-                    .map_err(Clone::clone),
-            ),
-            (
-                "client_state",
-                self.client_state
-                    .as_ref()
-                    .map(|c| {
-                        format!(
-                            "{} (state arg {}, guild_versions +{:#x})",
-                            hex(c.func),
-                            c.state_arg,
-                            c.guild_versions
-                        )
-                    })
                     .map_err(Clone::clone),
             ),
             (
@@ -2726,6 +1775,7 @@ fn view_renders(
     };
     crate::locate::views::VIEW_TYPES
         .iter()
+        .filter(|&&(name, _)| name == "app_render")
         .map(|&(name, type_name)| {
             let found =
                 crate::locate::views::view_render(ix, type_name.as_bytes(), gpui.div_into_any)

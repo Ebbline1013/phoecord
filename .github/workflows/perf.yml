@@ -37,14 +37,15 @@ jobs:
     timeout-minutes: 45
     steps:
       # A pull request is checked out as merged; the commit before that is what it goes on top of.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 2
       - uses: ./.github/actions/needs-build
         id: needs
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.needs.outputs.code == 'true'
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.needs.outputs.code == 'true'
         with:
           # Only main saves: PR caches pushed main's out of the 10 GB.

@@ -161,9 +161,10 @@ fn run(insns: &[Insn], base: usize, page: u8, flags: u64) -> Option<bool> {
                 rt,
                 nonzero,
                 target,
+                wide,
             } => {
-                // The `w` and `x` forms decode alike: a value they would disagree on is refused.
-                let tested = u32::try_from(value(&regs, rt)?).ok()?;
+                let held = value(&regs, rt)?;
+                let tested = if wide { held } else { held & 0xFFFF_FFFF };
                 if (tested != 0) == nonzero {
                     next = to(target)?;
                 }
@@ -191,7 +192,7 @@ fn run(insns: &[Insn], base: usize, page: u8, flags: u64) -> Option<bool> {
             Insn::MovReg { rd, rm, wide } => {
                 regs[usize::from(rd)] = Some(narrow(value(&regs, rm)?, wide));
             }
-            Insn::Cset { rd, cond } => {
+            Insn::Cset { rd, cond, .. } => {
                 regs[usize::from(rd)] = Some(u64::from(holds(cond, compared?)?));
             }
             Insn::Other(word) => match other(word, &regs)? {

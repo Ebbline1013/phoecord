@@ -178,6 +178,19 @@ pub enum Len {
 impl Len {
     const FARTHEST: f32 = 10_000.0;
 
+    /// This length with its size held to what painting it can cost: at most
+    /// `px` pixels or `fraction` of the parent, sign kept. A length is
+    /// clamped rather than refused, so a theme that asks for more than the
+    /// window can show still loads, at the largest size that is drawn.
+    fn at_most(self, px: f32, fraction: f32) -> Self {
+        match self {
+            Self::Px(value) => Self::Px(value.clamp(-px, px)),
+            Self::Dpx(value) => Self::Dpx(value.clamp(-px, px)),
+            Self::Fraction(value) => Self::Fraction(value.clamp(-fraction, fraction)),
+            Self::Auto => Self::Auto,
+        }
+    }
+
     fn parse(text: &str) -> Result<Self, String> {
         let number = |text: &str| text.parse::<f32>().ok().filter(|value| value.is_finite());
         let far = |value: f32| value.clamp(-Self::FARTHEST, Self::FARTHEST);
@@ -242,7 +255,7 @@ pub(crate) fn declaration(name: &str, text: &str) -> Result<Vec<Prop>, String> {
             let [width, color_text] = said[..] else {
                 return Err("border is `<width> solid <color>`".to_owned());
             };
-            let width = plain(len(width)?, name)?;
+            let width = plain(len(width)?, name)?.at_most(256.0, 0.0);
             let mut props = (0..4)
                 .map(|side| Prop::Edge(Edges::BorderWidth, side, width))
                 .collect::<Vec<_>>();
@@ -252,15 +265,15 @@ pub(crate) fn declaration(name: &str, text: &str) -> Result<Vec<Prop>, String> {
         "opacity" => Prop::Opacity(number("", 0.0, 1.0)?),
         "backdrop-filter" => backdrop_filter(text.trim())?,
         "gap" if one()? == "auto" => return Err("gap cannot be auto".to_owned()),
-        "gap" => Prop::Gap(len(one()?)?),
-        "flex-grow" => Prop::FlexGrow(number("", 0.0, 1000.0)?),
-        "flex-shrink" => Prop::FlexShrink(number("", 0.0, 1000.0)?),
-        "width" => Prop::Size(Sizes::Size, Axis::Width, len(one()?)?),
-        "height" => Prop::Size(Sizes::Size, Axis::Height, len(one()?)?),
-        "min-width" => Prop::Size(Sizes::Min, Axis::Width, len(one()?)?),
-        "min-height" => Prop::Size(Sizes::Min, Axis::Height, len(one()?)?),
-        "max-width" => Prop::Size(Sizes::Max, Axis::Width, len(one()?)?),
-        "max-height" => Prop::Size(Sizes::Max, Axis::Height, len(one()?)?),
+        "gap" => Prop::Gap(len(one()?)?.at_most(1024.0, 1.0)),
+        "flex-grow" => Prop::FlexGrow(number("", 0.0, 100.0)?),
+        "flex-shrink" => Prop::FlexShrink(number("", 0.0, 100.0)?),
+        "width" => Prop::Size(Sizes::Size, Axis::Width, len(one()?)?.at_most(4096.0, 4.0)),
+        "height" => Prop::Size(Sizes::Size, Axis::Height, len(one()?)?.at_most(4096.0, 4.0)),
+        "min-width" => Prop::Size(Sizes::Min, Axis::Width, len(one()?)?.at_most(4096.0, 4.0)),
+        "min-height" => Prop::Size(Sizes::Min, Axis::Height, len(one()?)?.at_most(4096.0, 4.0)),
+        "max-width" => Prop::Size(Sizes::Max, Axis::Width, len(one()?)?.at_most(4096.0, 4.0)),
+        "max-height" => Prop::Size(Sizes::Max, Axis::Height, len(one()?)?.at_most(4096.0, 4.0)),
         "position" => match one()? {
             "absolute" => Prop::Position(Placement::Absolute),
             "relative" => Prop::Position(Placement::Relative),
@@ -271,14 +284,18 @@ pub(crate) fn declaration(name: &str, text: &str) -> Result<Vec<Prop>, String> {
             return Err("display is none: an element is flex or block as Discord made it".into());
         }
         "overflow" => Prop::Overflow(Overflow::read(one()?)?),
-        "font-size" => Prop::FontSize(Len::Px(number("px", 1.0, 1000.0)?)),
-        "line-height" => Prop::LineHeight(Len::Px(number("px", 1.0, 1000.0)?)),
+        "font-size" => Prop::FontSize(Len::Px(number("px", 1.0, 200.0)?)),
+        "line-height" => Prop::LineHeight(Len::Px(number("px", 1.0, 400.0)?)),
         "font-weight" => Prop::FontWeight(number("", 1.0, 1000.0)?),
         "font-family" => {
             let first = list(text).next().unwrap_or_default();
             Prop::FontFamily(
                 quoted(first)
-                    .ok_or("font-family names a family in quotes, such as \"DM Mono\"")?
+                    .filter(|family| family.len() <= 128)
+                    .ok_or(
+                        "font-family names a family in quotes, such as \"DM Mono\", \
+                         of up to 128 bytes",
+                    )?
                     .to_owned(),
             )
         }
@@ -306,7 +323,9 @@ fn backdrop_filter(value: &str) -> Result<Prop, String> {
     if matches!(length, Len::Px(px) | Len::Dpx(px) if px < 0.0) {
         return Err("backdrop-filter is not negative".to_owned());
     }
-    Ok(Prop::BackdropFilter(length))
+    // The radius is a blur pass over everything behind the element, so it is
+    // held to a glass theme's range however large a theme asks for.
+    Ok(Prop::BackdropFilter(length.at_most(100.0, 0.0)))
 }
 
 /// `gap` and `overflow` given an axis each, and their one-axis forms: `gap`'s
@@ -314,7 +333,7 @@ fn backdrop_filter(value: &str) -> Result<Prop, String> {
 fn axes(name: &str, parts: &[&str]) -> Option<Result<Vec<Prop>, String>> {
     let gap = |axis, text: &str| match Len::parse(text)? {
         Len::Auto => Err(format!("{name} cannot be auto")),
-        len => Ok(Prop::AxisGap(axis, len)),
+        len => Ok(Prop::AxisGap(axis, len.at_most(1024.0, 1.0))),
     };
     let overflow =
         |axis, text: &str| Overflow::read(text).map(|value| Prop::AxisOverflow(axis, value));
@@ -447,6 +466,15 @@ fn sides(
             if !fits {
                 return Err(format!("{} cannot be {}", edges.name(), parts[pick]));
             }
+            // What is painted or laid out inside the element is bounded;
+            // margin and inset keep the full range, since putting a thing
+            // far off the window is how a theme hides it.
+            let value = match edges {
+                Edges::Padding => value.at_most(2048.0, 2.0),
+                Edges::BorderWidth => value.at_most(256.0, 0.0),
+                Edges::Radius => value.at_most(1024.0, 0.0),
+                Edges::Margin | Edges::Inset => value,
+            };
             Ok(Prop::Edge(edges, side, value))
         })
         .collect()
@@ -596,7 +624,7 @@ mod tests {
             ("gap", "auto", "gap cannot be"),
             ("row-gap", "auto", "row-gap cannot be"),
             ("gap", "1px 2px 3px", "gap takes one value"),
-            ("flex-grow", "-1", "0 to 1000"),
+            ("flex-grow", "-1", "0 to 100"),
             ("flex-wrap", "balance", "flex-wrap is one of"),
             ("overflow", "scroll", "visible, clip or hidden"),
             ("border", "1px dashed #333", "solid"),
@@ -617,6 +645,41 @@ mod tests {
             let err = declaration(name, text).expect_err(name);
             assert!(err.contains(why), "{name}: {text}: {err}");
         }
+    }
+
+    /// Sizes a theme asks for are held to what painting them can cost: a
+    /// blur radius, a dimension, a percentage and a font size are clamped
+    /// (or, for the font, refused) instead of reaching the renderer whole.
+    #[test]
+    fn painting_sizes_are_held_to_a_sane_range() {
+        let one = |name, text| declaration(name, text).expect(name).remove(0);
+        assert_eq!(
+            one("backdrop-filter", "blur(10000px)"),
+            Prop::BackdropFilter(Len::Px(100.0))
+        );
+        assert_eq!(
+            one("width", "10000px"),
+            Prop::Size(Sizes::Size, Axis::Width, Len::Px(4096.0))
+        );
+        assert_eq!(
+            one("height", "10000%"),
+            Prop::Size(Sizes::Size, Axis::Height, Len::Fraction(4.0))
+        );
+        assert_eq!(one("gap", "5000px"), Prop::Gap(Len::Px(1024.0)));
+        assert_eq!(
+            one("border-radius", "5000px"),
+            Prop::Edge(Edges::Radius, 0, Len::Px(1024.0))
+        );
+        // Margin keeps its range: far off the window is a way to hide a thing.
+        assert_eq!(
+            one("margin-left", "-9999px"),
+            Prop::Edge(Edges::Margin, 3, Len::Px(-9999.0))
+        );
+        assert!(declaration("font-size", "1000px").is_err());
+        assert!(declaration("font-size", "NaNpx").is_err());
+        assert!(declaration("width", "infpx").is_err());
+        let long = format!("\"{}\"", "x".repeat(200));
+        assert!(declaration("font-family", &long).is_err());
     }
 
     #[test]

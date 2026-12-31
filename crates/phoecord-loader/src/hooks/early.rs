@@ -45,6 +45,8 @@ pub fn with_scan<R>(f: impl FnOnce(usize, &Scan<'_>) -> Result<R, String>) -> Re
     // (#1160): the hooks then go by the table, or stay off.
     let probes = crate::structural::pe_probes(&pe, None);
     let (sigs, structural) = crate::structural::early_tables(&set, &v, cache.as_ref(), &probes)?;
+    // What a result is checked against before a hook takes it; no image, no result.
+    let checked = crate::structural::validation_image(&pe, base, None);
     f(
         base,
         &Scan {
@@ -54,6 +56,8 @@ pub fn with_scan<R>(f: impl FnOnce(usize, &Scan<'_>) -> Result<R, String>) -> Re
             image_len: image.len() as u32,
             structural: structural.as_ref(),
             build: v.file_version.as_deref().unwrap_or(""),
+            image: checked.as_ref(),
+            base,
         },
     )
 }

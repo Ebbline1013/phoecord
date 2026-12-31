@@ -12,11 +12,27 @@ use egui_phosphor::regular as icon;
 use phoecord_loader::theme::link::{self, LinkError, Preview, Updated};
 use phoecord_loader::theme::{fetch, user_theme_path};
 
-/// What a fetch of this module ended with.
+/// Generations for this module's jobs. Process-wide and only growing, so a
+/// dialog closed and reopened (a fresh [`State`]) can never be answered by
+/// the fetch the closed one started.
+fn next_generation() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// What a fetch of this module ended with, and the generation it was started
+/// with: an answer whose generation is no longer the current one is dropped.
 #[derive(Debug)]
 pub enum Done {
-    Looked(Result<Box<Preview>, LinkError>),
+    Looked {
+        generation: u64,
+        url: String,
+        result: Result<Box<Preview>, LinkError>,
+    },
     Updated {
+        generation: u64,
+        id: String,
         name: String,
         result: Result<Updated, LinkError>,
     },
@@ -28,6 +44,10 @@ pub struct State {
     url: String,
     error: Option<String>,
     busy: bool,
+    /// The generation of the fetch running now, if any.
+    generation: Option<u64>,
+    /// Installing what was found (one click, not two).
+    installing: bool,
     /// What the link holds, once it is fetched.
     found: Option<Box<Preview>>,
 }
@@ -35,19 +55,32 @@ pub struct State {
 impl App {
     /// How links are fetched: directly, there is no proxy any more.
     fn theme_get(&self) -> impl Fn(&str, u64) -> Result<Vec<u8>, LinkError> + Send + 'static {
-        fetch::via(None)
+        fetch::get
     }
 
-    fn look_at_theme(&self, url: String) {
+    fn look_at_theme(&self, generation: u64, url: String) {
         let get = self.theme_get();
         self.backend.spawn_job("theme-link", move || {
-            let found = link::look(&url, &get).map(Box::new);
-            Some(Msg::Theme(Done::Looked(found)))
+            let result = link::look(&url, &get).map(Box::new);
+            Some(Msg::Theme(Done::Looked {
+                generation,
+                url,
+                result,
+            }))
         });
     }
 
-    /// "Check for updates" of a theme that came from a link.
+    /// "Check for updates" of a theme that came from a link. One update per
+    /// theme at a time: a second click while one runs starts nothing (two
+    /// fetches writing the same theme file would race), it only says so.
     pub(crate) fn update_theme(&mut self, ctx: &egui::Context, id: String, name: String) {
+        if self.themes.updating_themes.contains_key(&id) {
+            let text = self.tr.t("gui-pt-busy");
+            self.toast(ctx, text, Tone::Neutral);
+            return;
+        }
+        let generation = next_generation();
+        self.themes.updating_themes.insert(id.clone(), generation);
         let paths = self.backend.mode.paths();
         let get = self.theme_get();
         let text = self.tr.t("gui-pt-busy");
@@ -55,25 +88,51 @@ impl App {
         self.backend.spawn_job("theme-update", move || {
             let (dir, active) = (paths.data.join("themes"), user_theme_path(&paths.config));
             let result = link::update(&dir, &id, &active, false, &get);
-            Some(Msg::Theme(Done::Updated { name, result }))
+            Some(Msg::Theme(Done::Updated {
+                generation,
+                id,
+                name,
+                result,
+            }))
         });
     }
 
     pub(crate) fn theme_fetched(&mut self, ctx: &egui::Context, done: Done) {
         match done {
-            Done::Looked(result) => {
-                let said = match &result {
-                    Ok(_) => None,
-                    Err(e) => Some(e.text(&|key, args| self.tr.f(key, args))),
-                };
-                // A dialog closed meanwhile is not opened again.
-                if let Some(Dialog::ThemeLink(state)) = &mut self.dialog {
+            Done::Looked {
+                generation,
+                url,
+                result,
+            } => {
+                // A dialog closed meanwhile is not opened again, and a fetch
+                // a newer one replaced (or whose link was edited meanwhile)
+                // does not fill the dialog with its stale answer.
+                if let Some(Dialog::ThemeLink(state)) = &mut self.dialog
+                    && state.generation == Some(generation)
+                {
+                    state.generation = None;
                     state.busy = false;
-                    state.error = said;
-                    state.found = result.ok();
+                    if state.url == url {
+                        state.error = match &result {
+                            Ok(_) => None,
+                            Err(e) => Some(e.text(&|key, args| self.tr.f(key, args))),
+                        };
+                        state.found = result.ok();
+                    }
                 }
             }
-            Done::Updated { name, result } => {
+            Done::Updated {
+                generation,
+                id,
+                name,
+                result,
+            } => {
+                // A stale update (a newer one for this theme owns the slot)
+                // neither toasts nor marks the cards stale over it.
+                if self.themes.updating_themes.get(&id) != Some(&generation) {
+                    return;
+                }
+                self.themes.updating_themes.remove(&id);
                 self.themes.cards.stale();
                 let say = |key: &str, args: &[(&str, &str)]| self.tr.f(key, args);
                 let (text, tone) = match result {
@@ -89,7 +148,7 @@ impl App {
     pub(crate) fn theme_link_dialog(&mut self, ui: &mut egui::Ui, state: &mut State) -> bool {
         match state.found.take() {
             Some(found) => {
-                let stay = self.found_theme(ui, &found);
+                let stay = self.found_theme(ui, state, &found);
                 state.found = Some(found);
                 stay
             }
@@ -102,12 +161,18 @@ impl App {
         ui.add_space(theme::S1);
         widgets::muted(ui, self.tr.t("phoenix-themes-link-hint"));
         ui.add_space(theme::S4);
-        let resp = widgets::field(
-            ui,
-            &self.tr.t("gui-link-label"),
-            &mut state.url,
-            "https://…/midnight.theme.css",
-        );
+        // The link cannot be edited under a running fetch: its answer would
+        // be for the old text.
+        let resp = ui
+            .add_enabled_ui(!state.busy, |ui| {
+                widgets::field(
+                    ui,
+                    &self.tr.t("gui-link-label"),
+                    &mut state.url,
+                    "https://…/midnight.theme.css",
+                )
+            })
+            .inner;
         if !state.busy && ui.memory(|m| m.focused().is_none()) {
             resp.request_focus();
         }
@@ -134,13 +199,15 @@ impl App {
         if (hit == Some(0) || enter) && !state.busy && !state.url.trim().is_empty() {
             state.busy = true;
             state.error = None;
-            self.look_at_theme(state.url.clone());
+            let generation = next_generation();
+            state.generation = Some(generation);
+            self.look_at_theme(generation, state.url.clone());
         }
         hit != Some(1)
     }
 
     /// What the link holds, and the question.
-    fn found_theme(&mut self, ui: &mut egui::Ui, found: &Preview) -> bool {
+    fn found_theme(&mut self, ui: &mut egui::Ui, state: &mut State, found: &Preview) -> bool {
         let ask = self
             .tr
             .f("phoenix-themes-link-ask", &[("name", &found.name)]);
@@ -157,11 +224,14 @@ impl App {
         let hit = button_row(
             ui,
             vec![
-                Button::new(&yes, Kind::Primary).icon(icon::CHECK),
-                Button::new(&no, Kind::Ghost),
+                Button::new(&yes, Kind::Primary)
+                    .icon(icon::CHECK)
+                    .busy(state.installing),
+                Button::new(&no, Kind::Ghost).enabled(!state.installing),
             ],
         );
-        if hit == Some(0) {
+        if hit == Some(0) && !state.installing {
+            state.installing = true;
             let dir = self.backend.mode.paths().data.join("themes");
             let (text, tone, sound) = match link::install(&dir, found) {
                 Ok(_) => {

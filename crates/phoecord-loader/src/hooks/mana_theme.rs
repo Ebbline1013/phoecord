@@ -1101,6 +1101,9 @@ mod install {
         overlay_args: usize,
         off: AtomicBool,
         logged: AtomicUsize,
+        /// The `set_global` detour: [`set_theme`] answers only while it is enabled, so a
+        /// prepare that was rolled back (or not installed yet) never claims the theme.
+        hook: std::sync::Arc<crate::hook::Hook>,
     }
 
     // SAFETY: `Live` holds function pointers only.
@@ -1145,6 +1148,11 @@ mod install {
         theme: &Theme,
         log: LogFn,
     ) -> Result<Vec<String>, HookError> {
+        if STATE.get().is_some() {
+            return Err(HookError::Detour(
+                "the theme detour is already prepared".into(),
+            ));
+        }
         shape.check().map_err(HookError::Detour)?;
         if let Some((_, args)) = targets.overlay
             && !(3..=6).contains(&args)
@@ -1165,13 +1173,57 @@ mod install {
         let icon_slots = [icon_colour::REST_TOKEN, icon_colour::HOVER_TOKEN]
             .map(|name| tokens.offset_in(&mut Buf::filled(shape.colors_size, 0), name));
         let probe = tokens.offset_in(&mut Buf::filled(shape.colors_size, 0), PROBE);
-        PENDING.store(!palette.is_empty(), Ordering::Release);
+        let pending = !palette.is_empty();
         // SAFETY: the caller's contract: each is that function of the client.
         let live = unsafe {
             Live {
                 global: std::mem::transmute::<usize, Global>(targets.global),
                 sync_theme: std::mem::transmute::<usize, SyncTheme>(targets.sync_theme),
                 sync_pool: std::mem::transmute::<usize, SyncPool>(targets.sync_pool),
+            }
+        };
+        // The detours first, the state only once both are in: a refused target leaves
+        // nothing behind (the set is rolled back to what it held), so a later prepare
+        // can still run and `set_theme` never answers for a hook that is not there.
+        // Neither entry can run yet: the set is installed by the caller, after this.
+        let before = set.len();
+        let added = (|| -> Result<_, HookError> {
+            // SAFETY: the caller's contract; `set_global_entry` passes the client's value
+            // on, or a value of the same type, exactly once.
+            let hook = unsafe {
+                set.add(
+                    targets.set_global as *const (),
+                    set_global_entry as SetGlobal as *const (),
+                )
+            }?;
+            let original = hook.original() as usize;
+            let mut overlay_original = None;
+            if let Some((at, _)) = targets.overlay {
+                // macOS (P.89): the render returns through `x8`, which a plain detour
+                // would clobber: a stub hands the entry the slot first, and the original
+                // is called through a thunk that moves it back to `x8`.
+                #[cfg(target_os = "macos")]
+                let entry =
+                    crate::macos::call::sret_entry(overlay_entry as Overlay as *const () as usize)
+                        .map_err(|e| HookError::Detour(format!("{e:?}")))?;
+                #[cfg(not(target_os = "macos"))]
+                let entry = overlay_entry as Overlay as *const () as usize;
+                // SAFETY: the caller's contract; `overlay_entry` passes every argument on.
+                let overlay_hook = unsafe { set.add(at as *const (), entry as *const ()) }?;
+                #[cfg(target_os = "macos")]
+                let overlay = crate::macos::call::sret_thunk(overlay_hook.original() as usize)
+                    .map_err(|e| HookError::Detour(format!("{e:?}")))?;
+                #[cfg(not(target_os = "macos"))]
+                let overlay = overlay_hook.original() as usize;
+                overlay_original = Some(overlay);
+            }
+            Ok((hook, original, overlay_original))
+        })();
+        let (hook, original, overlay_original) = match added {
+            Ok(added) => added,
+            Err(e) => {
+                let _ = set.roll_back(before);
+                return Err(e);
             }
         };
         let state = State {
@@ -1187,48 +1239,32 @@ mod install {
             overlay_args: targets.overlay.map_or(0, |(_, n)| n),
             off: AtomicBool::new(false),
             logged: AtomicUsize::new(0),
+            hook,
         };
         if STATE.set(state).is_err() {
+            let _ = set.roll_back(before);
             return Err(HookError::Detour(
                 "the theme detour is already prepared".into(),
             ));
         }
-        // SAFETY: the caller's contract; `set_global_entry` passes the client's value on, or a
-        // value of the same type, exactly once.
-        let hook = unsafe {
-            set.add(
-                targets.set_global as *const (),
-                set_global_entry as SetGlobal as *const (),
-            )
-        }?;
-        ORIGINAL.store(hook.original() as usize, Ordering::Release);
-        if let Some((at, _)) = targets.overlay {
-            // macOS (P.89): the render returns through `x8`, which a plain detour would clobber:
-            // a stub hands the entry the slot first, and the original is called through a thunk
-            // that moves it back to `x8`.
-            #[cfg(target_os = "macos")]
-            let entry =
-                crate::macos::call::sret_entry(overlay_entry as Overlay as *const () as usize)
-                    .map_err(|e| HookError::Detour(format!("{e:?}")))?;
-            #[cfg(not(target_os = "macos"))]
-            let entry = overlay_entry as Overlay as *const () as usize;
-            // SAFETY: the caller's contract; `overlay_entry` passes every argument on.
-            let hook = unsafe { set.add(at as *const (), entry as *const ()) }?;
-            #[cfg(target_os = "macos")]
-            let original = crate::macos::call::sret_thunk(hook.original() as usize)
-                .map_err(|e| HookError::Detour(format!("{e:?}")))?;
-            #[cfg(not(target_os = "macos"))]
-            let original = hook.original() as usize;
-            OVERLAY.store(original, Ordering::Release);
+        // Stored before the caller installs the set, so an entry never runs without them.
+        ORIGINAL.store(original, Ordering::Release);
+        if let Some(overlay) = overlay_original {
+            OVERLAY.store(overlay, Ordering::Release);
         }
+        PENDING.store(pending, Ordering::Release);
         Ok(unknown)
     }
 
     /// Swaps the theme (the live reload): installed at the next overlay render, or when the
-    /// client next installs its own. `None` before [`prepare`]; else the names this build has
-    /// no slot for.
+    /// client next installs its own. `None` while the detour is not enabled (not prepared,
+    /// not installed yet, rolled back, or turned off): the caller then falls back to the
+    /// palette accessor. Else the names this build has no slot for.
     pub fn set_theme(theme: &Theme) -> Option<Vec<String>> {
         let state = STATE.get()?;
+        if !state.hook.is_enabled() || state.off.load(Ordering::Relaxed) {
+            return None;
+        }
         let palette = state.tokens.resolve(theme);
         let unknown = palette.unknown.clone();
         state
@@ -1371,6 +1407,7 @@ mod install {
             return false;
         };
         if app == 0
+            || !state.hook.is_enabled()
             || !PENDING.load(Ordering::Acquire)
             || state.off.load(Ordering::Relaxed)
             || INSIDE.with(Cell::get)
@@ -1433,7 +1470,7 @@ mod install {
         let Some(state) = STATE.get() else {
             return false;
         };
-        if state.off.load(Ordering::Relaxed) || INSIDE.with(Cell::get) {
+        if !state.hook.is_enabled() || state.off.load(Ordering::Relaxed) || INSIDE.with(Cell::get) {
             return false;
         }
         // The watch runs once the root view has drawn, so the client's theme is installed: a

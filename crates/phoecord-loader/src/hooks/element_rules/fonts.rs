@@ -36,6 +36,15 @@ use std::time::SystemTime;
 
 /// The largest font file read. Noto Sans CJK, a collection of every CJK language, is about 20 MB.
 const LARGEST: u64 = 64 << 20;
+/// The most `@font-face` rules one theme application reads files for, and the most font
+/// bytes it reads in all: a theme names a main and a code family, so a handful of files
+/// (weights included) is the real shape, and the bytes are kept for the process.
+const MOST_FACES: usize = 32;
+const MOST_BYTES: u64 = 128 << 20;
+/// The most font bytes kept for the whole process, across theme changes: files handed to
+/// the text system are leaked, so without a ceiling every theme switch could add more.
+const MOST_KEPT_BYTES: u64 = 256 << 20;
+const MOST_KEPT_FILES: usize = 128;
 
 /// The active main and code families applied by detours, `""` keeping Discord's.
 static THEME: RwLock<(&'static str, &'static str)> = RwLock::new(("", ""));
@@ -152,11 +161,89 @@ pub(super) fn apply(faces: &[Face], dir: Option<&Path>, log: &Logger) {
     let themes = Paths::resolve().data.join("themes");
     let roots = [dir.map(Path::to_path_buf), Some(themes)];
     let mut theme = ("", "");
-    for face in faces {
+    // Files are staged and only handed over once every face is decided, so the caps
+    // below bound what one application reads and keeps, not just each file: the same
+    // file named by several faces is read once, at most MOST_FACES distinct files are
+    // read, and at most MOST_BYTES of new font data (and MOST_KEPT_BYTES for the
+    // process) is taken in. A face past a cap is left out and said so, like a file
+    // that cannot be read.
+    let mut staged: Vec<StagedFont> = Vec::new();
+    let mut seen: std::collections::HashMap<PathBuf, Vec<String>> = Default::default();
+    let mut read_bytes: u64 = 0;
+    let kept_bytes: u64 = LOADED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(_, size, _, _)| *size)
+        .sum();
+    let kept_files = LOADED.lock().unwrap_or_else(PoisonError::into_inner).len();
+    if faces.len() > 256 {
+        log.log("element rules: more than 256 @font-face rules; the rest are left out");
+    }
+    for face in faces.iter().take(256) {
         let family = match &face.src {
             Src::Local(family) => family.clone(),
-            Src::Url(url) => match load(url, &roots) {
-                Ok(families) => match families.as_slice() {
+            Src::Url(url) => {
+                let families = match resolve(url, &roots).and_then(|path| {
+                    if let Some(families) = seen.get(&path) {
+                        return Ok(families.clone());
+                    }
+                    if seen.len() >= MOST_FACES {
+                        return Err(format!(
+                            "{url} left out: more than {MOST_FACES} font files in one theme"
+                        ));
+                    }
+                    // The size first, so a file past the remaining room is not read
+                    // whole only to be dropped; the staged bytes are checked again.
+                    // A file already kept unchanged reads nothing and takes no room.
+                    let meta = std::fs::metadata(&path).ok();
+                    let size = meta.as_ref().map_or(0, |m| m.len());
+                    let known = LOADED
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .iter()
+                        .any(|(known, known_size, known_mtime, _)| {
+                            *known == path
+                                && *known_size == size
+                                && *known_mtime == meta.as_ref().and_then(|m| m.modified().ok())
+                        });
+                    if !known
+                        && kept_files + staged.iter().filter(|f| f.bytes.is_some()).count()
+                            >= MOST_KEPT_FILES
+                    {
+                        return Err(format!(
+                            "{url} left out: {MOST_KEPT_FILES} font files already kept"
+                        ));
+                    }
+                    let size = if known { 0 } else { size };
+                    if read_bytes.saturating_add(size) > MOST_BYTES
+                        || kept_bytes.saturating_add(read_bytes).saturating_add(size)
+                            > MOST_KEPT_BYTES
+                    {
+                        return Err(format!(
+                            "{url} left out: the theme's font files pass the size kept"
+                        ));
+                    }
+                    let font = read_font_at(path.clone())?;
+                    let families = font.families.clone();
+                    let new = font.bytes.as_ref().map_or(0, |b| b.len() as u64);
+                    if read_bytes.saturating_add(new) > MOST_BYTES {
+                        return Err(format!(
+                            "{url} left out: the theme's font files pass the size kept"
+                        ));
+                    }
+                    read_bytes += new;
+                    seen.insert(path, families.clone());
+                    staged.push(font);
+                    Ok(families)
+                }) {
+                    Ok(families) => families,
+                    Err(why) => {
+                        log.log(&format!("element rules: line {}: {why}", face.line));
+                        continue;
+                    }
+                };
+                match families.as_slice() {
                     _ if families
                         .iter()
                         .any(|f| f.eq_ignore_ascii_case(&face.family)) =>
@@ -173,12 +260,8 @@ pub(super) fn apply(faces: &[Face], dir: Option<&Path>, log: &Logger) {
                         ));
                         continue;
                     }
-                },
-                Err(why) => {
-                    log.log(&format!("element rules: line {}: {why}", face.line));
-                    continue;
                 }
-            },
+            }
         };
         let slot = match Role::of(&face.family) {
             Some(Role::Main) => &mut theme.0,
@@ -196,6 +279,7 @@ pub(super) fn apply(faces: &[Face], dir: Option<&Path>, log: &Logger) {
             *slot = crate::hooks::element::intern(family.trim()).unwrap_or("");
         }
     }
+    commit_fonts(staged);
     *THEME_TARGET.lock().unwrap_or_else(PoisonError::into_inner) = theme;
     apply_target(can_hand_over(), log);
 }
@@ -260,13 +344,15 @@ unsafe fn add_name_font(set: &mut HookSet, name: usize) -> Result<usize, HookErr
     Ok(original)
 }
 
-/// Reads the font file `url`, inside one of `roots`, reloading if size or mtime changed.
-fn load(url: &str, roots: &[Option<PathBuf>]) -> Result<Vec<String>, String> {
+/// Where the font file `url` is, inside one of `roots`: both are canonicalised and the
+/// file must lie inside the root it was found under, so `..`, a link out of the folder
+/// or an absolute path naming somewhere else is refused.
+fn resolve(url: &str, roots: &[Option<PathBuf>]) -> Result<PathBuf, String> {
     // Before anything looks for the file: looking is what reaches the other computer.
     if crate::theme::is_network_path(url) {
         return Err(format!("{url} is on another computer"));
     }
-    let path = roots
+    roots
         .iter()
         .flatten()
         .find_map(|root| {
@@ -276,8 +362,13 @@ fn load(url: &str, roots: &[Option<PathBuf>]) -> Result<Vec<String>, String> {
         })
         .ok_or_else(|| {
             format!("no font file {url} next to the theme or in PhoeCord's themes folder")
-        })?;
-    load_at(path)
+        })
+}
+
+/// Reads the font file `url`, inside one of `roots`, reloading if size or mtime changed.
+#[cfg(test)]
+fn load(url: &str, roots: &[Option<PathBuf>]) -> Result<Vec<String>, String> {
+    load_at(resolve(url, roots)?)
 }
 
 struct StagedFont {
@@ -286,6 +377,22 @@ struct StagedFont {
     mtime: Option<SystemTime>,
     families: Vec<String>,
     bytes: Option<Vec<u8>>,
+}
+
+/// `path`'s bytes, at most `most` of them: one byte more is read to tell, and refused.
+fn read_capped(path: &Path, most: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(most + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > most {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("larger than {} MiB", most >> 20),
+        ));
+    }
+    Ok(bytes)
 }
 
 fn read_font_at(path: PathBuf) -> Result<StagedFont, String> {
@@ -313,7 +420,9 @@ fn read_font_at(path: PathBuf) -> Result<StagedFont, String> {
     if size > LARGEST {
         return Err(failed(&format_args!("larger than {} MiB", LARGEST >> 20)));
     }
-    let bytes = std::fs::read(&path).map_err(|e| failed(&e))?;
+    // The cap is on the read itself, not only on the size above: a file swapped or grown
+    // between the two must not be held whole either.
+    let bytes = read_capped(&path, LARGEST).map_err(|e| failed(&e))?;
     let families = families_in(&bytes);
     if families.is_empty() {
         return Err(failed(&"not a font file"));
@@ -431,7 +540,7 @@ fn families_in(file: &[u8]) -> Vec<String> {
                 _ => language == 0,
             };
             let rank = u8::from(id == 16) * 2 + u8::from(english);
-            if let Some(text) = text.filter(|text| !text.trim().is_empty())
+            if let Some(text) = text.filter(|text| !text.trim().is_empty() && text.len() <= 256)
                 && best.as_ref().is_none_or(|(known, _)| rank > *known)
             {
                 best = Some((rank, text));
@@ -460,6 +569,7 @@ fn families_in(file: &[u8]) -> Vec<String> {
     families
 }
 
+#[cfg(test)]
 fn load_at(path: PathBuf) -> Result<Vec<String>, String> {
     let staged = read_font_at(path)?;
     let families = staged.families.clone();
@@ -691,6 +801,24 @@ pub(crate) mod tests {
         assert!(why.ends_with("not a font file"), "{why}");
     }
 
+    #[test]
+    fn a_font_read_is_capped_on_the_read_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("face.ttf");
+        std::fs::write(&path, [0_u8; 9]).unwrap();
+        let err = read_capped(&path, 8).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(read_capped(&path, 9).unwrap().len(), 9);
+
+        // Over the real cap, the load refuses it with the size message, unread whole.
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(LARGEST + 1)
+            .unwrap();
+        let why = load_at(path).unwrap_err();
+        assert!(why.ends_with("larger than 64 MiB"), "{why}");
+    }
+
     /// A face's typographic family wins over its family, English over other languages, and a
     /// file cut short holds none.
     #[test]
@@ -802,6 +930,33 @@ pub(crate) mod tests {
         drop(file);
         assert_eq!(load("face.ttf", &roots).unwrap(), vec!["Beta_Wide"]);
         assert_eq!(PENDING.lock().unwrap().len(), 3);
+        reset_state();
+    }
+
+    /// The same file named by several faces is read and kept once, however it is
+    /// spelled, and faces past the count cap are left out rather than read.
+    #[test]
+    fn one_file_named_by_many_faces_is_read_once() {
+        let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        reset_state();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("face.ttf"), sfnt_with_family("Alpha")).unwrap();
+        let face = |family: &str, url: &str| Face {
+            family: family.to_owned(),
+            src: Src::Url(url.to_owned()),
+            line: 1,
+            text: 0,
+        };
+        let mut faces = vec![
+            face("gg sans", "face.ttf"),
+            face("gg sans mono", "./face.ttf"),
+        ];
+        for _ in 0..MOST_FACES + 8 {
+            faces.push(face("gg sans", "face.ttf"));
+        }
+        apply(&faces, Some(dir.path()), &Logger::new(None));
+        assert_eq!(PENDING.lock().unwrap().len(), 1);
+        assert_eq!(LOADED.lock().unwrap().len(), 1);
         reset_state();
     }
 

@@ -6,8 +6,9 @@
 //! - after a setup, which starts it (`installer.nsi`);
 //! - for a downloaded PhoeCord update, while this one still runs Discord ([`before_update`]): only
 //!   the new PhoeCord knows what it will look for, so its verified setup is started with
-//!   [`crate::update::NSIS_WARM`], unpacks that `phoecord.exe` into a temporary folder, runs
-//!   `warm-client` and installs nothing;
+//!   [`crate::update::NSIS_WARM`] from a private copy of it (the same staging an apply
+//!   runs from, so the file checked is the file started), unpacks that `phoecord.exe`
+//!   into a temporary folder, runs `warm-client` and installs nothing;
 //! - for a build the update of Discord brought: `phoecord phoenix-update` does it for the builds
 //!   PhoeCord downloads, the loader (`phoecord_loader::next_build`) for the ones Discord installs.
 //!
@@ -147,7 +148,7 @@ impl Warmed {
     }
 
     fn save(&self, file: &Path) -> std::io::Result<()> {
-        std::fs::write(file, serde_json::to_vec(self)?)
+        phoecord_core::atomic::write(file, &serde_json::to_vec(self)?)
     }
 
     /// What to write before `version` is started for `clients` at `now`; `None`: not (again).
@@ -192,18 +193,41 @@ pub fn finish(dir: &Path, outcome: Outcome) {
 
 fn finish_as(dir: &Path, version: &str, outcome: Outcome) {
     let file = dir.join(DONE_FILE);
-    if let Some(w) = Warmed::load(&file).filter(|w| w.version == version) {
+    // Under the same lock `before_update` counts a start with, so a finish cannot
+    // overwrite the record of a newer start for other clients.
+    let Some(_lock) = lock(dir) else {
+        return;
+    };
+    if let Some(w) = Warmed::load(&file).filter(|w| w.version == version && !w.done) {
         let _ = w.after(outcome).save(&file);
     }
 }
 
+/// The lock that keeps two PhoeCord processes from both counting (and starting) the
+/// same warming, or a finish from landing on a newer record.
+fn lock(dir: &Path) -> Option<std::fs::File> {
+    std::fs::create_dir_all(dir).ok()?;
+    for _ in 0..500 {
+        match crate::apply_lock::open(&dir.join("warmed.lock")) {
+            Ok(Some(f)) => return Some(f),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
 /// Has the downloaded update of `u` search `exes`, before it is put in, until that is done once
-/// for these clients (at most [`TRIES`] starts that fail). The setup is hashed again ([`update::Updater::ready`]) and only started, never waited
-/// for. `false`: nothing to do.
+/// for these clients (at most [`TRIES`] starts that fail). The setup is hashed again
+/// ([`update::Updater::ready`]) and started from a private copy of the checked bytes
+/// (`update::spawn_warm_setup`), never waited for. `false`: nothing to do.
 pub fn before_update(u: &update::Updater<'_>, exes: &[PathBuf]) -> bool {
     if u.kind != update::Kind::Nsis || exes.is_empty() {
         return false;
     }
+    let Some(_lock) = lock(&u.dir) else {
+        return false;
+    };
     let done = u.dir.join(DONE_FILE);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -223,7 +247,7 @@ pub fn before_update(u: &update::Updater<'_>, exes: &[PathBuf]) -> bool {
     if next(&p.version).is_none_or(|w| w.save(&done).is_err()) {
         return false;
     }
-    match start_setup(&setup) {
+    match update::spawn_warm_setup(&setup) {
         Ok(()) => {
             tracing::info!(
                 "PhoeCord {} reads Discord ahead of its first start",
@@ -236,23 +260,6 @@ pub fn before_update(u: &update::Updater<'_>, exes: &[PathBuf]) -> bool {
             false
         }
     }
-}
-
-fn start_setup(setup: &Path) -> std::io::Result<()> {
-    let mut cmd = std::process::Command::new(setup);
-    cmd.args([update::NSIS_SILENT, update::NSIS_WARM])
-        .env_remove("PHOECORD_DETACHED")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        /// What it starts gets the same priority.
-        const IDLE_PRIORITY_CLASS: u32 = 0x40;
-        cmd.creation_flags(IDLE_PRIORITY_CLASS);
-    }
-    cmd.spawn().map(drop)
 }
 
 #[cfg(test)]

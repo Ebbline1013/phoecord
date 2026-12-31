@@ -100,7 +100,11 @@ pub fn place_code_near(near: usize, from: usize, code: &[u8]) -> Result<usize, D
             continue;
         }
         let addr = at as usize;
-        if addr.abs_diff(near) >= REACH || addr + len > near + REACH {
+        let in_reach = addr
+            .checked_add(len)
+            .zip(near.checked_add(REACH))
+            .is_some_and(|(end, reach_end)| end <= reach_end);
+        if addr.abs_diff(near) >= REACH || !in_reach {
             // SAFETY: the mapping just made, never handed out.
             unsafe { libc::munmap(at, len) };
             continue;

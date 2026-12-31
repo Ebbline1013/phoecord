@@ -76,7 +76,17 @@ pub struct DiskProbe {
 impl DiskProbe {
     fn bytes(&mut self, exe: &Path) -> Result<&[u8]> {
         if self.bytes.as_ref().is_none_or(|(p, _)| p != exe) {
-            let b = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
+            // A client exe is a few hundred megabytes at most; a regular file within a
+            // generous cap, read bounded, so a planted huge file cannot exhaust memory.
+            const MAX_EXE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+            let b = crate::shortcut::read_capped(exe, MAX_EXE_BYTES)
+                .or_else(|| {
+                    // The exe may legitimately be reached through a link (a junctioned
+                    // install folder); its canonical target is then read instead.
+                    let real = std::fs::canonicalize(exe).ok()?;
+                    crate::shortcut::read_capped(&real, MAX_EXE_BYTES)
+                })
+                .with_context(|| format!("reading {}", exe.display()))?;
             self.bytes = Some((exe.to_path_buf(), b));
         }
         Ok(self
@@ -339,11 +349,12 @@ pub mod gate_only {
 
         #[test]
         fn a_build_with_a_table_is_checked_and_one_without_is_not() {
+            // Real signature names: an unknown name is refused by the table loader.
             let set = SignatureSet::parse(
                 "[build.\"0.1.0.2498\"]
-a = { aob = \"90 90\" }
+rust_alloc = { aob = \"90 90\" }
 [build.\"2.0.3.0+abcdef12\"]
-b = { aob = \"90\" }
+rust_dealloc = { aob = \"90\" }
 ",
             )
             .unwrap();
@@ -354,12 +365,99 @@ b = { aob = \"90\" }
     }
 }
 
+/// Queues every DLL into the suspended process `p`, then resumes it. When queueing one fails,
+/// the process is never simply dropped: a dropped suspended process stays suspended forever,
+/// holding its executable locked. It is resumed only to learn its id (the injection API hands
+/// the id out no earlier) and ended at once, and the queueing error is the one reported.
+#[cfg(any(windows, test))]
+fn finish_spawn<P>(
+    p: P,
+    dlls: &[&Path],
+    mut queue: impl FnMut(&P, &Path) -> Result<()>,
+    resume: impl FnOnce(P) -> Result<u32>,
+    terminate: impl FnOnce(u32) -> Result<()>,
+) -> Result<u32> {
+    for dll in dlls {
+        if let Err(e) = queue(&p, dll) {
+            return Err(match resume(p) {
+                Ok(pid) => match terminate(pid) {
+                    Ok(()) => e.context(format!(
+                        "the suspended client (process {pid}) was ended instead of being \
+                         left suspended"
+                    )),
+                    Err(t) => e.context(format!(
+                        "ending the suspended client (process {pid}) also failed: {t:#}; \
+                         it may still be running"
+                    )),
+                },
+                Err(r) => e.context(format!(
+                    "resuming the suspended client to end it also failed: {r:#}; it may \
+                     still be suspended"
+                )),
+            });
+        }
+    }
+    resume(p)
+}
+
+/// `taskkill.exe` by absolute path, from `GetSystemWindowsDirectoryW` — never from the
+/// `SystemRoot` environment variable or a `PATH` lookup, either of which a planted entry
+/// could steer to another program. `None` when Windows will not say: then nothing runs.
+#[cfg(windows)]
+fn taskkill_path() -> Option<PathBuf> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemWindowsDirectoryW(buf: *mut u16, size: u32) -> u32;
+    }
+    let mut buf = [0u16; 520];
+    // SAFETY: `buf` is valid for `buf.len()` u16 writes, the size passed.
+    let n = unsafe { GetSystemWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() {
+        return None;
+    }
+    let windows = PathBuf::from(String::from_utf16_lossy(&buf[..n]));
+    Some(windows.join("System32").join("taskkill.exe"))
+}
+
+/// Ends process `pid` and waits until it is gone, so a failed injection leaves nothing behind.
+#[cfg(windows)]
+fn terminate(pid: u32) -> Result<()> {
+    let taskkill = taskkill_path().context("Windows would not name its own folder")?;
+    let system32 = taskkill.parent().map(Path::to_path_buf);
+    let mut cmd = crate::process::command(&taskkill);
+    cmd.args(["/PID", &pid.to_string(), "/F"]);
+    if let Some(dir) = &system32 {
+        // A fixed child `PATH`: the system folder and nothing a parent planted.
+        cmd.env("PATH", dir);
+    }
+    let out = cmd
+        .output()
+        .with_context(|| format!("ending process {pid}"))?;
+    // Already gone on its own is gone: the wait is the proof either way.
+    if wait_exit(pid).is_ok() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "taskkill could not end process {pid}: {}",
+        String::from_utf8_lossy(&out.stdout).trim()
+    )
+}
+
 /// Starts `start` suspended, injects its loader and lets it run (`phoecord_loader::inject`, 2.1.7);
 /// returns the process id. The target's current folder is the exe's own, as Phoenix's shortcut
-/// starts it.
+/// starts it. A DLL that cannot be queued ends the suspended client instead of leaving it
+/// suspended ([`finish_spawn`]).
 #[cfg(windows)]
 pub fn spawn(start: &Injected) -> Result<u32> {
     use phoecord_loader::inject;
+    // Every DLL is checked before anything starts, not after: queueing a missing or
+    // relative one would fail (or load whatever the client's folder offers by that name)
+    // with the client already suspended. What is queued is the canonical absolute path.
+    let dlls: Vec<PathBuf> = dlls_to_inject(start)
+        .into_iter()
+        .map(checked_dll)
+        .collect::<Result<Vec<_>>>()?;
+    let dll_refs: Vec<&Path> = dlls.iter().map(PathBuf::as_path).collect();
     let args: Vec<&str> = start.args.iter().map(String::as_str).collect();
     let mut env: Vec<(&str, &str)> = start
         .env
@@ -375,11 +473,51 @@ pub fn spawn(start: &Injected) -> Result<u32> {
         .with_context(|| format!("starting {}", start.exe.display()))?;
     // Queued APCs run in order on the main thread before any of Phoenix's code: PhoeCord's
     // loader first, then the user's other DLLs.
-    for dll in dlls_to_inject(start) {
-        inject::queue_load_library(&p, dll)
-            .with_context(|| format!("injecting {}", dll.display()))?;
+    finish_spawn(
+        p,
+        &dll_refs,
+        |p, dll| {
+            inject::queue_load_library(p, dll)
+                .with_context(|| format!("injecting {}", dll.display()))
+        },
+        |p| {
+            inject::resume(p).with_context(|| {
+                format!(
+                    "letting {} run; if it stays suspended, end it in Task Manager",
+                    start.exe.display()
+                )
+            })
+        },
+        terminate,
+    )
+}
+
+/// A DLL that may be injected: named by an absolute path, canonicalized, and a regular
+/// file there. A relative name is refused outright — inside the client it would resolve
+/// against the client's folder and search order, not the caller's.
+pub fn checked_dll(dll: &Path) -> Result<PathBuf> {
+    if !dll.is_absolute() {
+        anyhow::bail!("cannot inject {}: not an absolute path", dll.display());
     }
-    Ok(inject::resume(p)?)
+    let real = std::fs::canonicalize(dll)
+        .with_context(|| format!("cannot inject {}: no such file", dll.display()))?;
+    if !std::fs::metadata(&real).is_ok_and(|m| m.is_file()) {
+        anyhow::bail!("cannot inject {}: not a regular file", dll.display());
+    }
+    Ok(strip_verbatim_prefix(real))
+}
+
+/// `\\?\C:\...` as `C:\...` (and `\\?\UNC\server\...` as `\\server\...`): the
+/// canonical form Windows hands back, in the spelling the loader and logs expect.
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
 }
 
 /// The DLLs [`spawn`] queues into the suspended client, in order: PhoeCord's loader first, then
@@ -723,6 +861,61 @@ mod tests {
         // Without a loader there is nothing to inject: `launch` starts it plainly.
         let plain = Choice { loader: None, ..c };
         assert!(injected(&phoenix(&m.exe), &plain, &m.cache, &[]).is_none());
+    }
+
+    #[test]
+    fn a_failed_injection_ends_the_suspended_client() {
+        use std::cell::RefCell;
+        let dlls = [Path::new("loader.dll"), Path::new("other.dll")];
+        let ended = RefCell::new(Vec::new());
+        let r = finish_spawn(
+            (),
+            &dlls,
+            |_, dll| {
+                if dll == Path::new("other.dll") {
+                    anyhow::bail!("injecting other.dll: refused")
+                } else {
+                    Ok(())
+                }
+            },
+            |()| Ok(4242),
+            |pid| {
+                ended.borrow_mut().push(pid);
+                Ok(())
+            },
+        );
+        let e = format!("{:#}", r.unwrap_err());
+        assert!(e.contains("injecting other.dll"), "{e}");
+        assert!(e.contains("was ended"), "{e}");
+        assert_eq!(*ended.borrow(), [4242], "not left suspended");
+    }
+
+    #[test]
+    fn a_good_injection_resumes_and_ends_nothing() {
+        use std::cell::RefCell;
+        let ended = RefCell::new(Vec::new());
+        let pid = finish_spawn(
+            (),
+            &[Path::new("loader.dll")],
+            |_, _| Ok(()),
+            |()| Ok(4242),
+            |pid| {
+                ended.borrow_mut().push(pid);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(pid, 4242);
+        assert!(ended.borrow().is_empty());
+        // A resume that fails is reported as it is; without an id there is nothing to end.
+        let r = finish_spawn(
+            (),
+            &[Path::new("loader.dll")],
+            |_, _| Ok(()),
+            |()| anyhow::bail!("resume refused"),
+            |_| panic!("no id, nothing to end"),
+        );
+        assert!(format!("{:#}", r.unwrap_err()).contains("resume refused"));
     }
 
     #[test]

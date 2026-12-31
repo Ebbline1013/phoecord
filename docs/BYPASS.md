@@ -1,5 +1,14 @@
 # Reaching Discord on blocked networks (experimental)
 
+> **Historical record — the feature described here has been removed.**
+> PhoeCord no longer ships a plugin system, a traffic proxy, Electron or
+> Android support, or the bypass/Flow service. This document is kept only as
+> history of that removed work: do not follow its steps, settings or file
+> paths on a current build. What remains is themes and Quick CSS, PhoeCord's
+> settings pages, localization, Phoenix fetch/update/launch and the
+> installer — see [`ARCHITECTURE.md`](ARCHITECTURE.md) and
+> [`RUNBOOK.md`](RUNBOOK.md).
+
 Owner's rulings, 2026-12-22: built on [Flowseal's zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (MIT) and what it uses; Discord's traffic only, because a system-wide zapret keeps people out of Valorant; PhoeCord finds out by itself what works and climbs the ladder; a full off switch; a tab of its own in the setup window, marked as an experimental feature; no servers of our own and nothing paid. Off by default.
 
 ## The ladder

@@ -96,12 +96,17 @@ pub struct PaletteRef {
 /// Chases `App::global::<ManaTheme>()`'s return value `global_ptr` to the live palette, and says
 /// which tag held it.
 pub fn palette_ref(mem: &impl Memory, global_ptr: usize) -> Result<PaletteRef, ThemeHookError> {
+    let at = |offset: usize| {
+        global_ptr
+            .checked_add(offset)
+            .ok_or(ThemeHookError::Unreadable(global_ptr))
+    };
     let tag = mem
-        .word(global_ptr + TAG_OFFSET)
-        .ok_or(ThemeHookError::Unreadable(global_ptr + TAG_OFFSET))?;
+        .word(at(TAG_OFFSET)?)
+        .ok_or(ThemeHookError::Unreadable(at(TAG_OFFSET)?))?;
     let inner = mem
-        .word(global_ptr + INNER_OFFSET)
-        .ok_or(ThemeHookError::Unreadable(global_ptr + INNER_OFFSET))?;
+        .word(at(INNER_OFFSET)?)
+        .ok_or(ThemeHookError::Unreadable(at(INNER_OFFSET)?))?;
     let palette = inner
         .checked_add(palette_offset_for_tag(tag)?)
         .ok_or(ThemeHookError::Unreadable(inner))?;
@@ -114,6 +119,13 @@ pub fn palette_address(mem: &impl Memory, global_ptr: usize) -> Result<usize, Th
     palette_ref(mem, global_ptr).map(|p| p.palette)
 }
 
+/// The address of colour `index` in the palette at `palette`; `None` where it wraps.
+fn slot_addr(palette: usize, index: usize) -> Option<usize> {
+    index
+        .checked_mul(4)
+        .and_then(|offset| palette.checked_add(offset))
+}
+
 fn read_u32(mem: &impl Memory, addr: usize) -> Option<u32> {
     let mut buf = [0u8; 4];
     mem.read(addr, &mut buf).then(|| u32::from_le_bytes(buf))
@@ -124,7 +136,7 @@ fn read_u32(mem: &impl Memory, addr: usize) -> Option<u32> {
 /// instead of being written through.
 fn check_bounds(mem: &impl Memory, palette: usize) -> Result<(), ThemeHookError> {
     for index in [0, tokens::TOKEN_COUNT - 1] {
-        let addr = palette + 4 * index;
+        let addr = slot_addr(palette, index).ok_or(ThemeHookError::Unreadable(palette))?;
         read_u32(mem, addr).ok_or(ThemeHookError::Unreadable(addr))?;
     }
     Ok(())
@@ -158,7 +170,9 @@ impl Resolved {
     fn write_all(&self, mem: &impl MemoryWrite, palette: usize) -> usize {
         self.0
             .iter()
-            .filter(|&&(index, value)| mem.write_u32(palette + 4 * index, value))
+            .filter(|&&(index, value)| {
+                slot_addr(palette, index).is_some_and(|addr| mem.write_u32(addr, value))
+            })
             .count()
     }
 }
@@ -247,8 +261,9 @@ impl Painter {
             self.dirty = true;
         }
         if !self.dirty && self.restore.is_empty() {
-            let is_set =
-                |&(index, value): &(usize, u32)| read_u32(fast, palette + 4 * index) == Some(value);
+            let is_set = |&(index, value): &(usize, u32)| {
+                slot_addr(palette, index).and_then(|addr| read_u32(fast, addr)) == Some(value)
+            };
             if let (Some(first), Some(last)) = (self.resolved.0.first(), self.resolved.0.last())
                 && is_set(first)
                 && is_set(last)
@@ -259,13 +274,15 @@ impl Painter {
         let mut written = 0;
         for index in std::mem::take(&mut self.restore) {
             if let Some(&value) = self.originals.get(&index)
-                && checked.write_u32(palette + 4 * index, value)
+                && slot_addr(palette, index).is_some_and(|addr| checked.write_u32(addr, value))
             {
                 written += 1;
             }
         }
         for &(index, value) in &self.resolved.0 {
-            let addr = palette + 4 * index;
+            let Some(addr) = slot_addr(palette, index) else {
+                continue;
+            };
             if !self.originals.contains_key(&index)
                 && let Some(own) = read_u32(fast, addr)
             {
@@ -317,7 +334,7 @@ fn remember_text(mem: &impl Memory, global_ptr: usize) {
         return;
     };
     if let Ok(found) = palette_ref(mem, global_ptr)
-        && let Some(packed) = read_u32(mem, found.palette + 4 * index)
+        && let Some(packed) = slot_addr(found.palette, index).and_then(|addr| read_u32(mem, addr))
     {
         TEXT_DEFAULT.store(packed, std::sync::atomic::Ordering::Relaxed);
     }
@@ -341,7 +358,8 @@ pub fn dump(mem: &impl Memory, global_ptr: usize, count: usize) -> Result<String
         tokens::TOKEN_COUNT
     );
     for index in 0..count {
-        let addr = found.palette + 4 * index;
+        let addr =
+            slot_addr(found.palette, index).ok_or(ThemeHookError::Unreadable(found.palette))?;
         let value = read_u32(mem, addr).ok_or(ThemeHookError::Unreadable(addr))?;
         line.push_str(&format!(
             " {}={value:08x}",
@@ -436,6 +454,8 @@ mod install {
         off: AtomicBool,
         /// Writes logged so far (see [`LOGGED_WRITES`]).
         logged: AtomicUsize,
+        /// The accessor detour: [`set_theme`] answers only while it is enabled.
+        hook: std::sync::Arc<crate::hook::Hook>,
     }
 
     static STATE: OnceLock<State> = OnceLock::new();
@@ -455,6 +475,18 @@ mod install {
         theme: &Theme,
         log: LogFn,
     ) -> Result<(), HookError> {
+        if STATE.get().is_some() {
+            return Err(HookError::Detour(
+                "the theme detour is already prepared".into(),
+            ));
+        }
+        // The detour first, the state only once it is in: a refused target leaves
+        // nothing behind, so a later prepare can still run.
+        let before = set.len();
+        // SAFETY: forwarded from the caller's contract; `entry` passes every argument to the
+        // original and returns what it returns.
+        let hook = unsafe { set.add(target as *const (), entry as Accessor as *const ()) }?;
+        let original = hook.original() as usize;
         let state = State {
             painter: Mutex::new(Painter::new(Resolved::of(theme))),
             log,
@@ -462,27 +494,30 @@ mod install {
             dumped: AtomicBool::new(false),
             off: AtomicBool::new(false),
             logged: AtomicUsize::new(0),
+            hook,
         };
         if STATE.set(state).is_err() {
+            let _ = set.roll_back(before);
             return Err(HookError::Detour(
                 "the theme detour is already prepared".into(),
             ));
         }
-        // SAFETY: forwarded from the caller's contract; `entry` passes every argument to the
-        // original and returns what it returns.
-        let hook = unsafe { set.add(target as *const (), entry as Accessor as *const ()) }?;
         // Stored before the set is installed, so the detour never runs without it.
-        ORIGINAL.store(hook.original() as usize, Ordering::Release);
+        ORIGINAL.store(original, Ordering::Release);
         Ok(())
     }
 
     /// Swaps the theme the detour paints (the live reload): the next accessor call writes it and
     /// gives the client back every colour the old theme set and the new one does not. An empty
-    /// theme gives back all of them. `false` before [`prepare`].
+    /// theme gives back all of them. `false` while the detour is not enabled (not prepared,
+    /// not installed yet, rolled back, or turned off).
     pub fn set_theme(theme: &Theme) -> bool {
         let Some(state) = STATE.get() else {
             return false;
         };
+        if !state.hook.is_enabled() || state.off.load(Ordering::Relaxed) {
+            return false;
+        }
         match state.painter.lock() {
             Ok(mut painter) => {
                 painter.set(Resolved::of(theme));

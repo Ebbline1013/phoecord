@@ -24,6 +24,10 @@ phoecord-transport.workspace = true
 # The supported Discord build's manifest (2.4.22); without the DLL itself.
 phoecord-loader = { path = "../phoecord-loader", default-features = false, features = ["links"] }
 anyhow.workspace = true
+# The parser under egui's text (epaint uses it too): a system Japanese font candidate is
+# parsed with it and checked for kana and kanji before egui ever sees it, so a broken or
+# substituted file is skipped instead of panicking the window (see `theme::japanese_face_index`).
+ab_glyph = "0.2"
 dirs.workspace = true
 eframe = { version = "0.33", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence", "wayland", "x11"] }
 egui-phosphor = "0.11"
@@ -72,12 +76,15 @@ binaries = [
     { path = "phoecord", main = false },
 ]
 formats = ["nsis", "app", "dmg", "deb"]
-# The licences travel with the app (owner, PR #66 review): next to the exe on Windows, in
-# Contents/Resources of the .app on macOS, in /usr/lib/phoecord-installer on Linux.
+# The licences and the terms of use travel with the app (owner, PR #66 review): next to the exe
+# on Windows, in Contents/Resources of the .app on macOS, in /usr/lib/phoecord-installer on Linux.
 resources = [
     { src = "../../LICENSE", target = "LICENSE" },
     { src = "../../NOTICE", target = "NOTICE" },
     { src = "../../LICENSES", target = "LICENSES" },
+    { src = "../../docs/TERMS.md", target = "TERMS.md" },
+    { src = "../../docs/TERMS.ru.md", target = "TERMS.ru.md" },
+    { src = "../../docs/TERMS.ja.md", target = "TERMS.ja.md" },
     # The Linux loader, preloaded into Phoenix (3.4.5): `/usr/lib/phoecord-installer/` in the .deb,
     # where `phoecord` looks (`loader::default_source`). The bracket keeps this a glob, so it
     # matches nothing, and ships nothing, on Windows and macOS (the loader is a .dll or .dylib there).
@@ -99,10 +106,10 @@ template = "assets/installer/nsis/installer.nsi"
 installer-icon = "assets/icon/icon.ico"
 header-image = "assets/installer/nsis-header.bmp"
 sidebar-image = "assets/installer/nsis-sidebar.bmp"
-languages = ["English", "Russian", "Turkish", "Indonesian", "Arabic", "Japanese"]
+languages = ["English", "Russian", "Polish", "Spanish", "Turkish", "Indonesian", "Arabic", "Japanese"]
 # The strings of cargo-packager's own pages and PhoeCord's one; without these they stay English.
 # (`nsis.custom_language_files` in its docs; the kebab-case key is singular in 0.11.)
-custom-language-file = { Russian = "assets/installer/nsis/Russian.nsh", Turkish = "assets/installer/nsis/Turkish.nsh", Indonesian = "assets/installer/nsis/Indonesian.nsh", Arabic = "assets/installer/nsis/Arabic.nsh", Japanese = "assets/installer/nsis/Japanese.nsh" }
+custom-language-file = { Russian = "assets/installer/nsis/Russian.nsh", Polish = "assets/installer/nsis/Polish.nsh", Spanish = "assets/installer/nsis/Spanish.nsh", Turkish = "assets/installer/nsis/Turkish.nsh", Indonesian = "assets/installer/nsis/Indonesian.nsh", Arabic = "assets/installer/nsis/Arabic.nsh", Japanese = "assets/installer/nsis/Japanese.nsh" }
 display-language-selector = true
 
 [package.metadata.packager.dmg]
@@ -138,6 +145,9 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/phoecord/LICENSE", mode = "644", doc = true },
     { source = "../../NOTICE", dest = "/usr/share/licenses/phoecord/NOTICE", mode = "644", doc = true },
     { source = "../../LICENSES/*", dest = "/usr/share/licenses/phoecord/LICENSES/", mode = "644", doc = true },
+    { source = "../../docs/TERMS.md", dest = "/usr/share/licenses/phoecord/TERMS.md", mode = "644", doc = true },
+    { source = "../../docs/TERMS.ru.md", dest = "/usr/share/licenses/phoecord/TERMS.ru.md", mode = "644", doc = true },
+    { source = "../../docs/TERMS.ja.md", dest = "/usr/share/licenses/phoecord/TERMS.ja.md", mode = "644", doc = true },
 ]
 
 # Shared libraries the window loads at run time (named by soname, so Fedora and openSUSE both

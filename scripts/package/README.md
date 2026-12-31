@@ -20,7 +20,12 @@ themselves (`phoecord_installer::update::asset_name`).
 The Windows `phoecord-<tag>-windows-x86_64.zip` (no installer, for PhoeCord Portable) is packed by `scripts/package/windows-zip.sh` and the command-line archives by `package.yml`, all from the same built files as the installers.
 
 Both binaries go in: the window (`phoecord-installer`) and the command line (`phoecord`), side by side,
-because the window looks for `phoecord` next to itself.
+because the window looks for `phoecord` next to itself. `LICENSE`, `NOTICE` and `LICENSES/` travel
+with every package (the installers take them from `[package.metadata.packager]` /
+`[package.metadata.generate-rpm]`), and the terms of use (`TERMS.md`, `TERMS.ru.md`, `TERMS.ja.md`)
+go into the AppImage, the Flatpak, the Windows zip and the command-line archives
+(`linux-payload.sh`, `windows-zip.sh`, the pack action); the window also carries the terms in the
+binary and shows them before anything is installed.
 
 ## Build locally
 
@@ -66,8 +71,8 @@ Commit what it writes; packaging only reads those files.
 
 Installed copies update themselves from GitHub Releases (task 2.4.5; `docs/ARCHITECTURE.md`,
 "Installer and releases"). The Windows setup understands `/S` (silent), `/R` (start the window
-afterwards) and `/LAUNCHPROXY` (start `phoecord run` afterwards); an uninstall with `/UPDATE` keeps
-what `phoecord setup` did. CLI archives are never updated automatically.
+afterwards) and `/LAUNCHCLIENT` (start again the launch that handed over to the update,
+`phoecord resume-launch`); an uninstall with `/UPDATE` keeps what `phoecord setup` did. CLI archives are never updated automatically.
 
 ## Not signed
 

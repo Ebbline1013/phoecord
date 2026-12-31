@@ -7,6 +7,10 @@ name: Contributors
 # starts CI on it by `workflow_dispatch` (a push or PR made with GITHUB_TOKEN starts no
 # workflow, and main's required checks must run on the PR's commit) and turns on auto-merge
 # (rebase), so the PR lands by itself once CI is green.
+#
+# Two jobs: `rewrite` runs the script with a read-only token and hands README.md over as an
+# artifact; `publish` is the only job that can write, runs no script, and before turning on
+# auto-merge checks the PR really changes README.md and nothing else.
 
 on:
   push:
@@ -18,33 +22,67 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: write
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: contributors
   cancel-in-progress: false
 
 jobs:
-  refresh:
+  rewrite:
+    # Upstream only: a fork's schedule must not open contributor PRs there.
+    if: github.repository == 'Nanda070/phoecord'
     runs-on: ubuntu-latest
-    env:
-      BRANCH: chore/contributors
-      GH_TOKEN: ${{ github.token }}
-      GITHUB_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.rewrite.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Rewrite the block
-        run: python3 scripts/update_contributors.py
-
-      - name: Open or update the PR
+        id: rewrite
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
+          python3 scripts/update_contributors.py
           if git diff --quiet -- README.md; then
             echo "README.md contributors are up to date"
-            exit 0
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.rewrite.outputs.changed == 'true'
+        with:
+          name: contributors-readme
+          path: README.md
+          retention-days: 1
+
+  publish:
+    needs: rewrite
+    if: github.repository == 'Nanda070/phoecord' && needs.rewrite.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: chore/contributors
+    steps:
+      # The one checkout that keeps its credentials: the branch below is pushed from it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: contributors-readme
+
+      - name: Open or update the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$BRANCH"
@@ -54,6 +92,13 @@ jobs:
             gh pr create --base main --head "$BRANCH" \
               --title "docs: refresh the README's contributors" \
               --body "Made by the Contributors workflow from GitHub's contributors list (\`scripts/update_contributors.py\`). Merges itself (rebase) once CI is green."
+          fi
+          # Auto-merge only for a PR that changes README.md alone, from this branch: anything
+          # else on the branch (a hand push, a second commit) waits for a person.
+          files=$(gh pr diff "$BRANCH" --name-only)
+          if [ "$files" != "README.md" ]; then
+            echo "::error::the contributors PR changes more than README.md: $files"
+            exit 1
           fi
           gh workflow run ci.yml --ref "$BRANCH"
           gh pr merge "$BRANCH" --auto --rebase

@@ -148,10 +148,10 @@ mod tests {
         }
         let builtin = SignatureSet::parse(
             "[build.\"1.0.0.1\"]
-a = { aob = \"90\" }
+rust_alloc = { aob = \"90\" }
 [build.\"1.0.0.2\"]
-a = { aob = \"90\" }
-b = { aob = \"91\" }
+rust_alloc = { aob = \"90\" }
+rust_dealloc = { aob = \"91\" }
 ",
         )
         .unwrap();
@@ -168,7 +168,8 @@ b = { aob = \"91\" }
             path: "b.toml".into(),
             builds: Err("bad".into()),
         };
-        let line = &listed_lines(&builtin, &[broken], &l10n)[2];
+        let line =
+            &listed_lines(&builtin, &[broken], &l10n)[2].replace(['\u{2068}', '\u{2069}'], "");
         assert!(line.starts_with("  b.toml"), "{line:?}");
     }
 
@@ -177,9 +178,9 @@ b = { aob = \"91\" }
         let l10n = Localizer::new("en");
         let builtin = SignatureSet::parse(
             "[build.\"1.0.0.1\"]
-a = { aob = \"90\" }
+rust_alloc = { aob = \"90\" }
 [build.\"1.0.0.2\"]
-a = { aob = \"90\" }
+rust_alloc = { aob = \"90\" }
 ",
         )
         .unwrap();

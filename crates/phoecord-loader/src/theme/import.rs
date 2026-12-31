@@ -30,7 +30,7 @@ use super::css_color;
 use super::parse::parse_color;
 use super::tokens::token_index;
 use super::web_rules::{self, WebRules};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Discord CSS variable → Phoenix palette token. Several variables may feed one token; the one
 /// that appears last in the file wins. The old `primary`/`secondary`/`tertiary` backgrounds map to
@@ -209,6 +209,10 @@ fn strip_comments(css: &str) -> String {
 fn declarations(css: &str) -> Vec<(String, String)> {
     let css = strip_comments(css);
     let mut out = Vec::new();
+    // The most declarations read from one text, and the longest name and
+    // value: a theme's variables are hundreds, each a colour or a length.
+    // Past the most, the last ones are kept, as the last one wins.
+    const MOST: usize = 16_384;
     for chunk in css.split(['{', '}', ';']) {
         let chunk = chunk.trim();
         let Some(rest) = chunk.strip_prefix("--") else {
@@ -219,6 +223,7 @@ fn declarations(css: &str) -> Vec<(String, String)> {
         };
         let name = name.trim();
         if name.is_empty()
+            || name.len() > 128
             || !name
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -226,9 +231,12 @@ fn declarations(css: &str) -> Vec<(String, String)> {
             continue;
         }
         let value = value.trim().trim_end_matches("!important").trim();
-        if !value.is_empty() {
+        if !value.is_empty() && value.len() <= 4096 {
             out.push((name.to_ascii_lowercase(), value.to_string()));
         }
+    }
+    if out.len() > MOST {
+        out.drain(..out.len() - MOST);
     }
     out
 }
@@ -240,6 +248,13 @@ pub(super) fn resolve(
     vars: &BTreeMap<String, String>,
     used: &mut BTreeSet<String>,
 ) -> String {
+    // A resolved value is a colour or a length; past this it is left as
+    // written, which no reader takes, rather than grown by each variable
+    // it names naming more.
+    const LONGEST: usize = 16_384;
+    if value.len() > LONGEST {
+        return value.to_string();
+    }
     let mut v = value.to_string();
     for _ in 0..16 {
         let Some(start) = v.find("var(") else {
@@ -280,6 +295,9 @@ pub(super) fn resolve(
                 None => return v,
             },
         };
+        if v.len() - (end + 1 - start) + with.len() > LONGEST {
+            return v;
+        }
         v.replace_range(start..=end, &with);
     }
     v
@@ -331,7 +349,7 @@ fn stored(value: &str) -> Option<String> {
 /// `css` with each `@param` setting's `var(--param-<name>)` replaced by the default its header's
 /// `@param <name> <type> <default>` gives; a name with no `@param` is left as written.
 fn with_param_defaults(css: &str) -> String {
-    let mut params: Vec<(String, String)> = Vec::new();
+    let mut params: BTreeMap<String, String> = BTreeMap::new();
     for line in css.lines() {
         let line = line.trim().trim_start_matches('*').trim();
         let Some(rest) = line.strip_prefix("@param ") else {
@@ -339,44 +357,160 @@ fn with_param_defaults(css: &str) -> String {
         };
         let mut words = rest.split_whitespace();
         if let (Some(name), Some(_kind), Some(default)) = (words.next(), words.next(), words.next())
+            && name.len() <= 128
+            && default.len() <= 256
+            && params.len() < 1024
         {
-            params.push((format!("var(--param-{name})"), default.to_string()));
+            params.insert(name.to_string(), default.to_string());
         }
     }
-    // Longest name first, so `--param-bg_1` never eats the start of a longer one.
-    params.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
-    let mut out = css.to_string();
-    for (name, default) in params {
-        out = out.replace(&name, &default);
+    if params.is_empty() {
+        return css.to_string();
     }
+    // One pass over the file, putting each default where its `var()` is:
+    // replacing each parameter over the whole text in turn is the file's
+    // length times the number of parameters. A name is matched whole, so
+    // `--param-bg_1` never eats the start of a longer one, and the result
+    // is held to twice the file (or a megabyte), past which a `var()` is
+    // left as written.
+    let most = (css.len() * 2).max(1 << 20);
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(at) = rest.find("var(--param-") {
+        let after = &rest[at + "var(--param-".len()..];
+        let name_len = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(after.len());
+        let (name, tail) = after.split_at(name_len);
+        let Some(tail) = tail.strip_prefix(')') else {
+            out.push_str(&rest[..at + 1]);
+            rest = &rest[at + 1..];
+            continue;
+        };
+        out.push_str(&rest[..at]);
+        match params.get(name) {
+            Some(default) if out.len() + default.len() <= most => out.push_str(default),
+            _ => out.push_str(&rest[at..rest.len() - tail.len()]),
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
     out
 }
 
 /// `css` without its blocks for the light appearance only (`.theme-light`,
-/// `@media (prefers-color-scheme: light)`), and those blocks.
+/// `@media (prefers-color-scheme: light)`), and those blocks. A light block nested in
+/// another (a dark block, a width `@media`, an element's rule) is light's too, and a
+/// block naming both appearances at once holds in neither and is dropped whole: what
+/// `declarations` then reads of the rest cannot be a light colour in disguise.
 fn split_light(css: &str) -> (String, String) {
-    use super::elements::ThemeMode;
-    use super::elements::read;
-    let (clean, _) = read::blank_comments(css);
-    let (mut rest, mut light) = (String::with_capacity(clean.len()), String::new());
+    use super::elements::read::Scope;
+    let (clean, _) = super::elements::read::blank_comments(css);
+    split_scoped(&clean, Scope::Both, 0)
+}
+
+/// The scope a statement's head names on its own, before the block around it.
+fn head_scope(head: &str) -> super::elements::read::Scope {
+    use super::elements::read::{Scope, classify_media, global_scope};
+    if head.starts_with('@') {
+        if let Some(scope) = classify_media(head) {
+            return scope;
+        }
+        // `@media (prefers-color-scheme: light) and (…)` is still light's, however much
+        // else it asks; the same for dark.
+        let query: String = head
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .collect();
+        return match (
+            query.contains("prefers-color-scheme:dark"),
+            query.contains("prefers-color-scheme:light"),
+        ) {
+            (true, false) => Scope::Dark,
+            (false, true) => Scope::Light,
+            _ => Scope::Both,
+        };
+    }
+    if let Some(scope) = global_scope(head) {
+        return scope;
+    }
+    // A selector naming an element under one appearance only (`.theme-light .foo`,
+    // `.theme-light, .foo`) sets its variables there and nowhere else.
+    let head = head.to_ascii_lowercase();
+    let named = |name: &str| {
+        head.match_indices(name).any(|(at, _)| {
+            head[at + name.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        })
+    };
+    let dark = [".theme-dark", ".theme-darker", ".theme-midnight"]
+        .iter()
+        .any(|name| named(name));
+    match (dark, named(".theme-light")) {
+        (true, false) => Scope::Dark,
+        (false, true) => Scope::Light,
+        _ => Scope::Both,
+    }
+}
+
+/// `css` split into what is not light-only and what is, inside `outer`.
+fn split_scoped(css: &str, outer: super::elements::read::Scope, depth: usize) -> (String, String) {
+    use super::elements::read::{Scope, statements};
+    if depth > 32 {
+        // Nested further than any theme nests: read none of it, rather than follow it
+        // down (and a light block down there is not read as a dark colour either).
+        return (String::new(), String::new());
+    }
+    let (mut rest, mut light) = (String::with_capacity(css.len()), String::new());
     let mut kept = 0;
-    for statement in read::statements(&clean, 0).0 {
+    for statement in statements(css, 0).0 {
         let Some((body, start)) = statement.body else {
             continue;
         };
-        let scope = if statement.head.starts_with('@') {
-            read::classify_media(statement.head)
-        } else {
-            read::global_scope(statement.head)
+        // A light block is light's wherever it is nested, even in a dark one: it is
+        // taken out as light, never read as a dark colour. A block naming both
+        // appearances in one selector holds in neither.
+        let own = head_scope(statement.head.trim());
+        let scope = match own {
+            Scope::Light | Scope::Never => own,
+            _ => own.within(outer),
         };
-        if scope.is_some_and(|s| !s.includes(ThemeMode::Dark)) {
-            let end = (start + body.len() + 1).min(clean.len());
-            rest.push_str(&clean[kept..statement.at]);
-            light.push_str(&clean[statement.at..end]);
-            kept = end;
+        let end = (start + body.len() + 1).min(css.len());
+        match scope {
+            Scope::Light | Scope::Never => {
+                rest.push_str(&css[kept..statement.at]);
+                if scope == Scope::Light {
+                    // A dark block nested in the light one is not light's either.
+                    let (inner_rest, inner_light) = if body.contains('{') {
+                        split_scoped(body, Scope::Light, depth + 1)
+                    } else {
+                        (body.to_string(), String::new())
+                    };
+                    light.push_str(&css[statement.at..start]);
+                    light.push_str(&inner_rest);
+                    light.push_str("}\n");
+                    light.push_str(&inner_light);
+                }
+                kept = end;
+            }
+            Scope::Both | Scope::Dark if body.contains('{') => {
+                // The block itself stays; a light block nested in it is taken out.
+                let (inner_rest, inner_light) = split_scoped(body, scope, depth + 1);
+                if !inner_light.is_empty() || inner_rest.len() != body.len() {
+                    rest.push_str(&css[kept..start]);
+                    rest.push_str(&inner_rest);
+                    rest.push('}');
+                    light.push_str(&inner_light);
+                    kept = end;
+                }
+            }
+            Scope::Both | Scope::Dark => {}
         }
     }
-    rest.push_str(&clean[kept..]);
+    rest.push_str(&css[kept..]);
     (rest, light)
 }
 
@@ -405,29 +539,56 @@ pub fn import(css: &str) -> Imported {
                 .map(|(n, v)| (n, v, true)),
         );
     }
-    decls.extend(user.into_iter().map(|(n, v)| (n, v, false)));
+    decls.extend(user.iter().cloned().map(|(n, v)| (n, v, false)));
     let mut vars: BTreeMap<String, String> = BTreeMap::new();
     for (n, v, _) in &decls {
         vars.insert(n.clone(), v.clone());
     }
     let mut out = Imported::default();
     let mut used = BTreeSet::new();
-    let mut unmapped = Vec::new();
+    let mut unmapped: Vec<String> = Vec::new();
+    let mut unmapped_seen: HashSet<String> = HashSet::new();
+    // What has already been listed, so listing one is not a scan of the
+    // list, and each list is held to a length a preview can show.
+    let mut listed: HashSet<String> = HashSet::new();
+    let mut note = |list: &mut Vec<String>, item: String| {
+        if list.len() < 500 && listed.insert(item.clone()) {
+            list.push(item);
+        }
+    };
+    // A value resolved once is resolved the same way every time the file
+    // repeats it, and a declaration repeated with the value it last had
+    // changes nothing: neither is read again.
+    let mut resolved: HashMap<String, String> = HashMap::new();
+    let mut last_seen: HashMap<(String, bool), String> = HashMap::new();
     // The colours set by their own names, which an older name does not replace.
     let direct: BTreeSet<&str> = decls.iter().filter_map(|(n, _, _)| field_for(n)).collect();
     for (name, raw, from_module) in &decls {
-        let value = resolve(raw, &vars, &mut used);
-        match field_for(name) {
+        let key = (name.clone(), *from_module);
+        if last_seen.get(&key) == Some(raw) {
+            continue;
+        }
+        last_seen.insert(key, raw.clone());
+        let field = field_for(name);
+        if field.is_none() && (*from_module || (!colorish(raw) && !raw.contains("var("))) {
+            continue;
+        }
+        let value = match resolved.get(raw) {
+            Some(value) => value.clone(),
+            None => {
+                let value = resolve(raw, &vars, &mut used);
+                if resolved.len() < 4096 {
+                    resolved.insert(raw.clone(), value.clone());
+                }
+                value
+            }
+        };
+        match field {
             Some(field) => {
                 if *from_module && is_placeholder(&value) {
-                    if !out.placeholders.contains(name) {
-                        out.placeholders.push(name.clone());
-                    }
+                    note(&mut out.placeholders, name.clone());
                 } else if value.contains("gradient(") {
-                    let n = format!("--{name}");
-                    if !out.unsupported.contains(&n) {
-                        out.unsupported.push(n);
-                    }
+                    note(&mut out.unsupported, format!("--{name}"));
                 } else {
                     match stored(&value) {
                         Some(v) => {
@@ -438,36 +599,80 @@ pub fn import(css: &str) -> Imported {
                                 || format!("`{value}` is not a colour"),
                                 |e| e.to_string(),
                             );
-                            out.bad.push(format!("--{name}: {why}"));
+                            note(&mut out.bad, format!("--{name}: {why}"));
                         }
                     }
                 }
             }
-            None if !from_module && colorish(&value) => unmapped.push(name.clone()),
+            None if colorish(&value) => {
+                if unmapped.len() < 4096 && unmapped_seen.insert(name.clone()) {
+                    unmapped.push(name.clone());
+                }
+            }
             None => {}
         }
     }
+    last_seen.clear();
     for (name, raw, from_module) in &decls {
         if *from_module {
             continue;
         }
-        let value = resolve(raw, &vars, &mut used);
-        for (_, field) in ALIASES.iter().filter(|(css, _)| css == name) {
-            if let Some(v) = stored(&value) {
-                used.insert(name.clone());
-                if !direct.contains(*field) {
-                    out.colors.insert((*field).to_string(), v);
+        // Only an older name is read here; resolving every declaration
+        // again to find the few that are was the file read twice over.
+        let fields: Vec<&str> = ALIASES
+            .iter()
+            .filter(|(css, _)| css == name)
+            .map(|(_, field)| *field)
+            .collect();
+        if fields.is_empty() {
+            continue;
+        }
+        let key = (name.clone(), false);
+        if last_seen.get(&key) == Some(raw) {
+            continue;
+        }
+        last_seen.insert(key, raw.clone());
+        let value = match resolved.get(raw) {
+            Some(value) => value.clone(),
+            None => {
+                let value = resolve(raw, &vars, &mut used);
+                if resolved.len() < 4096 {
+                    resolved.insert(raw.clone(), value.clone());
+                }
+                value
+            }
+        };
+        if let Some(v) = stored(&value) {
+            used.insert(name.clone());
+            for field in fields {
+                if !direct.contains(field) {
+                    out.colors.insert(field.to_string(), v.clone());
                 }
             }
         }
     }
-    out.rules = web_rules::translate(css, &vars, &out.colors);
+    // The rules read each appearance's variables: a variable set for light only is in
+    // `light_vars` alone, so it cannot colour a dark or unscoped rule.
+    let mut dark_vars: BTreeMap<String, String> = BTreeMap::new();
+    let mut light_vars: BTreeMap<String, String> = BTreeMap::new();
+    for (n, v, _) in &decls {
+        light_vars.insert(n.clone(), v.clone());
+    }
+    for (n, v) in decls
+        .iter()
+        .filter(|(_, _, from_module)| *from_module)
+        .map(|(n, v, _)| (n, v))
+        .chain(user.iter().map(|(n, v)| (n, v)))
+    {
+        dark_vars.insert(n.clone(), v.clone());
+        light_vars.insert(n.clone(), v.clone());
+    }
+    out.rules = web_rules::translate(css, &dark_vars, &light_vars, &out.colors);
     used.extend(out.rules.used.iter().cloned());
     // A variable a mapped colour was built from (`--bg-4`, `--accent-2`) is used, not unsupported.
     for name in unmapped {
-        let n = format!("--{name}");
-        if !used.contains(&name) && !out.unsupported.contains(&n) {
-            out.unsupported.push(n);
+        if !used.contains(&name) {
+            note(&mut out.unsupported, format!("--{name}"));
         }
     }
     out
@@ -545,6 +750,42 @@ mod tests {
             ".theme-dark { --text-link: #111; } .theme-dark, .theme-light { --text-link: #222; }",
         );
         assert_eq!(both.colors["text-link"], "#222");
+    }
+
+    /// A light colour nested where the top level does not show it — in a dark block, a
+    /// width `@media`, an element's rule, or a selector list naming an element — is
+    /// light's still, and one naming both appearances is neither's.
+    #[test]
+    fn a_nested_light_colour_does_not_leak_into_the_dark_palette() {
+        let r = import(
+            ".theme-dark { --background-primary: #111111; \
+             .theme-light { --background-primary: #eeeeee; --text-link: #0000ee; } }\n\
+             @media (min-width: 1px) { .theme-light { --text-normal: #222222; } }\n\
+             .theme-light .foo { --background-secondary: #dddddd; }\n\
+             .theme-light, .bar { --background-tertiary: #cccccc; }\n\
+             @media (prefers-color-scheme: light) and (min-width: 1px) { \
+             :root { --status-danger: #ff0000; } }\n\
+             .theme-dark.theme-light { --brand-500: #00ff00; }\n\
+             .panels_a { background: var(--text-link); }",
+        );
+        assert_eq!(r.colors["background-base-low"], "#111111");
+        // Light-only colours count only where nothing else sets them, as before.
+        assert_eq!(r.colors["text-link"], "#0000ee");
+        assert_eq!(r.colors["text-default"], "#222222");
+        assert_eq!(r.colors["background-base-lower"], "#dddddd");
+        assert_eq!(r.colors["background-base-lowest"], "#cccccc");
+        assert_eq!(r.colors["status-danger"], "#ff0000");
+        assert!(
+            !r.colors.contains_key("background-brand"),
+            "both appearances at once is neither: {:?}",
+            r.colors
+        );
+        // The unscoped rule does not take the light-only variable's colour.
+        assert!(
+            !r.rules.css.contains("#0000ee"),
+            "light variable in a dark rule: {}",
+            r.rules.css
+        );
     }
 
     #[test]
@@ -778,6 +1019,39 @@ mod tests {
         assert_eq!(r.colors["background-base-low"], "#303030");
         assert_eq!(r.colors["border-subtle"], "#ffffff33");
         assert!(!r.colors.contains_key("text-muted"));
+    }
+
+    /// Many `@param`s are put in in one pass, a `var()` chain cannot grow
+    /// a value without bound, and a file repeating itself is listed once.
+    #[test]
+    fn params_and_repeats_do_not_multiply_the_work() {
+        let header = (0..500)
+            .map(|n| format!(" * @param p{n} color #00000{n:01} x\n"))
+            .collect::<String>();
+        let uses = (0..500)
+            .map(|n| format!("--custom-{n}: var(--param-p{n});"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let css = format!("/**\n{header} */\n:root {{ {uses} --text-link: var(--param-p499); }}");
+        let r = import(&css);
+        assert_eq!(r.colors["text-link"], "#00000499");
+
+        let vars = BTreeMap::from([
+            ("x".to_string(), "var(--y) ".repeat(100)),
+            ("y".to_string(), "var(--z) ".repeat(100)),
+            ("z".to_string(), "#ffffff ".repeat(100)),
+        ]);
+        let mut used = BTreeSet::new();
+        assert!(resolve("var(--x)", &vars, &mut used).len() <= 16_384);
+
+        let repeated = ":root { --status-danger: banana; }".repeat(2000);
+        assert_eq!(import(&repeated).bad.len(), 1);
+        let many = (0..2000)
+            .map(|n| format!("--custom-{n}: #ffffff;"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let r = import(&format!(":root {{ {many} }}"));
+        assert!(r.unsupported.len() <= 500, "{}", r.unsupported.len());
     }
 
     #[test]

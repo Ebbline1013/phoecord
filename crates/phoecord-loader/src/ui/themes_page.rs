@@ -478,7 +478,7 @@ mod tests {
         for lang in ["en", "ru", "pl", "es", "tr", "id", "ar", "ja"] {
             let tr = phoecord_i18n::Localizer::new(lang);
             for key in KEYS.iter().chain(link::KEYS).chain(icon_packs::KEYS) {
-                assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
+                assert!(tr.has(key), "{lang}: {key} missing");
             }
         }
     }

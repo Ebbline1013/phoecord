@@ -1,17 +1,20 @@
 //! Localization for PhoeCord: Fluent bundles embedded in the binary.
 //!
 //! Lookup order for a key: requested language, then English, then the key itself
-//! (a missing key is logged once). Other crates keep their own strings in
-//! `crates/<crate>/i18n/<lang>/main.ftl`; `scripts/check_i18n.py` keeps translations in sync.
+//! (a missing key is logged once). A message that fails to format is logged and
+//! the English one is shown instead. `scripts/check_i18n.py` keeps translations
+//! in sync. Arguments are bidi-isolated (FSI … PDI) in the formatted text, so a
+//! caller comparing or reusing a formatted message sees those invisible marks
+//! around every substituted value.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, RwLock};
+use std::collections::HashSet;
+use std::sync::Mutex;
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
 use unic_langid::LanguageIdentifier;
 
-pub use fluent_bundle::{FluentArgs as Args, FluentValue};
+pub use fluent_bundle::FluentArgs as Args;
 
 const EN: &str = include_str!("../i18n/en/main.ftl");
 const RU: &str = include_str!("../i18n/ru/main.ftl");
@@ -23,28 +26,6 @@ const AR: &str = include_str!("../i18n/ar/main.ftl");
 const JA: &str = include_str!("../i18n/ja/main.ftl");
 
 type Bundle = FluentBundle<FluentResource>;
-
-/// Messages of PhoeCord's own that replace the built-in ones, by language: from a signed data
-/// bundle (docs/plugin-updates.md). Read when a [`Localizer`] is made.
-static OVERRIDES: RwLock<Vec<(String, String)>> = RwLock::new(Vec::new());
-
-/// Replace the overrides with `(language, ftl text)` pairs.
-pub fn set_overrides(overrides: Vec<(String, String)>) {
-    *OVERRIDES
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = overrides;
-}
-
-/// `bundle` with the overrides of `code` on top.
-fn overridden(mut bundle: Bundle, code: &str) -> Bundle {
-    let overrides = OVERRIDES
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    for (_, ftl) in overrides.iter().filter(|(l, _)| l == code) {
-        add(&mut bundle, ftl);
-    }
-    bundle
-}
 
 /// Languages with a translation. English is the source and the fallback.
 pub const SUPPORTED: &[&str] = &["en", "ru", "pl", "es", "tr", "id", "ar", "ja"];
@@ -63,11 +44,28 @@ pub fn normalize(tag: &str) -> Option<String> {
     SUPPORTED.contains(&lang).then(|| lang.to_string())
 }
 
-/// `text` for a search that ignores case in every language: lower case, with Turkish `İ` and `ı`
-/// as a plain `i`. `str::to_lowercase` alone turns `İ` into `i` and a combining dot, so "ingilizce"
-/// would not find "İngilizce". Fold both the text and the query.
-pub fn fold(text: &str) -> String {
-    text.to_lowercase().replace('\u{307}', "").replace('ı', "i")
+/// Whether `line` is a yes, in every language PhoeCord speaks: the full word and
+/// its usual one-letter form (`y`, `д`, `t` for Polish `tak`, `s`, `e`, `ن`).
+/// Anything else, including an empty line, is a no.
+pub fn is_yes(line: &str) -> bool {
+    matches!(
+        line.trim().to_lowercase().as_str(),
+        "y" | "yes"
+            | "д"
+            | "да"
+            | "t"
+            | "tak"
+            | "sí"
+            | "si"
+            | "s"
+            | "evet"
+            | "e"
+            | "ya"
+            | "نعم"
+            | "ن"
+            | "はい"
+            | "うん"
+    )
 }
 
 /// Where the language in effect came from.
@@ -153,11 +151,11 @@ impl Localizer {
     /// `lang` is a language tag such as `ru` or `ru-RU`; an unknown one means English.
     pub fn new(lang: &str) -> Self {
         let code = normalize(lang).unwrap_or_else(|| "en".to_string());
-        let primary = (code != "en").then(|| overridden(bundle(&code, source(&code)), &code));
+        let primary = (code != "en").then(|| bundle(&code, source(&code)));
         Self {
             lang: code,
             primary,
-            english: overridden(bundle("en", EN), "en"),
+            english: bundle("en", EN),
             reported: Mutex::new(HashSet::new()),
         }
     }
@@ -176,7 +174,16 @@ impl Localizer {
     }
 
     /// The message for `key` in the language in effect or English, or `None` when neither has it
-    /// (no warning is logged: the caller has its own fallback).
+    /// (no warning is logged for a missing key: the caller has its own fallback; a message that
+    /// fails to format is logged and counts as missing, so English is tried next).
+    /// Whether `key` exists in the language in effect or English, arguments or not.
+    pub fn has(&self, key: &str) -> bool {
+        self.primary
+            .iter()
+            .chain(std::iter::once(&self.english))
+            .any(|b| b.get_message(key).and_then(|m| m.value()).is_some())
+    }
+
     pub fn try_t(&self, key: &str) -> Option<String> {
         self.primary
             .iter()
@@ -190,6 +197,16 @@ impl Localizer {
                 return text;
             }
         }
+        // English has the message but it would not format (already logged in
+        // `format`): show it as it formats, placeholders and all, rather than
+        // the raw key.
+        if let Some(pattern) = self.english.get_message(key).and_then(|m| m.value()) {
+            let mut errors = vec![];
+            return self
+                .english
+                .format_pattern(pattern, args, &mut errors)
+                .into_owned();
+        }
         let first = self
             .reported
             .lock()
@@ -197,111 +214,6 @@ impl Localizer {
             .unwrap_or(false);
         if first {
             tracing::warn!(key, lang = %self.lang, "missing translation key");
-        }
-        key.to_string()
-    }
-}
-
-/// The strings of plugins: one Fluent bundle per `(plugin id, language)`, from the plugin's own
-/// `i18n/<lang>.ftl` (built-in plugins ship theirs in `crates/phoecord-plugins/i18n/<lang>/<id>.ftl`).
-/// Behind `Host::t`. Lookup: the requested language, then English, then the key (logged once).
-#[derive(Default)]
-pub struct PluginStrings {
-    bundles: RwLock<HashMap<(String, String), Bundle>>,
-    reported: Mutex<HashSet<String>>,
-}
-
-impl PluginStrings {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Set (or replace) the bundle of `plugin` for `lang`. A syntax error keeps the messages
-    /// that did parse.
-    pub fn set(&self, plugin: &str, lang: &str, ftl: &str) {
-        let Some(code) = normalize(lang) else {
-            tracing::warn!(
-                plugin,
-                lang,
-                "plugin strings: unsupported language; ignored"
-            );
-            return;
-        };
-        let b = bundle(&code, ftl);
-        self.bundles
-            .write()
-            .unwrap()
-            .insert((plugin.to_string(), code), b);
-    }
-
-    /// Replace everything `plugin` has with `files` (`(lang, ftl text)` pairs). Used when a plugin
-    /// package is (re)loaded, so a removed `.ftl` file disappears too.
-    pub fn replace_plugin(&self, plugin: &str, files: &[(String, String)]) {
-        let mut next = HashMap::new();
-        for (lang, ftl) in files {
-            match normalize(lang) {
-                Some(code) => {
-                    next.insert((plugin.to_string(), code.clone()), bundle(&code, ftl));
-                }
-                None => tracing::warn!(
-                    plugin,
-                    lang,
-                    "plugin strings: unsupported language; ignored"
-                ),
-            }
-        }
-        let mut all = self.bundles.write().unwrap();
-        all.retain(|(p, _), _| p != plugin);
-        all.extend(next);
-    }
-
-    /// Put the messages of `ftl` on top of what `plugin` has for `lang`; the others stay.
-    pub fn patch(&self, plugin: &str, lang: &str, ftl: &str) {
-        let Some(code) = normalize(lang) else {
-            return;
-        };
-        let mut all = self.bundles.write().unwrap();
-        match all.get_mut(&(plugin.to_string(), code.clone())) {
-            Some(b) => add(b, ftl),
-            None => {
-                all.insert((plugin.to_string(), code.clone()), bundle(&code, ftl));
-            }
-        }
-    }
-
-    /// Drop every bundle of `plugin`.
-    pub fn remove_plugin(&self, plugin: &str) {
-        self.bundles
-            .write()
-            .unwrap()
-            .retain(|(p, _), _| p != plugin);
-    }
-
-    /// The message `key` of `plugin` in `lang`, English, or the key itself. `args` are string
-    /// values for `{ $name }` placeholders.
-    pub fn t(&self, plugin: &str, lang: &str, key: &str, args: &[(&str, &str)]) -> String {
-        let mut fluent = FluentArgs::new();
-        for (k, v) in args {
-            fluent.set(k.to_string(), v.to_string());
-        }
-        let code = normalize(lang).unwrap_or_else(|| "en".to_string());
-        let bundles = self.bundles.read().unwrap();
-        for l in [code.as_str(), "en"] {
-            if let Some(text) = bundles
-                .get(&(plugin.to_string(), l.to_string()))
-                .and_then(|b| format(b, key, Some(&fluent)))
-            {
-                return text;
-            }
-        }
-        drop(bundles);
-        let first = self
-            .reported
-            .lock()
-            .map(|mut set| set.insert(format!("{plugin}/{key}")))
-            .unwrap_or(false);
-        if first {
-            tracing::warn!(plugin, key, lang = %code, "missing plugin translation key");
         }
         key.to_string()
     }
@@ -322,25 +234,36 @@ fn source(code: &str) -> &'static str {
 
 fn bundle(code: &str, ftl: &str) -> Bundle {
     let id: LanguageIdentifier = code.parse().expect("built-in language code is valid");
-    // On a syntax error keep the messages that did parse.
-    let res = FluentResource::try_new(ftl.to_string()).unwrap_or_else(|(res, _errors)| res);
+    // On a syntax error keep the messages that did parse; the test below
+    // asserts the built-in files parse cleanly, so this is only a safety net.
+    let res = FluentResource::try_new(ftl.to_string()).unwrap_or_else(|(res, errors)| {
+        tracing::warn!(lang = code, ?errors, "translation file does not parse");
+        res
+    });
     let mut b = FluentBundle::new_concurrent(vec![id]);
-    b.set_use_isolating(false);
+    // Isolate every placeable (FSI … PDI): an argument from outside — a theme
+    // name, a path — must not reorder the words around it in a right-to-left
+    // UI (or be reordered by them), which could make a message say the
+    // opposite of what it says. The marks are invisible; text without a
+    // placeable is unchanged.
+    b.set_use_isolating(true);
     b.add_resource_overriding(res);
     b
 }
 
-fn add(b: &mut Bundle, ftl: &str) {
-    // On a syntax error keep the messages that did parse.
-    let res = FluentResource::try_new(ftl.to_string()).unwrap_or_else(|(res, _errors)| res);
-    b.add_resource_overriding(res);
-}
-
+/// The message `key` of `b`, or `None` when `b` has no such message or it
+/// fails to format (a missing `{ $variable }`, a bad selector): the failure
+/// is logged and the caller falls back to English.
 fn format(b: &Bundle, key: &str, args: Option<&FluentArgs>) -> Option<String> {
     let pattern = b.get_message(key)?.value()?;
     let mut errors = vec![];
     let text = b.format_pattern(pattern, args, &mut errors);
-    Some(text.into_owned())
+    if errors.is_empty() {
+        Some(text.into_owned())
+    } else {
+        tracing::warn!(key, ?errors, "translation does not format; falling back");
+        None
+    }
 }
 
 #[cfg(test)]
@@ -353,25 +276,60 @@ mod tests {
         a
     }
 
+    /// A localizer over test-only strings, so the lookup tests do not depend
+    /// on real messages staying in the `.ftl` files. `ftl` is the primary
+    /// language's text; English is always [`EN_FIXTURE`].
+    fn fixture(lang: &str, ftl: &str) -> Localizer {
+        Localizer {
+            lang: lang.to_string(),
+            primary: (lang != "en").then(|| bundle(lang, ftl)),
+            english: bundle("en", EN_FIXTURE),
+            reported: Mutex::new(HashSet::new()),
+        }
+    }
+
+    const EN_FIXTURE: &str = "\
+stopped = Stopped.
+greeting = Hello, { $name }!
+";
+
     #[test]
     fn lookup_in_both_languages() {
-        assert_eq!(Localizer::new("en").t("proxy-stopped"), "Proxy stopped.");
+        assert_eq!(fixture("en", "").t("stopped"), "Stopped.");
         assert_eq!(
-            Localizer::new("ru").t("proxy-stopped"),
-            "Прокси остановлен."
+            fixture("ru", "stopped = Остановлено.").t("stopped"),
+            "Остановлено."
         );
     }
 
     #[test]
     fn arguments_are_substituted() {
+        // Every placeable is wrapped in FSI (U+2068) … PDI (U+2069), so an
+        // argument cannot reorder the message around it (see `bundle`).
         assert_eq!(
-            Localizer::new("en").t_args("plugin-enabled", &args("Spoof")),
-            "Plugin Spoof enabled."
+            fixture("en", "").t_args("greeting", &args("Spoof")),
+            "Hello, \u{2068}Spoof\u{2069}!"
         );
         assert_eq!(
-            Localizer::new("ru").t_args("plugin-enabled", &args("Spoof")),
-            "Плагин Spoof включён."
+            fixture("ru", "greeting = Привет, { $name }!").t_args("greeting", &args("Spoof")),
+            "Привет, \u{2068}Spoof\u{2069}!"
         );
+    }
+
+    #[test]
+    fn an_argument_cannot_reorder_an_arabic_message() {
+        // A theme name or path from outside, in either direction, stays one
+        // isolated run inside the Arabic sentence instead of dragging the
+        // words after it to the other side.
+        let l = fixture("ar", "greeting = مرحبا، { $name }!");
+        for name in ["Spoof", "خدعة", "a مرحبا b"] {
+            assert_eq!(
+                l.t_args("greeting", &args(name)),
+                format!("مرحبا، \u{2068}{name}\u{2069}!")
+            );
+        }
+        // No placeable, no marks: plain text is byte for byte what it was.
+        assert_eq!(fixture("ar", "stopped = توقف.").t("stopped"), "توقف.");
     }
 
     #[test]
@@ -384,10 +342,21 @@ mod tests {
 
     #[test]
     fn russian_falls_back_to_english() {
-        // `en` has the key, a stripped `ru` bundle does not.
-        let mut l = Localizer::new("ru");
-        l.primary = Some(bundle("ru", "other = x"));
-        assert_eq!(l.t("proxy-stopped"), "Proxy stopped.");
+        // The English fixture has the key, the `ru` bundle does not.
+        let l = fixture("ru", "other = x");
+        assert_eq!(l.t("stopped"), "Stopped.");
+    }
+
+    #[test]
+    fn a_message_that_does_not_format_falls_back_to_english() {
+        // The `ru` message wants a variable the caller did not pass: the
+        // English one (which formats) is shown, not the raw key.
+        let l = fixture("ru", "stopped = Остановлено: { $why }");
+        assert_eq!(l.t("stopped"), "Stopped.");
+        // English itself does not format: it is shown as it formats,
+        // placeholder and all, still not the raw key.
+        let l = fixture("en", "");
+        assert_eq!(l.t("greeting"), "Hello, \u{2068}{$name}\u{2069}!");
     }
 
     #[test]
@@ -395,7 +364,10 @@ mod tests {
         for tag in ["xx", "", "tlh-KX", "not a tag"] {
             let l = Localizer::new(tag);
             assert_eq!(l.language(), "en");
-            assert_eq!(l.t("proxy-stopped"), "Proxy stopped.");
+            assert_eq!(
+                l.t("cmd-stop"),
+                "Stop the running PhoeCord processes of this install"
+            );
         }
     }
 
@@ -414,65 +386,72 @@ mod tests {
     }
 
     #[test]
-    fn indonesian_lookup_and_arguments() {
-        let l = Localizer::new("id");
-        assert_eq!(l.t("proxy-stopped"), "Proxy dihentikan.");
-        assert_eq!(
-            l.t_args("plugin-enabled", &args("Spoof")),
-            "Plugin Spoof diaktifkan."
-        );
-    }
-
-    #[test]
-    fn arabic_lookup_and_arguments() {
-        let l = Localizer::new("ar");
-        assert_eq!(l.t("proxy-stopped"), "تم إيقاف الوكيل.");
-        assert_eq!(
-            l.t_args("plugin-enabled", &args("Spoof")),
-            "تم تفعيل الإضافة Spoof."
-        );
-    }
-
-    #[test]
-    fn japanese_lookup_and_arguments() {
-        let l = Localizer::new("ja");
-        assert_eq!(l.t("proxy-stopped"), "プロキシを停止しました。");
-        assert_eq!(
-            l.t_args("plugin-enabled", &args("Spoof")),
-            "プラグイン Spoof を有効にしました。"
-        );
+    fn every_language_has_the_command_help() {
+        for lang in SUPPORTED {
+            let text = Localizer::new(lang).t("cmd-stop");
+            assert!(!text.is_empty() && text != "cmd-stop", "{lang}: {text}");
+        }
     }
 
     /// Arabic has all six plural categories. CLDR takes 3 to 99 by the last two digits, but
     /// intl_pluralrules 7.0.2 by the whole number: from 103 on it answers `other`, not tested here.
     #[test]
     fn arabic_counts_take_their_plural_form() {
-        let l = Localizer::new("ar");
+        let l = fixture(
+            "ar",
+            "\
+more =
+    { $count ->
+        [zero] لا إشعارات أخرى
+        [one] إشعار واحد آخر
+        [two] إشعاران آخران
+        [few] { $count } إشعارات أخرى
+        [many] { $count } إشعارًا آخر
+       *[other] { $count } إشعار آخر
+    }
+",
+        );
         let more = |count: usize| {
             let mut a = FluentArgs::new();
             a.set("count", count);
-            l.t_args("overlay-more", &a)
+            l.t_args("more", &a)
         };
         assert_eq!(more(0), "لا إشعارات أخرى");
         assert_eq!(more(1), "إشعار واحد آخر");
         assert_eq!(more(2), "إشعاران آخران");
         for few in [3, 10] {
-            assert_eq!(more(few), format!("{few} إشعارات أخرى"));
+            assert_eq!(more(few), format!("\u{2068}{few}\u{2069} إشعارات أخرى"));
         }
         for many in [11, 99] {
-            assert_eq!(more(many), format!("{many} إشعارًا آخر"));
+            assert_eq!(more(many), format!("\u{2068}{many}\u{2069} إشعارًا آخر"));
         }
         for other in [100, 102] {
-            assert_eq!(more(other), format!("{other} إشعار آخر"));
+            assert_eq!(more(other), format!("\u{2068}{other}\u{2069} إشعار آخر"));
         }
     }
 
     #[test]
-    fn a_search_finds_turkish_text_in_any_case() {
-        assert!(fold("İngilizce").contains(&fold("ingilizce")));
-        assert!(fold("Bağlantı").contains(&fold("BAĞLANTI")));
-        assert!(fold("İzinler").contains(&fold("İZİN")));
-        assert_eq!(fold("Русский, Español"), "русский, español");
+    fn yes_in_every_language() {
+        for yes in [
+            "y", "yes", "Y", " Yes ", "д", "да", "ДА", "t", "tak", "T", "Tak", "sí", "si", "s",
+            "evet", "e", "ya", "نعم", "ن", "はい", "うん",
+        ] {
+            assert!(is_yes(yes), "{yes:?}");
+        }
+        for no in [
+            "",
+            " ",
+            "n",
+            "no",
+            "нет",
+            "nie",
+            "hayır",
+            "tidak",
+            "لا",
+            "いいえ",
+        ] {
+            assert!(!is_yes(no), "{no:?}");
+        }
     }
 
     #[test]
@@ -502,28 +481,30 @@ mod tests {
         assert_eq!(x.warnings.len(), 1);
     }
 
+    /// The message ids of an `.ftl` text: a line that starts with an id and
+    /// an `=`. Continuation lines are indented, comments start with `#`.
+    fn keys(ftl: &str) -> std::collections::BTreeSet<&str> {
+        ftl.lines()
+            .filter_map(|line| {
+                let id: &str = line
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .next()?;
+                let rest = line[id.len()..].trim_start();
+                (!id.is_empty() && rest.starts_with('=')).then_some(id)
+            })
+            .collect()
+    }
+
     #[test]
-    fn plugin_strings_fall_back_to_english_then_the_key() {
-        let s = PluginStrings::new();
-        s.set(
-            "p",
-            "en",
-            "hi = Hello, { $who }!
-only-en = English only",
-        );
-        s.set("p", "ru", "hi = Привет, { $who }!");
-        assert_eq!(s.t("p", "ru", "hi", &[("who", "Мир")]), "Привет, Мир!");
-        assert_eq!(s.t("p", "en", "hi", &[("who", "World")]), "Hello, World!");
-        assert_eq!(s.t("p", "ru", "only-en", &[]), "English only");
-        assert_eq!(s.t("p", "ru", "nope", &[]), "nope");
-        assert_eq!(
-            s.t("other", "ru", "hi", &[]),
-            "hi",
-            "bundles are per plugin"
-        );
-        s.replace_plugin("p", &[("en".into(), "hi = New".into())]);
-        assert_eq!(s.t("p", "ru", "hi", &[]), "New");
-        s.remove_plugin("p");
-        assert_eq!(s.t("p", "en", "hi", &[]), "hi");
+    fn every_translation_parses_and_has_the_english_keys() {
+        let english = keys(EN);
+        assert!(english.len() > 100, "only {} keys found", english.len());
+        for lang in SUPPORTED {
+            let ftl = source(lang);
+            if let Err((_, errors)) = FluentResource::try_new(ftl.to_string()) {
+                panic!("{lang}/main.ftl does not parse: {errors:?}");
+            }
+            assert_eq!(keys(ftl), english, "{lang} key set differs from en");
+        }
     }
 }

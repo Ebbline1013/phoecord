@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=PhoeCord
-Comment=Install, repair and remove PhoeCord and its plugins
-Comment[ru]=Установка, починка и удаление PhoeCord и его плагинов
+Comment=Install, repair and remove PhoeCord, its themes and settings
+Comment[ru]=Установка, починка и удаление PhoeCord, его тем и настроек
 Exec=phoecord-flatpak
 Icon=dev.phoecord.PhoeCord
 Terminal=false

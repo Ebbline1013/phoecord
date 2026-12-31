@@ -38,3 +38,25 @@ pub mod themes;
 pub mod themes_page;
 #[cfg(feature = "dll")]
 pub mod transitions;
+
+/// A system program by name (`xdg-open`, `zenity`, `kdialog`, `osascript`, `open`), as
+/// the absolute path it is run by: a bare name would be looked for on `PATH`, which the
+/// client's environment controls, so a folder the user was handed could put its own
+/// program of that name first. Only the system folders are tried, and only a file that
+/// is there and executable is answered.
+#[cfg(all(not(windows), any(feature = "dll", feature = "player")))]
+pub(crate) fn system_program(name: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    [
+        "/usr/bin",
+        "/bin",
+        "/usr/local/bin",
+        "/run/current-system/sw/bin",
+    ]
+    .into_iter()
+    .map(|dir| std::path::Path::new(dir).join(name))
+    .find(|path| {
+        std::fs::metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    })
+}

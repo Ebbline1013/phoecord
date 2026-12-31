@@ -1,0 +1,25 @@
+﻿; Polish strings for cargo-packager's own NSIS pages (the stock NSIS Polish file covers the rest).
+; Same keys as cargo-packager 0.11's languages/English.nsh. UTF-8 with BOM: NSIS reads it as Unicode.
+LangString addOrReinstall ${LANG_POLISH} "Dodaj lub zainstaluj ponownie składniki"
+LangString alreadyInstalled ${LANG_POLISH} "Już zainstalowano"
+LangString alreadyInstalledLong ${LANG_POLISH} "${PRODUCTNAME} ${VERSION} jest już zainstalowany. Wybierz działanie i kliknij Dalej, aby kontynuować."
+LangString appRunning ${LANG_POLISH} "${PRODUCTNAME} jest uruchomiony. Zamknij go najpierw i spróbuj ponownie."
+LangString appRunningOkKill ${LANG_POLISH} "${PRODUCTNAME} jest uruchomiony.$\nKliknij OK, aby go zamknąć"
+LangString chooseMaintenanceOption ${LANG_POLISH} "Wybierz działanie konserwacyjne do wykonania."
+LangString choowHowToInstall ${LANG_POLISH} "Wybierz sposób instalacji programu ${PRODUCTNAME}."
+LangString createDesktop ${LANG_POLISH} "Utwórz skrót na pulpicie"
+LangString dontUninstall ${LANG_POLISH} "Nie odinstalowuj"
+LangString dontUninstallDowngrade ${LANG_POLISH} "Nie odinstalowuj (ten instalator nie pozwala na powrót do starszej wersji bez odinstalowania)"
+LangString failedToKillApp ${LANG_POLISH} "Nie udało się zamknąć programu ${PRODUCTNAME}. Zamknij go samodzielnie i spróbuj ponownie"
+LangString newerVersionInstalled ${LANG_POLISH} "Nowsza wersja programu ${PRODUCTNAME} jest już zainstalowana. Instalowanie starszej wersji nie jest zalecane; jeśli mimo to jej potrzebujesz, najpierw odinstaluj obecną. Wybierz działanie i kliknij Dalej, aby kontynuować."
+LangString older ${LANG_POLISH} "starsza"
+LangString olderOrUnknownVersionInstalled ${LANG_POLISH} "Wersja $R4 programu ${PRODUCTNAME} jest zainstalowana w systemie. Zaleca się jej odinstalowanie przed instalacją. Wybierz działanie i kliknij Dalej, aby kontynuować."
+LangString silentDowngrades ${LANG_POLISH} "Ten instalator nie pozwala na powrót do starszej wersji, więc instalacja cicha nie może być kontynuowana. Uruchom instalator w normalnym oknie.$\n"
+LangString unableToUninstall ${LANG_POLISH} "Nie udało się odinstalować."
+LangString uninstallApp ${LANG_POLISH} "Odinstaluj ${PRODUCTNAME}"
+LangString uninstallBeforeInstalling ${LANG_POLISH} "Odinstaluj przed instalacją"
+LangString unknown ${LANG_POLISH} "nieznana"
+LangString deleteAppData ${LANG_POLISH} "Usuń dane aplikacji"
+
+; PhoeCord's own string (its English one is in installer.nsi).
+LangString phoecordSetupRunning ${LANG_POLISH} "${PRODUCTNAME} jest właśnie instalowany lub aktualizowany. Poczekaj, aż się zakończy, i spróbuj ponownie."

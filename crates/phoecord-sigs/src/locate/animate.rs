@@ -135,7 +135,7 @@ pub fn getter_kind(ix: &Index<'_>, func: &Func<'_>) -> Option<Getter> {
     let setne = steps.len() >= 2
         && match steps[steps.len() - 2].native {
             Native::X86(iced_x86::Mnemonic::Setne) => true,
-            Native::Arm64(Insn::Cset { rd, cond: 1 }) => rd == ret,
+            Native::Arm64(Insn::Cset { rd, cond: 1, .. }) => rd == ret,
             _ => false,
         };
     let compares = |v: u64| {
@@ -483,6 +483,7 @@ fn shared_row_arm64(ix: &Index<'_>, row: &Func<'_>) -> Found<(usize, usize)> {
                 rt,
                 nonzero,
                 target,
+                ..
             }) => (rt, nonzero, target),
             _ => continue,
         };

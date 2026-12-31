@@ -1,13 +1,13 @@
 # Reverse-engineering notes on Discord Phoenix
 
-The working notes of PhoeCord's reverse engineering of Discord's Phoenix desktop client that the code refers to, published so that plugin and theme authors can see how the client is built: GPUI views, elements, styles, events, the HTTP and gateway paths, and how PhoeCord finds each of them.
+The working notes of PhoeCord's reverse engineering of Discord's Phoenix desktop client that the code refers to, published so that theme authors and contributors can see how the client is built: GPUI views, elements, styles and events, and how PhoeCord finds each of them. Notes about the removed plugin system and its traffic paths are history.
 
 Read them with care:
 
 - **Each note is about one build.** Addresses (RVAs) and struct offsets are for the build the note names (mostly 0.1.0.2208 and 0.1.0.2498, Development builds PhoeCord no longer supports). PhoeCord never hard-codes them: the loader finds every target structurally on each build (`crates/phoecord-sigs`). Use a note for the idea and the shape, then find the target again on the build in front of you (`phoecord sigs <exe>`).
 - **They are notes, not documentation.** Some conclusions were later revised; the code and [`ARCHITECTURE.md`](../../ARCHITECTURE.md) win where they disagree. Open questions are marked as such.
 - **Kept out:** disassembly and decompiler listings (Discord's code), raw dumps and logs, and personal data (account and server ids are replaced by `<id>`).
-- Plugins never need these addresses: they work through the Plugin API ([`docs/PLUGINS.md`](../../PLUGINS.md), `wit/`).
+- Theme authors never need these addresses: themes and Quick CSS work through [`docs/themes.md`](../../themes.md) and [`docs/element-rules.md`](../../element-rules.md).
 
 | Note | What it is about |
 |:---|:---|

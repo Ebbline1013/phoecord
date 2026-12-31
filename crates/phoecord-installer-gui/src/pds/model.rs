@@ -108,11 +108,18 @@ macro_rules! schema {
         #[derive(Clone, Debug, PartialEq)]
         pub struct Settings {
             $(pub $field: $ty,)*
+            /// Whether `bg_image` is a picture the user picked in this session, as opposed
+            /// to a path an opened project (or theme) named. Only a picked picture may be
+            /// embedded into exported CSS or copied into a saved PhoeCord theme: a project
+            /// file can name any local file, and embedding it would hand its contents to
+            /// whoever the stylesheet is shared with. Not a `.pds.json` setting, so it is
+            /// never written out — a reopened project starts unpicked again.
+            pub bg_image_chosen: bool,
         }
 
         impl Default for Settings {
             fn default() -> Self {
-                Self { $($field: <$ty>::from($default),)* }
+                Self { $($field: <$ty>::from($default),)* bg_image_chosen: false }
             }
         }
 
@@ -316,6 +323,13 @@ impl Settings {
             }
         };
         self.put(key, val);
+        if key == "bgImage" {
+            // The editor's picture picker (and its clear button) go through here, so a
+            // picture set this way is the user's own choice. Readers of outside files
+            // (`Project::from_json_over`, `phoecord_theme::from_theme`) clear the flag
+            // again for a path the file named.
+            self.bg_image_chosen = !self.bg_image.is_empty();
+        }
         true
     }
 
@@ -399,7 +413,14 @@ impl Project {
         let mut project = Self::new(base);
         for (key, value) in values {
             if kind_of(key).is_some() {
-                project.settings.set(key, value);
+                let stored = project.settings.set(key, value);
+                if key == "bgImage" && stored {
+                    // The file named this picture, not the user: keep the path (the
+                    // editor shows it, saving writes it back) but never embed or copy
+                    // the file until the user picks a picture themselves. A file with
+                    // no usable `bgImage` leaves the base's own picture as it was.
+                    project.settings.bg_image_chosen = false;
+                }
             } else {
                 project.extra_settings.insert(key.clone(), value.clone());
             }
@@ -618,6 +639,40 @@ mod tests {
         let s = Settings::default();
         assert_eq!(suggested_css_name(&s), "midnight-tide.css");
         assert_eq!(suggested_project_name(&s), "midnight-tide.pds.json");
+    }
+
+    #[test]
+    fn an_opened_projects_picture_is_not_the_users_choice() {
+        let text = r#"{"settings": {"bgType": "image", "bgImage": "/etc/passwd"}}"#;
+        let project = Project::from_json(text).unwrap();
+        assert_eq!(project.settings.bg_image, "/etc/passwd", "the path is kept");
+        assert!(!project.settings.bg_image_chosen, "but it was not picked");
+
+        // Picking a picture (the editor's picker goes through `set`) chooses it;
+        // clearing it unchooses it.
+        let mut s = project.settings.clone();
+        assert!(s.set("bgImage", &json!("/home/me/wall.png")));
+        assert!(s.bg_image_chosen);
+        assert!(s.set("bgImage", &json!("")));
+        assert!(!s.bg_image_chosen);
+
+        // Opening a project over a picked picture: a file naming its own picture
+        // unchooses it, a file naming none leaves the picked one alone.
+        let mut base = Settings::default();
+        base.set("bgImage", &json!("/home/me/wall.png"));
+        let over = Project::from_json_over(text, base.clone()).unwrap();
+        assert_eq!(over.settings.bg_image, "/etc/passwd");
+        assert!(!over.settings.bg_image_chosen);
+        let over = Project::from_json_over(r#"{"settings": {}}"#, base).unwrap();
+        assert_eq!(over.settings.bg_image, "/home/me/wall.png");
+        assert!(over.settings.bg_image_chosen);
+
+        // The flag is not written out, so saving and reopening unchooses the picture.
+        let mut project = Project::default();
+        project.settings.set("bgImage", &json!("/home/me/wall.png"));
+        let reopened = Project::from_json(&project.to_json()).unwrap();
+        assert_eq!(reopened.settings.bg_image, "/home/me/wall.png");
+        assert!(!reopened.settings.bg_image_chosen);
     }
 
     #[test]

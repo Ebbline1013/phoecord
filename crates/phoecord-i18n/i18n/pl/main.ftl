@@ -1,10 +1,6 @@
 # Wspólne teksty PhoeCord (polski).
 # Każdy komunikat ma ten sam identyfikator i te same { $zmienne } co w ../en/main.ftl.
 
-plugin-enabled = Włączono wtyczkę { $name }.
-
-proxy-stopped = Proxy zatrzymane.
-
 # CLI: setup, uninstall, paths
 cli-intro =
     PhoeCord to lokalny mod do Discord Phoenix: motywy, Quick CSS i strony ustawień PhoeCord w Discordzie.
@@ -43,6 +39,7 @@ cmd-setup = Pierwsza konfiguracja: zapisz ustawienia, skieruj skróty Discorda p
 cmd-uninstall = Cofnij wszystko, co zrobił `setup`: autostart, skróty, utworzone pliki (ustawienia zostają)
 cmd-log = Pokaż najnowsze wiersze dziennika PhoeCord
 cmd-paths = Pokaż, gdzie leżą ustawienia, motywy i konfiguracja
+cmd-stop = Zatrzymaj działające procesy PhoeCord tej instalacji
 cli-help-usage = Użycie:
 cli-help-commands = Polecenia
 cli-help-options = Opcje
@@ -54,8 +51,13 @@ cli-arg-log-n = Ile wpisów pokazać (domyślnie 20)
 
 # CLI: launch
 cli-starting = uruchamianie { $program }
+cli-fingerprint-reason = Potwierdź, że to Ty, aby otworzyć Discorda
+cli-fingerprint-cancelled = weryfikacja została anulowana; Discord nie został uruchomiony
+cli-fingerprint-unavailable = weryfikacja odciskiem palca jest niedostępna ({ $why }); Discord nie został uruchomiony
+cli-fingerprint-failed = weryfikacja się nie powiodła ({ $why }); Discord nie został uruchomiony
 cli-err-start-discord = uruchamianie Discorda
 cli-err-also-inject-missing = { $path } (z --also-inject lub [phoenix] also_inject w config.toml) nie istnieje; Discord Phoenix nie został uruchomiony
+cli-also-inject-hash-mismatch = { $path } nie zgadza się z hashem zapisanym dla niego w config.toml ([phoenix] also_inject_hashes), więc Discord Phoenix nie został uruchomiony. Jeśli sam go zaktualizowałeś, usuń wiersz z jego hashem w config.toml, aby przyjąć nowy plik
 cli-err-no-discord-linux = nie znaleziono Discorda w PATH; podaj polecenie: phoecord launch -- /sciezka/do/discord
 cli-err-no-discord-windows = nie znaleziono Discorda w %LOCALAPPDATA%; podaj polecenie: phoecord launch -- C:\sciezka\do\Discord.exe
 cli-err-no-discord-macos = nie znaleziono Discorda w /Applications; podaj polecenie: phoecord launch -- /sciezka/do/Discord
@@ -88,16 +90,13 @@ cli-arg-accept-terms = Pomiń pytanie o warunki: TERMS.md jest przeczytany i zaa
 # Bug fixes 1.4.8
 cli-uninstall-stopped = zatrzymano stare proxy PhoeCord (proces { $pid })
 cli-uninstall-stop-failed = nie udało się zatrzymać działającego starego proxy PhoeCord: { $why }
-cli-arg-channel = Którego Discorda uruchomić: stable, ptb, canary lub phoenix (wymagane, gdy zainstalowano więcej niż jeden; Phoenix jest uruchamiany tylko wtedy, gdy zostanie wskazany)
+cli-arg-channel = Którego Discorda uruchomić: phoenix, jedyny klient uruchamiany przez PhoeCord
 cli-err-channel-not-installed = Discord { $channel } nie jest zainstalowany
 cli-err-phoenix-not-installed = Discord Phoenix nie jest zainstalowany. Zainstaluj go poleceniem: phoecord phoenix install (lub w karcie Instalacja aplikacji PhoeCord). PhoeCord szuka go w %LOCALAPPDATA%\DiscordPhoenix\app; jeśli twój jest gdzie indziej: phoecord launch -- C:\sciezka\do\Discord.exe
 cli-err-phoenix-build-missing = Kompilacji { $version } Discord Phoenix nie ma na tym komputerze, więc nic nie zostało uruchomione. Dostępne kompilacje: { $builds }. Podaj jedną z nich w --build albo --build latest dla najnowszej z wydania.
 cli-err-phoenix-client-missing = w { $dir } nie ma Discord Phoenix, więc nic nie zostało uruchomione. Podaj folder instalacji Phoenix lub kompilacji w DiscordPhoenix\phoecord-builds.
 cli-err-phoenix-build-conflict = --client to kompilacja Discord Phoenix { $client }, a --build żąda { $build }; podaj tylko jedno z nich.
-cli-err-several-clients = zainstalowano kilka klientów Discorda, więc żaden nie jest wybierany za ciebie. Podaj --channel:
-    { $list }
 cli-start-failed-log = Szczegóły są w dzienniku: { $path }
-cli-arg-setup-channel = Dodaj do menu Start skrót uruchamiający tego Discorda przez PhoeCord: stable, ptb, canary lub phoenix (domyślnie: jedyny zainstalowany, z wyjątkiem Phoenix)
 cli-shortcut-created = dodano skrót „{ $name }”: { $path }
 cli-shortcut-unsupported = Brak skrótów w tym systemie; uruchamiaj Discorda poleceniem `phoecord launch --channel { $channel }`.
 cli-shortcut-skipped = Nie dodano skrótu: { $why }
@@ -268,7 +267,6 @@ gui-credits-anime = Motyw NotAnotherAnimeTheme: autorstwa puckzxz (Unlicense)
 cli-step-loader-wanted = włączenie loadera dla Discorda { $channel }
 cli-step-loader-copy = DLL loadera { $path }
 cli-kept-not-ours = zmieniony przez inny program, pozostawiony
-cli-arg-setup-loader = Zainstaluj też natywny loader (version.dll) w wybranym Discordzie; tylko Windows. Każde `phoecord launch` i autostart przywraca go po aktualizacji Discorda
 
 # phoecord dev
 cmd-dev = Narzędzia dla programistów
@@ -553,21 +551,11 @@ cli-err-in-process-windows-only = Instalowanie Discord Phoenix nie jest jeszcze 
 cli-err-in-process-no-loader = Discord Phoenix nie może działać w procesie: brak loadera w { $path } (skopiuj tam `phoecord_loader.dll` z `cargo build -p phoecord-loader --release` jako `version.dll` albo uruchom zainstalowany PhoeCord)
 
 # Phoenix: the PhoeCord settings tab (task 2.3.3)
-phoenix-settings-on = Wł.
-phoenix-settings-off = Wył.
 phoenix-settings-save-failed = Ustawienie nie zostało zapisane
 phoenix-sidebar-heading = PhoeCord
 phoenix-sidebar-phoecord = PhoeCord
 phoenix-sidebar-themes = Motywy
 phoenix-sidebar-backup = Kopia zapasowa i przywracanie
-
-# Phoenix: the overlay over the client (task 2.3.21)
-overlay-more =
-    { $count ->
-        [one] Jeszcze { $count } powiadomienie
-        [few] Jeszcze { $count } powiadomienia
-       *[many] Jeszcze { $count } powiadomień
-    }
 
 # Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)
 phoenix-pc-title = PhoeCord
@@ -587,6 +575,10 @@ phoenix-pc-no-expiry = Używaj kompilacji Discorda, której termin minął
 phoenix-pc-no-expiry-hint = Discord przestaje działać 14 dni po wydaniu kompilacji i pokazuje „Build expired”. Włącz, aby to pominąć. Domyślnie wyłączone; na bardzo starej kompilacji Discord nadal może odmówić dostępu do konta.
 phoenix-pc-discord-tray = Ikona Discorda w zasobniku
 phoenix-pc-discord-tray-hint = Ikona Discorda w obszarze powiadomień. Wyłączone: Discord uruchamia się bez niej (ikona PhoeCord zostaje), a zamknięte okno trafia na pasek zadań zamiast do zasobnika. Domyślnie włączone.
+phoenix-pc-fingerprint = Blokada odciskiem palca
+phoenix-pc-fingerprint-hint = Przed otwarciem Discorda pyta o Windows Hello lub Touch ID (zadziała też PIN albo hasło). Chroni przed otwarciem Discorda ze skrótu PhoeCord pod twoją nieobecność; bezpośrednie uruchomienie Phoenixa albo ręczna edycja config.toml nadal wpuszczą. Włączenie i wyłączenie też pyta raz tutaj.
+phoenix-pc-fingerprint-err-unavailable = Weryfikacja odciskiem palca jest niedostępna na tym komputerze ({ $why }), więc blokada nie została zmieniona.
+phoenix-pc-fingerprint-err-failed = Weryfikacja się nie powiodła, więc blokada odciskiem palca nie została zmieniona.
 phoenix-pc-updates = Instaluj aktualizacje PhoeCord automatycznie
 phoenix-pc-updates-hint = Nie częściej niż raz na godzinę PhoeCord szuka nowego podpisanego wydania i instaluje je przy następnym uruchomieniu.
 phoenix-pc-needs-restart = Zadziała po ponownym uruchomieniu Discorda.
@@ -694,6 +686,7 @@ theme-link-lost-entries = Wpisy, których PhoeCord nie czyta: { $count } ({ $nam
 theme-link-same = „{ $name }” jest aktualny.
 theme-link-updated = „{ $name }” został zaktualizowany.
 theme-link-updated-copy = „{ $name }” został zaktualizowany. Był przez ciebie zmieniony: twoja wersja jest zapisana jako { $copy }.
+theme-link-held = Aktualizacja została wstrzymana i nie zastosowała się sama: { $reason }. Aby ją zastosować, zaktualizuj motyw ręcznie.
 theme-link-err-link = PhoeCord nie przyjmie takiego linku. Musi zaczynać się od https://
 theme-link-err-size = Plik ma ponad { $kb } KB, to za dużo.
 theme-link-err-text = Pod linkiem nie ma tekstu.
@@ -715,6 +708,7 @@ phoenix-backup-export-pick = Zapisz kopię zapasową PhoeCord
 phoenix-backup-import-pick = Wybierz kopię zapasową PhoeCord
 phoenix-backup-exported = Kopia zapasowa została zapisana.
 phoenix-backup-theme-left-out = Plik aktywnego motywu jest uszkodzony, więc kopia zapasowa nie zawiera motywu.
+phoenix-backup-quick-css-left-out = Nie udało się odczytać Quick CSS jako tekstu, więc kopia zapasowa go nie zawiera.
 phoenix-backup-confirm-title = Zaimportować tę kopię zapasową?
 phoenix-backup-confirm-yes = Importuj i nadpisz
 phoenix-backup-nothing = Nic się nie zmieni: twoje ustawienia już się zgadzają.
@@ -737,6 +731,8 @@ phoenix-backup-err-config = Nie udało się zapisać ustawień: { $why }
 
 # Phoenix: PhoeCord's settings pages as drawn (task 2.3.24)
 phoenix-section-ok = OK
+phoenix-section-busy = Coś innego nadal działa. Spróbuj ponownie za chwilę.
+phoenix-section-config-broken = Nie udało się odczytać config.toml, więc te ustawienia są wyłączone, dopóki nie zostanie naprawiony.
 phoenix-section-read-only = Teksty, liczby i listy są tu na razie tylko wyświetlane: zmieniaj je w config.toml.
 phoenix-section-empty = (puste)
 phoenix-section-more = …i jeszcze { $count }
@@ -796,6 +792,10 @@ gui-theme-project-filter = Projekt PDSTheme
 gui-theme-project-saved = Zapisano projekt
 gui-theme-project-loaded = Otwarto projekt
 gui-theme-project-open-failed = Nie udało się otworzyć projektu: { $error }
+gui-theme-project-open-anyway-title = Otworzyć projekt mimo to?
+gui-theme-project-open-anyway-body = Edytor zawiera niezapisane zmiany. Otwarcie innego projektu je zastąpi.
+gui-theme-project-corrupt = Nie udało się odczytać zapisanego projektu motywu, więc odłożono go w całości do { $path }. Edytor zacznie od ustawień domyślnych.
+gui-theme-save-stopped = zapisywanie się zatrzymało
 gui-theme-reset = Resetuj wszystko
 gui-theme-reset-title = Zresetować motyw?
 gui-theme-reset-body = Kolory, czcionki i tło wrócą do wartości domyślnych. Tego nie da się cofnąć.
@@ -948,7 +948,6 @@ cli-early-access-setup = Discord Phoenix (wczesny dostęp) jest skonfigurowany: 
 cmd-autostart = Wpisy autostartu zarządzane przez PhoeCord
 cmd-autostart-discord = Otwieraj Discorda przez PhoeCord przy starcie systemu zamiast przez własny wpis autostartu Discorda (Windows): `on` lub `off`
 cli-arg-autostart-discord-state = on: dodaj wpis autostartu PhoeCord i usuń wpis Discorda (przywracają go `off` i `uninstall`); off: przywróć je
-cli-arg-autostart-discord-channel = Którego Discorda otwierać przy starcie systemu: stable, ptb, canary lub phoenix (domyślnie: jedyny zainstalowany)
 cmd-shortcuts = Skróty Discorda, którymi zarządza PhoeCord
 cmd-shortcuts-discord = Niech własne skróty Discorda w menu Start, na pulpicie i na pasku zadań uruchamiają go przez PhoeCord (Windows): `on` lub `off`
 cli-arg-shortcuts-discord-state = on: własne skróty Discorda uruchamiają go przez PhoeCord (`off` i `uninstall` przywracają je); off: przywróć je
@@ -1009,6 +1008,11 @@ gui-pt-link = Z linku
 gui-pt-from = Ze strony { $host }
 gui-pt-installed = Motyw „{ $name }” jest zainstalowany.
 gui-pt-busy = Czytam link…
+gui-pt-edit-ask-title = Otworzyć „{ $name }” w edytorze mimo to?
+gui-pt-edit-ask-body = Edytor zawiera niezapisane zmiany. Otwarcie „{ $name }” zastąpi jego kolory; reszta pozostanie bez zmian.
+gui-pt-broken = Nie udało się odczytać tego pliku motywu
+gui-pt-delete-broken-body = „{ $name }” to plik motywu, którego PhoeCord nie może odczytać. Zostanie usunięty z folderu motywów wraz z obrazem i wpisem linku, jeśli je ma.
+gui-pt-deleted-partly = Usunięto motyw „{ $name }”, ale części nie udało się usunąć: { $error }
 gui-theme-identity-unsaved = Wersja, opis i autor trafiają tylko do wyeksportowanego CSS, nie do motywu PhoeCord.
 
 # The card after a Discord update (hooks not found on a new build).

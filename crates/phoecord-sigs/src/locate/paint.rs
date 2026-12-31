@@ -191,10 +191,11 @@ fn paints_from<'ix>(ix: &'ix Index<'ix>, window: &Funcs<'ix>, image: Func<'ix>) 
     // A single insert comes with a `paint_svg` of nine arguments: left out
     // where they cannot be passed on, rather than hooked with the last one
     // dropped.
+    // An undecidable `paint_svg` arity drops only the svg painter, never
+    // the whole set: hooking it with arguments dropped would corrupt it.
     let (svg, svg_color) = match svg_color(ix, &svg) {
         Ok(color) => (Some(svg), color),
-        Err(_) if single => (None, usize::MAX),
-        Err(why) => return Err(why),
+        Err(_) => (None, usize::MAX),
     };
     let quads = painters
         .iter()
@@ -246,7 +247,7 @@ fn hands_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
     if ix.isa != crate::index::Isa::Aarch64 {
         return passes_on(ix, func);
     }
-    match stack_arity_to_return(ix, func) {
+    match stack_arity_to_return(ix, func).max(super::caller_stack_arity(ix, func)) {
         Some(arity) if arity > PASSED => Err(format!(
             "{func:?} takes {arity} arguments, more than a hook passes on"
         )),
@@ -403,7 +404,9 @@ fn svg_color(ix: &Index<'_>, svg: &Func<'_>) -> Found<usize> {
     if !matches!(ix.isa, crate::index::Isa::X86_64 { win64: true }) {
         return Err(why);
     }
-    let count = places(ix, svg).unwrap_or(READ);
+    let count = places(ix, svg)
+        .max(super::caller_stack_arity(ix, svg))
+        .ok_or_else(|| format!("{WHAT}: paint_svg's argument count did not decode"))?;
     let color = subject_of(ix, &steps, count, WHAT)?;
     if color >= READ {
         return Err(format!("{WHAT} is argument {color}: {why}"));

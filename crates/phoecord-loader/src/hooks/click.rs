@@ -226,10 +226,6 @@ pub type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> usize;
 /// `Fn::call(data, event, window, app)`.
 type CallFn = unsafe extern "C-unwind" fn(*const usize, usize, usize, usize);
 
-/// Drop glue that has nothing to drop, for a vtable whose box the client frees. Rust allows null
-/// there, but only since 1.79, and the locators do not say which Rust built the client.
-pub(super) unsafe extern "C-unwind" fn no_drop(_: *mut u8) {}
-
 /// A Rust `dyn Fn` vtable: drop glue, size, alignment, `call_once`, `call_mut`, `call`.
 #[repr(C)]
 struct VTable {
@@ -270,6 +266,10 @@ pub fn set_handler(handler: impl Fn(usize) + Send + Sync + 'static) {
 
 /// The keys from here up are routed ([`route`]); the settings pages' keys stay far below.
 pub const ROUTED_KEYS: usize = 1 << 40;
+
+// The settings pages' switch keys stay below the routed keys, so they reach the settings
+// handler and never a route.
+const _: () = assert!(crate::hooks::section_draw::SWITCH_KEYS < ROUTED_KEYS);
 
 /// A routed click: its key less the route's base, and the client's `&mut App` (to notify a view,
 /// `crate::hooks::frames::notify`).
@@ -514,13 +514,6 @@ pub(crate) mod stand_in {
 
 #[cfg(test)]
 mod tests {
-
-    /// The settings pages' switch keys stay below the routed keys, so they reach the settings
-    /// handler and never a route.
-    #[test]
-    fn the_settings_switch_keys_stay_below_the_routed_keys() {
-        assert!(crate::hooks::section_draw::SWITCH_KEYS < ROUTED_KEYS);
-    }
     use super::*;
 
     #[repr(C, align(8))]

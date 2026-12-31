@@ -58,6 +58,7 @@ const switcher = LANGS.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLa
 <html lang={s.htmlLang}>
   <head>
     <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://github.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{fullTitle}</title>
     <meta name="description" content={desc} />
@@ -140,8 +141,6 @@ const switcher = LANGS.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLa
           {links.map((l) => <a href={l.href}>{l.label}</a>)}
           <a href={REPO} rel="noopener">GitHub</a>
           <a href={DISCORD} rel="noopener">Discord</a>
-          <a href={link("/badge")}>{s.nav.badge}</a>
-          <a href={link("/banners")}>{s.nav.banners}</a>
         </nav>
       </div>
     </footer>

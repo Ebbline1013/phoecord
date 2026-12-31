@@ -32,7 +32,7 @@ It began on 25.12.2026 as a trial: does PhoeCord's code run inside Discord Phoen
 - Requests and the gateway pass through a bridge between Rust and Java. Neither NoTrack nor MessageLogger needs an address in Discord's library: both work at the bridge, and both run in the emulator.
 
 - The interface of Phoenix on phones is the system's own, not GPUI. The logic in Rust is shared with the desktop.
-- By the layers in [`../PLUGINS.md`](../PLUGINS.md): 41 network plugins could move almost as they are, 48 only in their network part, 106 on-screen ones would have to be written anew. This is an estimate from the code; what runs today is in [`ai/android-plugins.md`](ai/android-plugins.md).
+- By the layers in `docs/PLUGINS.md` (removed with the plugin system): 41 network plugins could move almost as they are, 48 only in their network part, 106 on-screen ones would have to be written anew. This is an estimate from the code; what runs today is in [`ai/android-plugins.md`](ai/android-plugins.md).
 
 ## Tasks
 

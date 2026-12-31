@@ -70,6 +70,10 @@ pub struct Started {
     pub version: String,
     /// Unix seconds.
     pub at: u64,
+    /// Which splash this is: an end written for an earlier one must not close a
+    /// later one that started while the end was being written.
+    #[serde(default)]
+    pub id: String,
 }
 
 /// How the update ended, as [`END_FILE`] says.
@@ -80,6 +84,16 @@ pub enum Outcome {
     Started,
     /// The update could not be handed over; `why` is for the log, the splash shows a fixed line.
     Failed { why: String },
+}
+
+/// What [`END_FILE`] holds: the outcome, and the splash it ends ([`Started::id`];
+/// empty in a file an older build wrote, which ends whatever is up).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Ended {
+    #[serde(flatten)]
+    outcome: Outcome,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    id: String,
 }
 
 /// What the splash does next.
@@ -110,7 +124,16 @@ fn dir(data: &Path) -> PathBuf {
 
 /// Reads [`END_FILE`]; `None` when it is missing or unreadable.
 pub fn read_end(data: &Path) -> Option<Outcome> {
-    serde_json::from_slice(&std::fs::read(dir(data).join(END_FILE)).ok()?).ok()
+    let ended: Ended =
+        serde_json::from_slice(&std::fs::read(dir(data).join(END_FILE)).ok()?).ok()?;
+    if !ended.id.is_empty() {
+        let up: Started =
+            serde_json::from_slice(&std::fs::read(dir(data).join(START_FILE)).ok()?).ok()?;
+        if up.id != ended.id {
+            return None;
+        }
+    }
+    Some(ended.outcome)
 }
 
 /// The splash is closing: removes both files.
@@ -122,20 +145,21 @@ pub fn clear(data: &Path) {
 
 /// Whether a splash was started less than [`FRESH_SECS`] before `now` (Unix seconds).
 pub fn is_up(data: &Path, now: u64) -> bool {
-    std::fs::read(dir(data).join(START_FILE))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Started>(&b).ok())
-        .is_some_and(|s| now.saturating_sub(s.at) < FRESH_SECS)
+    current(data, now).is_some()
 }
 
 /// Tell the splash how it ended. Does nothing when no splash is up, so every launch may call it.
 pub fn finish(data: &Path, now: u64, outcome: &Outcome) {
-    if !is_up(data, now) {
+    let Some(up) = current(data, now) else {
         return;
-    }
+    };
     let file = dir(data).join(END_FILE);
-    if let Ok(bytes) = serde_json::to_vec(outcome) {
-        let _ = std::fs::write(file, bytes);
+    let ended = Ended {
+        outcome: outcome.clone(),
+        id: up.id,
+    };
+    if let Ok(bytes) = serde_json::to_vec(&ended) {
+        let _ = phoecord_core::atomic::write(&file, &bytes);
     }
 }
 
@@ -154,7 +178,13 @@ pub fn copy_for_run(window: &Path, pid: u32) -> Result<PathBuf> {
             let _ = std::fs::remove_file(e.path());
         }
     }
-    let name = format!("phoecord-splash-{pid}{}", std::env::consts::EXE_SUFFIX);
+    let name = format!(
+        "phoecord-splash-{pid}-{}{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+        std::env::consts::EXE_SUFFIX
+    );
     let copy = dir.join(name);
     std::fs::copy(window, &copy)
         .with_context(|| format!("copying {} to {}", window.display(), copy.display()))?;
@@ -182,8 +212,16 @@ pub fn mark_started(data: &Path, version: &str, now: u64) -> Result<()> {
     let started = Started {
         version: version.to_string(),
         at: now,
+        id: format!(
+            "{}-{}-{}",
+            std::process::id(),
+            now,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ),
     };
-    std::fs::write(d.join(START_FILE), serde_json::to_vec(&started)?)?;
+    phoecord_core::atomic::write(&d.join(START_FILE), &serde_json::to_vec(&started)?)?;
     Ok(())
 }
 
@@ -191,7 +229,9 @@ pub fn mark_started(data: &Path, version: &str, now: u64) -> Result<()> {
 pub fn current(data: &Path, now: u64) -> Option<Started> {
     let s =
         serde_json::from_slice::<Started>(&std::fs::read(dir(data).join(START_FILE)).ok()?).ok()?;
-    (now.saturating_sub(s.at) < FRESH_SECS).then_some(s)
+    // Fresh for its own kind (the preparing splash is done in half a minute, not
+    // three), and not from the future.
+    (s.at <= now && now - s.at < max_secs(&s.version)).then_some(s)
 }
 
 /// File an open PhoeCord window touches about every half second ([`touch_window`]).
@@ -286,6 +326,7 @@ mod tests {
         let s = Started {
             version: "1.0.3".into(),
             at: 100,
+            id: "one".into(),
         };
         std::fs::write(d.join(START_FILE), serde_json::to_vec(&s).unwrap()).unwrap();
         finish(t.path(), 100 + FRESH_SECS, &Outcome::Started);

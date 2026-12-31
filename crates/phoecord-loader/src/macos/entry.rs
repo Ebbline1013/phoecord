@@ -23,6 +23,32 @@ static INIT: extern "C" fn() = init;
 /// When the constructor ran, for the worker's first line.
 static STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
+/// The running build's `.text` hash, once the worker has identified it: what a hook
+/// install failure or a panic is marked against ([`mark_failed`]).
+static TEXT_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Marks this build failed in the launcher's check cache after `what` — a hook that was
+/// attempted and failed to install, or a panic — and logs whether the mark was written.
+/// Never for a locator miss, a skipped part or a client the hooks do not apply to
+/// ([`crate::start::mark_launch_failed`]).
+fn mark_failed(log: &Logger, what: &str) {
+    let Some(hash) = TEXT_HASH.get() else {
+        log.log(&format!(
+            "{what}: the build is not identified yet, so it is not marked failed"
+        ));
+        return;
+    };
+    if crate::start::mark_launch_failed(hash) {
+        log.log(&format!(
+            "{what}: this build is marked failed; the next launch goes gate-only"
+        ));
+    } else {
+        log.log(&format!(
+            "{what}: not marked failed (no launcher check cache to mark)"
+        ));
+    }
+}
+
 extern "C" fn init() {
     // A panic must never unwind into dyld.
     let _ = std::panic::catch_unwind(constructor);
@@ -30,20 +56,32 @@ extern "C" fn init() {
 
 fn constructor() {
     let exe = std::env::current_exe().ok();
-    let args: Vec<String> = std::env::args().collect();
+    // `args_os`, lossily: `args` panics on an argument that is not Unicode, and a panic here
+    // would leave the loader silently absent. The decision only reads ASCII markers.
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let exe = exe.as_deref().map(|p| p.to_string_lossy().into_owned());
     let start::Start::Run { gate_only, .. } =
-        start::decide(exe.as_deref().and_then(|p| p.to_str()), &args, |k| {
-            std::env::var(k).ok()
-        })
+        start::decide(exe.as_deref(), &args, |k| std::env::var(k).ok())
     else {
         return;
     };
     let _ = STARTED.set(Instant::now());
-    let _ = std::thread::Builder::new()
+    if let Err(e) = std::thread::Builder::new()
         .name("phoecord-loader".into())
         .spawn(move || {
-            let _ = std::panic::catch_unwind(|| worker(gate_only));
-        });
+            if std::panic::catch_unwind(|| worker(gate_only)).is_err() {
+                mark_failed(&Logger::from_env(), "the loader worker panicked");
+            }
+        })
+    {
+        // Nothing else will ever run or log in this process: say so now, or the loader is
+        // silently absent.
+        Logger::from_env().log(&format!(
+            "worker thread could not start ({e}); the loader stays off"
+        ));
+    }
 }
 
 /// The main image's Mach header in memory: where `__TEXT` was loaded. The image whose header says
@@ -56,7 +94,7 @@ fn main_header() -> Option<usize> {
     (0..count).find_map(|i| {
         // SAFETY: `i` is below the count dyld gave.
         let header = unsafe { mach::_dyld_get_image_header(i) } as usize;
-        let filetype = mem.word(header + 12)? & 0xFFFF_FFFF;
+        let filetype = mem.word(header.checked_add(12)?)? & 0xFFFF_FFFF;
         (header != 0 && filetype == MH_EXECUTE).then_some(header)
     })
 }
@@ -185,22 +223,28 @@ fn patch_expiry(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
         Ok(found) => *found,
         Err(e) => return log.log(&format!("no_expiry: off (not found: {e})")),
     };
-    let mut tail = vec![0u8; found.len];
-    if found.len == 0
-        || found.len > 64
-        || !crate::macos::memory::ProcessMemory.read(base + found.tail, &mut tail)
-    {
+    // The length is checked before anything is allocated for it: a locator result is not
+    // trusted to be small.
+    if found.len == 0 || found.len > 64 {
         return log.log("no_expiry: off (the build's \"not expiring\" tail cannot be read)");
     }
-    if let Err(e) = unsafe { crate::macos::detour::patch_code(base + found.state, &tail) } {
+    let (Some(tail_at), Some(state_at)) =
+        (base.checked_add(found.tail), base.checked_add(found.state))
+    else {
+        return log.log("no_expiry: off (the build's \"not expiring\" tail cannot be read)");
+    };
+    let mut tail = vec![0u8; found.len];
+    if !crate::macos::memory::ProcessMemory.read(tail_at, &mut tail) {
+        return log.log("no_expiry: off (the build's \"not expiring\" tail cannot be read)");
+    }
+    if let Err(e) = unsafe { crate::macos::detour::patch_code(state_at, &tail) } {
         return log.log(&format!(
             "no_expiry: off (cannot patch rva {:#x}: {e:?})",
             found.state
         ));
     }
     let mut back = vec![0u8; found.len];
-    let verified =
-        crate::macos::memory::ProcessMemory.read(base + found.state, &mut back) && back == tail;
+    let verified = crate::macos::memory::ProcessMemory.read(state_at, &mut back) && back == tail;
     log.log(&format!(
         "no_expiry: build expiry off (rva {:#x}{})",
         found.state,
@@ -284,6 +328,7 @@ fn worker(gate_only: bool) {
         if cached { "read from the cache" } else { "ran" },
         phoecord_sigs::SOURCE
     ));
+    let _ = TEXT_HASH.set(v.text_hash.clone());
     if let Some(line) =
         crate::supported::mismatch_line(Some(&build), &crate::supported::Manifest::builtin())
     {
@@ -297,8 +342,8 @@ fn worker(gate_only: bool) {
     crate::structural::set_current(s, &build);
     patch_access(&log, header, &access);
     patch_expiry(&log, header, &access);
-    let image_len = match image_len(header) {
-        Ok(len) => len,
+    let (image_len, checked) = match mapped_image(header) {
+        Ok(found) => found,
         Err(e) => {
             log.log(&format!(
                 "cannot read the client's load commands ({e}); no hook goes in"
@@ -306,17 +351,23 @@ fn worker(gate_only: bool) {
             return;
         }
     };
-    crate::hooks::set_image(header..header + image_len);
+    let Some(image_end) = header.checked_add(image_len) else {
+        return log.log("the client's image ends outside the address space; no hook goes in");
+    };
+    crate::hooks::set_image(header..image_end);
     // The element ID recorder waits for `phoecord theme elements record on`.
     crate::hooks::element_ids::start(&log, header, image_len, v.file_version.clone());
     crate::hooks::element_rules::start(&log, header, image_len);
-    // SAFETY: the client's code, mapped read-execute by dyld for the life of the process.
-    let text = unsafe {
-        std::slice::from_raw_parts(
-            (header + v.text_rva as usize) as *const u8,
-            v.text_len as usize,
-        )
-    };
+    let (text_rva, text_len) = (v.text_rva as usize, v.text_len as usize);
+    if text_rva
+        .checked_add(text_len)
+        .is_none_or(|end| end > image_len)
+    {
+        return log.log("the client's .text is outside its image; no hook goes in");
+    }
+    // SAFETY: the client's code, mapped read-execute by dyld for the life of the process, and
+    // `.text` checked to lie inside the image above.
+    let text = unsafe { std::slice::from_raw_parts((header + text_rva) as *const u8, text_len) };
     let scan = crate::found::Scan {
         sigs: &[],
         text,
@@ -324,8 +375,10 @@ fn worker(gate_only: bool) {
         image_len: u32::try_from(image_len).unwrap_or(u32::MAX),
         structural: crate::structural::current(),
         build: &build,
+        image: checked.as_ref(),
+        base: header,
     };
-    let ui = install_ui(&log, &scan, header, header + image_len);
+    let ui = install_ui(&log, &scan, header, image_end);
     log.log(if ui {
         "ui: on"
     } else {
@@ -334,11 +387,24 @@ fn worker(gate_only: bool) {
 }
 
 /// The span of the image whose Mach header is at `header`, from `__TEXT` to the end of its last
-/// segment, read from its load commands in memory.
-fn image_len(header: usize) -> Result<usize, String> {
+/// segment, read from its load commands in memory, and the image a located result is
+/// checked against before a hook takes it ([`crate::found::Scan::image`]): every
+/// readable segment at its running address (its link address plus the slide dyld loaded
+/// it with), with `LC_FUNCTION_STARTS` as the function table. No executable segment is
+/// no image, and every name then misses.
+fn mapped_image(
+    header: usize,
+) -> Result<(usize, Option<phoecord_sigs::image::Image<'static>>), String> {
     use crate::macos::memory::ProcessMemory;
+    use phoecord_sigs::image::{DataHits, Format, FunctionStarts, Segment};
+    use std::borrow::Cow;
     const MH_MAGIC_64: usize = 0xFEED_FACF;
     const LC_SEGMENT_64: usize = 0x19;
+    const LC_FUNCTION_STARTS: usize = 0x26;
+    // `VM_PROT_READ | WRITE | EXECUTE`, a segment's `initprot`.
+    const PROT_READ: usize = 1;
+    const PROT_WRITE: usize = 2;
+    const PROT_EXECUTE: usize = 4;
     let mem = ProcessMemory;
     let word = |at: usize| {
         mem.word(at)
@@ -349,31 +415,101 @@ fn image_len(header: usize) -> Result<usize, String> {
     if magic != MH_MAGIC_64 {
         return Err(format!("magic {magic:#x} at {header:#x}"));
     }
-    let commands = word32(header + 16)?;
-    let mut at = header + 32;
+    // Every address here comes from the image's own header: checked, so a corrupt one is an
+    // error line instead of a wrapped read somewhere else.
+    let plus = |at: usize, off: usize| {
+        at.checked_add(off)
+            .ok_or_else(|| format!("{at:#x} + {off:#x} wraps"))
+    };
+    let commands = word32(plus(header, 16)?)?;
+    let mut at = plus(header, 32)?;
     let (mut text, mut end) = (None, 0usize);
+    // (link address, size, file offset, initprot, is `__LINKEDIT`)
+    let mut found: Vec<(usize, usize, usize, usize, bool)> = Vec::new();
+    let mut starts = None;
     for _ in 0..commands {
-        let (cmd, size) = (word32(at)?, word32(at + 4)?);
+        let (cmd, size) = (word32(at)?, word32(plus(at, 4)?)?);
+        if size < 8 {
+            return Err(format!("a load command of {size} bytes"));
+        }
         if cmd == LC_SEGMENT_64 {
-            let (addr, len) = (word(at + 24)?, word(at + 32)?);
-            let file = word(at + 40)?;
-            let name = word(at + 8)?;
+            if size < 72 {
+                return Err(format!("a segment command of {size} bytes"));
+            }
+            let (addr, len) = (word(plus(at, 24)?)?, word(plus(at, 32)?)?);
+            let file = word(plus(at, 40)?)?;
+            let name = word(plus(at, 8)?)?;
+            let initprot = word32(plus(at, 60)?)?;
             // `__TEXT` holds the header: its file offset is 0 and it has a size.
             if text.is_none() && file == 0 && len != 0 && name != 0 && addr != 0 {
                 text = Some(addr);
             }
             if addr != 0 {
-                end = end.max(addr + len);
+                end = end.max(plus(addr, len)?);
+                // `__LINKEDIT` in the first eight bytes of the segment name.
+                let linkedit = name.to_le_bytes() == *b"__LINKED";
+                found.push((addr, len, file, initprot, linkedit));
+            }
+        } else if cmd == LC_FUNCTION_STARTS && size >= 16 {
+            let (dataoff, datasize) = (word32(plus(at, 8)?)?, word32(plus(at, 12)?)?);
+            if datasize != 0 {
+                starts = Some((dataoff, datasize));
             }
         }
-        if size < 8 {
-            return Err(format!("a load command of {size} bytes"));
-        }
-        at += size;
+        at = plus(at, size)?;
     }
     let text = text.ok_or("no __TEXT segment")?;
-    end.checked_sub(text)
-        .ok_or_else(|| "segments end before __TEXT".to_owned())
+    let span = end
+        .checked_sub(text)
+        .ok_or_else(|| "segments end before __TEXT".to_owned())?;
+    // The slide: where dyld put `__TEXT`, less where it links.
+    let Some(slide) = header.checked_sub(text) else {
+        return Ok((span, None));
+    };
+    let mut segments = Vec::new();
+    let mut linkedit = None;
+    for (addr, len, file, initprot, is_linkedit) in found {
+        let Some(at) = addr.checked_add(slide) else {
+            continue;
+        };
+        if is_linkedit {
+            linkedit = Some((at, file));
+        }
+        if len == 0 || initprot & PROT_READ == 0 || at.checked_add(len).is_none() {
+            continue;
+        }
+        // SAFETY: a readable segment of the client's image, mapped by dyld for the life
+        // of the process at `at` for `len` bytes; only read, as the `.text` slice in the
+        // worker is.
+        let bytes = unsafe { std::slice::from_raw_parts(at as *const u8, len) };
+        segments.push(Segment {
+            addr: at,
+            bytes: Cow::Borrowed(bytes),
+            executable: initprot & PROT_EXECUTE != 0,
+            writable: initprot & PROT_WRITE != 0,
+        });
+    }
+    if !segments.iter().any(|segment| segment.executable) {
+        return Ok((span, None));
+    }
+    let function_starts = starts.and_then(|(dataoff, datasize)| {
+        let (at, file) = linkedit?;
+        let data = at.checked_add(dataoff.checked_sub(file)?)?;
+        Some(FunctionStarts::new(data, datasize, header))
+    });
+    let image = phoecord_sigs::image::Image {
+        path: String::new(),
+        format: Format::MachO,
+        build_id: None,
+        segments,
+        eh_frame_hdr: None,
+        arm_exidx: None,
+        pdata: None,
+        pointer_width: 8,
+        function_starts,
+        data_hits: DataHits::default(),
+    };
+    Ok((span, Some(image)))
 }
 
 /// The on-screen hooks of macOS: prepared first, then installed in one window with the other
@@ -398,7 +534,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
         return false;
     }
     let started = Instant::now();
-    match set.install_all() {
+    // `install_since` takes out what this call added when installing fails, as everywhere.
+    match set.install_since(before) {
         Ok(()) => {
             log.log(&format!(
                 "hooks: installed in {} ms with the other threads held",
@@ -408,8 +545,11 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
                 log.log(&format!("view wrap: on ({})", views.join(", ")));
             }
             if let Some((line, path, config, theme)) = theme {
-                log.log(&line);
-                // Nothing is on the screen of it yet: the live reload follows once something is.
+                if let Some(line) = line {
+                    log.log(&line);
+                }
+                // Nothing is on the screen of it yet. The live reload starts anyway,
+                // whether or not the theme hook went in.
                 crate::backdrop::start(&config, theme.background.as_ref(), log);
                 crate::worker::apply_background(&theme, false, log);
                 crate::worker::watch_theme(path, config, theme);
@@ -421,10 +561,18 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             true
         }
         Err(e) => {
-            let _ = set.roll_back(before);
             log.log(&format!(
                 "UI hooks: not installed ({e}); the client runs untouched"
             ));
+            mark_failed(log, "the UI hooks failed to install");
+            // The hooks are rolled back, but the live reload still starts: the schedule,
+            // the icon pack, the quick CSS and the element rules follow the files with
+            // every hook off.
+            if let Some((_, path, config, theme)) = theme {
+                crate::backdrop::start(&config, theme.background.as_ref(), log);
+                crate::worker::apply_background(&theme, false, log);
+                crate::worker::watch_theme(path, config, theme);
+            }
             false
         }
     }
@@ -432,11 +580,13 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
 
 /// The theme hook (the client's `set_global::<ManaTheme>` and the overlay render), as
 /// `install_theme` does it on Windows: `theme.toml` next to `config.toml` themes the client from
-/// its start, and `watch_theme` applies a pick or an edit live. `None` (logged) when a locator
-/// missed or a target refused; the line to log, the theme's path, `config.toml`'s path and the
-/// theme when it is prepared.
+/// its start, and `watch_theme` applies a pick or an edit live. The line to log when the hook
+/// is prepared, the theme's path, `config.toml`'s path and the theme. `None` only when the
+/// theme is skipped on purpose: a locator miss or a refused target still returns the theme,
+/// so the live reload starts and the schedule, the icon pack, the quick CSS and the element
+/// rules follow the files with the theme hook off.
 type PreparedTheme = (
-    String,
+    Option<String>,
     std::path::PathBuf,
     std::path::PathBuf,
     crate::theme::Theme,
@@ -453,14 +603,6 @@ fn prepare_theme(
     if crate::hooks::skip::skipped("theme") {
         return None;
     }
-    let targets = &scan.structural?.targets;
-    let found = match &targets.mana_theme {
-        Ok(found) => found,
-        Err(e) => {
-            log.log(&format!("{ID}: structural locator missed ({e})"));
-            return None;
-        }
-    };
     let paths = Paths::resolve();
     if let Err(e) = crate::ui::themes::seed(&paths.data.join("themes")) {
         log.log(&format!("{ID}: shipped themes not written ({e})"));
@@ -484,8 +626,26 @@ fn prepare_theme(
             p.reason
         ));
     }
-    let line =
-        crate::worker::prepare_mana_theme(log, set, base, found, &targets.overlay_render, &theme)?;
+    let line = match scan.structural.map(|s| &s.targets) {
+        None => {
+            log.log(&format!("{ID}: off (no structural locators on this build)"));
+            None
+        }
+        Some(targets) => match &targets.mana_theme {
+            Ok(found) => crate::worker::prepare_mana_theme(
+                log,
+                set,
+                base,
+                found,
+                &targets.overlay_render,
+                &theme,
+            ),
+            Err(e) => {
+                log.log(&format!("{ID}: structural locator missed ({e})"));
+                None
+            }
+        },
+    };
     Some((line, path, paths.config.clone(), theme))
 }
 
@@ -494,7 +654,7 @@ mod tests {
     #[test]
     fn the_running_image_has_a_span() {
         let header = super::main_header().unwrap();
-        let len = super::image_len(header);
+        let len = super::mapped_image(header).map(|(len, _)| len);
         assert!(
             len.as_ref().is_ok_and(|l| *l > 0x1000),
             "{header:#x} {len:?}"

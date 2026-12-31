@@ -32,6 +32,19 @@ function fallback(): Release {
   return { tag: null, url: LATEST, assets };
 }
 
+// A download button must only ever point at this repository's own release files, whatever
+// the API answer says: https on github.com, under the repository's releases download path.
+function assetUrl(url: string, repoPath: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.hostname !== "github.com") return null;
+    if (!u.pathname.startsWith(`/${repoPath}/releases/download/`)) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
 let cached: Promise<Release> | null = null;
 
 export function getRelease(): Promise<Release> {
@@ -51,10 +64,13 @@ async function load(): Promise<Release> {
     const data = (await res.json()) as { tag_name: string; html_url: string; assets: { name: string; browser_download_url: string }[] };
     const out = fallback();
     out.tag = data.tag_name;
-    out.url = data.html_url;
+    out.url = assetUrl(data.html_url.replace("/releases/tag/", "/releases/download/"), "Nanda070/phoecord")
+      ? data.html_url
+      : LATEST;
     for (const [target, re] of Object.entries(PATTERNS) as [Target, RegExp][]) {
       const hit = data.assets.find((a) => re.test(a.name));
-      if (hit) out.assets[target] = hit.browser_download_url;
+      const url = hit ? assetUrl(hit.browser_download_url, "Nanda070/phoecord") : null;
+      if (url) out.assets[target] = url;
     }
     return out;
   } catch {
@@ -92,7 +108,8 @@ async function loadPortable(): Promise<PortableRelease> {
     if (!res.ok) return { tag: null, zip: PORTABLE_LATEST };
     const data = (await res.json()) as { tag_name: string; assets: { name: string; browser_download_url: string }[] };
     const hit = data.assets.find((a) => /^PhoeCord-Portable-.*-win-x64\.zip$/.test(a.name));
-    return { tag: data.tag_name, zip: hit ? hit.browser_download_url : PORTABLE_LATEST };
+    const url = hit ? assetUrl(hit.browser_download_url, "phoecord/phoecord-portable") : null;
+    return { tag: data.tag_name, zip: url ?? PORTABLE_LATEST };
   } catch {
     return { tag: null, zip: PORTABLE_LATEST };
   }

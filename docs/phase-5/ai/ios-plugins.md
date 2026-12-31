@@ -2,7 +2,7 @@
 
 An interim result of 29.12.2026: the tests go on. `phoecord dev phone` of #1497 (debug build) on a Mac, an iPhone with iOS 18.1.1, Discord's **old client**. A second account in a browser sent and read the messages. Phoenix was not tried.
 
-There are 40 network plugins to try, by [`../../PLUGINS.md`](../../PLUGINS.md) without TrustMeBro (not built) and CustomRPC (archived), and MessageLogger, which draws on the desktop but works over the network alone.
+There are 40 network plugins to try, by `docs/PLUGINS.md` (removed with the plugin system) without TrustMeBro (not built) and CustomRPC (archived), and MessageLogger, which draws on the desktop but works over the network alone.
 
 | | Count |
 |:--|--:|

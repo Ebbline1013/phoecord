@@ -1,6 +1,8 @@
 # What to read, and when
 
-One index page for `docs/`. The working rules are in [`AGENTS.md`](AGENTS.md) (the single source of truth); this page only says where to go.
+One index page for `docs/`. The working rules are in [`AGENTS.md`](AGENTS.md) (the single source of truth; [`CLAUDE.md`](CLAUDE.md) only points at it); this page only says where to go.
+
+PhoeCord today is themes and Quick CSS, PhoeCord's settings pages inside Discord Phoenix, localization, Phoenix fetch/update/launch and the installer. Documents about the removed plugin system, traffic proxy, Electron/Android support and bypass/Flow service are kept as history and say so at the top — they are listed under "History" below, not as instructions.
 
 ## Task → document
 
@@ -8,24 +10,37 @@ One index page for `docs/`. The working rules are in [`AGENTS.md`](AGENTS.md) (t
 |:---|:---|
 | Starting work | [`AGENTS.md`](AGENTS.md) (rules), [`CONTRIBUTING.md`](../CONTRIBUTING.md) (git and PR steps), then the plan's `AGENTS.md` if the work belongs to a plan |
 | Changing code | [`CODE_MAP.md`](CODE_MAP.md) (which file does what), [`ARCHITECTURE.md`](ARCHITECTURE.md) (how the layers fit) |
-| Phase 1 (closed 26.11.2026, history) | [`phase-1/README.md`](phase-1/README.md) (tasks and where the open ones went), [`phase-1/ai/`](phase-1/ai/) (spec, plan, ledger) |
-| What is planned overall, and where each plan stands | [`ROADMAP.md`](ROADMAP.md) (stages and open counts; task status lives in the plan's README) |
-| Something broke | [`RUNBOOK.md`](RUNBOOK.md) |
+| Something broke; building, signing or releasing; a new Phoenix build; localization checks | [`RUNBOOK.md`](RUNBOOK.md) |
+| Writing a theme | [`themes.md`](themes.md) (the file, colours, backgrounds, Quick CSS, icon packs, built-in themes); per-theme notes in [`themes/`](themes/) |
+| Writing a theme that styles Discord's own panels (`[elements]` in `theme.toml`) | [`element-rules.md`](element-rules.md) (the language, the element IDs, `phoecord theme elements`), then [`themes.md`](themes.md) |
 | Installing on NixOS (the flake) | [`NIXOS.md`](NIXOS.md) |
-| Writing a theme that styles Discord's own panels (`[elements]` in `theme.toml`) | [`element-rules.md`](element-rules.md) (the language, the element IDs, `phoecord theme elements`), [`themes.md`](themes.md) |
-| How the client is built (notes for theme authors) | [`re/notes/README.md`](re/notes/README.md) |
-| What a release says to users | [`releases/`](releases/) (`<version>.md`: the short release notes, one file per release since 0.10.2; the long history is in [`CHANGELOG.md`](CHANGELOG.md)) |
+| Terms of use | [`TERMS.md`](TERMS.md), [`TERMS.ru.md`](TERMS.ru.md), [`TERMS.ja.md`](TERMS.ja.md) (all three ship in every package and are embedded in the installer window; see [`RUNBOOK.md`](RUNBOOK.md) §7) |
+| A bug that is Discord's own | [`DISCORD-BUGS.md`](DISCORD-BUGS.md) (the FAQ answers and how to see each is fixed) |
+| What is planned overall, and where each plan stands | [`ROADMAP.md`](ROADMAP.md) (stages and open counts; task status lives in the plan's README) |
+| Phase 4 (users' wishes; new tasks are made here) | [`phase-4/README.md`](phase-4/README.md) (tasks and their status), [`phase-4/ai/ledger.md`](phase-4/ai/ledger.md) |
+| Phase 3 (themes tab, site, Linux) | [`phase-3/README.md`](phase-3/README.md) (tasks and their status), [`phase-3/AGENTS.md`](phase-3/AGENTS.md), [`phase-3/ai/spec.md`](phase-3/ai/spec.md), [`phase-3/ai/plan.md`](phase-3/ai/plan.md), [`phase-3/ai/ledger.md`](phase-3/ai/ledger.md) |
+| What a release says to users | [`releases/`](releases/) (`<version>.md`: the short release notes, one file per release; the long history is in [`CHANGELOG.md`](CHANGELOG.md)) |
 | Looking for a past decision | [`DECISIONS.md`](DECISIONS.md) (every `Ruling:` from the ledgers, by plan), [`CHANGELOG.md`](CHANGELOG.md) (what shipped and when) |
 | Who owns what, access and secrets | [`GOVERNANCE.md`](GOVERNANCE.md) |
 | Research notes | [`research/phoenix-linux.md`](research/phoenix-linux.md) (Discord Phoenix on Linux); [`re/notes/`](re/notes/README.md) (the reverse-engineering notes the code refers to) |
-| What was done in the closed plans | [`phase-1/README.md`](phase-1/README.md), [`phase-2/README.md`](phase-2/README.md), [`phase-2-plugins/README.md`](phase-2-plugins/README.md) |
-| Phase 4 (users' wishes, shipped in 1.6.0; open: 4.5.8; new tasks are made here) | [`phase-4/README.md`](phase-4/README.md) (tasks and their status), [`phase-4/ai/`](phase-4/ai/) |
-| Phase 3 (themes tab, site, Linux; open: 3.5.1, the new Canary on macOS; 3.4.6 is deferred) | [`phase-3/README.md`](phase-3/README.md) (tasks and their status), [`phase-3/AGENTS.md`](phase-3/AGENTS.md), [`phase-3/ai/`](phase-3/ai/) |
 | Security | [`SECURITY.md`](../SECURITY.md) |
+
+## History (removed features, kept as a record)
+
+Do not follow these on a current build.
+
+| Document | What it was |
+|:---|:---|
+| [`BYPASS.md`](BYPASS.md), [`BYPASS-FLOW.md`](BYPASS-FLOW.md), [`BYPASS-LIVE-TEST.md`](BYPASS-LIVE-TEST.md), [`BYPASS-TESTERS.md`](BYPASS-TESTERS.md) | The removed bypass/Flow service for blocked networks |
+| [`phase-1/README.md`](phase-1/README.md), [`phase-1/ai/ledger.md`](phase-1/ai/ledger.md) | Phase 1 (closed): the network layer and dynamic plugins |
+| [`phase-2/README.md`](phase-2/README.md), [`phase-2/ai/ledger.md`](phase-2/ai/ledger.md) | Phase 2 (closed): Phoenix release work, UI hooks and themes |
+| [`phase-2-plugins/README.md`](phase-2-plugins/README.md), [`phase-2-plugins/ai/ledger.md`](phase-2-plugins/ai/ledger.md) | The removed on-screen plugins |
+| [`phase-5/README.md`](phase-5/README.md), [`phase-5/ai/`](phase-5/ai/) | The removed Android (and iPhone research) version |
 
 ## Housekeeping
 
-- [`_template/`](_template/): `ruling.md` (decision format) and code skeletons in `code/`. Copy them, do not write from scratch.
+- [`_template/ruling.md`](_template/ruling.md): the decision format. Copy it, do not write from scratch.
 - [`DECISIONS.md`](DECISIONS.md) is generated by `python scripts/gen_decisions.py`; never edit it by hand.
+- A document that stops matching the files it lists is fixed in the same commit as the change that moved them.
 
 Checks before merging: `bash scripts/check.sh` (Windows: `powershell -File scripts/check.ps1`). CI also fails if `DECISIONS.md` is stale.

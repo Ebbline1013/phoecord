@@ -180,15 +180,27 @@ mod install {
     /// Takes what the locators found, `base` being the client's image, and puts the hooks in when a
     /// pack waits for them.
     pub fn start(log: &Logger, base: usize) {
+        // Once the hooks are in, a second start (another surface handing the
+        // locators over) must not put the state back to ready and hook again.
+        if matches!(
+            &*STATE.lock().unwrap_or_else(PoisonError::into_inner),
+            State::Installed
+        ) {
+            return;
+        }
         let found = crate::structural::current()
             .ok_or_else(|| "no structural locators on this build".to_owned())
             .and_then(|s| {
                 let icons = s.targets.bundled_icons.as_ref().map_err(Clone::clone)?;
                 let allocator = s.targets.allocator.as_ref().map_err(Clone::clone)?;
+                let at = |rva: usize| {
+                    base.checked_add(rva)
+                        .ok_or_else(|| "an icon address wraps".to_owned())
+                };
                 Ok(Site {
-                    load: base + icons.load,
-                    path: base + icons.path,
-                    alloc: base + allocator.alloc,
+                    load: at(icons.load)?,
+                    path: at(icons.path)?,
+                    alloc: at(allocator.alloc)?,
                 })
             });
         *STATE.lock().unwrap_or_else(PoisonError::into_inner) = match found {
@@ -231,18 +243,29 @@ mod install {
     }
 
     fn prepare(set: &mut HookSet, site: Site) -> Result<(), HookError> {
-        // SAFETY: the client's `__rust_alloc`, as the structural locator found it.
-        let _ = ALLOC.set(unsafe { std::mem::transmute::<usize, AllocFn>(site.alloc) });
+        // Both detours first, the allocator and originals only once they are in: a
+        // refused target leaves nothing behind (the set is rolled back).
+        let before = set.len();
         // SAFETY: each target is the entry of the one function the structural locator found, checked
         // to be hookable, and each detour has its signature.
-        let (load, path) = unsafe {
-            (
-                set.add(site.load as *const (), load_detour as LoadFn as *const ())?,
-                set.add(site.path as *const (), path_detour as PathFn as *const ())?,
-            )
+        let added = unsafe {
+            set.add(site.load as *const (), load_detour as LoadFn as *const ())
+                .and_then(|load| {
+                    set.add(site.path as *const (), path_detour as PathFn as *const ())
+                        .map(|path| (load, path))
+                })
         };
-        // SAFETY: the relocated originals of those functions.
+        let (load, path) = match added {
+            Ok(added) => added,
+            Err(e) => {
+                let _ = set.roll_back(before);
+                return Err(e);
+            }
+        };
+        // SAFETY: the client's `__rust_alloc`, as the structural locator found it, and
+        // the relocated originals of those functions.
         unsafe {
+            let _ = ALLOC.set(std::mem::transmute::<usize, AllocFn>(site.alloc));
             let _ = LOAD.set(std::mem::transmute::<*const (), LoadFn>(load.original()));
             let _ = PATH.set(std::mem::transmute::<*const (), PathFn>(path.original()));
         }

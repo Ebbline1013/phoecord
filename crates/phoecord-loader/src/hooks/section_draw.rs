@@ -1035,6 +1035,9 @@ impl Draw<'_> {
         let placeholder = if value.is_empty() { shown } else { "" };
         let key = self.presses.field_key(id);
         let input = self.input.as_mut()?;
+        // Which opening this draw is part of, so a state from an earlier one
+        // is not shown again with what was typed into it (`Fields::opened`).
+        input.fields.opened(key, input.opening);
         let mut said = None;
         let mut draw = |lines| {
             // SAFETY: forwarded from the caller's contract.

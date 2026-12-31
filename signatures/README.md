@@ -10,7 +10,7 @@ AOB (array-of-bytes) signatures that let the PhoeCord loader find functions in a
 
 ## The other files here
 
-- `macos-needed.txt`: the locators a macOS build must have; only the build watch reads it.
+- `macos-needed.txt`: the locators, layouts, table names and checks a macOS build must have (only what the loader still uses); only the build watch reads it.
 
 ## Where the loader looks
 
@@ -41,7 +41,7 @@ theme_palette  = { aob = "..." }
 ```
 
 - **Build key.** `"<version>"` is the file version of the client exe (`a.b.c.d` from its version resource). `"<version>+<hex>"` additionally requires the lowercase hex SHA-256 of the exe's `.text` section to start with `<hex>` (at least 8 digits). The hash form wins over the plain form when both match. The loader logs both values at start (`%LOCALAPPDATA%\PhoeCord\loader.log`).
-- **Entry name.** Free-form, one per function; the feature that uses it asks for it by name.
+- **Entry name.** One of the names the loader asks for (`USED` in `crates/phoecord-loader/src/signatures.rs`); any other name is refused, so a hot-fix cannot look complete while a used name is missing.
 - **`aob`.** Hex bytes separated by spaces; `??` (or `?`) matches any byte. A pattern of only wildcards is rejected.
 - **`rip`** (optional). Byte offset inside the match of a 32-bit RIP-relative operand. The result is the address that operand points to (`match + rip + 4 + rel32`), instead of the match itself. For `48 8D 0D ?? ?? ?? ??` (`lea rcx, [rip+disp]`) the operand starts at byte 3, so `rip = 3`.
 - Unknown keys in an entry are an error, so typos do not silently disable a signature.
@@ -60,8 +60,8 @@ Resolved addresses are RVAs (relative to the exe's module base). The loader adds
 
 ## Builds without a table (Discord 2.0.x Stable and Canary)
 
-A build no table names still gets every target the structural locators find (`crates/phoecord-sigs`, `phoecord sigs <exe>`): the view renders (`locate::views`) and the table names of `phoecord_sigs::table` (GPUI element builders, the text input, the dismiss stack, the settings layer, header, title and sidebar, the member row builder, the message menu's push, anchor and build call, and more as they are added). Each of those was checked on 0.1.0.2498 to give the same RVA as this table. The struct layouts the hooks read (switch row, settings page byte, text input size, menu record size, sidebar row closure) are decoded from the code too (`table::Layouts`), so the hooks' per-build tables fall back to them on such a build.
+A build no table names still gets every target the structural locators find (`crates/phoecord-sigs`, `phoecord sigs <exe>`): the app view render and the table names of `phoecord_sigs::table` (GPUI element builders, the text input, the dismiss stack, and the settings header, title and sidebar). Each of those was checked on 0.1.0.2498 to give the same RVA as this table. The struct layouts the hooks read (switch row, settings page byte and captures, sidebar captures and list call, text field, interactivity, element writes) are decoded from the code too (`table::Layouts`), so the hooks' per-build tables fall back to them on such a build.
 
-`phoecord sigs` prints the layouts and the table names after the locators ("Struct layouts the hooks read", "Signature-table names found structurally: N of M"); the build watch (twice an hour) posts the same output. With `[phoenix] gate_only = "auto"` a build without a table starts with every hook when the settings layouts are found (`phoecord_loader::check::structurally_ready`), and gate-only otherwise.
+`phoecord sigs` prints the layouts, the table names and the startup checks after the locators; the build watch (twice an hour) posts the same output and counts the names in `macos-needed.txt` on macOS. With `[phoenix] gate_only = "auto"` a build without a table starts with every hook when the settings layouts are found (`phoecord_loader::check::structurally_ready`), and gate-only otherwise.
 
 Per-build results: the issues the build watch opens, and [`docs/RUNBOOK.md`](../docs/RUNBOOK.md) §3h.

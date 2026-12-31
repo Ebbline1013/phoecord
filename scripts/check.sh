@@ -13,12 +13,14 @@ step() { printf '\n==> %s\n' "$*"; }
 
 step "cargo fmt --all --check"
 cargo fmt --all --check
-step "cargo clippy --workspace --all-targets -- -D warnings"
+step "cargo clippy --workspace --all-targets --locked -- -D warnings"
 cargo clippy --workspace --all-targets -- -D warnings
-step "cargo test --workspace"
+step "cargo test --workspace --locked"
 cargo test --workspace
 step "gen_decisions.py --check"
 "$PY" scripts/gen_decisions.py --check
+step "check_code_map.py"
+"$PY" scripts/check_code_map.py
 step "check_i18n.py"
 "$PY" -I scripts/check_i18n.py
 

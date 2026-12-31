@@ -11,7 +11,6 @@ LangString createDesktop ${LANG_RUSSIAN} "Создать ярлык на раб�
 LangString dontUninstall ${LANG_RUSSIAN} "Не удалять"
 LangString dontUninstallDowngrade ${LANG_RUSSIAN} "Не удалять (установка старой версии без удаления новой в этом установщике отключена)"
 LangString failedToKillApp ${LANG_RUSSIAN} "Не удалось завершить ${PRODUCTNAME}. Закройте его и попробуйте снова"
-LangString installingWebview2 ${LANG_RUSSIAN} "Установка WebView2..."
 LangString newerVersionInstalled ${LANG_RUSSIAN} "Уже установлена более новая версия ${PRODUCTNAME}. Ставить старую версию поверх не рекомендуется; если она всё же нужна, сначала удалите текущую. Выберите действие и нажмите «Далее»."
 LangString older ${LANG_RUSSIAN} "более старая"
 LangString olderOrUnknownVersionInstalled ${LANG_RUSSIAN} "В системе установлена $R4 версия ${PRODUCTNAME}. Перед установкой рекомендуется удалить текущую версию. Выберите действие и нажмите «Далее»."

@@ -1097,8 +1097,13 @@ fn run() {
 /// Shows `scene` until the job is another one. `stage` is what an earlier scene left, and what
 /// this one leaves.
 fn play(scene: &Scene, stage: &mut Option<Stage>) -> Result<End, Stop> {
-    #[cfg(target_arch = "x86_64")]
-    if !super::clear::ready() {
+    // Without `clear` the frame stays opaque white over the picture. It exists on x86-64
+    // only, which is also where `super::supported` lets this thread start at all.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let clear_ready = super::clear::ready();
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    let clear_ready = false;
+    if !clear_ready {
         return Err(Stop::Failed(
             "Discord's frame hides what is under it on this build".into(),
         ));

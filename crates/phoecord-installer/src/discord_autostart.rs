@@ -38,20 +38,10 @@ use std::path::{Path, PathBuf};
 pub const VALUE_NAME: &str = "PhoeCord Discord";
 /// The Run values Discord's own installer writes (its channels' names; the early-access
 /// Phoenix of each lives in that channel's folder).
-pub const DISCORD_VALUES: [&str; 4] = [
-    "Discord",
-    "DiscordCanary",
-    "DiscordPTB",
-    "DiscordDevelopment",
-];
+pub const DISCORD_VALUES: [&str; 3] = crate::discover::WINDOWS_CHANNEL_DIRS;
 /// The folders under the user's config folder (`%APPDATA%`) that hold each channel's
 /// `settings.json`.
-const SETTINGS_DIRS: [&str; 4] = [
-    "discord",
-    "discordcanary",
-    "discordptb",
-    "discorddevelopment",
-];
+const SETTINGS_DIRS: [&str; 3] = crate::discover::WINDOWS_CHANNEL_CONFIG_DIRS;
 const SETTINGS_KEY: &str = "OPEN_ON_STARTUP";
 /// A file in the data folder: the user turned the option off, so a repair or a new setup does not
 /// turn it on again.
@@ -82,11 +72,9 @@ pub enum Outcome {
 /// "Discord (PhoeCord)" shortcut runs.
 #[must_use]
 pub fn command(env: &Env, t: &Target) -> String {
-    format!(
-        "\"{}\" {}",
-        env.phoecord_exe.display(),
-        shortcut::target_arguments(t)
-    )
+    // A quote or control character in the path never ends the quoted program early.
+    let exe = shortcut::strip_controls(&env.phoecord_exe.display().to_string()).replace('"', "");
+    format!("\"{exe}\" {}", shortcut::target_arguments(t))
 }
 
 /// `command` with [`MINIMIZED`] at its end, or without it.
@@ -145,16 +133,18 @@ pub fn follow_minimized(sys: &dyn System, log: &InstallLog) -> Result<bool> {
         return Ok(false);
     };
     sys.run_key_set(VALUE_NAME, &want)?;
-    let rest: Vec<Entry> = entries
-        .into_iter()
-        .map(|mut e| {
-            if let Step::DiscordRunKey { value, .. } = &mut e.step {
+    log.update(|entries| {
+        let mut changed = false;
+        for e in entries.iter_mut() {
+            if let Step::DiscordRunKey { value, .. } = &mut e.step
+                && *value != want
+            {
                 value.clone_from(&want);
+                changed = true;
             }
-            e
-        })
-        .collect();
-    log.rewrite(&rest)?;
+        }
+        Ok(changed)
+    })?;
     Ok(true)
 }
 
@@ -163,8 +153,24 @@ pub fn follow_minimized(sys: &dyn System, log: &InstallLog) -> Result<bool> {
 /// but runs something else is not touched.
 #[must_use]
 pub fn is_discord_value(name: &str, value: &str) -> bool {
-    DISCORD_VALUES.iter().any(|n| n.eq_ignore_ascii_case(name))
-        && value.to_lowercase().contains("update.exe")
+    if !DISCORD_VALUES.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+        return false;
+    }
+    // The program itself, not the word somewhere in the line: a value named `Discord`
+    // that runs something else with `update.exe` in its arguments is not Discord's.
+    // Discord's own is `<channel folder>\Update.exe --processStart ...`.
+    let value = value.trim_start();
+    let program = match value.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or_default(),
+        None => value.split_whitespace().next().unwrap_or_default(),
+    };
+    let mut parts = program.rsplit(['\\', '/']);
+    let file = parts.next().unwrap_or_default();
+    let folder = parts.next().unwrap_or_default();
+    file.eq_ignore_ascii_case("Update.exe")
+        && DISCORD_VALUES
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(folder))
 }
 
 /// The values of `run` (a listing of the Run key) that are Discord's own and have to go.
@@ -263,30 +269,139 @@ pub fn open_on_startup_on(text: &str) -> Option<String> {
 }
 
 fn flip_open_on_startup(text: &str, from: &str, to: &str) -> Option<String> {
-    let key = format!("\"{SETTINGS_KEY}\"");
-    let at = text.find(&key)?;
-    let after = &text[at + key.len()..];
-    let rest = after.trim_start().strip_prefix(':')?.trim_start();
-    if !rest.starts_with(from) {
-        return None;
-    }
-    // `true` must be the whole word, not the start of something else.
-    if rest[from.len()..]
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphanumeric())
+    // Only the top-level key counts, as JSON reads it: the same words inside a string or
+    // a nested object are not the setting, and an escaped key (`"OPEN_ON_STARTUP"`)
+    // is. Every top-level occurrence is flipped, so a duplicated key cannot leave the
+    // last one — the one Discord reads — saying the opposite.
+    let parsed: serde_json::Value = serde_json::from_str(text).ok()?;
+    if parsed
+        .get(SETTINGS_KEY)
+        .and_then(serde_json::Value::as_bool)
+        != Some(from == "true")
     {
         return None;
     }
-    let value_at = text.len() - rest.len();
-    let out = format!(
-        "{}{to}{}",
-        &text[..value_at],
-        &text[value_at + from.len()..]
-    );
-    // Never write something that is not JSON any more.
+    let spans = top_level_value_spans(text, SETTINGS_KEY);
+    if spans.is_empty() {
+        return None;
+    }
+    let mut out = text.to_string();
+    for (at, len) in spans.into_iter().rev() {
+        // An earlier duplicate already saying `to` stays; the last one is `from`
+        // (that is what the parse above read), so at least that one flips.
+        if &out[at..at + len] == from {
+            out.replace_range(at..at + len, to);
+        }
+    }
     serde_json::from_str::<serde_json::Value>(&out).ok()?;
     Some(out)
+}
+
+/// The byte spans of the values of the top-level `key` in the JSON object `text`, in
+/// order. Empty when `text` is not an object holding it. Strings are read with their
+/// escapes, so a key spelled with `\uXXXX` is found and braces in a string do not
+/// change the depth.
+fn top_level_value_spans(text: &str, key: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    let skip_ws = |mut i: usize| {
+        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+            i += 1;
+        }
+        i
+    };
+    // Reads the JSON string at `i` (a quote): its decoded text and the index past it.
+    let read_string = |i: usize| -> Option<(String, usize)> {
+        if bytes.get(i) != Some(&b'"') {
+            return None;
+        }
+        let mut j = i + 1;
+        while j < bytes.len() {
+            match bytes[j] {
+                b'\\' => j += 2,
+                b'"' => {
+                    let raw = &text[i..=j];
+                    return Some((serde_json::from_str(raw).ok()?, j + 1));
+                }
+                _ => j += 1,
+            }
+        }
+        None
+    };
+    // The index just past the JSON value at `i`.
+    fn skip_value(
+        text: &str,
+        bytes: &[u8],
+        mut i: usize,
+        read_string: &dyn Fn(usize) -> Option<(String, usize)>,
+    ) -> Option<usize> {
+        match bytes.get(i)? {
+            b'"' => read_string(i).map(|(_, j)| j),
+            b'{' | b'[' => {
+                let mut depth = 0usize;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'"' => i = read_string(i)?.1,
+                        b'{' | b'[' => {
+                            depth += 1;
+                            i += 1;
+                        }
+                        b'}' | b']' => {
+                            depth -= 1;
+                            i += 1;
+                            if depth == 0 {
+                                return Some(i);
+                            }
+                        }
+                        _ => i += 1,
+                    }
+                }
+                None
+            }
+            _ => {
+                while bytes
+                    .get(i)
+                    .is_some_and(|b| !b.is_ascii_whitespace() && !matches!(b, b',' | b'}' | b']'))
+                {
+                    i += 1;
+                }
+                Some(i)
+            }
+        }
+        .filter(|_| !text.is_empty())
+    }
+    i = skip_ws(i);
+    if bytes.get(i) != Some(&b'{') {
+        return spans;
+    }
+    i += 1;
+    loop {
+        i = skip_ws(i);
+        match bytes.get(i) {
+            Some(b'}') | None => return spans,
+            Some(b',') => {
+                i += 1;
+                continue;
+            }
+            _ => {}
+        }
+        let Some((name, after)) = read_string(i) else {
+            return Vec::new();
+        };
+        i = skip_ws(after);
+        if bytes.get(i) != Some(&b':') {
+            return Vec::new();
+        }
+        i = skip_ws(i + 1);
+        let Some(end) = skip_value(text, bytes, i, &read_string) else {
+            return Vec::new();
+        };
+        if name == key {
+            spans.push((i, end - i));
+        }
+        i = end;
+    }
 }
 
 /// Where each Discord client's `settings.json` is.
@@ -313,7 +428,14 @@ pub fn set_opted_out(env: &Env, off: bool) -> Result<()> {
     let p = opt_out_path(env);
     if off {
         std::fs::create_dir_all(&env.data_dir)?;
-        std::fs::write(&p, b"")?;
+        if shortcut::is_symlink(&p) {
+            std::fs::remove_file(&p)?;
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&p)?;
     } else if let Err(e) = std::fs::remove_file(&p)
         && e.kind() != std::io::ErrorKind::NotFound
     {
@@ -391,17 +513,17 @@ fn enable_with(
         value: command(env, t),
     };
     // Another install picked before: forget its line, the value is overwritten below.
-    let entries = log.read()?;
-    if entries
-        .iter()
-        .any(|e| matches!(&e.step, Step::DiscordRunKey { .. }) && e.step != step)
-    {
-        let rest: Vec<Entry> = entries
-            .into_iter()
-            .filter(|e| !matches!(e.step, Step::DiscordRunKey { .. }))
-            .collect();
-        log.rewrite(&rest)?;
-    }
+    log.update(|entries| {
+        if entries
+            .iter()
+            .any(|e| matches!(&e.step, Step::DiscordRunKey { .. }) && e.step != step)
+        {
+            entries.retain(|e| !matches!(e.step, Step::DiscordRunKey { .. }));
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    })?;
     if let Step::DiscordRunKey { name, value } = &step {
         sys.run_key_set(name, value)?;
     }
@@ -425,12 +547,11 @@ fn enable_with(
     } else {
         // Explicit "on": whatever Task Manager state PhoeCord's entry has is cleared.
         let _ = sys.startup_approved_delete(VALUE_NAME);
-        let rest: Vec<Entry> = log
-            .read()?
-            .into_iter()
-            .filter(|e| !matches!(e.step, Step::DiscordRunKeyDisabledKept { .. }))
-            .collect();
-        log.rewrite(&rest)?;
+        log.update(|entries| {
+            let before = entries.len();
+            entries.retain(|e| !matches!(e.step, Step::DiscordRunKeyDisabledKept { .. }));
+            Ok(entries.len() != before)
+        })?;
     }
     Ok(Outcome::Enabled {
         removed: taken.into_iter().map(|(n, _)| n).collect(),
@@ -493,35 +614,46 @@ fn record_removed(
     value: String,
     approved: Option<String>,
 ) -> Result<()> {
-    let mut entries = log.read()?;
-    let earlier = entries.iter_mut().find_map(|e| match &mut e.step {
-        Step::DiscordRunKeyRemoved {
-            name: n,
-            value: v,
-            approved: a,
-        } if n.eq_ignore_ascii_case(name) => Some((v, a)),
-        _ => None,
-    });
-    match earlier {
-        Some((v, a)) => {
-            *v = value;
-            if approved.is_some() {
-                *a = approved;
+    log.update(|entries| {
+        let earlier = entries.iter_mut().find_map(|e| match &mut e.step {
+            Step::DiscordRunKeyRemoved {
+                name: n,
+                value: v,
+                approved: a,
+            } if n.eq_ignore_ascii_case(name) => Some((v, a)),
+            _ => None,
+        });
+        match earlier {
+            Some((v, a)) => {
+                *v = value;
+                if approved.is_some() {
+                    *a = approved;
+                }
             }
-            log.rewrite(&entries)
+            None => entries.push(Entry {
+                ts: crate::update::now(),
+                step: Step::DiscordRunKeyRemoved {
+                    name: name.to_string(),
+                    value,
+                    approved,
+                },
+            }),
         }
-        None => log
-            .record(Step::DiscordRunKeyRemoved {
-                name: name.to_string(),
-                value,
-                approved,
-            })
-            .map(|_| ()),
-    }
+        Ok(true)
+    })
+}
+
+/// Discord's `settings.json`, read bounded and never through a link: the write below
+/// replaces the file itself, and a link would send it into whatever it points at.
+fn read_settings(path: &Path) -> Option<String> {
+    String::from_utf8(shortcut::read_capped(path, 4 * 1024 * 1024)?).ok()
 }
 
 fn switch_off_setting(log: &InstallLog, path: &Path) -> Result<()> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    if shortcut::is_symlink(path) {
+        anyhow::bail!("{} is a link; not rewriting through it", path.display());
+    }
+    let Some(text) = read_settings(path) else {
         return Ok(());
     };
     let Some(new) = open_on_startup_off(&text) else {
@@ -535,14 +667,18 @@ fn switch_off_setting(log: &InstallLog, path: &Path) -> Result<()> {
 }
 
 fn write_atomic(path: &Path, text: &str) -> Result<()> {
-    let tmp = path.with_extension("json.phoecord-tmp");
-    std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))
+    // Not `phoecord_core::atomic::write`: that one follows a final link on purpose (a
+    // config the user linked elsewhere), and Discord's settings are not PhoeCord's to
+    // redirect. The random-name rename replaces the file itself.
+    shortcut::write_file_replace(path, text.as_bytes())
 }
 
 /// Put Discord's `OPEN_ON_STARTUP` back to `true` where PhoeCord set it to `false`.
 pub(crate) fn restore_setting(path: &Path) -> Result<()> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    if shortcut::is_symlink(path) {
+        anyhow::bail!("{} is a link; not rewriting through it", path.display());
+    }
+    let Some(text) = read_settings(path) else {
         return Ok(());
     };
     match open_on_startup_on(&text) {
@@ -581,7 +717,7 @@ pub fn disable(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<()> {
     }
     set_opted_out(env, true)?;
     let entries = log.read()?;
-    let mut keep = Vec::new();
+    let mut handled: Vec<Step> = Vec::new();
     let mut failed = false;
     for e in entries.into_iter().rev() {
         let done = match &e.step {
@@ -600,18 +736,21 @@ pub fn disable(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<()> {
                 approved,
             } => restore_run_value(sys, name, value, approved.as_deref()).is_ok(),
             Step::DiscordOpenOnStartup { path } => restore_setting(path).is_ok(),
-            _ => {
-                keep.push(e);
-                continue;
-            }
+            _ => continue,
         };
-        if !done {
+        if done {
+            handled.push(e.step);
+        } else {
             failed = true;
-            keep.push(e);
         }
     }
-    keep.reverse();
-    log.rewrite(&keep)?;
+    // Only the lines dealt with go, from the log as it is now: a line another process
+    // added while this ran is not dropped with them.
+    log.update(|entries| {
+        let before = entries.len();
+        entries.retain(|e| !handled.contains(&e.step));
+        Ok(entries.len() != before)
+    })?;
     if failed {
         anyhow::bail!("could not put every Discord start-up entry back; try again");
     }
@@ -669,17 +808,19 @@ mod tests {
                 r#""C:\p\phoecord.exe" launch --channel phoenix"#,
             ),
             ("Discord", "C:\\tools\\other.exe"),
+            // The word in an argument, and another program's Update.exe: not Discord's.
+            ("Discord", "C:\\tools\\other.exe --x Discord\\Update.exe"),
+            (
+                "Discord",
+                "\"C:\\tools\\Update.exe\" --processStart Discord.exe",
+            ),
             ("Steam", r#""C:\Steam\steam.exe" -silent"#),
         ]);
         let got: Vec<_> = values_to_remove(&run).into_iter().map(|(n, _)| n).collect();
         assert_eq!(
             got,
-            [
-                "Discord",
-                "discordcanary",
-                "DiscordPTB",
-                "DiscordDevelopment"
-            ]
+            // Not DiscordDevelopment: no early-access Phoenix PhoeCord starts there.
+            ["Discord", "discordcanary", "DiscordPTB"]
         );
     }
 
@@ -697,6 +838,21 @@ mod tests {
         assert_eq!(open_on_startup_off(&off), None);
         assert_eq!(open_on_startup_off("{\"OPEN_ON_STARTUP\":\"true\"}"), None);
         assert_eq!(open_on_startup_off("{\"OPEN_ON_STARTUP\":trueish}"), None);
+        // The words in a string or a nested object are not the setting.
+        let nested = "{\"X\":\"{\\\"OPEN_ON_STARTUP\\\": true}\",\"Y\":{\"OPEN_ON_STARTUP\":true}}";
+        assert_eq!(open_on_startup_off(nested), None);
+        // A duplicated key: the last one is what Discord reads, so both flip.
+        let dup = "{\"OPEN_ON_STARTUP\":false,\"OPEN_ON_STARTUP\":true}";
+        assert_eq!(
+            open_on_startup_off(dup).unwrap(),
+            "{\"OPEN_ON_STARTUP\":false,\"OPEN_ON_STARTUP\":false}"
+        );
+        // An escaped key is the same key.
+        let escaped = "{\"OPEN_ON_STARTU\\u0050\":true}";
+        assert_eq!(
+            open_on_startup_off(escaped).unwrap(),
+            "{\"OPEN_ON_STARTU\\u0050\":false}"
+        );
     }
 
     #[test]
@@ -994,9 +1150,10 @@ mod tests {
     #[test]
     fn explicit_on_clears_the_disabled_state() {
         let (_t, e, sys, log) = setup();
+        // Phoenix replaces the plain Discord entry, so its disabled state is the one kept.
         sys.approved
             .borrow_mut()
-            .push(("DiscordCanary".into(), OFF.to_vec()));
+            .push(("Discord".into(), OFF.to_vec()));
         enable(&e, &sys, &log, &target(None)).unwrap();
         assert!(disabled_in_task_manager(&e, &sys));
         enable_explicit(&e, &sys, &log, &target(None)).unwrap();
@@ -1043,7 +1200,8 @@ mod tests {
         .unwrap();
         assert!(matches!(r.discord_autostart, Some(Outcome::Enabled { .. })));
         assert!(seen.contains(&(Phase::DiscordAutostart, PhaseState::Done)));
-        assert_eq!(names(&sys), ["PhoeCord", "PhoeCord Discord", "Steam"]);
+        // No "PhoeCord" Run value of the old proxy: only Discord's entry, swapped.
+        assert_eq!(names(&sys), ["PhoeCord Discord", "Steam"]);
         crate::uninstall::uninstall_all(&e, &sys).unwrap();
         let mut now = sys.run_values.borrow().clone();
         let mut want = before;

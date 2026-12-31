@@ -77,7 +77,7 @@ pub fn modal(ix: &Index<'_>, div_into_any: usize, div: &DivLayout) -> Found<Moda
             .iter()
             .enumerate()
             .map(|(at, &(func, ..))| (ix.call_sites(func).len(), at));
-        clear_winner(what, counts, 4).map(|at| found[at])
+        clear_winner(what, counts, 4, 8).map(|at| found[at])
     };
     let footers = pushers(ix, button_into_any, size);
     let (modal_footer_button, vec_push_any, footer) =
@@ -244,13 +244,20 @@ const OVERLAY_ARGS: std::ops::RangeInclusive<usize> = 4..=12;
 fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<(Func<'ix>, usize)> {
     const THUNK: usize = 0x40;
     let draw = overlay_draw(ix)?;
-    let arity = |func: &Func<'_>| stack_arity(ix, func).unwrap_or(5);
+    // No guessed five: a detour forwarding too few arguments corrupts the
+    // rest, so an undecidable count is a miss.
+    let arity = |func: &Func<'_>| {
+        stack_arity(ix, func)
+            .max(super::caller_stack_arity(ix, func))
+            .ok_or("overlay render's arguments did not decode")
+    };
     let dialogs = ix.text(b"overlay-dialog");
     let lists = draw
         .callers()
         .filter(|caller| caller.loads().iter().any(|target| dialogs.contains(target)));
     if lists.is_empty() {
-        return Ok((draw, arity(&draw)));
+        let args = arity(&draw)?;
+        return Ok((draw, args));
     }
     let list = lists.one("overlay list render")?;
     let thunk = list
@@ -316,7 +323,7 @@ fn modal_new(ix: &Index<'_>) -> Found<usize> {
             );
         }
     }
-    clear_winner("Modal::new", ranked, 4)
+    clear_winner("Modal::new", ranked, 4, 8)
 }
 
 /// Whether `steps` set a block copy's length to `size`: `memcpy`'s third
@@ -578,7 +585,7 @@ fn subtitle(ix: &Index<'_>, setters: &[Func<'_>], size: usize) -> Found<usize> {
             .filter(|field| field + 24 <= size)?;
         Some((ix.call_sites(setter.start).len(), field))
     });
-    clear_winner("Modal subtitle setter", ranked, 2)
+    clear_winner("Modal subtitle setter", ranked, 2, 2)
 }
 
 /// `Modal::on_close`, the field most setters store an `Rc<dyn Fn>` in: data,
@@ -626,6 +633,7 @@ fn on_close(ix: &Index<'_>, setters: &[Func<'_>], size: usize) -> Found<usize> {
         "Modal on_close store",
         votes.into_iter().map(|(field, count)| (count, field)),
         4,
+        3,
     )
 }
 
@@ -672,6 +680,7 @@ fn scale(ix: &Index<'_>, modal_new: usize, size: usize) -> Found<usize> {
         "Modal size store",
         counts.into_iter().map(|(field, count)| (count, field)),
         4,
+        3,
     )
 }
 

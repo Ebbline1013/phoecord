@@ -149,6 +149,24 @@ pub trait System {
 /// `exes` holding a client: the command is `<exe> launch ...` (or an older PhoeCord's
 /// `<exe> run`), possibly after global options. `own` is skipped.
 pub fn select_phoecord_pids(listing: &str, exes: &[PathBuf], os: Os, own: u32) -> Vec<u32> {
+    select_phoecord(listing, exes, os, own)
+        .into_iter()
+        .map(|p| p.pid)
+        .collect()
+}
+
+/// One process a listing named: its id, when it started (Windows listings
+/// carry it; `None` elsewhere) and its whole command line. A process is only
+/// ended while a fresh listing still shows this exact identity, so a pid
+/// handed to another program in between is never the one ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ProcId {
+    pid: u32,
+    started: Option<String>,
+    command: String,
+}
+
+fn select_phoecord(listing: &str, exes: &[PathBuf], os: Os, own: u32) -> Vec<ProcId> {
     let exes = normal_paths(exes, os);
     let ours = |prog: &str| exes.iter().any(|e| e == prog);
     select_pids(listing, &exes, ours, &["run", "launch"], os, own)
@@ -157,6 +175,13 @@ pub fn select_phoecord_pids(listing: &str, exes: &[PathBuf], os: Os, own: u32) -
 /// The process ids in `listing` that run `warm-client`: of one of `exes`, or of the copy of an
 /// update that a setup unpacked (`<temp>\ns….tmp\warm-phoecord.exe`, `installer.nsi`).
 pub fn select_warming_pids(listing: &str, exes: &[PathBuf], temp: &Path, own: u32) -> Vec<u32> {
+    select_warming(listing, exes, temp, own)
+        .into_iter()
+        .map(|p| p.pid)
+        .collect()
+}
+
+fn select_warming(listing: &str, exes: &[PathBuf], temp: &Path, own: u32) -> Vec<ProcId> {
     let os = Os::Windows;
     let exes = normal_paths(exes, os);
     let temp = normal_path(&temp.display().to_string(), os);
@@ -193,7 +218,7 @@ fn select_pids(
     commands: &[&str],
     os: Os,
     own: u32,
-) -> Vec<u32> {
+) -> Vec<ProcId> {
     let norm = |s: &str| normal_path(s, os);
     let mut pids = Vec::new();
     for line in listing.lines() {
@@ -202,6 +227,14 @@ fn select_pids(
         };
         let Ok(pid) = pid.parse::<u32>() else {
             continue;
+        };
+        // `pid`, a tab, when it started, a tab, the command line (Windows);
+        // older listings are `pid`, whitespace, the command line.
+        let (started, cmd) = match cmd.trim_start().split_once('\t') {
+            Some((started, rest)) if !started.contains(char::is_whitespace) => {
+                (Some(started.to_string()), rest)
+            }
+            _ => (None, cmd),
         };
         let cmd = cmd.trim_start();
         // The command line starts with the exe, quoted or not; paths may hold spaces.
@@ -222,15 +255,34 @@ fn select_pids(
         }
         let mut words = rest.split_whitespace();
         let mut first = words.next();
-        while first.is_some_and(|w| w == "--lang") {
-            words.next();
+        while first.is_some_and(|w| w == "--lang" || w.starts_with("--lang=")) {
+            if first == Some("--lang") {
+                words.next();
+            }
             first = words.next();
         }
         if first.is_some_and(|w| commands.contains(&w)) {
-            pids.push(pid);
+            pids.push(ProcId {
+                pid,
+                started,
+                command: cmd.trim_end().to_string(),
+            });
         }
     }
     pids
+}
+
+/// The listing a process-listing command printed, or an error when it failed: a
+/// listing that did not run is not "nothing is running", and stopping nothing on
+/// that say-so left the very processes the caller meant to stop.
+fn listing(out: std::process::Output) -> Result<String> {
+    if !out.status.success() {
+        bail!(
+            "listing processes failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The (name, value) lines of [`System::run_key_list`]'s PowerShell output: name, a tab, value.
@@ -284,12 +336,12 @@ const APPROVED_KEY: &str =
 /// console code page otherwise, and a user name with non-Latin letters in the path never matches.
 const LIST_PHOECORD: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
     Get-CimInstance Win32_Process -Filter \"Name='phoecord.exe'\" | \
-    ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }";
+    ForEach-Object { \"$($_.ProcessId)`t$($_.CreationDate.ToString('o'))`t$($_.CommandLine)\" }";
 
 /// [`LIST_PHOECORD`] for what reads Discord ahead of its next start.
 const LIST_WARMING: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
     Get-CimInstance Win32_Process -Filter \"Name='phoecord.exe' OR Name='warm-phoecord.exe'\" | \
-    ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }";
+    ForEach-Object { \"$($_.ProcessId)`t$($_.CreationDate.ToString('o'))`t$($_.CommandLine)\" }";
 
 /// [`run`], and what the command printed.
 fn run_output(cmd: &mut Command) -> Result<String> {
@@ -344,6 +396,96 @@ fn host_write_now(what: &str) -> Result<()> {
     host_write(phoecord_core::portable::current().is_some(), what)
 }
 
+/// The system folder Windows itself reports (`GetSystemDirectoryW`), never the
+/// `SystemRoot` environment variable, which the process that started PhoeCord
+/// controls and could point at a folder of planted tools.
+#[cfg(windows)]
+pub(crate) fn windows_system32() -> Result<PathBuf> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
+    }
+    let mut buffer = vec![0u16; 512];
+    // SAFETY: `buffer` is writable for its whole length, and the length the
+    // call returns is checked against it before anything is read back.
+    let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) };
+    if len == 0 || len as usize >= buffer.len() {
+        bail!("Windows did not report its system folder");
+    }
+    buffer.truncate(len as usize);
+    Ok(PathBuf::from(String::from_utf16_lossy(&buffer)))
+}
+
+/// Where a system tool lives, as an absolute path: a bare name would be found
+/// through the inherited `PATH` (and, on Windows, the current folder first),
+/// so a planted `reg.exe`/`systemctl` could run instead of the system's.
+pub(crate) fn tool_path(name: &str) -> Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        let file = if name.ends_with(".exe") {
+            name.to_string()
+        } else {
+            format!("{name}.exe")
+        };
+        // PowerShell is the one tool not in System32 itself.
+        if name == "powershell" {
+            return Ok(windows_system32()?
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join(file));
+        }
+        return Ok(windows_system32()?.join(file));
+    }
+    #[cfg(not(windows))]
+    {
+        let candidates: &[&str] = match name {
+            "launchctl" | "kill" | "hostname" => &["/bin", "/usr/bin"],
+            "security" | "scutil" => &["/usr/bin", "/usr/sbin"],
+            "sw_vers" => &["/usr/bin"],
+            // `certutil` (NSS), `systemctl` and `ps` move between /usr/bin
+            // and /bin by distribution; both are the system's own folders.
+            _ => &["/usr/bin", "/bin", "/usr/sbin", "/sbin"],
+        };
+        for dir in candidates {
+            let path = Path::new(dir).join(name);
+            if path.exists() {
+                return Ok(path);
+            }
+        }
+        Ok(Path::new(candidates[0]).join(name))
+    }
+}
+
+/// A [`Command`] for the system tool `name` (see [`tool_path`]), with the
+/// child's `PATH` fixed to the system folders so anything the tool itself
+/// starts by name is the system's too.
+pub(crate) fn tool_command(name: &str) -> Result<Command> {
+    let path = tool_path(name)?;
+    let mut cmd = crate::process::command(&path);
+    #[cfg(windows)]
+    {
+        let system32 = windows_system32()?;
+        let powershell = system32.join("WindowsPowerShell").join("v1.0");
+        cmd.env(
+            "PATH",
+            format!("{};{}", system32.display(), powershell.display()),
+        );
+    }
+    #[cfg(not(windows))]
+    cmd.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    Ok(cmd)
+}
+
+/// A registry value name that cannot be read as a `reg.exe` option: the name
+/// follows `/v`, but a name starting with `/` is still refused rather than
+/// trusting `reg`'s parser to take it as a value.
+fn checked_value_name(name: &str) -> Result<&str> {
+    if name.is_empty() || name.starts_with(['/', '-']) || name.contains('\0') {
+        bail!("not a registry value name: {name:?}");
+    }
+    Ok(name)
+}
+
 /// The real machine. Never constructed by tests.
 pub struct RealSystem;
 
@@ -354,14 +496,16 @@ impl System for RealSystem {
 
     fn run_key_set(&self, name: &str, value: &str) -> Result<()> {
         host_write_now("the Run key")?;
-        run(crate::process::command("reg").args([
+        let name = checked_value_name(name)?;
+        run(tool_command("reg")?.args([
             "add", RUN_KEY, "/v", name, "/t", "REG_SZ", "/d", value, "/f",
         ]))
     }
 
     fn run_key_delete(&self, name: &str) -> Result<()> {
         host_write_now("the Run key")?;
-        let reg = |args: &[&str]| run(crate::process::command("reg").args(args));
+        let name = checked_value_name(name)?;
+        let reg = |args: &[&str]| run(tool_command("reg")?.args(args));
         gone_is_deleted(
             reg(&["delete", RUN_KEY, "/v", name, "/f"]),
             || reg(&["query", RUN_KEY, "/v", name]).is_ok(),
@@ -376,7 +520,7 @@ impl System for RealSystem {
             $k = Get-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; \
             foreach ($n in $k.GetValueNames()) { \
               if ($k.GetValueKind($n) -eq 'String') { \"$n`t$($k.GetValue($n))\" } }";
-        let out = crate::process::command("powershell")
+        let out = tool_command("powershell")?
             .args(["-NoProfile", "-Command", script])
             .output()
             .context("reading the Run key")?;
@@ -396,7 +540,7 @@ impl System for RealSystem {
             if ($k) { foreach ($n in $k.GetValueNames()) { \
               if ($k.GetValueKind($n) -eq 'Binary') { \
                 \"$n`t$(($k.GetValue($n) | ForEach-Object { $_.ToString('x2') }) -join '')\" } } }";
-        let out = crate::process::command("powershell")
+        let out = tool_command("powershell")?
             .args(["-NoProfile", "-Command", script])
             .output()
             .context("reading StartupApproved\\Run")?;
@@ -413,7 +557,8 @@ impl System for RealSystem {
 
     fn startup_approved_set(&self, name: &str, bytes: &[u8]) -> Result<()> {
         host_write_now("StartupApproved")?;
-        run(crate::process::command("reg").args([
+        let name = checked_value_name(name)?;
+        run(tool_command("reg")?.args([
             "add",
             APPROVED_KEY,
             "/v",
@@ -428,19 +573,23 @@ impl System for RealSystem {
 
     fn startup_approved_delete(&self, name: &str) -> Result<()> {
         host_write_now("StartupApproved")?;
-        run(crate::process::command("reg").args(["delete", APPROVED_KEY, "/v", name, "/f"]))
+        let name = checked_value_name(name)?;
+        run(tool_command("reg")?.args(["delete", APPROVED_KEY, "/v", name, "/f"]))
     }
 
     fn launchctl_unload(&self, plist: &Path) -> Result<()> {
         host_write_now("launchd")?;
-        run(crate::process::command("launchctl")
-            .args(["unload", "-w"])
-            .arg(plist))
+        // `launchctl unload` takes no `--`, so only an absolute path (which
+        // cannot be read as an option) is ever passed to it.
+        if !plist.is_absolute() {
+            bail!("not an absolute plist path: {}", plist.display());
+        }
+        run(tool_command("launchctl")?.args(["unload", "-w"]).arg(plist))
     }
 
     fn systemd_disable(&self, unit: &str) -> Result<()> {
         host_write_now("systemd")?;
-        run(crate::process::command("systemctl").args(["--user", "disable", "--now", unit]))
+        run(tool_command("systemctl")?.args(["--user", "disable", "--now", "--", unit]))
     }
 
     fn remove_flow(&self) -> Result<Option<PathBuf>> {
@@ -455,7 +604,7 @@ impl System for RealSystem {
         description: &str,
     ) -> Result<()> {
         host_write_now("a shortcut")?;
-        run(crate::process::command("powershell").args([
+        run(tool_command("powershell")?.args([
             "-NoProfile",
             "-Command",
             &crate::shortcut::lnk_script(lnk, target, args, description),
@@ -464,7 +613,7 @@ impl System for RealSystem {
 
     fn shortcut_brand(&self, lnk: &Path, icon: Option<&Path>, app_id: &str) -> Result<()> {
         host_write_now("a shortcut")?;
-        run(crate::process::command("powershell").args([
+        run(tool_command("powershell")?.args([
             "-NoProfile",
             "-EncodedCommand",
             &crate::shortcut::encoded_command(&crate::shortcut::brand_script(lnk, icon, app_id)),
@@ -472,7 +621,7 @@ impl System for RealSystem {
     }
 
     fn shortcut_read(&self, lnk: &Path) -> Result<crate::discord_shortcuts::Link> {
-        let text = run_output(crate::process::command("powershell").args([
+        let text = run_output(tool_command("powershell")?.args([
             "-NoProfile",
             "-EncodedCommand",
             &crate::shortcut::encoded_command(&crate::shortcut::read_script(lnk)),
@@ -483,7 +632,7 @@ impl System for RealSystem {
 
     fn shortcut_write(&self, lnk: &Path, link: &crate::discord_shortcuts::Link) -> Result<()> {
         host_write_now("a shortcut")?;
-        run(crate::process::command("powershell").args([
+        run(tool_command("powershell")?.args([
             "-NoProfile",
             "-EncodedCommand",
             &crate::shortcut::encoded_command(&crate::shortcut::write_script(lnk, link)),
@@ -492,45 +641,68 @@ impl System for RealSystem {
 
     fn stop_phoecord(&self, exes: &[PathBuf]) -> Result<Vec<u32>> {
         let os = Os::current();
-        let out = if os == Os::Windows {
-            crate::process::command("powershell")
-                .args(["-NoProfile", "-Command", LIST_PHOECORD])
-                .output()
-        } else {
-            crate::process::command("ps")
-                .args(["-eo", "pid=,args="])
-                .output()
-        }
-        .context("listing processes")?;
-        let listing = String::from_utf8_lossy(&out.stdout);
-        let pids = select_phoecord_pids(&listing, exes, os, std::process::id());
-        for pid in &pids {
-            if os == Os::Windows {
-                run(crate::process::command("taskkill").args(["/PID", &pid.to_string(), "/F"]))?;
+        let list = || -> Result<Vec<ProcId>> {
+            let out = if os == Os::Windows {
+                tool_command("powershell")?
+                    .args(["-NoProfile", "-NonInteractive", "-Command", LIST_PHOECORD])
+                    .output()
             } else {
-                run(crate::process::command("kill").arg(pid.to_string()))?;
+                tool_command("ps")?.args(["-eo", "pid=,args="]).output()
             }
+            .context("listing processes")?;
+            Ok(select_phoecord(
+                &listing(out)?,
+                exes,
+                os,
+                std::process::id(),
+            ))
+        };
+        let mut stopped = Vec::new();
+        for proc in list()? {
+            // Asked again right before ending it: the pid must still be the
+            // same process (same start, same whole command line, full path
+            // included), not a pid the OS handed to something else meanwhile.
+            if !list()?.contains(&proc) {
+                continue;
+            }
+            if os == Os::Windows {
+                run(tool_command("taskkill")?.args(["/PID", &proc.pid.to_string(), "/F"]))?;
+            } else {
+                run(tool_command("kill")?.args(["--", &proc.pid.to_string()]))?;
+            }
+            stopped.push(proc.pid);
         }
-        Ok(pids)
+        Ok(stopped)
     }
 
     fn stop_warming(&self, exes: &[PathBuf]) -> Result<Vec<u32>> {
         if Os::current() != Os::Windows {
             return Ok(Vec::new());
         }
-        let out = crate::process::command("powershell")
-            .args(["-NoProfile", "-Command", LIST_WARMING])
-            .output()
-            .context("listing processes")?;
-        let listing = String::from_utf8_lossy(&out.stdout);
-        let mut pids =
-            select_warming_pids(&listing, exes, &std::env::temp_dir(), std::process::id());
-        // One that is through meanwhile cannot be ended, and need not be.
-        pids.retain(|pid| {
-            let mut end = crate::process::command("taskkill");
-            run(end.args(["/PID", &pid.to_string(), "/F"])).is_ok()
-        });
-        Ok(pids)
+        let list = || -> Result<Vec<ProcId>> {
+            let out = tool_command("powershell")?
+                .args(["-NoProfile", "-NonInteractive", "-Command", LIST_WARMING])
+                .output()
+                .context("listing processes")?;
+            Ok(select_warming(
+                &listing(out)?,
+                exes,
+                &std::env::temp_dir(),
+                std::process::id(),
+            ))
+        };
+        let mut stopped = Vec::new();
+        for proc in list()? {
+            // As in `stop_phoecord`: still the same process, or it is left.
+            // One that is through meanwhile cannot be ended, and need not be.
+            if list()?.contains(&proc)
+                && run(tool_command("taskkill")?.args(["/PID", &proc.pid.to_string(), "/F"]))
+                    .is_ok()
+            {
+                stopped.push(proc.pid);
+            }
+        }
+        Ok(stopped)
     }
 }
 

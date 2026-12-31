@@ -1,146 +1,153 @@
 # Security
 
-PhoeCord sits between your Discord client and Discord's servers and decrypts that traffic on your computer. That is why the security bar here is higher than usual. One version is supported: the latest release and the `main` branch.
+PhoeCord adds themes, Quick CSS and its own settings page to Discord's native Phoenix
+client. It does not sit in your traffic: there is no proxy, no local certificate
+authority and nothing is added to any trust store. What it does touch is the client
+process itself, files it downloads (themes, Phoenix builds, its own updates), and that
+is the whole of this document. One version is supported: the latest release and the
+`main` branch.
 
 | Version | Supported |
 |:---|:---|
 | The [latest release](https://github.com/Nanda070/phoecord/releases/latest) and `main` | yes |
-| Anything older | no: update to the latest release (installed copies do it themselves; 0.10.3 and older need one update by hand) |
+| Anything older | no: update to the latest release (installed copies do it themselves) |
 
-## The local CA certificate
+PhoeCord has no telemetry and no account. The only things it contacts on its own are
+listed under updates, Phoenix builds and themes below; each of them sees your IP
+address, as with any download, and nothing about your Discord account.
 
-To read API and Gateway traffic, PhoeCord terminates TLS itself and shows the client a certificate from its own certificate authority (CA). How it works:
+## The loader (inside Discord Phoenix)
 
-| | |
-|:---|:---|
-| **Where it is created** | On your computer, on first run (`phoecord setup`). There are no prebuilt keys in the repository or in releases |
-| **Where it is sent** | Nowhere. Neither the key nor the certificate ever leaves your machine: no network, no telemetry, no developers (`phoecord dev phone` gives your own phone the certificate, never the key). PhoeCord has no telemetry |
-| **Uniqueness** | Every install has its own CA. A leak of one affects no one else |
-| **What it can sign** | Only `discord.com`, `discordapp.com`, `discord.gg` and their subdomains, enforced by an X.509 name constraint. Even a leaked key cannot impersonate your bank, your mail or any other site |
-| **Where it lives** | `ca.pem` and `ca.key` in PhoeCord's data folder. `ca.key` is written readable by its owner only |
-| **Lifetime** | 10 years; delete and recreate it at any time |
-| **How to remove it** | `phoecord untrust` removes the CA from the trust stores, then delete the data folder |
-
-All other traffic (CDN, media, voice, other sites) goes through a plain tunnel: PhoeCord does not decrypt it. The proxy accepts connections from `127.0.0.1` only and refuses everything else; the one exception is a command for developers, below.
-
-## A phone in the same network (`phoecord dev phone`, a trial)
-
-This command lets one iPhone use PhoeCord on this computer. It is off unless you start it, nothing else of PhoeCord starts it, and it ends with the command. It has a listener of its own on one address of the local network; the usual listener stays as it is.
+The loader is PhoeCord's own library, running inside the Phoenix process to draw
+themes, Quick CSS and PhoeCord's settings page. How it gets in:
 
 | | |
 |:---|:---|
-| **Who gets in** | The first address in the local network that opens the link. The link holds a random 130-bit key, new at every start, kept in memory only, compared in constant time and never logged. Every other address is refused, even with the link |
-| **What it can reach** | Discord's domains on port 443. Everything else is refused, this computer's own ports included. The dev console is not served there |
-| **What travels in the open** | The page, the certificate and the automatic proxy configuration go over plain HTTP. Discord's traffic does not: it is TLS from the phone to this computer and from here to Discord |
+| **Windows** | `phoecord launch` starts Phoenix suspended and injects the loader DLL (`LoadLibraryW` on the client's own main thread), then resumes it. Phoenix itself is never changed on disk. For an older client that loads a `version.dll`, setup puts PhoeCord's copy beside the client only on an explicit user command, and `phoecord uninstall` removes it |
+| **Linux** | `phoecord launch` preloads `libphoecord_loader.so` (`LD_PRELOAD`). The library acts only inside an executable named exactly `discord-phoenix` and returns at once in any other process the variable is inherited by |
+| **macOS (Apple Silicon)** | `phoecord launch` makes a copy of Discord's Phoenix app in PhoeCord's data folder, re-signs that copy ad hoc and starts it with `libphoecord_loader.dylib` (`DYLD_INSERT_LIBRARIES`). Discord's own app is not changed |
 
-What somebody in the same Wi-Fi can do:
+What that means for safety:
 
-- **Read the link** when the phone opens it. After that it is worth nothing from another address: the phone is already in.
-- **Take the phone's address**, when the phone is gone or by faking it. They can then send their own Discord traffic through your PhoeCord, with your plugins. They do not get your token or your messages: those are in the phone's TLS connections.
-- **Change what the phone gets over HTTP**: put a certificate of their own in the place of yours, or another proxy into the configuration. With their certificate trusted they could read the phone's traffic, and not only Discord's. So compare the fingerprint on the iPhone with the one on the computer before you install it. Another proxy alone only sees which sites the phone connects to, and can block them.
-- **See** that the phone talks to this computer, and Discord's host names.
+- **The loader is code with the client's rights.** Anything that can replace the
+  loader file, or the `phoecord` program that injects it, runs as you inside Discord.
+  The loader PhoeCord injects is the one it shipped, from its own install folder; it
+  does not download a loader or any other code of its own (the native code it does
+  download is Discord's Phoenix package and its own signed updates, below). A
+  `version.dll` beside the client whose contents PhoeCord did not record is treated
+  as foreign: it is refused, never overwritten.
+- **`also_inject` is a deliberate exception, and it is yours to guard.** If
+  `config.toml` lists libraries under `[phoenix] also_inject`, `phoecord launch`
+  loads each of them into Phoenix next to the loader, with the client's rights and
+  no signature or hash check: that is what the setting is for. It follows that
+  whoever can write your `config.toml` (a shared portable folder, a config somebody
+  sent you, another program running as you) can put code inside Discord at the next
+  launch. Treat a config you did not write as a program, check `also_inject` in one
+  you are given, and keep your own config out of folders other people can write.
+  PhoeCord's backup export leaves `also_inject` out, so a restored backup does not
+  carry it to another machine.
+- **The real system DLL is loaded by its full path** from `System32`, never by search
+  order, so PhoeCord does not become a DLL hijacking point itself. The loader is
+  never placed beside `phoecord.exe`, where the DLL search order would load it into
+  PhoeCord's own programs.
+- **It does not touch the client's traffic.** No request is read, changed or sent by
+  PhoeCord, and your Discord token is never read, kept or handed to anything. There
+  is no plugin system and no third-party code runs inside the client, apart from
+  libraries you name yourself in `also_inject` (above). Themes and Quick CSS are
+  data (colours, CSS rules, pictures, fonts), parsed by PhoeCord, not programs;
+  the parsers for them are still attack surface, which is why their inputs are
+  size-bounded and a file that does not parse is refused.
+- **If it misses, it stays out.** Hook targets are found structurally in the client's
+  own code, and a target is meant to count only when the evidence for it is clear
+  (a unique match, or a clear winner with enough supporting sites). On a Discord
+  build it does not recognise, the on-screen layer turns off and Discord keeps
+  running untouched; a panic in a hook removes the hook and is logged. A locator
+  that is fooled anyway can crash the client, so this is a design aim, not a proof.
 
-Use it only in a Wi-Fi network you trust, and take the proxy setting and the certificate off the phone afterwards. The iPhone trusts the certificate for Discord's domains only, but for as long as it is installed: whoever has this computer's `ca.key` can read the phone's Discord traffic.
+## The fingerprint lock
 
-## The loader (UI layer)
+Off by default (`[phoenix] fingerprint_lock`). With it on, `phoecord launch` asks the
+operating system to verify the person at the keyboard — Windows Hello on Windows,
+Touch ID on macOS — and starts Phoenix only when it passes; a cancel or a failure
+starts nothing. The OS decides what counts: a PIN or a face passes Windows Hello, and
+macOS falls back to the account password. There is no fingerprint-only mode. The
+switch is on PhoeCord's settings page inside Discord, and turning it on or off asks
+once there too; it cannot be turned on where no verification is available (Linux has
+no implementation yet, so the switch refuses there). No biometric data reaches
+PhoeCord: the answer is only whether the person verified.
 
-Status: the loader ships in releases and runs inside Discord Phoenix on Windows, Linux (since 1.0.0) and macOS on Apple Silicon (since 1.2.0). On Windows `phoecord launch --channel phoenix` starts the client and injects it (the early-access Phoenix is never changed on disk); for an older client that loads a `version.dll`, the setup puts it beside the client only on an explicit user command and `phoecord uninstall` removes it. On Linux `phoecord launch` preloads `libphoecord_loader.so` (`LD_PRELOAD`): it acts only inside `discord-phoenix`, reports to the proxy over a per-user Unix socket (folder `0700`, peer uid checked), and hooks the client's UI functions; the network stays with the proxy. On macOS `phoecord launch` makes a copy of Discord's Phoenix app in PhoeCord's data folder, re-signs that copy ad hoc and starts it with `libphoecord_loader.dylib` (`DYLD_INSERT_LIBRARIES`); Discord's own app is not changed, and the network stays with the proxy there too. Requirements the loader meets: it loads only plugins installed in PhoeCord's own folder and never downloads native code. It downloads a plugin package only when you install or update it on the Catalog page inside Discord (the sandboxed kind, checked against the list's hash), and a theme only from a link you give it. When the plugins run inside the client (the in-process transport), the loader does what the proxy does otherwise: it keeps the `Authorization` header of each signed-in account's latest request in memory only, so that a plugin can call Discord's API as that account. When the account is known (the client's own request and its answer), the call uses that account's header or is refused when none has been seen. When nothing names the account (a click, a gateway event, a timer), PhoeCord picks one: by the channel or server, then the account on screen where it can tell, then the account that last opened a channel, then the one that connected last; a timer that no click or request set always runs as the one that connected last. With two accounts in one client that pick can be the wrong one of your own accounts. The header is never written to disk or logs and never given to a plugin.
+What it is: a casual lock against someone opening Discord from PhoeCord's shortcut
+while you are away. What it is not:
 
-**Android (beta since 1.6.2).** On a phone there is no proxy and no certificate: PhoeCord's library runs inside a patched copy of Discord. That copy is made on your side, in the phone's browser (phoecord.dev/android) or by the PhoeCord window on a computer, from Discord's own files after their signature is checked (the web page takes only files signed by Discord; the window warns about another signature and uses them only if you tell it to), and it is signed with your own key. I publish no patched APK. The automatic updates below are for computers; on a phone you update by installing a new copy over the old one.
+- **Starting Phoenix directly still gets in** — Discord's own shortcut or the
+  executable itself never asks PhoeCord. The same goes for Discord's tray icon while
+  the client is already running, and for a session left open.
+- **Editing `config.toml` by hand turns it off.** The setting is one plain line; it is
+  not sealed, and anyone who can write your files can remove it (that is also the way
+  back in if a reader breaks). A backup never carries it, in either direction.
+- **Nothing is encrypted.** Discord's token and caches stay on disk as they were; the
+  lock guards the shortcut, not the data.
 
-**The IPC pipe is a local attack surface.** `phoecord run` / `launch` open the named pipe `\\.\pipe\phoecord-<user SID>`. Who can connect: only the Windows user who runs the proxy (a protected ACL with a single entry for that user's SID; no `Everyone`, no `SYSTEM`, no `Administrators`) and only from this computer (`PIPE_REJECT_REMOTE_CLIENTS`). What a connected process can do: tell the proxy about the client build (logged), read and write scalar keys of the `[loader]` table in `config.toml` (nothing else in the file), and use what the on-screen part of the plugins uses:
+## Themes from a link
 
-- **Act as you, through plugins that are on.** Click a plugin's menu entry or button, or use a plugin's window. MessageClickActions also turns a message click into a delete (of your own message, or of any message where you may manage messages), a Reply or an Edit. So such a process can make a plugin send its usual requests to Discord as you.
-- **Read what plugins know.** Your account id, the list of plugins and the settings they offer, a server's owner and the data about it that plugins hold, the servers of your accounts with their roles and the names, nicknames, roles and avatar hashes of the members and users the name plugins have seen, member counts, the state of your call, profiles the client has loaded, the deleted and edited messages MessageLogger marks, translations, and the pictures plugins swap in; the call volumes VolumeBooster holds for a named user, the track SpotifyControls fetched (also while you are Invisible) and, with SoundboardToVoice on, the soundboard sounds you click, by posing as the client's loader.
-- **Tell the proxy small facts.** Where Phoenix keeps its data, which of your own deleted messages the client kept, and that a translation was dismissed.
+A theme or an icon pack is fetched only from a link you give PhoeCord (in the window,
+on the settings page, or with `phoecord theme install`), and re-checked at that same
+link for updates and pictures. The fetch is:
 
-It cannot read the token. Every other process of the same user can do this too, as it could edit `config.toml` directly. When WhoReacted is on, a process of the same user can also ask for a known message id's reaction groups (emoji, counts and up to five user ids and avatar hashes per emoji). This can queue the plugin's normal rate-limited lookups for reactions the client has already loaded; the caller cannot supply a channel, emoji or API route. When AntiRickroll is on it can ask whether a known message id holds a rickroll link (yes or no, whether one of your own filters matched, and the channel id; never the link or the text). When TimezoneDB is on it can ask for the clock of a known message id's author (their offset from UTC in minutes and the 12 or 24 hour form; not who they are). That can queue the plugin's normal lookup of that author at the TimezoneDB service, two a second at most, and for `zone.get` only for the author of a message the client has already loaded. For the "Local time" entry of a user's context menu the caller names the user (`zone.user.get`), so a process of the same user can make the plugin look up any user id there, under the same limits (64 waiting, two a second). When FakeNitro is on it can subscribe to the ids of the emoji and stickers found in received messages (message id, emoji or sticker id, animated or not; never names, links or text); while it is subscribed the plugin hides those links' embeds from Discord.
+- `https://` only, after redirects too, with no user name or password in the link.
+  No cookies, no credentials, no proxy.
+- **Private addresses are refused.** The addresses a host name stands for are checked
+  as the connection is made, for the link and for every redirect: an address of this
+  computer or of your own network is refused, so a theme link cannot make PhoeCord
+  talk to your router or to a program on this PC.
+- Bounded: a time limit, a size limit and at most a few redirects. What arrives is
+  parsed as a theme; a file that does not parse is refused and nothing is installed.
 
-Lines over 64 KiB, bad JSON and unknown messages drop the connection; at most 64 connections are served. Known limits: another user of the same PC who creates the same pipe name first can make the loader talk to them instead of the proxy; the proxy then reports that it could not create the pipe.
-
-## Flow (the experimental bypass's driver)
-
-Part of the bypass ([`docs/BYPASS.md`](docs/BYPASS.md)), Windows x64 only and off by default. Nothing of it is in PhoeCord's setup, archives or portable package: it is downloaded only when you ask for it on the setup window's Bypass tab. How it works, in full: [`docs/BYPASS-FLOW.md`](docs/BYPASS-FLOW.md).
-
-| | |
-|:---|:---|
-| **What is installed** | A folder `%ProgramFiles%\PhoeCord Flow` that only administrators can change, with PhoeCord's `phoecord-flow.exe`, other people's `winws2.exe` (zapret2), its scripts and data, Cygwin's DLL and the WinDivert driver, and a service `PhoeCordFlow`. The service runs as SYSTEM, with three of SYSTEM's privileges, only when PhoeCord starts it, never at boot. One administrator question |
-| **What it may do** | While it runs, the driver hands `winws2` the packets to the address ranges Discord uses (large shared ones, Cloudflare and Google among them) on a few ports, and Discord's voice discovery packet. Only connections of `phoecord.exe`, `Discord*.exe` and `Update.exe` (told by name) to Discord's host names, and voice, are changed; the rest goes on unchanged. It changes no DNS and no system setting |
-| **Who may talk to it** | A user signed in at this computer (also over Remote Desktop), administrators and SYSTEM, through the pipe `\\.\pipe\PhoeCordFlow`, one client at a time; nobody over the network, and no low-integrity process such as a browser's sandbox. Such a user may also start the service and see its state, not stop or change it |
-| **What it accepts** | Three requests: start a strategy by its name from the list built into the service, stop, and status; 512 bytes at most. No paths, options or programs. So any program of a signed-in user can start, switch or stop Flow, without rights of its own |
-| **How it is checked** | The package is in `SHA256SUMS` of the running version's release, signed with PhoeCord's key. The setup window checks it, and the elevated program checks it again inside the protected folder; other people's files must match hashes built into it, and are hashed again before each start. I have not reviewed those programs, and `winws2.exe` has no publisher's signature |
-| **When it stops** | When PhoeCord's connection closes, `winws2` ends and the driver is unloaded; the service ends after 30 seconds without a client |
-| **How to remove it** | Remove it on the Bypass tab, or uninstall PhoeCord: the service, the driver and the folder go, after one administrator question (refused, they stay and you are told). Its own program is deleted at the next restart. A PhoeCord update leaves an installed Flow as it is |
+A theme is still somebody else's data drawn over your client: its pictures are loaded
+from the theme's site (which then sees your IP address), and a theme you did not
+write can make the client look like something it is not. Install themes only from
+authors you trust. Built-in themes ship with PhoeCord and update with it; a built-in
+theme file you edited is kept, never overwritten.
 
 ## Automatic updates
 
-An installed PhoeCord updates itself from this repository's GitHub Releases (task 2.4.5):
+An installed PhoeCord updates itself from this repository's GitHub Releases:
 
 | | |
 |:---|:---|
-| **What it contacts** | At most once an hour: `api.github.com` (the release list; `github.com` when that is rate-limited) and, when a newer release is out, GitHub's download servers for one installer, `SHA256SUMS` and its signature `SHA256SUMS.minisig`. Nothing about you or your Discord account is sent; GitHub sees your IP address, as with any download |
+| **What it contacts** | At most once an hour: `api.github.com` (the release list; `github.com` when that is rate-limited) and, when a newer release is out, GitHub's download servers for one installer, `SHA256SUMS` and its signature `SHA256SUMS.minisig`. Where GitHub cannot be reached, the latest release's same files on `phoecord.dev`. Nothing about you or your Discord account is sent |
 | **What it accepts** | Only a published release (no drafts, no prereleases, no `-` tags) newer than the running one, only the installer for your kind of install, and only when `SHA256SUMS` carries PhoeCord's minisign signature for that version (checked with the public keys compiled into PhoeCord: `crates/phoecord-installer/update-key-2.pub`, used since 1.0.0, and `update-key.pub`, used up to 0.10.4) and the installer's SHA-256 matches its line in it. Anything missing, unsigned or different is refused and nothing is installed |
-| **When it installs** | When you start Discord with PhoeCord's shortcut while no Discord is open, or in the background once Discord is closed. Also when the PhoeCord window or its background proxy starts while no Discord is open. The "Update to X" button in the window installs at once (up to 1.6.12 a start of the window or the proxy did too, also under an open Discord). The file is hashed again just before it runs |
-| **Who can ship an update** | Only whoever holds the owner's offline signing key. CI never sees it: a release is built as a draft and published only after signing (`scripts/sign-release.ps1`). A compromised GitHub account or release cannot ship an update without the key (finding A1 of the audit below) |
+| **When it installs** | At the next start of the PhoeCord window while no Discord is open, before `phoecord launch` starts the client when none is open, or in the background once Discord is closed. The "Update now" button in the window installs at once. The file is hashed again just before it runs |
+| **Who can ship an update** | Only whoever holds the owner's offline signing key. CI never sees it: a release is built as a draft and published only after signing (`scripts/sign-release.ps1`). A compromised GitHub account or release cannot ship an update without the key |
 | **What it does not protect against** | A stolen signing key. The installers themselves have no publisher certificate, so a file downloaded by hand is checked by you: against `SHA256SUMS`, and `SHA256SUMS` with `minisign -Vm SHA256SUMS -p update-key-2.pub` (`update-key.pub` for 0.10.4 and older; both are in `crates/phoecord-installer/`) |
 | **The Mac app's certificate** | Only keeps the app's identity, so macOS remembers the permissions given to it; it proves nothing about an update, which is still checked by the signature above. CI holds its key as a secret of this repository. Whoever stole it could sign an app that macOS takes for PhoeCord, with Full Disk Access where it was given |
 | **How to turn it off** | Settings in the PhoeCord window, or `[update] auto = false` in `config.toml`. `phoecord upgrade` still checks when you ask |
 
-## Your Discord session
+## Discord Phoenix builds
 
-To let plugins call Discord's API the way the client does (`Host::rest`), the proxy keeps the `Authorization` header of your own client's latest API request **in memory only**: never written to disk or logs, never handed to a plugin (plugins get only the answer), dropped after 30 minutes without client traffic or when Discord answers 401. Calls go only to the Discord API host your client uses. Outside calls (`Host::fetch`) never carry it.
+When you ask PhoeCord to install or update Phoenix itself (the window's Install tab,
+`phoecord phoenix install`, or in the background at a launch of a Phoenix PhoeCord
+installed), it takes the newest build of the channel you follow from Discord's own
+manifest (`discord.com/api/updates/distributions/phoenix/manifests/latest`):
 
-One plugin keeps a sign-in of its own: if you sign in to Decor in its window, Decor's token is stored in plain text in `plugins/decor/kv.json` in PhoeCord's data folder until you log out there. It is sent to Decor's server alone and never logged. Whoever can read your files can change your Decor decoration with it; it gives no access to your Discord account.
+- A package is accepted only from Discord's download hosts, with a SHA-256 in the
+  manifest and a size up to 1 GiB.
+- It is downloaded into PhoeCord's data folder and hashed before anything is
+  unpacked; a mismatch is refused. Unpacking checks every path, so a package cannot
+  write outside its folder.
+- The new build is installed beside the current one, and the launch starts the
+  newest build that passes PhoeCord's check. Nothing downloaded is run or changed
+  before it is installed this way, and PhoeCord never patches Discord's files.
 
-## Third-party plugins
-
-WASM plugins run in a sandbox with no access to files, network or the process, only through the host API, and only with the `rights` their `plugin.toml` lists (none by default). A plugin sees only the events its manifest subscribes to, and in them never the token, a password or another sign-in secret: a stand-in is in its place, and Discord still gets the real one. Each event has a time limit (50 ms soft with strikes, 1 s hard) and a 32 MiB memory limit. Native plugins are only the built-in ones, which are code with full rights: PhoeCord loads no other native code as a plugin.
-
-## Plugin lists
-
-The catalog is one list in [phoecord/phoecord-plugins](https://github.com/phoecord/phoecord-plugins). You may also add lists of your own (`phoecord source add`).
-
-| | |
-|:---|:---|
-| **What the hash protects** | A download that differs from the one in the list is refused. In a list of your own the same person writes the file and the hash, so it protects only against a file changed on the way or behind the list's back, **not** against its author |
-| **What "checked" means** | In the common catalog only: somebody of the team read the code of that version. It is not a guarantee. A list of your own can never mark anything as checked |
-| **What a source can do** | Offer plugins and new versions of them. Its texts are shown as plain text and decide nothing. It cannot replace a plugin from another list or update it |
-| **What it cannot do without you** | Install or update anything: every change needs a click or a command. An update that asks for a new right, event or `fetch` host is asked for by itself |
-| **What a plugin from it can do** | All that its rights allow, the same as any third-party plugin (above). `rest` and `emit_send` act as you on Discord |
-| **Links** | `https://` only, after redirects too, with no user name or password. Plain `http://` only to this computer |
-
-Add a source only if you trust its author.
-
-## Audit (task 2.4.6)
-
-Checked against code: `main` after PR #132, 2026-11-26. Scope: the CA, the proxy, the loader, the WASM sandbox, the updater. Each claim of this file was read against the code; the table lists what did not hold or deserves a note. Severity is for a single-user Windows or macOS desktop, PhoeCord's target.
-
-| # | Area | Finding | Severity | Status |
-|:--|:--|:--|:--|:--|
-| A1 | Updates | An update is trusted if it is in a release of this repository and matches that release's `SHA256SUMS`. Both come from GitHub, so whoever controls the repository or one maintainer's account can ship code to every install with automatic updates on. | High | **Fixed** (owner's ruling, 2026-11-26): `SHA256SUMS` is signed with the owner's offline minisign (Ed25519) key, trusted comment `phoecord <version>`; the public key is compiled in (`update-key.pub`) and an update without a valid signature for its own version is refused (`update::verify_sums`). `release.yml` leaves a draft; the owner checks every file against `SHA256SUMS`, signs and publishes with `scripts/sign-release.ps1`. The key was made on the owner's computer on 2026-11-26 (key ID `CC88851881F300F5`); the public key is committed |
-| A2 | CA | `ca.key` and `dev-token` are written owner-only (`0600`) on Unix. On Windows they get the ACL of the data folder in the user's profile: that user, `SYSTEM` and `Administrators`, which can read anything of the user anyway. | Medium | Accepted; documented here. Tightening the ACL needs Win32 calls outside the loader (`unsafe`), against the rules |
-| A3 | CA | On Unix, `0600` was only applied when the file was created; a `ca.key` or `dev-token` already there kept its old bits. | Low | Fixed: the bits are set on every write |
-| A4 | Proxy | `Host::rest` refused `..` and `%2e%2e` in a route but not `.%2e`, `%2e.` or `%2e`, so a plugin could send the user's session to a non-API path on the same Discord host. | Low | Fixed: a dot segment in any spelling is refused; tests added |
-| A5 | Loader | Two `unsafe { mem::zeroed() }` in `inject.rs` had no `// SAFETY:` comment (repository rule). Both were sound. | Info | Fixed |
-| A6 | Proxy | Any process on this computer can use the proxy as a `CONNECT` tunnel to any host and port, including other local services. | Low | Accepted: only loopback peers are served, and such a process can open those connections itself. Nothing is decrypted outside `intercept` |
-| A7 | Proxy | JSON request bodies and `/interactions` multipart bodies are read whole without a size cap (message bodies with files: 64 MiB, then streamed). | Low | Accepted: only the local client sends them |
-| A8 | Plugins | `Host::fetch` does not look at what a host resolves to, so a plugin's own listed host could resolve to `127.0.0.1`. | Info | Accepted: only `https://` on port 443, no redirects, no credentials or cookies, 16 MB answers (5 MB at the time of the audit); a local service would also need TLS on 443 |
-
-Verified and holding:
-
-- **CA**: key made locally with `rcgen`; the CA is `pathlen:0` with an X.509 name constraint to `discord.com`, `discordapp.com`, `discord.gg`; leaves are made only for hosts the proxy intercepts (`CONNECT` to port 443 of an `intercept` host) and live 90 days in memory; `uninstall` removes the trust entry and both files (tests in `phoecord-installer::uninstall`).
-- **Proxy**: loopback peers only (test); everything outside `intercept` is a byte-for-byte tunnel (test); hop-by-hop headers are stripped both ways; the dev console needs a 256-bit random token from a file only the user can read, compared in constant time; the client's `Authorization` stays in memory, goes only to the client's own API host, never to `fetch`.
-- **Loader**: the real `version.dll` is loaded by its full system path (no search-order hijack); every `unsafe` block has a `// SAFETY:` comment; the hook entry points run under the panic guard; the `send` detour reads client memory through `ReadProcessMemory`, so a wrong layout is a refused read, not a crash; `unsafe` appears in no other crate.
-- **WASM**: no WASI imports are linked, only PhoeCord's own host interface; every host call checks its right; events are filtered by the manifest; 50 ms soft (strikes) and 1 s hard limits by epoch interruption; 32 MiB of memory per plugin.
-
-With A1 fixed, the secret key password-protected and backed up offline (2026-11-26), 2.4.6 is closed.
+Discord's own early-access Phoenix (inside the ordinary Discord install) is started
+as Discord installed it; PhoeCord downloads nothing for it.
 
 ## Where to report
 
 | What | Where |
 |:---|:---|
-| Any problem: a bug, a crash, a broken plugin, a question, an idea | [Issues](https://github.com/Nanda070/phoecord/issues) of this repository |
-| A **leak of personal data or other secret information** (tokens, `ca.key`, messages, IDs, traffic), or a vulnerability that could cause one | **Privately only:** [DM `nandak070` on Discord](https://discord.com/users/1219803151180370021) (user ID `1219803151180370021`) |
+| Any problem: a bug, a crash, a broken theme, a question, an idea | [Issues](https://github.com/Nanda070/phoecord/issues) of this repository |
+| A **leak of personal data or other secret information** (tokens, messages, IDs), or a vulnerability that could cause one | **Privately only:** [DM `nandak070` on Discord](https://discord.com/users/1219803151180370021) (user ID `1219803151180370021`) |
 
 **Never put a leak or a vulnerability into a public issue, a pull request or a public channel.** If you already did, tell Nanda in a DM at once so it can be removed and the secret rotated.
 
@@ -148,14 +155,23 @@ In a private report, describe what you found, how to reproduce it and what it af
 
 ## What counts as a vulnerability
 
-- The CA signs anything outside Discord's domains, or the name constraint can be bypassed.
-- The CA key, a Discord token or traffic contents leave the computer or are readable by other users of the system.
-- The proxy accepts connections from anywhere but `127.0.0.1` (with `phoecord dev phone` running: from anything but that one phone), or decrypts hosts outside the `intercept` list.
-- A WASM plugin escapes the sandbox or receives events it did not subscribe to.
-- The loader loads code the user did not install (DLL hijacking through PhoeCord).
+- The loader loads code PhoeCord did not ship (other than a library you listed in
+  `also_inject` yourself), or can be made to load a file somebody else placed (DLL
+  hijacking through PhoeCord), or it acts in a process that is not Discord Phoenix.
+- A theme link makes PhoeCord contact this computer or the local network, fetch over
+  plain `http://`, or write a file outside the themes folder; or a theme file escapes
+  being data and runs code.
+- An update is accepted without a valid signature for its own version, or with a
+  hash that does not match, or from a draft, prerelease or another repository.
+- A Phoenix package is accepted from a host that is not Discord's, without its
+  manifest hash matching, or unpacks outside its folder.
+- Your Discord token, messages or other personal data leave the computer through
+  PhoeCord, or are readable by other users of the system because of it.
 
 ## Team rules
 
-- Never commit tokens, `ca.key`, `ca.pem`, traffic dumps or `.env` files. Where secrets live: [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md#secrets).
-- Changes to `crates/phoecord-proxy/src/ca.rs`, `trust.rs`, the proxy and `phoecord-loader` are reviewed by the owners.
+- Never commit tokens, traffic dumps or `.env` files. Where secrets live:
+  [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md#secrets).
+- Changes to the loader, the theme fetch, the updater and the Phoenix download are
+  reviewed by the owners.
 - A secret leaked? Tell Nanda right away.

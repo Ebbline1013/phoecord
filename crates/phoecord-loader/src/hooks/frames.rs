@@ -541,7 +541,10 @@ impl Frames {
         window: usize,
         cx: usize,
     ) -> Result<(), FrameError> {
-        let entity = mem.word(cx + CX_ENTITY).ok_or(FrameError::Unreadable)? as u64;
+        let entity = cx
+            .checked_add(CX_ENTITY)
+            .and_then(|at| mem.word(at))
+            .ok_or(FrameError::Unreadable)? as u64;
         // A slotmap key's version is never zero.
         if entity >> 32 == 0 {
             return Err(FrameError::NoEntity);
@@ -619,7 +622,10 @@ impl Frames {
     ) -> Result<(), FrameError> {
         #[cfg(native_hooks)]
         {
-            let entity = mem.word(cx + CX_ENTITY).ok_or(FrameError::Unreadable)? as u64;
+            let entity = cx
+                .checked_add(CX_ENTITY)
+                .and_then(|at| mem.word(at))
+                .ok_or(FrameError::Unreadable)? as u64;
             if entity >> 32 == 0 {
                 return Err(FrameError::NoEntity);
             }
@@ -653,38 +659,41 @@ impl Frames {
         with: &'static VTable,
     ) -> Result<usize, FrameError> {
         let entity = word;
-        let list = mem
-            .word(window + self.callbacks)
-            .ok_or(FrameError::Unreadable)?;
-        if mem.word(list + BORROW).ok_or(FrameError::Unreadable)? != 0 {
+        let word_at =
+            |base: usize, offset: usize| base.checked_add(offset).and_then(|at| mem.word(at));
+        let list = word_at(window, self.callbacks).ok_or(FrameError::Unreadable)?;
+        if word_at(list, BORROW).ok_or(FrameError::Unreadable)? != 0 {
             return Err(FrameError::Busy);
         }
         // SAFETY: the caller's contract; the list is not borrowed, so the client's push succeeds.
         unsafe { (self.schedule)(window, entity) };
-        let len = mem.word(list + LIST_LEN).ok_or(FrameError::Unreadable)?;
-        let items = mem.word(list + LIST_PTR).ok_or(FrameError::Unreadable)?;
+        let len = word_at(list, LIST_LEN).ok_or(FrameError::Unreadable)?;
+        let items = word_at(list, LIST_PTR).ok_or(FrameError::Unreadable)?;
         let last = len
             .checked_sub(1)
             .and_then(|i| i.checked_mul(BOXED))
             .and_then(|o| items.checked_add(o))
             .ok_or(FrameError::NotPushed)?;
         let data = mem.word(last).ok_or(FrameError::Unreadable)?;
-        let vtable = mem.word(last + 8).ok_or(FrameError::Unreadable)?;
+        let Some(vtable_at) = last.checked_add(8) else {
+            return Err(FrameError::NotPushed);
+        };
+        let vtable = mem.word(vtable_at).ok_or(FrameError::Unreadable)?;
         let drop = mem.word(vtable).ok_or(FrameError::Unreadable)?;
         if mem.word(data) != Some(entity as usize)
-            || mem.word(vtable + 8) != Some(CLOSURE_SIZE)
-            || mem.word(vtable + 16) != Some(8)
-            || mem.word(list + BORROW) != Some(0)
+            || word_at(vtable, 8) != Some(CLOSURE_SIZE)
+            || word_at(vtable, 16) != Some(8)
+            || word_at(list, BORROW) != Some(0)
         {
             return Err(FrameError::NotPushed);
         }
         // The client's drop glue for this closure: every box `frame_schedule` makes has the same
         // vtable, so one word serves them all.
         with.drop_in_place.store(drop, Ordering::Relaxed);
-        // SAFETY: `last + 8` is the vtable word of the box the client has just pushed, in its
-        // own list, which nothing borrows; the new vtable has the same drop glue, size and
-        // alignment.
-        unsafe { ((last + 8) as *mut usize).write(std::ptr::from_ref(with) as usize) };
+        // SAFETY: `vtable_at` is the vtable word of the box the client has just pushed, in
+        // its own list, which nothing borrows; the new vtable has the same drop glue, size
+        // and alignment.
+        unsafe { (vtable_at as *mut usize).write(std::ptr::from_ref(with) as usize) };
         Ok(data)
     }
 }
@@ -764,20 +773,6 @@ pub(crate) mod tests {
         let at = (&raw const *list) as usize;
         window.0[NEXT_FRAME_CALLBACKS..].copy_from_slice(&at.to_le_bytes());
         (window, list, items)
-    }
-
-    /// A stand-in window kept for the process: its address, and how many boxes its next-frame
-    /// list holds (room for 4).
-    #[cfg(native_hooks)]
-    pub(crate) fn kept_window() -> (usize, impl Fn() -> usize) {
-        let (window, list, items) = setup();
-        std::mem::forget(items);
-        let list = Box::into_raw(list);
-        let window = Box::into_raw(window) as usize;
-        // SAFETY: the list is never freed; the length is an aligned word of it.
-        (window, move || unsafe {
-            (&raw const (*list).len).read_volatile()
-        })
     }
 
     /// The app [`polled`] panics on.

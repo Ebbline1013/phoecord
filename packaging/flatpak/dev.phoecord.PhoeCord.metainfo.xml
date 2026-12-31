@@ -4,10 +4,10 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>PhoeCord</name>
-  <summary>Plugins for Discord's native Phoenix client</summary>
+  <summary>Themes and Quick CSS for Discord's native Phoenix client</summary>
   <description>
-    <p>PhoeCord is a mod loader for Discord's native Phoenix client. This window installs, repairs
-    and removes it and manages its plugins.</p>
+    <p>PhoeCord adds themes, Quick CSS and its own settings page to Discord's native Phoenix
+    client. This window installs, repairs and removes it and manages its themes and settings.</p>
     <p>PhoeCord runs outside the Flatpak sandbox: it has to start your own Discord.</p>
   </description>
   <launchable type="desktop-id">dev.phoecord.PhoeCord.desktop</launchable>

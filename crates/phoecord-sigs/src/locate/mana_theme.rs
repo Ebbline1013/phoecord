@@ -85,11 +85,11 @@ pub struct ManaTheme {
 pub fn mana_theme(ix: &Index<'_>) -> Found<ManaTheme> {
     let globals = locate_global(ix);
     let starts = globals.iter().map(|func| func.start).collect::<Vec<_>>();
-    if let [global] = globals[..] {
-        return from_global(ix, global, &starts);
-    }
-    // Some builds also inline the panic into functions that read the global
-    // without going through `App::global`.
+    // Even a lone loader of the type name must decode the whole chain
+    // (TypeId, set_global, sync helpers, layouts): an inlined reader that
+    // merely panics with the name is not `App::global`. Some builds also
+    // inline the panic into functions that read the global without going
+    // through `App::global`.
     let found = globals
         .iter()
         .filter_map(|&global| from_global(ix, global, &starts).ok())
@@ -111,7 +111,7 @@ fn from_global(ix: &Index<'_>, global: Func<'_>, readers: &[usize]) -> Found<Man
         return Err(format!("ManaTheme TypeId not found in {global:?}"));
     }
     let (set_global, drop_in_place, size) = locate_set_global(ix, &type_ids)?;
-    let sync_theme = locate_sync_theme(ix, set_global)?;
+    let sync_theme = locate_sync_theme(ix, set_global, readers)?;
     let sync_pool = locate_sync_pool(ix, set_global, sync_theme, readers)?;
     let get_mut = locate_get_mut(ix)?;
     let colors_size = decode_colors_size(ix, get_mut)?;
@@ -289,13 +289,8 @@ fn allocates_and_captures_arg1(ix: &Index<'_>, steps: &[crate::index::Step], siz
                 arg0_is_size = false;
                 arg1_is_align = false;
             }
-            Op::Move { dst, .. } | Op::Load { reg: dst, .. } | Op::Offset { reg: dst, .. } => {
-                if dst == arg0 {
-                    arg0_is_size = false;
-                } else if dst == arg1 {
-                    arg1_is_align = false;
-                }
-            }
+            _ if step.writes & (1 << arg0) != 0 => arg0_is_size = false,
+            _ if step.writes & (1 << arg1) != 0 => arg1_is_align = false,
             _ => {}
         }
     }
@@ -344,14 +339,21 @@ fn locate_set_global(ix: &Index<'_>, type_ids: &[TypeIdAt]) -> Found<(usize, usi
             if !notifies {
                 continue;
             }
-            let vtable = steps.iter().find_map(|step| {
-                let Op::Addr { target, .. } = step.op else {
-                    return None;
-                };
-                let (drop_fn, size) = read_mana_vtable(ix, target)?;
-                allocates_and_captures_arg1(ix, &steps, size).then_some((drop_fn, size))
-            });
-            if let Some((drop_fn, size)) = vtable {
+            // Every vtable-shaped address must agree: taking the first
+            // would adopt a decoy ahead of the real one.
+            let mut vtables = steps
+                .iter()
+                .filter_map(|step| {
+                    let Op::Addr { target, .. } = step.op else {
+                        return None;
+                    };
+                    let (drop_fn, size) = read_mana_vtable(ix, target)?;
+                    allocates_and_captures_arg1(ix, &steps, size).then_some((drop_fn, size))
+                })
+                .collect::<Vec<_>>();
+            vtables.sort_unstable();
+            vtables.dedup();
+            if let [(drop_fn, size)] = vtables[..] {
                 found.push((func.start, drop_fn, size));
             }
         }
@@ -409,8 +411,16 @@ fn locate_get_mut(ix: &Index<'_>) -> Found<usize> {
     scored.sort_unstable();
 
     match scored.as_slice() {
-        [(0, start)] => Ok(*start),
-        [(lo, start), (hi, _)] if lo < hi && !returns_some_u32(ix, *start) => Ok(*start),
+        // A lone candidate needs positive evidence it returns the pointer,
+        // not merely no 4-byte load: `get` alone would look the same.
+        [(0, start)] if returns_offset_pointer(ix, *start) => Ok(*start),
+        [(lo, start), (hi, other)]
+            if lo < hi
+                && !returns_some_u32(ix, *start)
+                && (returns_some_u32(ix, *other) || returns_offset_pointer(ix, *start)) =>
+        {
+            Ok(*start)
+        }
         // Second route: where the match compares short names inline (Canary 2.0.101441), those
         // compares are 4-byte loads too and the count no longer separates the two; `get` still
         // ends in `Some(color)`, a 4-byte load right before the tag `1` goes to the return
@@ -437,6 +447,37 @@ fn returns_some_u32(ix: &Index<'_>, start: usize) -> bool {
             matches!(pair[0].op, Op::Load { size: 4, reg, .. } if reg != ret)
                 && matches!(pair[1].op, Op::Imm { reg, value: 1 } if reg == ret)
         })
+    })
+}
+
+/// Whether `start` computes a field pointer into a large table from its
+/// first argument: `SemanticColors::get_mut`'s `self + offset` returns.
+fn returns_offset_pointer(ix: &Index<'_>, start: usize) -> bool {
+    let Some(arg0) = ix.isa.arg(0) else {
+        return false;
+    };
+    ix.func(start).is_ok_and(|func| {
+        let steps = func.flat_steps();
+        let mut self_regs = vec![arg0];
+        let mut found = false;
+        for step in &steps {
+            if let Op::Offset { base, offset, .. } = step.op
+                && self_regs.contains(&base)
+                && usize::try_from(offset).is_ok_and(|off| (0x400..0x10_000).contains(&off))
+            {
+                found = true;
+            }
+            if let Op::Move { dst, src } = step.op
+                && self_regs.contains(&src)
+            {
+                if !self_regs.contains(&dst) {
+                    self_regs.push(dst);
+                }
+            } else {
+                self_regs.retain(|reg| step.writes & (1 << reg) == 0);
+            }
+        }
+        found
     })
 }
 
@@ -506,56 +547,92 @@ fn decode_colors_size(ix: &Index<'_>, get_mut: usize) -> Found<usize> {
         }
     }
 
-    let max_off = steps
-        .iter()
-        .filter_map(|step| {
-            let Op::Offset { base, offset, .. } = step.op else {
-                return None;
-            };
-            let off = usize::try_from(offset).ok()?;
-            (self_regs.contains(&base) && (4..0x10_000).contains(&off) && off.is_multiple_of(4))
-                .then_some(off)
-        })
-        .max()
+    // A register overwritten after the prologue no longer holds `self`;
+    // its offsets must not inflate the size.
+    let mut max_off = None::<usize>;
+    for step in &steps {
+        if let Op::Offset { base, offset, .. } = step.op
+            && self_regs.contains(&base)
+            && let Ok(off) = usize::try_from(offset)
+            && (4..0x10_000).contains(&off)
+            && off.is_multiple_of(4)
+        {
+            max_off = max_off.max(Some(off));
+        }
+        if let Op::Move { dst, src } = step.op
+            && self_regs.contains(&src)
+        {
+            if !self_regs.contains(&dst) {
+                self_regs.push(dst);
+            }
+        } else {
+            self_regs.retain(|reg| step.writes & (1 << reg) == 0);
+        }
+    }
+    let max_off = max_off
         .filter(|&off| off >= 0x400)
         .ok_or_else(|| format!("SemanticColors max token offset not found in {get_mut:#x}"))?;
 
     Ok((max_off + 4).next_multiple_of(8))
 }
 
-/// Tracks registers and stack spill slots holding `arg0` through a small
-/// function.
-fn collect_self_regs(steps: &[crate::index::Step], arg0: u8) -> (Vec<u8>, Vec<(u8, isize)>) {
+/// The registers holding `arg0` on entry to each of `steps`, tracked through
+/// a small function (stack spill slots included). Per step, not one set for
+/// the whole function: a register overwritten partway — `add rbx, 0x10`
+/// turning `self` into `self + 0x10` for the closing tail call — held `self`
+/// before that step and does not after it, and both facts matter.
+fn self_regs_at(steps: &[crate::index::Step], arg0: u8) -> Vec<Vec<u8>> {
     let mut regs = vec![arg0];
-    let mut spills = Vec::new();
+    let mut spills: Vec<(u8, isize)> = Vec::new();
+    let mut at = Vec::with_capacity(steps.len());
     for step in steps {
-        match step.op {
-            Op::Move { dst, src } if regs.contains(&src) && !regs.contains(&dst) => {
-                regs.push(dst);
+        at.push(regs.clone());
+        // Whatever the step writes no longer holds `arg0`, unless the step
+        // itself puts it there (below). A writeback moves its base too.
+        let mut next: Vec<u8> = regs
+            .iter()
+            .copied()
+            .filter(|reg| step.writes & (1 << reg) == 0)
+            .collect();
+        if let Some((base, _)) = step.writeback {
+            next.retain(|reg| *reg != base);
+        }
+        let mut holds = |reg: u8| {
+            if !next.contains(&reg) {
+                next.push(reg);
             }
+        };
+        match step.op {
+            Op::Move { dst, src } if regs.contains(&src) => holds(dst),
+            Op::Offset {
+                reg,
+                base,
+                offset: 0,
+            } if regs.contains(&base) => holds(reg),
             Op::Store {
                 value: Value::Reg(src),
                 base,
                 offset,
                 size: 8,
             } if regs.contains(&src) => {
-                let slot = (base, offset);
-                if !spills.contains(&slot) {
-                    spills.push(slot);
+                if !spills.contains(&(base, offset)) {
+                    spills.push((base, offset));
                 }
+            }
+            Op::Store { base, offset, .. } => {
+                spills.retain(|slot| *slot != (base, offset));
             }
             Op::Load {
                 reg,
                 base,
                 offset,
                 size: 8,
-            } if spills.contains(&(base, offset)) && !regs.contains(&reg) => {
-                regs.push(reg);
-            }
+            } if spills.contains(&(base, offset)) => holds(reg),
             _ => {}
         }
+        regs = next;
     }
-    (regs, spills)
+    at
 }
 
 /// What `drop_in_place::<ManaTheme>` says of the fields it releases.
@@ -583,13 +660,14 @@ fn decode_drop_layout(ix: &Index<'_>, drop_in_place: usize, size: usize) -> Foun
         .ok_or_else(|| "ISA has no arg0 register".to_owned())?;
     let func = ix.func(drop_in_place)?;
     let steps = func.steps();
-    let (self_regs, _) = collect_self_regs(&steps, arg0);
+    let self_regs = self_regs_at(&steps, arg0);
 
     // `theme_ref`: first 8-byte tag check on `self` before the Arc atomic dec.
     let theme_ref = steps
         .iter()
-        .take_while(|step| !matches!(step.op, Op::Atomic { .. }))
-        .find_map(|step| {
+        .zip(&self_regs)
+        .take_while(|(step, _)| !matches!(step.op, Op::Atomic { .. }))
+        .find_map(|(step, self_regs)| {
             let (Op::Load {
                 base,
                 offset,
@@ -613,7 +691,7 @@ fn decode_drop_layout(ix: &Index<'_>, drop_in_place: usize, size: usize) -> Foun
     // Each call or tail jump out given `self + offset`: the drop of the field there.
     let mut last_off: Option<usize> = None;
     let mut drops: Vec<(usize, usize)> = Vec::new();
-    for step in &steps {
+    for (step, self_regs) in steps.iter().zip(&self_regs) {
         match step.op {
             Op::Offset { base, offset, .. } if self_regs.contains(&base) => {
                 if let Ok(off) = usize::try_from(offset)
@@ -681,8 +759,8 @@ fn decode_drop_layout(ix: &Index<'_>, drop_in_place: usize, size: usize) -> Foun
 /// load from its argument past the first reference.
 fn second_ref(ix: &Index<'_>, helper: usize, arg0: Reg) -> Option<usize> {
     let steps = ix.func(helper).ok()?.steps();
-    let (regs, _) = collect_self_regs(&steps, arg0);
-    steps.iter().find_map(|step| {
+    let regs = self_regs_at(&steps, arg0);
+    steps.iter().zip(&regs).find_map(|(step, regs)| {
         let Op::Load {
             base,
             offset,
@@ -698,7 +776,8 @@ fn second_ref(ix: &Index<'_>, helper: usize, arg0: Reg) -> Option<usize> {
 }
 
 /// The fields of `self` holding a pointer whose strong count (`[pointer]`) `steps` decrements.
-fn arc_fields(steps: &[Step], self_regs: &[Reg]) -> Vec<usize> {
+/// `self_regs` is [`self_regs_at`]'s per-step tracking of `steps`.
+fn arc_fields(steps: &[Step], self_regs: &[Vec<Reg>]) -> Vec<usize> {
     let mut fields = Vec::new();
     for (at, step) in steps.iter().enumerate() {
         let Op::Atomic {
@@ -710,16 +789,24 @@ fn arc_fields(steps: &[Step], self_regs: &[Reg]) -> Vec<usize> {
         };
         let loaded = steps[..at]
             .iter()
+            .zip(&self_regs[..at])
             .rev()
-            .find(|step| step.writes & (1 << arc) != 0);
-        if let Some(Op::Load {
-            base,
-            offset,
-            size: 8,
-            ..
-        }) = loaded.map(|step| step.op)
-            && self_regs.contains(&base)
-            && let Ok(off) = usize::try_from(offset)
+            .find(|(step, _)| step.writes & (1 << arc) != 0);
+        if let Some((
+            Step {
+                op:
+                    Op::Load {
+                        base,
+                        offset,
+                        size: 8,
+                        ..
+                    },
+                ..
+            },
+            regs,
+        )) = loaded
+            && regs.contains(base)
+            && let Ok(off) = usize::try_from(*offset)
         {
             fields.push(off);
         }
@@ -736,7 +823,7 @@ const GPUI_THEME: &[u8] = b"gpui_base::theme::Theme";
 /// `App::set_global::<ManaTheme>` invokes immediately afterwards to rebuild
 /// Discord's GPUI component `Theme` global (colors, fonts, shadows) from the
 /// newly installed `ManaTheme`.
-fn locate_sync_theme(ix: &Index<'_>, set_global: usize) -> Found<usize> {
+fn locate_sync_theme(ix: &Index<'_>, set_global: usize, readers: &[usize]) -> Found<usize> {
     let func = ix.func(set_global)?;
     let shadow_loaders: Vec<usize> = ix.literal(b"shadow-low").iter().map(|f| f.start).collect();
     // Canary 2.0.101584 moved the shadow tokens into a helper the sync
@@ -763,17 +850,28 @@ fn locate_sync_theme(ix: &Index<'_>, set_global: usize) -> Found<usize> {
         .collect::<Vec<usize>>();
     next.sort_unstable();
     next.dedup();
+    // Building shadows alone is not enough: the sync also reads the
+    // installed ManaTheme (itself a type-name reader where inlined) or
+    // replaces GPUI's Theme global.
+    let theme_setters: Vec<usize> = ix.literal(GPUI_THEME).iter().map(|f| f.start).collect();
+    let corroborated = |callee: usize| {
+        readers.contains(&callee)
+            || ix.func(callee).is_ok_and(|sync| {
+                sync.calls()
+                    .iter()
+                    .any(|call| readers.contains(call) || theme_setters.binary_search(call).is_ok())
+            })
+    };
     let by_shadows = next
         .iter()
         .copied()
-        .filter(|&callee| builds_shadows(callee))
+        .filter(|&callee| builds_shadows(callee) && corroborated(callee))
         .collect::<Vec<_>>();
     if !by_shadows.is_empty() {
         return one("ManaTheme sync_theme", &by_shadows);
     }
     // Linux Canary 2.0.101828 loads no shadow token there any more. What the sync is for stays:
     // it calls the function that replaces GPUI's `Theme` global, which names the type.
-    let theme_setters: Vec<usize> = ix.literal(GPUI_THEME).iter().map(|f| f.start).collect();
     let sets_theme = next
         .into_iter()
         .filter(|&callee| {
@@ -804,11 +902,28 @@ fn locate_sync_pool(
             if pair[0] == set_global && pair[1] == sync_theme {
                 for &callee in calls[idx + 2..].iter().take(3) {
                     // Later builds inline `App::global` into the pool sync.
-                    if readers.contains(&callee)
+                    let reads_global = readers.contains(&callee)
                         || ix
                             .func(callee)
-                            .is_ok_and(|cf| cf.calls().iter().any(|call| readers.contains(call)))
-                    {
+                            .is_ok_and(|cf| cf.calls().iter().any(|call| readers.contains(call)));
+                    // It also writes the pool through its second argument
+                    // (or a copy call) and answers a bool.
+                    let writes_pool = ix.func(callee).is_ok_and(|cf| {
+                        let ret = ix.isa.ret();
+                        let steps = cf.flat_steps();
+                        let stores = steps
+                            .iter()
+                            .any(|step| matches!(step.op, Op::Store { size: 8, .. } | Op::Call(_)));
+                        let answers = steps.iter().any(|step| {
+                            matches!(step.op, Op::Imm { reg, value: 0 | 1 } if reg == ret)
+                                || matches!(
+                                    step.native,
+                                    Native::Arm64(Insn::Cset { rd, .. }) if rd == ret
+                                )
+                        });
+                        stores && answers
+                    });
+                    if reads_global && writes_pool {
                         candidates.push(callee);
                     }
                 }
@@ -1838,6 +1953,15 @@ mod tests {
                 other_arc: None,
             })
         );
+    }
+
+    #[test]
+    fn a_register_reused_after_holding_self_is_not_self() {
+        let mut code = theme_dropped();
+        // mov rbx, 0; lea rcx, [rbx + 0x10]; call colours
+        code.extend([0x48, 0xC7, 0xC3, 0, 0, 0, 0, 0x48, 0x8D, 0x4B, 0x10]);
+        rel(&mut code, DROP, 0xE8, COLOURS);
+        assert!(decode(code, 0xc0).is_err());
     }
 
     #[test]

@@ -354,6 +354,7 @@ mod install {
     ///
     /// # Safety
     /// As [`prepare`].
+    #[cfg(test)]
     pub(crate) unsafe fn prepare_at(
         set: &mut HookSet,
         index: usize,

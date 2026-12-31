@@ -151,10 +151,173 @@ pub fn file_text(image: &[u8], exe: &std::path::Path) -> std::io::Result<Vec<u8>
     Ok(text)
 }
 
+/// Whether a `--type=` / `--utility-sub-type=` value is one Chromium gives a child process:
+/// a short word (`renderer`, `gpu-process`, `utility`, `crashpad-handler`, …), never a path
+/// or an empty string. The value ends at the argument's end (whitespace or a quote), so a
+/// main process handed `--type=` with a folder or other junk after it is not a child.
+fn is_child_type(value: &str) -> bool {
+    let value = value
+        .split([' ', '\t', '"', '\''])
+        .next()
+        .unwrap_or_default();
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// Whether one argument is a child-process marker. The match is at the start of the
+/// argument: a path or a value that merely contains `--type=` (a user-data folder named for it,
+/// say) is not a child process, and neither is `--type=` with no plausible type after it.
+/// The crash handler's and the installer's own markers count too: neither is the main
+/// client. `--processStart` is not one of them: it is the updater's argument
+/// (`Update.exe --processStart Discord.exe`), and on the client's own command line it
+/// must not turn the main process into a child the loader stays out of, so
+/// [`is_child_process`] counts it only on the updater itself.
+pub fn is_child_arg(arg: &str) -> bool {
+    if let Some(value) = arg
+        .strip_prefix("--type=")
+        .or_else(|| arg.strip_prefix("--utility-sub-type="))
+    {
+        return is_child_type(value);
+    }
+    // Whole-argument markers (a value, when one follows, is separated by `=` or whitespace).
+    let head = arg
+        .split(['=', ' ', '\t', '"', '\''])
+        .next()
+        .unwrap_or_default();
+    matches!(
+        head,
+        "--crashpad-handler"
+            | "--squirrel-install"
+            | "--squirrel-updated"
+            | "--squirrel-uninstall"
+            | "--squirrel-obsolete"
+    )
+}
+
+/// Whether one argument is the updater's `--processStart` (or its waiting form).
+fn is_process_start_arg(arg: &str) -> bool {
+    let head = arg
+        .split(['=', ' ', '\t', '"', '\''])
+        .next()
+        .unwrap_or_default();
+    matches!(head, "--processStart" | "--processStartAndWait")
+}
+
+/// Whether a command line's program is Squirrel's updater, the one program
+/// `--processStart` belongs to.
+fn is_updater(command_line: &str) -> bool {
+    let line = command_line.trim_start();
+    let program = match line.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or_default(),
+        None => line.split([' ', '\t']).next().unwrap_or_default(),
+    };
+    program
+        .rsplit(['\\', '/'])
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("update.exe"))
+}
+
 /// Electron's child processes (renderer, GPU, utility, crashpad) carry `--type=` on their command
-/// line; the main client process does not. Only the main process needs the loader's work.
+/// line; the main client process does not. Only the main process needs the loader's work. The
+/// marker must start an argument of the line (a quoted argument counts without its quote), so
+/// `--type=` inside a quoted path does not make the main process a child.
 pub fn is_child_process(command_line: &str) -> bool {
-    command_line.contains("--type=")
+    let updater = is_updater(command_line);
+    let marker = |arg: &str| is_child_arg(arg) || (updater && is_process_start_arg(arg));
+    let mut quoted = false;
+    let mut at_arg_start = true;
+    for (i, c) in command_line.char_indices() {
+        match c {
+            '"' => {
+                // A quoted argument counts without its quote: `"--type=renderer"`.
+                if at_arg_start && marker(&command_line[i + 1..]) {
+                    return true;
+                }
+                quoted = !quoted;
+                at_arg_start = false;
+            }
+            ' ' | '\t' if !quoted => at_arg_start = true,
+            _ => {
+                if at_arg_start && !quoted && marker(&command_line[i..]) {
+                    return true;
+                }
+                at_arg_start = false;
+            }
+        }
+    }
+    false
+}
+
+/// Phoenix's executable names: `Discord.exe`, and the channel names later packages use
+/// (`DiscordDevelopment.exe`, `DiscordPTB.exe`, `DiscordCanary.exe`).
+const PHOENIX_EXE_NAMES: [&str; 4] = [
+    "discord.exe",
+    "discorddevelopment.exe",
+    "discordptb.exe",
+    "discordcanary.exe",
+];
+
+/// Whether `exe_path` is the main Phoenix executable (Windows) in a folder it is installed in:
+/// PhoeCord's own install (`DiscordPhoenix\app`), a build kept beside it
+/// (`DiscordPhoenix\phoecord-builds\<version>`), or Discord's early access
+/// (`phoenix-<version>`, in a channel folder or copied elsewhere). The Electron client
+/// (`Discord\app-<version>\Discord.exe`), the updater (`Update.exe`), the crash handler
+/// and every other program that happens to load the loader DLL are not: the loader does
+/// nothing in them. The path is judged as written (either separator, case-insensitive,
+/// a `\\?\` prefix allowed), so an install reached through a junction still counts; a
+/// `..` component never does.
+pub fn is_phoenix_host(exe_path: &str) -> bool {
+    let parts: Vec<&str> = exe_path
+        .split(['\\', '/'])
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.iter().any(|p| *p == "..") {
+        return false;
+    }
+    // Absolute only: a drive (`C:\…`, `\\?\C:\…`) or a UNC share. The module
+    // path and `current_exe` are always absolute; a relative path is judged by
+    // whatever folder the process stands in, which is not an identity.
+    let drive = |p: Option<&&str>| {
+        p.is_some_and(|p| {
+            p.len() == 2 && p.as_bytes()[1] == b':' && p.as_bytes()[0].is_ascii_alphabetic()
+        })
+    };
+    let absolute = exe_path.starts_with("\\\\")
+        || drive(parts.first())
+        || (parts.first() == Some(&"?") && drive(parts.get(1)));
+    if !absolute {
+        return false;
+    }
+    let Some((name, dirs)) = parts.split_last() else {
+        return false;
+    };
+    if !PHOENIX_EXE_NAMES
+        .iter()
+        .any(|n| name.eq_ignore_ascii_case(n))
+    {
+        return false;
+    }
+    let eq = |part: Option<&&str>, want: &str| part.is_some_and(|p| p.eq_ignore_ascii_case(want));
+    let parent = dirs.last();
+    // Discord's early access: `…\phoenix-<version>\Discord.exe`.
+    if parent.is_some_and(|p| is_early_access_dir(p)) {
+        return true;
+    }
+    // PhoeCord's own install: `…\DiscordPhoenix\app\Discord.exe`.
+    if eq(parent, "app") && eq(dirs.get(dirs.len().wrapping_sub(2)), "DiscordPhoenix") {
+        return true;
+    }
+    // A build kept beside it: `…\DiscordPhoenix\phoecord-builds\<version>\Discord.exe`.
+    parent.is_some()
+        && eq(dirs.get(dirs.len().wrapping_sub(2)), "phoecord-builds")
+        && eq(dirs.get(dirs.len().wrapping_sub(3)), "DiscordPhoenix")
 }
 
 /// Which Discord desktop client the loader runs in.
@@ -327,6 +490,69 @@ mod tests {
             r#""C:\D\Discord.exe" --processStart Discord.exe"#
         ));
         assert!(!is_child_process(""));
+        // `--type=` that does not start an argument is not the marker: inside a quoted path,
+        // or as another argument's value.
+        assert!(!is_child_process(
+            r#""C:\--type=renderer\Discord.exe" --lang=en"#
+        ));
+        assert!(!is_child_process(
+            r#"Discord.exe --user-data-dir="C:\x --type=renderer""#
+        ));
+        assert!(!is_child_process("Discord.exe --note=--type=renderer"));
+        assert!(is_child_process(r#"Discord.exe "--type=renderer""#));
+        assert!(is_child_arg("--type=renderer"));
+        assert!(!is_child_arg("x--type=renderer"));
+        assert!(!is_child_arg("--type"));
+        // No plausible type after the marker: not a child, whatever follows.
+        assert!(!is_child_process("Discord.exe --type="));
+        assert!(!is_child_process(r"Discord.exe --type=C:\x\y"));
+        assert!(!is_child_process("Discord.exe --type=../renderer"));
+        assert!(!is_child_arg("--type=-renderer"));
+        assert!(is_child_arg("--type=crashpad-handler"));
+        assert!(is_child_arg(
+            "--utility-sub-type=network.mojom.NetworkService"
+        ));
+        // The crash handler's and the updater's own starts.
+        assert!(is_child_process("Discord.exe --crashpad-handler"));
+        assert!(is_child_process("Discord.exe --squirrel-install 1.0"));
+        assert!(is_child_process("Update.exe --processStart Discord.exe"));
+        assert!(!is_child_process("Discord.exe --squirrel-installer"));
+        assert!(!is_child_process("Discord.exe --note=--crashpad-handler"));
+    }
+
+    #[test]
+    fn only_the_main_phoenix_executable_is_the_host() {
+        for host in [
+            r"C:\Users\a\AppData\Local\DiscordPhoenix\app\Discord.exe",
+            r"c:\users\a\appdata\local\discordphoenix\app\DiscordDevelopment.exe",
+            r"D:\Phoe\phoenix\DiscordPhoenix\app\Discord.exe",
+            r"C:\Users\a\AppData\Local\DiscordPhoenix\phoecord-builds\2.0.101321\Discord.exe",
+            r"C:\Users\a\AppData\Local\Discord\phoenix-2.0.101321\Discord.exe",
+            r"C:\Users\a\AppData\Local\DiscordCanary\phoenix-2.0.101586\DiscordCanary.exe",
+            r"\\?\C:\Users\a\AppData\Local\DiscordPhoenix\app\Discord.exe",
+        ] {
+            assert!(is_phoenix_host(host), "{host}");
+        }
+        for other in [
+            // The Electron client, in every channel folder.
+            r"C:\Users\a\AppData\Local\Discord\app-1.0.9200\Discord.exe",
+            r"C:\Users\a\AppData\Local\DiscordCanary\app-1.0.1364\DiscordCanary.exe",
+            // The updater and the crash handler, even in Phoenix's own folders.
+            r"C:\Users\a\AppData\Local\DiscordPhoenix\Update.exe",
+            r"C:\Users\a\AppData\Local\DiscordPhoenix\app\Discord Phoenix Crash Handler.exe",
+            r"C:\Users\a\AppData\Local\DiscordPhoenix\app\setup.exe",
+            // A stray copy outside an install folder, and a path that climbs out of one.
+            r"C:\Users\a\Downloads\Discord.exe",
+            r"C:\x\DiscordPhoenix\Discord.exe",
+            r"C:\x\DiscordPhoenix\app\..\app\Discord.exe",
+            r"C:\x\DiscordPhoenixBackup\app\Discord.exe",
+            r"C:\x\Discord\phoenix\Discord.exe",
+            "",
+            "Discord.exe",
+            r"DiscordPhoenix\app\Discord.exe",
+        ] {
+            assert!(!is_phoenix_host(other), "{other}");
+        }
     }
 
     #[test]

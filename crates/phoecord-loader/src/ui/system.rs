@@ -74,11 +74,14 @@ fn opener() -> Result<PathBuf, String> {
     }
     #[cfg(target_os = "macos")]
     {
-        Ok(PathBuf::from("/usr/bin/open"))
+        super::system_program("open").ok_or_else(|| "no system opener".to_string())
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        Ok(PathBuf::from("xdg-open"))
+        // By absolute path, as on Windows: a bare "xdg-open" would be looked for on
+        // the client's `PATH` first.
+        super::system_program("xdg-open")
+            .ok_or_else(|| "xdg-open is not installed in a system folder".to_string())
     }
 }
 
@@ -147,7 +150,15 @@ mod tests {
         } else {
             "xdg-open"
         };
-        assert_eq!(opener().unwrap().file_name().unwrap(), name);
+        // Where the opener is installed, it is answered by absolute path, never as a
+        // bare name for `PATH` to resolve; a Linux without `xdg-open` says so.
+        match opener() {
+            Ok(path) => {
+                assert!(path.is_absolute(), "{path:?}");
+                assert_eq!(path.file_name().unwrap(), name);
+            }
+            Err(why) => assert!(!cfg!(any(windows, target_os = "macos")), "{why}"),
+        }
     }
 
     fn removed(c: &Command) -> Vec<String> {

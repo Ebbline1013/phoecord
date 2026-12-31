@@ -1,5 +1,14 @@
 # Bypass: a test kit for volunteers on blocked networks
 
+> **Historical record — the feature described here has been removed.**
+> PhoeCord no longer ships a plugin system, a traffic proxy, Electron or
+> Android support, or the bypass/Flow service. This document is kept only as
+> history of that removed work: do not follow its steps, settings or file
+> paths on a current build. What remains is themes and Quick CSS, PhoeCord's
+> settings pages, localization, Phoenix fetch/update/launch and the
+> installer — see [`ARCHITECTURE.md`](ARCHITECTURE.md) and
+> [`RUNBOOK.md`](RUNBOOK.md).
+
 A part of [`BYPASS.md`](BYPASS.md) (experimental). For people in Russia and Turkey who offered to try it; each gets the part in their language and a link to the test build. It is in three languages because volunteers read it, not us. Each part names the buttons as the setup window shows them in that language.
 
 ## For us: what comes back and how to read it

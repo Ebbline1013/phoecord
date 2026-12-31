@@ -419,10 +419,14 @@ pub(crate) mod testutil {
         f[0..2].copy_from_slice(b"MZ");
         put32(&mut f, 0x3c, 0x80);
         f[0x80..0x84].copy_from_slice(b"PE\0\0");
+        // Machine: x86-64, as the client's is.
+        f[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
         f[0x86..0x88].copy_from_slice(&3u16.to_le_bytes());
         f[0x94..0x96].copy_from_slice(&0xf0u16.to_le_bytes());
         let opt = 0x98;
         f[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes());
+        // ImageBase, where a static pointer in the file counts from.
+        f[opt + 24..opt + 32].copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
         let dirs = opt + 112;
         if !exports.is_empty() {
             put32(&mut f, dirs, edata_off as u32);
@@ -433,17 +437,26 @@ pub(crate) mod testutil {
             put32(&mut f, dirs + 20, rsrc.len() as u32);
         }
         let sec = opt + 0xf0;
-        let mut put = |i: usize, name: &[u8], off: usize, len: usize, real: usize| {
+        let mut put = |i: usize, name: &[u8], off: usize, len: usize, real: usize, chars: u32| {
             let s = sec + i * 40;
             f[s..s + name.len()].copy_from_slice(name);
             put32(&mut f, s + 8, real as u32);
             put32(&mut f, s + 12, off as u32);
             put32(&mut f, s + 16, len as u32);
             put32(&mut f, s + 20, off as u32);
+            put32(&mut f, s + 36, chars);
         };
-        put(0, b".text", text_off, text_len, text.len());
-        put(1, b".edata", edata_off, edata_len, edata.len());
-        put(2, b".rsrc", rsrc_off, align(rsrc.len()), rsrc.len());
+        // `IMAGE_SCN_MEM_EXECUTE | READ` for the code, `READ` for the rest.
+        put(0, b".text", text_off, text_len, text.len(), 0x6000_0000);
+        put(1, b".edata", edata_off, edata_len, edata.len(), 0x4000_0000);
+        put(
+            2,
+            b".rsrc",
+            rsrc_off,
+            align(rsrc.len()),
+            rsrc.len(),
+            0x4000_0000,
+        );
         let mut body = text.to_vec();
         body.resize(text_len, 0);
         f.extend(body);

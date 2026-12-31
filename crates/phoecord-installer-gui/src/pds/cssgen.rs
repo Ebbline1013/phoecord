@@ -47,35 +47,20 @@ fn comment(text: &str) -> String {
     py::collapse_spaces(&text.replace("*/", "* /"))
 }
 
-/// A font name safe inside CSS quotes.
+/// A font name safe inside CSS quotes. The name goes inside `"..."`, so the quote and the
+/// backslash that could escape it go, and so does every control character: a newline ends
+/// a CSS string, and whatever followed it in the name would be read as stylesheet.
 fn font(name: &str) -> String {
-    let cleaned: String = name.chars().filter(|c| *c != '"' && *c != '\\').collect();
-    let cleaned = py::strip(&cleaned);
+    let cleaned: String = name
+        .chars()
+        .filter(|c| *c != '"' && *c != '\\')
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let cleaned = py::collapse_spaces(&cleaned);
     if cleaned.is_empty() {
         "gg sans".into()
     } else {
-        cleaned.into()
-    }
-}
-
-/// `mimetypes.guess_type` for the image types a wallpaper can be.
-fn image_mime(path: &str) -> &'static str {
-    let ext = Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
-    match ext.as_str() {
-        "jpg" | "jpeg" | "jpe" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "bmp" => "image/bmp",
-        "svg" => "image/svg+xml",
-        "avif" => "image/avif",
-        "ico" => "image/vnd.microsoft.icon",
-        "tif" | "tiff" => "image/tiff",
-        "heic" => "image/heic",
-        _ => "image/png",
+        cleaned
     }
 }
 
@@ -100,7 +85,10 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
-/// `Path(path).resolve().as_posix()` with a leading `/` (for `C:/...` on Windows).
+/// `Path(path).resolve().as_posix()` with a leading `/` (for `C:/...` on Windows),
+/// percent-encoded as a URL path: a space, `#`, `?`, `%`, a quote or a non-ASCII byte in
+/// the file's name must not end or reshape the `file://` URL it lands in. The `/`
+/// separators and the characters a path segment may hold as they are stay.
 fn file_url_path(path: &str) -> String {
     let resolved = std::fs::canonicalize(path)
         .or_else(|_| std::path::absolute(path))
@@ -116,32 +104,91 @@ fn file_url_path(path: &str) -> String {
     } else {
         text
     };
-    if posix.starts_with('/') {
-        posix
-    } else {
-        format!("/{posix}")
+    // A UNC path's server is the URL's host (`file://server/share/...`), which the
+    // caller's `file://` already provides for; a local path keeps its leading `/`.
+    let posix = match posix.strip_prefix("//") {
+        Some(rest) if !rest.starts_with('/') => rest.to_string(),
+        _ if posix.starts_with('/') => posix,
+        _ => format!("/{posix}"),
+    };
+    let mut out = String::with_capacity(posix.len());
+    for byte in posix.bytes() {
+        match byte {
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'.'
+            | b'_'
+            | b'~'
+            | b'!'
+            | b'$'
+            | b'&'
+            | b'\''
+            | b'('
+            | b')'
+            | b'*'
+            | b'+'
+            | b','
+            | b';'
+            | b'='
+            | b':'
+            | b'@'
+            | b'/' => out.push(byte as char),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
     }
+    out
 }
 
-/// The wallpaper's CSS `url(...)`; empty when the image is missing or unreadable (the
-/// stylesheet then falls back to the gradient). Embedded as base64 unless `embedImage` is off,
-/// which links the local file instead (works on this machine only).
+/// The largest picture embedded into the stylesheet, the loader's own limit for a
+/// background picture (`phoecord_loader::theme::serve::MAX_PICTURE`).
+const MAX_EMBED_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The picture at `path` as a `data:` URL, or `None` when it is too large, unreadable or
+/// not a picture this build can decode. The bytes embedded are the bytes decoded, and the
+/// type is the decoded format's, not the file name's: a text file renamed `.png` embeds
+/// nothing, and neither does a picture format the picker never offers (SVG and friends).
+fn embedded_image(path: &str) -> Option<String> {
+    use std::io::Read;
+    if std::fs::metadata(path).ok()?.len() > MAX_EMBED_BYTES {
+        return None;
+    }
+    let mut data = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_EMBED_BYTES + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    if data.len() as u64 > MAX_EMBED_BYTES {
+        return None;
+    }
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data.as_slice()))
+        .with_guessed_format()
+        .ok()?;
+    let mime = reader.format()?.to_mime_type();
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().ok()?;
+    Some(format!("url(\"data:{mime};base64,{}\")", base64(&data)))
+}
+
+/// The wallpaper's CSS `url(...)`; empty when there is no picture to use (the stylesheet
+/// then falls back to the gradient). Only a picture the user picked themselves
+/// (`bg_image_chosen`) is used at all: an opened project's `bgImage` can name any local
+/// file, and embedding it would put that file's contents into a stylesheet meant to be
+/// shared. A picked picture is embedded as base64 unless `embedImage` is off, which
+/// links the local file instead (works on this machine only).
 fn image_url(s: &Settings) -> String {
     let path = s.bg_image.as_str();
-    if path.is_empty() || !Path::new(path).is_file() {
+    if !s.bg_image_chosen || path.is_empty() || !Path::new(path).is_file() {
         return String::new();
     }
     if !s.embed_image {
         return format!("url(\"file://{}\")", file_url_path(path));
     }
-    match std::fs::read(path) {
-        Ok(data) => format!(
-            "url(\"data:{};base64,{}\")",
-            image_mime(path),
-            base64(&data)
-        ),
-        Err(_) => String::new(),
-    }
+    embedded_image(path).unwrap_or_default()
 }
 
 /// Surface alpha, never below 0.25 (also the preview's floor).
@@ -1334,25 +1381,107 @@ mod tests {
         assert_eq!(comment(" a */ b\n\tc "), "a * / b c");
         assert_eq!(font(" \"Evil\\\" "), "Evil");
         assert_eq!(font("\"\""), "gg sans");
+        // A newline would end the quoted string and let the rest be read as CSS.
+        assert_eq!(
+            font("Evil\n} body { color: red"),
+            "Evil } body { color: red"
+        );
+        assert_eq!(font("a\r\nb\tc\u{0}d\u{7f}e"), "a b c d e");
+        assert_eq!(font("\n\"\\\r"), "gg sans");
+        let s = Settings {
+            font_family: "Evil\n} * { display: none".into(),
+            ..Settings::default()
+        };
+        let css = build_css(&s);
+        assert!(
+            css.contains("\"Evil } * { display: none\", \"gg sans\""),
+            "{css}"
+        );
+    }
+
+    // The paths are spelled the Unix way; on Windows `absolute` puts a drive in front.
+    #[cfg(not(windows))]
+    #[test]
+    fn file_url_paths_are_percent_encoded() {
+        assert_eq!(
+            file_url_path("/tmp/wall paper #1?.png"),
+            "/tmp/wall%20paper%20%231%3F.png"
+        );
+        assert_eq!(file_url_path("/tmp/100%.png"), "/tmp/100%25.png");
+        assert_eq!(
+            file_url_path("/tmp/\"<>\\^`{|}.png"),
+            "/tmp/%22%3C%3E%5C%5E%60%7B%7C%7D.png"
+        );
+        assert_eq!(
+            file_url_path("/tmp/壁紙.png"),
+            "/tmp/%E5%A3%81%E7%B4%99.png"
+        );
+        assert_eq!(
+            file_url_path("/tmp/plain-name_1.2~.png"),
+            "/tmp/plain-name_1.2~.png"
+        );
+    }
+
+    fn picture_settings(path: &Path, chosen: bool) -> Settings {
+        Settings {
+            bg_type: "image".into(),
+            bg_image: path.to_string_lossy().into_owned(),
+            bg_image_chosen: chosen,
+            ..Settings::default()
+        }
     }
 
     #[test]
     fn unlinked_image_points_at_the_file() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("wall paper.png");
+        let path = dir.path().join("wall paper #1.png");
         std::fs::write(&path, b"x").unwrap();
-        let s = Settings {
-            bg_type: "image".into(),
-            bg_image: path.to_string_lossy().into_owned(),
-            embed_image: false,
-            ..Settings::default()
-        };
+        let mut s = picture_settings(&path, true);
+        s.embed_image = false;
         let css = build_css(&s);
         let line = css
             .lines()
             .find(|l| l.contains("url(\"file://"))
             .expect("a file:// url");
-        assert!(line.contains("wall paper.png\") center / cover no-repeat;"));
+        assert!(line.contains("wall%20paper%20%231.png\") center / cover no-repeat;"));
         assert!(line.contains("file:///"));
+    }
+
+    #[test]
+    fn only_a_picked_picture_is_embedded() {
+        let png = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pds/bg.png");
+        let css = build_css(&picture_settings(&png, true));
+        assert!(
+            css.contains("url(\"data:image/png;base64,"),
+            "picked: embedded"
+        );
+        // The same path named by an opened project embeds nothing.
+        let css = build_css(&picture_settings(&png, false));
+        assert!(!css.contains("base64,"), "opened: not embedded");
+        assert!(!css.contains("file://"), "opened: not linked either");
+    }
+
+    #[test]
+    fn a_picked_file_that_is_not_a_picture_embeds_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secret.png");
+        std::fs::write(&path, b"not a picture at all").unwrap();
+        let css = build_css(&picture_settings(&path, true));
+        assert!(!css.contains("base64,"), "{css}");
+    }
+
+    #[test]
+    fn a_picked_picture_over_the_size_limit_embeds_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("huge.png");
+        let png = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pds/bg.png");
+        std::fs::copy(&png, &path).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_EMBED_BYTES + 1)
+            .unwrap();
+        assert_eq!(embedded_image(&path.to_string_lossy()), None);
     }
 }

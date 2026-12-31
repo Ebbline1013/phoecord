@@ -1,11 +1,11 @@
 name: Feature
-description: Suggest something for the core, proxy, loader or installer
+description: Suggest something for the themes, loader, installer or CLI
 title: "feat: "
 labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: A new plugin? Use the "Plugin" template. Check [ROADMAP.md](https://github.com/Nanda070/phoecord/blob/main/docs/ROADMAP.md) first, it may already be planned.
+      value: Check [ROADMAP.md](https://github.com/Nanda070/phoecord/blob/main/docs/ROADMAP.md) first, it may already be planned. PhoeCord is themes, Quick CSS and its settings page for Discord Phoenix; there is no plugin system.
   - type: textarea
     id: problem
     attributes:
@@ -17,7 +17,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: How it should work. If the Plugin API changes, which types and why.
+      description: How it should work.
     validations:
       required: true
   - type: dropdown
@@ -26,9 +26,7 @@ body:
       label: Area
       multiple: true
       options:
-        - core (Plugin API)
-        - proxy
-        - plugin-runtime / SDK
+        - themes / Quick CSS
         - loader
         - installer
         - cli

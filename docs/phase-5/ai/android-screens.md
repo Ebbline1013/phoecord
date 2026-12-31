@@ -162,7 +162,7 @@ If too much is `?`, the missing words are added to `words.rs`, not the texts let
 
 ## The desktop's on-screen plugins worth bringing
 
-In the order I would take them. The names are those of [`../../PLUGINS.md`](../../PLUGINS.md); what each needs is a guess until the recorder has answered.
+In the order I would take them. The names are those of `docs/PLUGINS.md` (removed with the plugin system); what each needs is a guess until the recorder has answered.
 
 | | Plugin | Needs | Why |
 |--:|:--|:--|:--|

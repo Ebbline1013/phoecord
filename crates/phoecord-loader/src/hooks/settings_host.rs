@@ -33,6 +33,11 @@ use std::time::{Duration, Instant};
 /// How long a built page is drawn before it is built again.
 pub const FRESH: Duration = Duration::from_secs(1);
 
+/// `key`'s string, or `fallback` where no language has it yet.
+fn text_or(tr: &Localizer, key: &str, fallback: &str) -> String {
+    tr.try_t(key).unwrap_or_else(|| fallback.to_string())
+}
+
 /// A localized string with named values put in, as the pages ask for them.
 fn localized(tr: &Localizer) -> impl Fn(&str, &[(&str, &str)]) -> String + '_ {
     move |key, args| {
@@ -51,8 +56,9 @@ fn localized(tr: &Localizer) -> impl Fn(&str, &[(&str, &str)]) -> String + '_ {
 #[derive(Default)]
 struct Cache {
     labels: Option<(Instant, Labels)>,
-    /// The config as the draws last read it ([`Host::drawn_config`]).
-    config: Option<(Instant, Arc<Config>)>,
+    /// The config as the draws last read it, or why it would not read
+    /// ([`Host::drawn_config`]).
+    config: Option<(Instant, Result<Arc<Config>, String>)>,
     /// The page of PhoeCord's section last laid out.
     section: Option<(Instant, SectionPage, Arc<Vec<Node>>)>,
 }
@@ -103,27 +109,34 @@ impl Host {
 
     /// The config as it stands in `config.toml` now.
     fn config(&self) -> Config {
-        Config::load(&self.paths.config).unwrap_or_default()
+        self.config_state().unwrap_or_default()
     }
 
-    fn drawn_config(&self) -> Arc<Config> {
+    /// [`Host::config`], with a file that is there but unreadable or broken told apart from
+    /// one that is not there yet ([`settings::load_or_default`]).
+    fn config_state(&self) -> Result<Config, String> {
+        settings::load_or_default(&self.paths.config)
+    }
+
+    /// The config the pages are drawn from: read at most once in [`FRESH`], a broken file
+    /// kept as its error so the page can warn and disable itself. An edit of PhoeCord's own
+    /// clears it ([`Host::commit_own`]), so the next draw sees the edit at once.
+    fn drawn_config(&self) -> Result<Arc<Config>, String> {
         if let Some((at, config)) = &lock(&self.cache).config
             && at.elapsed() < FRESH
         {
             return config.clone();
         }
-        let config = Arc::new(self.config());
+        let config = self.config_state().map(Arc::new);
         lock(&self.cache).config = Some((Instant::now(), config.clone()));
         config
     }
 
     /// [`Host::config`] for a backup: a file that does not read is an error, not the defaults.
     fn config_as_saved(&self) -> Result<Config, backup::BackupError> {
-        if !self.paths.config.exists() {
-            // Nothing was ever saved: the defaults are what the user has.
-            return Ok(Config::default());
-        }
-        Config::load(&self.paths.config).map_err(|e| backup::BackupError::Config(format!("{e:#}")))
+        // Nothing was ever saved: the defaults are what the user has. A file that is there
+        // but does not read is an error, never the defaults.
+        self.config_state().map_err(backup::BackupError::Config)
     }
 
     fn strings(&self) -> Localizer {
@@ -176,12 +189,25 @@ impl Host {
     }
 
     fn lay_out(&self, which: SectionPage) -> Vec<Node> {
-        let config = self.config();
+        let (config, broken) = match self.drawn_config() {
+            Ok(config) => (config, None),
+            Err(why) => (Arc::new(Config::default()), Some(why)),
+        };
         let lang = settings::language(&config);
         let tr = Localizer::new(&lang);
         let ui = localized(&tr);
         let mut state = lock(&self.state);
         state.enter(which);
+        // A broken `config.toml` warns on the page and disables its settings
+        // ([`State::press`]); the defaults laid out under the warning are not the user's.
+        state.config_broken = broken.map(|why| {
+            let head = text_or(
+                &tr,
+                "phoenix-section-config-broken",
+                "config.toml could not be read, so these settings are disabled until it is fixed.",
+            );
+            format!("{head} ({why})")
+        });
         match which {
             SectionPage::PhoeCord => section::phoecord(&state, &config, &ui),
             SectionPage::Themes => {
@@ -264,17 +290,29 @@ impl Host {
                     self.tell(true, vec![why]);
                 }
             }
+            Effect::FingerprintLock(on) => {
+                // The ask runs on PhoeCord's thread (the OS prompt takes its time); the
+                // switch shows the state asked for meanwhile. When the ask never starts
+                // (another thread is busy), the switch goes back to the file's state.
+                if !self.background(move |host| host.toggle_fingerprint(on)) {
+                    lock(&self.state).fingerprint_pending = None;
+                }
+            }
             Effect::SelectTheme(id) => {
                 if let Err(why) = self.pick_theme(&id) {
                     self.tell(true, vec![why]);
                 }
             }
             Effect::ThemeAction(action) => self.theme_action(action),
-            Effect::ThemeLook(link) => self.background(move |host| host.look_at_theme(&link)),
+            Effect::ThemeLook(link) => {
+                self.background(move |host| host.look_at_theme(&link));
+            }
             Effect::ThemeInstall(found) => {
                 self.background(move |host| host.install_theme(&found));
             }
-            Effect::ThemeUpdate(id) => self.background(move |host| host.update_theme(&id)),
+            Effect::ThemeUpdate(id) => {
+                self.background(move |host| host.update_theme(&id));
+            }
             Effect::ThemeAuto { id, on } => {
                 if let Err(e) = link::set_auto(&self.themes_dir(), &id, on) {
                     let tr = self.strings();
@@ -284,10 +322,22 @@ impl Host {
             Effect::IconPackInstall(link) => {
                 self.background(move |host| host.install_icons(Some(&link)));
             }
-            Effect::IconPackFile => self.background(|host| host.install_icons(None)),
-            Effect::BackdropPick => self.background(|host| host.pick_video()),
-            Effect::Wallpapers => self.background(|host| host.find_wallpapers()),
-            Effect::IconPackRemove(id) => self.background(move |host| host.remove_icons(&id)),
+            Effect::IconPackFile => {
+                self.background(|host| host.install_icons(None));
+            }
+            Effect::BackdropPick => {
+                self.background(|host| host.pick_video());
+            }
+            Effect::Wallpapers => {
+                // The press already opened the list as "looking": when the look never
+                // starts, close it again instead of leaving it looking for good.
+                if !self.background(|host| host.find_wallpapers()) {
+                    lock(&self.state).wallpapers = None;
+                }
+            }
+            Effect::IconPackRemove(id) => {
+                self.background(move |host| host.remove_icons(&id));
+            }
             Effect::QuickCss(css) => {
                 // The live reload applies it within two seconds: not at every key.
                 if let Err(e) = themes_page::save_quick(&self.paths, &css) {
@@ -302,8 +352,12 @@ impl Host {
                     self.tell(true, vec![tr.t("phoenix-pc-err-open"), why]);
                 }
             }
-            Effect::Export => self.background(|host| host.export()),
-            Effect::PickBackup => self.background(|host| host.pick_backup()),
+            Effect::Export => {
+                self.background(|host| host.export());
+            }
+            Effect::PickBackup => {
+                self.background(|host| host.pick_backup());
+            }
             Effect::Restore(plan) => self.restore(&plan),
         }
     }
@@ -321,6 +375,8 @@ impl Host {
             let tr = self.strings();
             e.text(&|key| tr.t(key))
         })?;
+        // The next draw reads the edit, not the config cached before it.
+        lock(&self.cache).config = None;
         if matches!(
             edit,
             phoecord_page::Edit::ThemeSchedule(_)
@@ -330,6 +386,96 @@ impl Host {
             // Before the frame this click draws, not at the watcher's next poll.
             crate::theme::RELOAD.now();
         }
+        Ok(())
+    }
+
+    /// The config the fingerprint lock is written to: the main one, while a profile's
+    /// own `config.toml` is the one this process reads (`PHOECORD_MAIN_CONFIG`). The lock
+    /// is the whole install's, and a profile's file is overwritten from the main one at
+    /// the next start, so writing only the profile's would lose the change.
+    fn fingerprint_main_config(&self) -> Option<PathBuf> {
+        std::env::var_os(phoecord_core::profile::ENV_MAIN_CONFIG)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .filter(|main| *main != self.paths.config)
+    }
+
+    /// The fingerprint lock turned `on` or off: only after the OS verifies the person
+    /// at the keyboard, either way. Turning it on first asks whether verification can
+    /// be had on this computer at all, so nobody locks themselves out with a reader
+    /// that is not there. Without a pass nothing is written and the page says so; the
+    /// switch then shows the file's state again.
+    fn toggle_fingerprint(&self, on: bool) {
+        self.toggle_fingerprint_with(
+            on,
+            phoecord_core::biometric::availability,
+            phoecord_core::biometric::verify,
+        );
+    }
+
+    fn toggle_fingerprint_with(
+        &self,
+        on: bool,
+        availability: impl FnOnce() -> Result<(), String>,
+        verify: impl FnOnce(&str) -> phoecord_core::biometric::Outcome,
+    ) {
+        use phoecord_core::biometric::Outcome;
+        /// However the ask ends, even by a panic, the switch stops showing it.
+        struct Settled<'a>(&'a Host);
+        impl Drop for Settled<'_> {
+            fn drop(&mut self) {
+                lock(&self.0.state).fingerprint_pending = None;
+            }
+        }
+        let _settled = Settled(self);
+        let tr = self.strings();
+        let ui = localized(&tr);
+        if on && let Err(why) = availability() {
+            let line = ui("phoenix-pc-fingerprint-err-unavailable", &[("why", &why)]);
+            self.tell(true, vec![line]);
+            return;
+        }
+        match verify(&tr.t("cli-fingerprint-reason")) {
+            Outcome::Verified => {}
+            Outcome::Unavailable(why) => {
+                let line = ui("phoenix-pc-fingerprint-err-unavailable", &[("why", &why)]);
+                self.tell(true, vec![line]);
+                return;
+            }
+            Outcome::Cancelled => {
+                self.tell(true, vec![tr.t("phoenix-pc-fingerprint-err-failed")]);
+                return;
+            }
+            Outcome::Failed(why) => {
+                (self.log)(&format!("settings page: fingerprint verification: {why}"));
+                self.tell(true, vec![tr.t("phoenix-pc-fingerprint-err-failed")]);
+                return;
+            }
+        }
+        if let Err(why) = self.commit_fingerprint(on) {
+            self.tell(true, vec![why]);
+        }
+    }
+
+    /// The verified change written: to the main config in a profile
+    /// ([`Host::fingerprint_main_config`]), and to this process's own as well, so the
+    /// page drawn from it shows the new state before the next start syncs them.
+    fn commit_fingerprint(&self, on: bool) -> Result<(), String> {
+        let edit = phoecord_page::Edit::FingerprintLock(on);
+        let write = |path: &std::path::Path| {
+            phoecord_page::file_commit(path, &edit)
+                .map(drop)
+                .map_err(|e| {
+                    let tr = self.strings();
+                    e.text(&|key| tr.t(key))
+                })
+        };
+        if let Some(main) = self.fingerprint_main_config() {
+            write(&main)?;
+        }
+        write(&self.paths.config)?;
+        // The next draw reads the edit, not the config cached before it.
+        lock(&self.cache).config = None;
         Ok(())
     }
 
@@ -349,8 +495,9 @@ impl Host {
     }
 
     /// Runs `work` on a thread of PhoeCord's, unless one is running; the pages are built again
-    /// after it.
-    fn background(self: &Arc<Host>, work: impl FnOnce(&Host) + Send + 'static) {
+    /// after it. `false` when it did not start (one is running, or no thread could be made):
+    /// the page says so, and the caller undoes whatever state it changed for the work.
+    fn background(self: &Arc<Host>, work: impl FnOnce(&Host) + Send + 'static) -> bool {
         /// Also when the work panics: the page must not stay busy.
         struct Done(Arc<Host>);
         impl Drop for Done {
@@ -362,14 +509,32 @@ impl Host {
             }
         }
         if self.busy.swap(true, Ordering::AcqRel) {
-            return;
+            self.tell_busy();
+            return false;
         }
         self.working.fetch_add(1, Ordering::AcqRel);
         let done = Done(self.clone());
         // Without a thread the closure, and `done` in it, is dropped: the page is free again.
-        let _ = std::thread::Builder::new()
+        let started = std::thread::Builder::new()
             .name("phoecord-settings".into())
-            .spawn(move || work(&done.0));
+            .spawn(move || work(&done.0))
+            .is_ok();
+        if !started {
+            self.tell_busy();
+        }
+        started
+    }
+
+    /// The click did nothing because the host's thread is busy: say so on the page instead
+    /// of leaving the click silent.
+    fn tell_busy(&self) {
+        let tr = self.strings();
+        let line = text_or(
+            &tr,
+            "phoenix-section-busy",
+            "Something else is still running. Try again in a moment.",
+        );
+        self.tell(true, vec![line]);
     }
 
     fn theme_action(self: &Arc<Host>, action: themes_page::Action) {
@@ -392,7 +557,9 @@ impl Host {
                 }
                 Err(e) => self.tell(true, vec![e.to_string()]),
             },
-            themes_page::Action::ImportCss => self.background(|host| host.import_theme()),
+            themes_page::Action::ImportCss => {
+                self.background(|host| host.import_theme());
+            }
         }
     }
 
@@ -566,6 +733,13 @@ impl Host {
                 if done.theme_left_out {
                     lines.push(tr.t("phoenix-backup-theme-left-out"));
                 }
+                if done.quick_css_left_out {
+                    lines.push(text_or(
+                        &tr,
+                        "phoenix-backup-quick-css-left-out",
+                        "The Quick CSS could not be read as text, so the backup has none of it.",
+                    ));
+                }
                 self.tell(false, lines);
             }
             Err(e) => self.tell(true, vec![e.text(&ui)]),
@@ -632,15 +806,14 @@ mod tests {
     fn the_draws_do_not_read_the_config_each_time_but_see_an_edit_at_once() {
         let dir = tempfile::tempdir().unwrap();
         let host = host(dir.path());
-        assert_eq!(host.drawn_config().language, None);
+        assert_eq!(host.drawn_config().unwrap().language, None);
         std::fs::write(dir.path().join("config.toml"), "language = \"ja\"\n").unwrap();
         // Within FRESH the old read stands...
-        assert_eq!(host.drawn_config().language, None);
+        assert_eq!(host.drawn_config().unwrap().language, None);
         // ...until an edit of PhoeCord's own clears it.
         host.commit_own(&phoecord_page::Edit::Language(Some("ru".into())))
             .unwrap();
-        lock(&host.cache).config = None;
-        assert_eq!(host.drawn_config().language.as_deref(), Some("ru"));
+        assert_eq!(host.drawn_config().unwrap().language.as_deref(), Some("ru"));
     }
 
     #[test]
@@ -653,6 +826,82 @@ mod tests {
             host.config_as_saved(),
             Err(backup::BackupError::Config(_))
         ));
+    }
+
+    #[test]
+    fn a_click_while_busy_says_so_and_the_wallpapers_list_closes_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = host(dir.path());
+        host.busy.store(true, Ordering::Release);
+        // As the press left it: open, still looking.
+        lock(&host.state).wallpapers = Some(section::Wallpapers::default());
+        host.run(Effect::Wallpapers);
+        let state = lock(&host.state);
+        assert!(state.wallpapers.is_none(), "not left looking for good");
+        let notice = state.notice.as_ref().expect("the click is not silent");
+        assert!(notice.failed && !notice.lines.is_empty());
+    }
+
+    #[test]
+    fn a_broken_config_warns_on_the_page_and_disables_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = host(dir.path());
+        std::fs::write(dir.path().join("config.toml"), "language = [").unwrap();
+        let nodes = host.section(SectionPage::PhoeCord);
+        assert!(
+            nodes.iter().any(|n| matches!(n, Node::Card { children, .. }
+                if children.iter().any(|c| matches!(c, Node::Alert(_))))),
+            "the warning is on the page"
+        );
+        assert!(lock(&host.state).config_broken.is_some());
+        // Fixed again: once the drawn config is read afresh, the warning clears.
+        std::fs::write(dir.path().join("config.toml"), "language = \"ja\"\n").unwrap();
+        host.forget();
+        host.section(SectionPage::PhoeCord);
+        assert!(lock(&host.state).config_broken.is_none());
+    }
+
+    #[test]
+    fn the_fingerprint_lock_changes_only_after_a_pass() {
+        use phoecord_core::biometric::Outcome;
+        let dir = tempfile::tempdir().unwrap();
+        let host = host(dir.path());
+        let saved = || {
+            settings::load_or_default(&dir.path().join("config.toml"))
+                .unwrap()
+                .phoenix
+                .fingerprint_lock
+        };
+        // No verification to be had: turning it on asks nobody and writes nothing.
+        lock(&host.state).fingerprint_pending = Some(true);
+        host.toggle_fingerprint_with(
+            true,
+            || Err("no reader".into()),
+            |_| panic!("asked with nothing to ask"),
+        );
+        assert!(!saved());
+        assert!(lock(&host.state).fingerprint_pending.is_none());
+        assert!(lock(&host.state).notice.as_ref().is_some_and(|n| n.failed));
+        // Cancelled, unavailable and failed asks write nothing either.
+        for outcome in [
+            Outcome::Cancelled,
+            Outcome::Unavailable("gone".into()),
+            Outcome::Failed("no match".into()),
+        ] {
+            host.toggle_fingerprint_with(true, || Ok(()), |_| outcome.clone());
+            assert!(!saved(), "{outcome:?} wrote the lock");
+        }
+        // A pass writes it, on and off alike.
+        host.toggle_fingerprint_with(true, || Ok(()), |_| Outcome::Verified);
+        assert!(saved());
+        host.toggle_fingerprint_with(
+            false,
+            || panic!("availability is asked only when turning on"),
+            |_| Outcome::Cancelled,
+        );
+        assert!(saved(), "turning it off asks too");
+        host.toggle_fingerprint_with(false, || Ok(()), |_| Outcome::Verified);
+        assert!(!saved());
     }
 
     #[test]

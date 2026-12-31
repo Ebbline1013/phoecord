@@ -74,6 +74,34 @@ use std::time::{Duration, SystemTime};
 /// How often [`ThemeWatcher`] looks at the file.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
+/// The largest theme file (and `[elements]` file beside it) read, in bytes: far over the
+/// largest shipped theme, and a bound on what a file that grows or is swapped for a huge
+/// one between a size check and the read can make the loader hold.
+pub const MAX_THEME_BYTES: u64 = 8 * 1024 * 1024;
+
+/// `path`'s bytes, at most `most` of them: one byte more is read to tell, and refused.
+/// The cap is on the read itself (`take(most + 1)`), not on a size checked before it.
+pub(crate) fn read_capped(path: &Path, most: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(most + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > most {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("larger than {} MB", most / 1024 / 1024),
+        ));
+    }
+    Ok(bytes)
+}
+
+/// [`read_capped`] as text, as `read_to_string` would refuse what is not UTF-8.
+fn read_capped_text(path: &Path, most: u64) -> std::io::Result<String> {
+    String::from_utf8(read_capped(path, most)?)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.utf8_error()))
+}
+
 /// Looks at the theme file now instead of at the watcher's next poll.
 ///
 /// The themes picker writes `theme.toml` and the page is drawn again at once, but the watcher saw
@@ -188,6 +216,15 @@ fn server_row() -> Option<bool> {
     None
 }
 
+/// `candidate` by its real path, when that is inside `base` by its real path: a symlink or a
+/// junction of the theme's folder that leads out of it does not count as a file of the folder.
+/// `None` also when either does not exist.
+fn contained(base: &Path, candidate: &Path) -> Option<PathBuf> {
+    let base = base.canonicalize().ok()?;
+    let real = candidate.canonicalize().ok()?;
+    real.starts_with(&base).then_some(real)
+}
+
 /// `[elements]` of `theme.toml`:
 ///
 /// ```toml
@@ -232,17 +269,29 @@ fn read_elements(
             problem(format!("file: {} is on another computer", name.trim()));
         }
         Some(toml::Value::String(name)) if !name.trim().is_empty() => {
+            // Only a file of the theme's own folder, by its real path: a `../` or a link
+            // (symlink or junction) leading out of it is not read, and without the folder
+            // there is nowhere a name may resolve against.
             let path = PathBuf::from(name.trim());
-            let path = match base {
-                Some(dir) if path.is_relative() => dir.join(path),
-                _ => path,
-            };
-            match std::fs::read_to_string(&path) {
-                Ok(css) => {
-                    texts.push(css);
-                    sources.push((Some(name.trim().to_owned()), 0));
-                }
-                Err(e) => problem(format!("file: cannot read {}: {e}", path.display())),
+            let found = base.and_then(|dir| {
+                let candidate = match path.is_relative() {
+                    true => dir.join(&path),
+                    false => path.clone(),
+                };
+                contained(dir, &candidate)
+            });
+            match found {
+                Some(path) => match read_capped_text(&path, MAX_THEME_BYTES) {
+                    Ok(css) => {
+                        texts.push(css);
+                        sources.push((Some(name.trim().to_owned()), 0));
+                    }
+                    Err(e) => problem(format!("file: cannot read {}: {e}", path.display())),
+                },
+                None => problem(format!(
+                    "file: cannot read {}: not a file of the theme's folder",
+                    path.display()
+                )),
             }
         }
         Some(_) => problem("file: a file name, e.g. \"islands.elements.css\"".into()),
@@ -329,7 +378,7 @@ pub fn is_network_path(path: &str) -> bool {
 ///
 /// ```toml
 /// [background]
-/// image = "midnight.png"   # next to theme.toml or in the themes folder, or an absolute path
+/// image = "midnight.png"   # next to theme.toml or in the themes folder
 /// image = "https://example.com/picture.jpg"   # or an https link
 /// fit = "cover"   # or "contain": bars where its shape is not the window's
 /// effect = "waves"   # or "gradient", "stars", "aurora": instead of the picture, on Windows
@@ -409,12 +458,110 @@ pub enum Picture {
 }
 
 /// Whether `url` is a link the client's image element is given: `https`, at most 2048 bytes, no
-/// spaces or control characters (the rules plugins' pictures follow, `hooks::image::takes`).
+/// spaces or control characters (the rules plugins' pictures follow, `hooks::image::takes`), no
+/// name and password in it, and no address of this computer or the user's own network written
+/// out: the client's stack would fetch a loopback or private picture a theme names, and tell
+/// that program the user is there. A name is not looked up here; `localhost` is refused by name.
 pub fn is_picture_link(url: &str) -> bool {
-    url.strip_prefix("https://")
-        .is_some_and(|rest| !rest.is_empty())
-        && url.len() <= 2048
-        && !url.bytes().any(|b| b.is_ascii_control() || b == b' ')
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    if url.len() > 2048
+        || url
+            .bytes()
+            .any(|b| b.is_ascii_control() || matches!(b, b' ' | b'\\'))
+    {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(inside) => match inside.split_once(']') {
+            Some((host, "")) => (host, None),
+            Some((host, port)) => match port.strip_prefix(':') {
+                Some(port) => (host, Some(port)),
+                None => return false,
+            },
+            None => return false,
+        },
+        None => match authority.split_once(':') {
+            Some((host, port)) if !port.contains(':') => (host, Some(port)),
+            Some(_) => return false,
+            None => (authority, None),
+        },
+    };
+    if port.is_some_and(|port| {
+        port.is_empty()
+            || !port.bytes().all(|b| b.is_ascii_digit())
+            || !port.parse::<u32>().is_ok_and(|n| n <= 65535)
+    }) {
+        return false;
+    }
+    if host.is_empty() || host.contains('%') {
+        return false;
+    }
+    let name = host.trim_end_matches('.').to_ascii_lowercase();
+    if name == "localhost" || name.ends_with(".localhost") {
+        return false;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => public_ip(ip),
+        // A host of digits and dots (or a hex number) that is no address as written is one
+        // in another spelling (`2130706433`, `0177.0.0.1`, `0x7f000001`): loaders that read
+        // those would reach the address it hides, so it is refused rather than guessed at.
+        Err(_) => {
+            !(host.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                || host
+                    .strip_prefix("0x")
+                    .or_else(|| host.strip_prefix("0X"))
+                    .is_some_and(|hex| {
+                        !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                    }))
+        }
+    }
+}
+
+/// Whether `ip` is an address on the internet: the fetch check's own, where it is built.
+#[cfg(feature = "links")]
+fn public_ip(ip: std::net::IpAddr) -> bool {
+    fetch::is_public(ip)
+}
+
+/// Whether `ip` is an address on the internet, without the fetch check built: the same
+/// refusals for the ranges a picture could be pointed at.
+#[cfg(not(feature = "links"))]
+fn public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    fn public_v4(ip: Ipv4Addr) -> bool {
+        let [a, b, _, _] = ip.octets();
+        !(ip.is_private()
+            || ip.is_loopback()
+            || ip.is_link_local()
+            || ip.is_multicast()
+            || ip.is_broadcast()
+            || ip.is_documentation()
+            || ip.is_unspecified()
+            || a == 0
+            || a >= 240
+            || (a == 100 && (64..128).contains(&b))
+            || (a == 198 && (18..20).contains(&b)))
+    }
+    match ip {
+        IpAddr::V4(ip) => public_v4(ip),
+        IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(ip) => public_v4(ip),
+            None => {
+                let s = ip.segments();
+                s[0] & 0xe000 == 0x2000
+                    && !(s[0] == 0x2001 && (s[1] == 0 || s[1] == 0xdb8))
+                    && !ip.is_loopback()
+                    && !ip.is_multicast()
+                    && !ip.is_unspecified()
+            }
+        },
+    }
 }
 
 impl std::fmt::Display for Picture {
@@ -533,10 +680,46 @@ impl Background {
             problem("image", "not a picture (png, jpg, webp or gif)");
             return None;
         }
-        Some(Picture::File(match base {
-            Some(dir) if image.is_relative() => dir.join(image),
-            _ => image,
-        }))
+        let Some(dir) = base else {
+            // No folder to resolve against (a theme read from text): nothing is read from
+            // the name alone, and the file it came from is the one that resolves it.
+            return Some(Picture::File(image));
+        };
+        // A picture of the theme's own folder only, as `[elements]`' file is: a `../`, an
+        // absolute path elsewhere, or a link leading out is refused. One that is not there
+        // yet is kept by its name inside the folder (the themes folder is looked in after,
+        // [`Theme::load_with`]), so the name itself must stay inside.
+        let candidate = match image.is_relative() {
+            true => dir.join(&image),
+            false => image.clone(),
+        };
+        let stays = match candidate.symlink_metadata() {
+            Ok(_) => contained(dir, &candidate).is_some(),
+            Err(_) => match image.is_relative() {
+                true => {
+                    let mut depth = 0isize;
+                    image.components().all(|part| {
+                        use std::path::Component;
+                        match part {
+                            Component::Normal(_) => depth += 1,
+                            Component::ParentDir => depth -= 1,
+                            Component::CurDir => {}
+                            _ => return false,
+                        }
+                        depth >= 0
+                    }) && depth > 0
+                }
+                false => candidate.starts_with(dir),
+            },
+        };
+        if !stays {
+            problem(
+                "image",
+                "a picture outside the theme's folder: copy it next to the theme",
+            );
+            return None;
+        }
+        Some(Picture::File(candidate))
     }
 }
 
@@ -713,7 +896,7 @@ impl Theme {
     /// copies only the theme file out of PhoeCord's themes folder, and what the setup saves
     /// ("Save to PhoeCord") keeps its picture there.
     fn load_with(path: &Path, themes: Option<&Path>) -> Result<(Theme, Vec<Problem>), ThemeError> {
-        let text = std::fs::read_to_string(path).map_err(ThemeError::Io)?;
+        let text = read_capped_text(path, MAX_THEME_BYTES).map_err(ThemeError::Io)?;
         let fallback = path
             .file_stem()
             .map_or_else(|| "theme".into(), |s| s.to_string_lossy().into_owned());
@@ -727,7 +910,9 @@ impl Theme {
             && let Some(name) = path.parent().and_then(|dir| file.strip_prefix(dir).ok())
         {
             let there = themes.join(name);
-            if there.is_file() {
+            // By its real path inside the themes folder, as beside the theme file: a link
+            // there that leads out is not the picture the setup saved.
+            if contained(themes, &there).is_some_and(|real| real.is_file()) {
                 *file = there;
             }
         }
@@ -1096,6 +1281,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A theme file (or an `[elements]` file) over the cap is refused by the read itself,
+    /// however large it grew after any size check.
+    #[test]
+    fn a_theme_file_over_the_cap_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("theme.toml");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_THEME_BYTES + 1).unwrap();
+        drop(file);
+        assert!(Theme::load(&path).is_err());
+        let (theme, problems) = Theme::at_start(&path);
+        assert_eq!(theme, Theme::default());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].reason.contains("larger than"), "{problems:?}");
+        // The elements file beside a theme is capped the same way, as a problem.
+        let css = dir.path().join("big.css");
+        let file = std::fs::File::create(&css).unwrap();
+        file.set_len(MAX_THEME_BYTES + 1).unwrap();
+        drop(file);
+        std::fs::write(&path, "[elements]\nfile = \"big.css\"\n").unwrap();
+        let (_, problems) = Theme::load(&path).unwrap();
+        assert!(
+            problems.iter().any(|p| p.reason.contains("larger than")),
+            "{problems:?}"
+        );
+    }
+
     /// "Save to PhoeCord" puts `<id>.bg.png` beside `<id>.toml` in the themes folder; the picked
     /// theme is a copy next to `config.toml`, without the picture.
     #[test]
@@ -1248,7 +1460,22 @@ mod tests {
             theme.background.unwrap().image,
             Some(Picture::Url("https://example.com/a.jpg".into()))
         );
-        for bad in ["https://", "https://a b.jpg"] {
+        assert!(is_picture_link("https://1.1.1.1/a.jpg"));
+        for bad in [
+            "https://",
+            "https://a b.jpg",
+            "https://me:pw@example.com/a.jpg",
+            "https://127.0.0.1/a.jpg",
+            "https://[::1]/a.jpg",
+            "https://192.168.1.1/a.jpg",
+            "https://10.0.0.5/a.jpg",
+            "https://169.254.169.254/latest.jpg",
+            "https://localhost/a.jpg",
+            "https://2130706433/a.jpg",
+            "https://0x7f000001/a.jpg",
+            "https://0177.0.0.1/a.jpg",
+            "https://example.com:99999/a.jpg",
+        ] {
             let text = format!("[background]\nimage = \"{bad}\"\n");
             let (theme, problems) = Theme::from_toml(&text, "t").unwrap();
             assert_eq!(problems[0].key, "background.image", "{bad}");
@@ -1426,6 +1653,81 @@ css = '''
         assert!(theme.elements.is_none());
         assert!(
             problems[0].reason.starts_with("file: cannot read"),
+            "{problems:?}"
+        );
+    }
+
+    /// A theme's local files are its folder's own: `../`, an absolute path elsewhere and a
+    /// link leading out are refused for `[elements]`' file and the background picture alike.
+    #[test]
+    fn a_theme_reads_no_local_file_outside_its_folder() {
+        let outer = tempfile::tempdir().unwrap();
+        let dir = outer.path().join("themes");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(outer.path().join("outside.css"), "#a { gap: 1px; }").unwrap();
+        std::fs::write(outer.path().join("outside.png"), b"x").unwrap();
+        for text in [
+            "[elements]\nfile = \"../outside.css\"\n",
+            &format!(
+                "[elements]\nfile = \"{}\"\n",
+                outer
+                    .path()
+                    .join("outside.css")
+                    .display()
+                    .to_string()
+                    .replace('\\', "/")
+            ),
+        ] {
+            let (theme, problems) = Theme::from_toml_at(text, "t", Some(&dir)).unwrap();
+            assert!(theme.elements.is_none(), "{text}");
+            assert_eq!(problems.len(), 1, "{problems:?}");
+        }
+        // Without a folder, a file name resolves against nothing.
+        let (theme, problems) =
+            Theme::from_toml("[elements]\nfile = \"outside.css\"\n", "t").unwrap();
+        assert!(theme.elements.is_none() && problems.len() == 1);
+        for image in [
+            "../outside.png".to_string(),
+            outer
+                .path()
+                .join("outside.png")
+                .display()
+                .to_string()
+                .replace('\\', "/"),
+            "gone/../../outside.png".to_string(),
+        ] {
+            let text = format!("[background]\nimage = \"{image}\"\n");
+            let (theme, problems) = Theme::from_toml_at(&text, "t", Some(&dir)).unwrap();
+            assert!(theme.background.is_none(), "{image}");
+            assert_eq!(problems[0].key, "background.image", "{problems:?}");
+        }
+        // A link of the folder that leads out, where links can be made.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outer.path().join("outside.css"), dir.join("link.css"))
+                .unwrap();
+            std::os::unix::fs::symlink(outer.path().join("outside.png"), dir.join("link.png"))
+                .unwrap();
+            let (theme, _) =
+                Theme::from_toml_at("[elements]\nfile = \"link.css\"\n", "t", Some(&dir)).unwrap();
+            assert!(theme.elements.is_none());
+            let (theme, _) =
+                Theme::from_toml_at("[background]\nimage = \"link.png\"\n", "t", Some(&dir))
+                    .unwrap();
+            assert!(theme.background.is_none());
+        }
+        // Inside, present or not, is as it was.
+        std::fs::write(dir.join("inside.css"), "#a { gap: 1px; }").unwrap();
+        let (theme, problems) =
+            Theme::from_toml_at("[elements]\nfile = \"inside.css\"\n", "t", Some(&dir)).unwrap();
+        assert!(
+            theme.elements.is_some() && problems.is_empty(),
+            "{problems:?}"
+        );
+        let (theme, problems) =
+            Theme::from_toml_at("[background]\nimage = \"gone.png\"\n", "t", Some(&dir)).unwrap();
+        assert!(
+            theme.background.is_some() && problems.is_empty(),
             "{problems:?}"
         );
     }

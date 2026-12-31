@@ -142,7 +142,8 @@ pub fn install_target_with_progress(
     };
     let entries = log.read()?;
     Ok(InstallReport {
-        added: entries.len() - before,
+        // Another run may have rewritten the log meanwhile; that is not a negative count.
+        added: entries.len().saturating_sub(before),
         shortcut,
         discord_autostart,
         log: entries,
@@ -322,19 +323,7 @@ mod tests {
                     .unwrap()
                     .is_empty()
             );
-            let (none, mut applied) = Default::default();
-            assert!(
-                early_access::repair_shortcut_icons(
-                    &e,
-                    &sys,
-                    Some(&desktop),
-                    &[],
-                    &none,
-                    false,
-                    &mut applied
-                )
-                .is_empty()
-            );
+            assert!(early_access::repair_shortcut_icons(&e, &sys, Some(&desktop), &[]).is_empty());
             let (_t2, linux, sys2, _) = portable_env(Os::Linux);
             assert!(
                 early_access::linux_shortcuts(&linux, &[])

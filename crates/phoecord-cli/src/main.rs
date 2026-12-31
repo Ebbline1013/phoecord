@@ -21,6 +21,7 @@ mod verbose_log;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use phoecord_core::biometric::Outcome as VerifyOutcome;
 use phoecord_i18n::{Args, Localizer, Resolved, resolve_language};
 use phoecord_installer::log::Step;
 use phoecord_installer::portable_phoenix_dir;
@@ -370,7 +371,10 @@ fn init_logs(data: &std::path::Path) {
             std::env::current_exe()
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
-            std::env::args().skip(1).collect::<Vec<_>>()
+            std::env::args_os()
+                .skip(1)
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
         );
         std::panic::set_hook(Box::new(|info| {
             tracing::error!("portable: panic: {info}");
@@ -389,7 +393,9 @@ fn init_logs(data: &std::path::Path) {
 
 fn main() {
     timing::begin();
-    let raw: Vec<String> = std::env::args().collect();
+    let raw: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     // Before anything reads a path or starts a thread: `--profile` moves them all.
     profiles::enter(&raw);
     let paths = Paths::resolve();
@@ -504,11 +510,6 @@ fn describe_error(e: &anyhow::Error, l10n: &Localizer) -> String {
             ChooseError::NotInstalled(phoecord_installer::Channel::Phoenix) => {
                 l10n.t("cli-err-phoenix-not-installed")
             }
-            ChooseError::NotInstalled(ch) => tf(
-                l10n,
-                "cli-err-channel-not-installed",
-                &[("channel", ch.name())],
-            ),
         };
     }
     if let Some(b) = e.downcast_ref::<phoecord_installer::launch::BuildError>() {
@@ -793,6 +794,36 @@ fn reconcile_discord_autostart() {
     }
 }
 
+/// Whether the fingerprint lock asks on this launch: the setting is on and the client
+/// would really start.
+fn fingerprint_gate_needed(lock: bool, dry_run: bool) -> bool {
+    lock && !dry_run
+}
+
+/// The fingerprint lock (`[phoenix] fingerprint_lock`): the OS verifies the person at
+/// the keyboard, and anything but a pass is an error that starts nothing. `verify` is
+/// given so the gate's shape can be tested without a reader.
+fn fingerprint_gate(
+    cfg: &Config,
+    dry_run: bool,
+    l10n: &Localizer,
+    verify: impl Fn(&str) -> VerifyOutcome,
+) -> Result<()> {
+    if !fingerprint_gate_needed(cfg.phoenix.fingerprint_lock, dry_run) {
+        return Ok(());
+    }
+    match verify(&l10n.t("cli-fingerprint-reason")) {
+        VerifyOutcome::Verified => Ok(()),
+        VerifyOutcome::Cancelled => anyhow::bail!(l10n.t("cli-fingerprint-cancelled")),
+        VerifyOutcome::Unavailable(why) => {
+            anyhow::bail!(tf(l10n, "cli-fingerprint-unavailable", &[("why", &why)]))
+        }
+        VerifyOutcome::Failed(why) => {
+            anyhow::bail!(tf(l10n, "cli-fingerprint-failed", &[("why", &why)]))
+        }
+    }
+}
+
 /// `phoecord launch`: start Discord Phoenix with PhoeCord's loader in it, in-process.
 /// There is no proxy and no other client: the loader does the themes and the settings
 /// page inside Phoenix, and this process only starts it (and, in portable mode, stays
@@ -841,6 +872,10 @@ fn launch_client(paths: Paths, l: Launch, l10n: &Localizer) -> Result<()> {
         tracing::info!("dry run: the client would start now");
         return Ok(());
     }
+    // The fingerprint lock, after the update hand-off above (so an update asks once, in
+    // the new build) and before anything of Phoenix exists: a refusal starts nothing.
+    fingerprint_gate(&cfg, l.dry_run, l10n, phoecord_core::biometric::verify)?;
+    timing::step("fingerprint lock");
     let dir_guard = begin_phoenix_dir(portable, &paths);
     match start {
         ClientStart::Injected(s) => {
@@ -960,8 +995,19 @@ fn portable_env(
     if let Err(e) = portable.create_dirs() {
         tracing::warn!("portable: cannot create the data folders: {e}");
     }
-    let mut vars = portable.child_env(&paths.config, &paths.data);
-    vars.extend(portable.pc_env(|name| std::env::var(name).ok()));
+    // The folders need not be UTF-8 (`Portable::child_env`); what the client's
+    // environment carries is the lossy spelling, as before.
+    let mut vars: Vec<(String, String)> = portable
+        .child_env(&paths.config, &paths.data)
+        .into_iter()
+        .map(|(name, value)| (name, value.to_string_lossy().into_owned()))
+        .collect();
+    vars.extend(
+        portable
+            .pc_env(|name| std::env::var_os(name))
+            .into_iter()
+            .map(|(name, value)| (name, value.to_string_lossy().into_owned())),
+    );
     for (name, value) in &vars {
         println!("portable: client gets {name}={value}");
     }
@@ -1020,7 +1066,7 @@ fn client_start_for(
     // started exactly, or not at all (2.4.32: `--build` of a Canary kept beside PhoeCord's
     // install started the early-access Stable instead), so the switched client is only the
     // fallback of a plain `launch`.
-    let switched = (l.client.is_none() && l.build.is_none())
+    let switched = (l.client.is_none() && l.build.is_none() && l.restart_client.is_none())
         .then(|| phoecord_installer::launch::choose(&clients, l.channel).ok())
         .flatten()
         .and_then(|c| early_access::stable_runs_phoenix(&c, l10n));
@@ -1067,8 +1113,51 @@ fn client_start_for(
 fn plain_command(client: &phoecord_installer::discover::Client) -> std::process::Command {
     let mut cmd = std::process::Command::new(&client.exe);
     cmd.current_dir(&client.root);
+    if let Some(path) = phoecord_installer::launch::sanitized_path() {
+        cmd.env("PATH", path);
+    }
     hide_console(&mut cmd);
     cmd
+}
+
+/// Records the client's executable as first seen and warns when the same path later
+/// holds a different one (`discover::exe_trust`): an in-place swap is noticed in the
+/// log instead of silently trusted. Best-effort; never stops a launch.
+fn note_exe_trust(data: &Path, client: &phoecord_installer::discover::Client) {
+    use phoecord_installer::discover::{ExeTrust, exe_trust};
+    let file = data.join("phoenix-exe-trust.txt");
+    let key = client.exe.display().to_string();
+    let mut lines: Vec<(String, String)> = std::fs::read_to_string(&file)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .take(64)
+        .collect();
+    let recorded = lines
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v.clone());
+    let now = match exe_trust(recorded.as_deref(), client) {
+        Some(ExeTrust::First(now)) => now,
+        Some(ExeTrust::Same) | None => return,
+        Some(ExeTrust::Changed { was, now }) => {
+            tracing::warn!(
+                "Discord Phoenix executable changed in place at {} (was {was}, now {now}); \
+                 if this was not a Discord update, check where it came from",
+                client.exe.display()
+            );
+            now
+        }
+    };
+    lines.retain(|(k, _)| *k != key);
+    lines.push((key, now));
+    let text: String = lines.iter().map(|(k, v)| format!("{k}\t{v}\n")).collect();
+    if std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
+        let _ = std::fs::remove_file(&file);
+    }
+    let _ = std::fs::create_dir_all(data);
+    let _ = std::fs::write(&file, text);
 }
 
 /// Tells a client picked by its folder which folder that was ([`ENV_CLIENT`]), so its restart
@@ -1190,6 +1279,7 @@ fn phoenix_start(
     l10n: &Localizer,
 ) -> Result<ClientStart> {
     use phoecord_installer::phoenix;
+    note_exe_trust(&paths.data, client);
     // The first start after a Discord update reads the exe for seconds (the gate-only check,
     // the structural read): if getting the client ready takes long, the splash says so.
     // Disarmed once the start is chosen.
@@ -1231,7 +1321,7 @@ fn phoenix_start(
         eprintln!("{}", tf(l10n, "cli-phoenix-cache-failed", &[("why", e)]));
     }
     let also = also_inject(l, cfg, l10n)?;
-    Ok(match phoenix::injected(client, &choice, &cache, also) {
+    Ok(match phoenix::injected(client, &choice, &cache, &also) {
         Some(s) => ClientStart::Injected(s),
         None => ClientStart::Command(plain_command(client)),
     })
@@ -1239,24 +1329,88 @@ fn phoenix_start(
 
 /// The other DLLs of this start (`--also-inject`, else `[phoenix] also_inject`), checked:
 /// a wrong path must stop the launch, not start Phoenix without the mod the user counts on.
-fn also_inject<'a>(
-    l: &'a Launch,
-    cfg: &'a Config,
-    l10n: &Localizer,
-) -> Result<&'a [std::path::PathBuf]> {
+/// Every path, on every start (gate-only included), is an absolute path naming a regular
+/// file, canonicalized: a relative name would resolve inside the client against its own
+/// folder and search order, and on Linux and macOS a `:` or a space in the path would
+/// split it in `LD_PRELOAD` / `DYLD_INSERT_LIBRARIES` and load something else instead.
+/// A DLL of this start whose recorded hash (`[phoenix] also_inject_hashes`) no longer
+/// matches the file stops the launch too, before anything is injected: it was changed
+/// or replaced under the path the user pinned, and starting Phoenix with it anyway
+/// would load code nobody agreed to. A pinned DLL this start does not load (a
+/// `--also-inject` list naming others) is not this start's to refuse.
+fn also_inject(l: &Launch, cfg: &Config, l10n: &Localizer) -> Result<Vec<std::path::PathBuf>> {
     let also = if l.also_inject.is_empty() {
         &cfg.phoenix.also_inject
     } else {
         &l.also_inject
     };
-    if let Some(missing) = also.iter().find(|p| !p.is_file()) {
-        anyhow::bail!(tf(
+    let checked = checked_also_inject(also, cfg!(unix)).map_err(|bad| {
+        anyhow::anyhow!(tf(
             l10n,
             "cli-err-also-inject-missing",
-            &[("path", &missing.display().to_string())]
+            &[("path", &bad.display().to_string())]
+        ))
+    })?;
+    if let Some(bad) = hash_mismatch(&checked, &cfg.phoenix.also_inject_hash_mismatches()) {
+        anyhow::bail!(tf(
+            l10n,
+            "cli-also-inject-hash-mismatch",
+            &[("path", &bad.display().to_string())]
         ));
     }
-    Ok(also)
+    Ok(checked)
+}
+
+/// The first of `mismatches` (paths as the config spells them) that names a file of
+/// `checked` (this start's DLLs, canonicalized), compared canonicalized so a link or
+/// another spelling of the same file does not slip past its pin.
+fn hash_mismatch(
+    checked: &[std::path::PathBuf],
+    mismatches: &[std::path::PathBuf],
+) -> Option<std::path::PathBuf> {
+    mismatches.iter().find_map(|bad| {
+        let real = strip_verbatim_prefix(std::fs::canonicalize(bad).ok()?);
+        checked.contains(&real).then(|| bad.clone())
+    })
+}
+
+/// [`also_inject`]'s check, plain: the canonical paths, or the first path refused.
+/// `preload` is the Linux/macOS rule (`:` and space split the preload variable).
+fn checked_also_inject(
+    also: &[std::path::PathBuf],
+    preload: bool,
+) -> Result<Vec<std::path::PathBuf>, std::path::PathBuf> {
+    let mut out = Vec::with_capacity(also.len());
+    for path in also {
+        if !path.is_absolute() {
+            return Err(path.clone());
+        }
+        let real = std::fs::canonicalize(path).map_err(|_| path.clone())?;
+        if !std::fs::metadata(&real).is_ok_and(|m| m.is_file()) {
+            return Err(path.clone());
+        }
+        let real = strip_verbatim_prefix(real);
+        if preload {
+            let text = real.to_str().ok_or_else(|| path.clone())?;
+            if text.contains([':', ' ']) || text.chars().any(char::is_control) {
+                return Err(path.clone());
+            }
+        }
+        out.push(real);
+    }
+    Ok(out)
+}
+
+/// `\\?\C:\...` as `C:\...`, as `phoecord_installer::phoenix` spells it.
+fn strip_verbatim_prefix(path: std::path::PathBuf) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{rest}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => std::path::PathBuf::from(rest),
+        None => path,
+    }
 }
 
 /// The start of the Phoenix in `client` on Linux (3.4.3) and macOS (P.89): the loader
@@ -1271,6 +1425,7 @@ fn phoenix_start(
     l10n: &Localizer,
 ) -> Result<ClientStart> {
     use phoecord_transport::config::GateOnly;
+    note_exe_trust(&paths.data, client);
     let env = phoecord_installer::system::Env::system()?;
     let loader = phoecord_installer::loader::default_source(&env);
     let also = also_inject(l, cfg, l10n)?;
@@ -1338,8 +1493,24 @@ fn phoenix_start(
     let cache = paths.data.join(phoecord_installer::phoenix::CACHE_FILE);
     #[cfg(target_os = "linux")]
     let loader = linux_launch::preloadable(&loader, &paths.data);
+    // A loader path the preload variable cannot hold (a `:` on macOS, a `:` or space the
+    // Linux link could not avoid) starts Phoenix plainly and says so, rather than
+    // handing the linker a split path that loads something else.
+    let splits = loader.to_string_lossy().contains(':')
+        || (cfg!(target_os = "linux") && loader.to_string_lossy().contains(' '));
+    if splits {
+        println!(
+            "{}",
+            tf(
+                l10n,
+                unix_key("no-loader"),
+                &[("path", &loader.display().to_string())]
+            )
+        );
+        return Ok(ClientStart::Command(plain_command(client)));
+    }
     let start =
-        linux_launch::full(client, &loader, &cache, also).context("no loader to preload")?;
+        linux_launch::full(client, &loader, &cache, &also).context("no loader to preload")?;
     Ok(ClientStart::Injected(start))
 }
 
@@ -1569,15 +1740,13 @@ fn gate_only_start(
             &[("path", &loader.display().to_string())]
         ));
     }
-    let also = if l.also_inject.is_empty() {
-        &cfg.phoenix.also_inject
-    } else {
-        &l.also_inject
-    };
+    // Gate-only loads the user's other DLLs too, so they are checked exactly as on a
+    // full start; there is no unchecked route in.
+    let also = also_inject(l, cfg, l10n)?;
     Ok(Some(ClientStart::Injected(gate_only::injected(
         client,
         loader.to_path_buf(),
-        also,
+        &also,
     ))))
 }
 
@@ -2009,6 +2178,101 @@ mod tests {
     use super::*;
 
     #[test]
+    fn also_inject_refuses_relative_missing_and_preload_splitting_paths() {
+        let t = tempfile::tempdir().unwrap();
+        let good = t.path().join("mod.so");
+        std::fs::write(&good, b"so").unwrap();
+        let canonical = std::fs::canonicalize(&good).unwrap();
+        assert_eq!(
+            checked_also_inject(std::slice::from_ref(&good), true),
+            Ok(vec![strip_verbatim_prefix(canonical)])
+        );
+        // Relative: would resolve inside the client, not here.
+        let relative = std::path::PathBuf::from("mod.so");
+        assert_eq!(
+            checked_also_inject(std::slice::from_ref(&relative), false),
+            Err(relative)
+        );
+        // Missing and a folder are refused too.
+        let missing = t.path().join("nope.so");
+        assert_eq!(
+            checked_also_inject(std::slice::from_ref(&missing), false),
+            Err(missing)
+        );
+        let dir = t.path().to_path_buf();
+        assert_eq!(
+            checked_also_inject(std::slice::from_ref(&dir), false),
+            Err(dir)
+        );
+        // `:` and space split LD_PRELOAD / DYLD_INSERT_LIBRARIES: refused there,
+        // allowed where the path is handed over as one word (Windows injection).
+        #[cfg(unix)]
+        for name in ["a:b.so", "a b.so"] {
+            let split = t.path().join(name);
+            std::fs::write(&split, b"so").unwrap();
+            assert_eq!(
+                checked_also_inject(std::slice::from_ref(&split), true),
+                Err(split.clone()),
+                "{name}"
+            );
+            assert!(checked_also_inject(std::slice::from_ref(&split), false).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_pinned_also_inject_dll_that_changed_stops_the_launch() {
+        let t = tempfile::tempdir().unwrap();
+        let dll = t.path().join("mod.dll");
+        std::fs::write(&dll, b"changed").unwrap();
+        let other = t.path().join("other.dll");
+        std::fs::write(&other, b"other").unwrap();
+        // A hash that is not the file's: the DLL was swapped under its pinned path.
+        let config = t.path().join("config.toml");
+        std::fs::write(
+            &config,
+            format!(
+                "[phoenix]\nalso_inject = ['{0}']\n\n[phoenix.also_inject_hashes]\n\
+                 '{0}' = 'sha256:{1}'\n",
+                dll.display(),
+                "0".repeat(64)
+            ),
+        )
+        .unwrap();
+        let cfg = Config::load(&config).unwrap();
+        let l10n = Localizer::new("en");
+        let launch = |also_inject| Launch {
+            channel: None,
+            also_inject,
+            gate_only: None,
+            build: None,
+            release: None,
+            client: None,
+            restart_client: None,
+            dry_run: false,
+            minimized: false,
+        };
+        // From the config, and named again by hand: refused either way, by name.
+        for asked in [Vec::new(), vec![dll.clone()]] {
+            let e = also_inject(&launch(asked), &cfg, &l10n).unwrap_err();
+            assert!(
+                format!("{e:#}").contains("does not match the hash"),
+                "{e:#}"
+            );
+            assert!(
+                !format!("{e:#}").contains(concat!("cli-also-", "inject")),
+                "{e:#}"
+            );
+        }
+        // A start that loads another DLL instead is not refused for this one.
+        assert_eq!(
+            also_inject(&launch(vec![other.clone()]), &cfg, &l10n).unwrap(),
+            [strip_verbatim_prefix(
+                std::fs::canonicalize(&other).unwrap()
+            )]
+        );
+    }
+
+    #[test]
     fn a_kept_build_gets_its_own_data_folders_and_the_installed_one_none() {
         let data = Path::new("C:/L/DiscordPhoenix/phoecord-builds/data/stable");
         let kept = build_env(Some("2.0.101321"), Some(data));
@@ -2110,11 +2374,11 @@ mod tests {
         assert!(keys.len() > 40, "scan found only {}", keys.len());
         let (en, ru) = (Localizer::new("en"), Localizer::new("ru"));
         for k in keys {
-            assert!(en.try_t(&k).is_some(), "key {k} is missing in en");
-            assert!(ru.try_t(&k).is_some(), "key {k} is missing in ru");
+            assert!(en.has(&k), "key {k} is missing in en");
+            assert!(ru.has(&k), "key {k} is missing in ru");
         }
         for source in ["flag", "config", "os", "default"] {
-            assert!(en.try_t(&format!("lang-source-{source}")).is_some());
+            assert!(en.has(&format!("lang-source-{source}")));
         }
     }
 
@@ -2261,7 +2525,7 @@ mod tests {
             version: "2.0.1".into(),
             kept: vec!["2.0.101321".into(), "2.0.101441".into()],
         });
-        let said = describe_error(&e, &l10n);
+        let said = describe_error(&e, &l10n).replace(['\u{2068}', '\u{2069}'], "");
         assert!(
             said.contains("2.0.1 ") && said.contains("2.0.101321, 2.0.101441"),
             "{said}"
@@ -2280,7 +2544,7 @@ mod tests {
             signatures_hash: None,
             cache_error: None,
         };
-        let en = choice_line(&Localizer::new("en"), &choice);
+        let en = choice_line(&Localizer::new("en"), &choice).replace(['\u{2068}', '\u{2069}'], "");
         assert!(en.contains("checked this build now"), "{en}");
         assert!(en.ends_with("not found: theme: off (not found)"), "{en}");
         let ru = choice_line(
@@ -2292,8 +2556,39 @@ mod tests {
             },
         );
         assert!(
-            ru.contains("без прокси") && !ru.contains("не найдено"),
+            ru.contains("внутри процесса") && !ru.contains("не найдено"),
             "{ru}"
         );
+    }
+    #[test]
+    fn the_fingerprint_gate_asks_only_when_on_and_starting() {
+        assert!(fingerprint_gate_needed(true, false));
+        assert!(
+            !fingerprint_gate_needed(true, true),
+            "a dry run asks nobody"
+        );
+        assert!(!fingerprint_gate_needed(false, false));
+    }
+
+    #[test]
+    fn the_fingerprint_gate_starts_nothing_without_a_pass() {
+        let l10n = Localizer::new("en");
+        let mut cfg = Config::default();
+        // Off: the verifier is not even asked.
+        fingerprint_gate(&cfg, false, &l10n, |_| panic!("asked while off")).unwrap();
+        cfg.phoenix.fingerprint_lock = true;
+        // A dry run does not ask either.
+        fingerprint_gate(&cfg, true, &l10n, |_| panic!("asked on a dry run")).unwrap();
+        fingerprint_gate(&cfg, false, &l10n, |_| VerifyOutcome::Verified).unwrap();
+        for outcome in [
+            VerifyOutcome::Cancelled,
+            VerifyOutcome::Unavailable("no reader".into()),
+            VerifyOutcome::Failed("no match".into()),
+        ] {
+            assert!(
+                fingerprint_gate(&cfg, false, &l10n, |_| outcome.clone()).is_err(),
+                "{outcome:?} must not start Discord"
+            );
+        }
     }
 }

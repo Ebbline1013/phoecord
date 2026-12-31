@@ -785,15 +785,6 @@ impl Style {
         Self { ptr, at }
     }
 
-    /// What `field` holds.
-    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))] // only the server row reads
-    pub(crate) fn read<T: Copy>(&self, field: usize) -> Option<T> {
-        (field + size_of::<T>() <= self.at.bytes)
-            // SAFETY: `ptr` is a live `StyleRefinement` of `at.bytes` bytes, and the read is
-            // inside it, of a plain value.
-            .then(|| unsafe { self.ptr.add(field).cast::<T>().read_unaligned() })
-    }
-
     pub(crate) fn put<T>(&self, field: usize, value: T) {
         if field + size_of::<T>() <= self.at.bytes {
             // SAFETY: `ptr` is a live `StyleRefinement` of `at.bytes` bytes, and the write is

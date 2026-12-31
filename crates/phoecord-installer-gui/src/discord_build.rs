@@ -61,8 +61,13 @@ pub enum Event {
     Updated(Result<Update, Fail>),
     /// Installing Phoenix on a PC without it ended: the version, or why not.
     Installed(Result<String, Fail>),
-    /// A kept build was removed, or why not.
-    Removed(Option<String>),
+    /// A kept build was removed, or why not. The generation is the one the
+    /// removal was started with, so a stale answer changes nothing.
+    Removed {
+        generation: u64,
+        version: String,
+        error: Option<String>,
+    },
 }
 
 /// Why a download stopped, as the row words it.
@@ -118,6 +123,13 @@ pub struct State {
     pub found: Option<Box<Found>>,
     /// Why the last removal failed.
     pub remove_error: Option<String>,
+    /// The kept build being removed now, if any: one removal at a time.
+    pub removing: Option<String>,
+    /// The build whose removal just succeeded, for the row to unpin it if it
+    /// was the default (only then, so a failed removal keeps the pin).
+    pub just_removed: Option<String>,
+    /// The generation of the removal running now, and the last one handed out.
+    remove_generation: u64,
     /// Look again at the next frame (a build was downloaded or removed).
     pub stale: bool,
     cancel: Arc<AtomicBool>,
@@ -143,12 +155,14 @@ fn dry_distro() -> Distro {
 }
 
 impl State {
-    /// Something runs that must not be started twice.
+    /// Something runs that must not be started twice. A removal counts too: a
+    /// rescan or a download must not race the folder being taken away.
     pub fn busy(&self) -> bool {
-        matches!(
-            self.step,
-            Step::Checking | Step::Downloading { .. } | Step::Unpacking
-        )
+        self.removing.is_some()
+            || matches!(
+                self.step,
+                Step::Checking | Step::Downloading { .. } | Step::Unpacking
+            )
     }
 
     /// Looks again when nothing was looked at yet, the release changed or a change was made.
@@ -276,14 +290,29 @@ impl State {
         });
     }
 
-    /// Removes the build `version` kept beside `app`.
-    pub fn remove_beside(&self, backend: &Backend, app: PathBuf, version: String) {
+    /// Removes the build `version` kept beside `app`. One at a time: while one
+    /// runs (or a download does) this starts nothing and says so, instead of
+    /// queueing a second removal whose answer would overwrite the first's.
+    pub fn remove_beside(&mut self, backend: &Backend, app: PathBuf, version: String) -> bool {
+        if self.busy() {
+            return false;
+        }
+        self.remove_generation = self.remove_generation.wrapping_add(1);
+        let generation = self.remove_generation;
+        self.removing = Some(version.clone());
+        self.remove_error = None;
+        self.just_removed = None;
         backend.spawn_job("discord-build-remove", move || {
             let error = discord_build::remove_beside(&app, &version)
                 .err()
                 .map(|e| format!("{e:#}"));
-            Some(Msg::DiscordBuild(Event::Removed(error)))
+            Some(Msg::DiscordBuild(Event::Removed {
+                generation,
+                version,
+                error,
+            }))
         });
+        true
     }
 
     pub fn cancel(&self) {
@@ -326,7 +355,20 @@ impl State {
                 self.step = Step::Idle;
             }
             Event::Updated(Err(f)) | Event::Installed(Err(f)) => self.step = Step::Failed(f),
-            Event::Removed(error) => {
+            Event::Removed {
+                generation,
+                version,
+                error,
+            } => {
+                // A stale answer (a newer removal owns the slot) must not
+                // clear its busy state or overwrite its error.
+                if generation != self.remove_generation || self.removing.is_none() {
+                    return None;
+                }
+                self.removing = None;
+                if error.is_none() {
+                    self.just_removed = Some(version);
+                }
                 self.remove_error = error;
                 self.stale = true;
             }
@@ -565,5 +607,50 @@ mod tests {
         let v = s.handle(Event::Updated(Ok(Update::Downloaded("2.0.1".into()))), 8.0);
         assert_eq!(v.as_deref(), Some("2.0.1"));
         assert!(s.stale && !s.busy());
+    }
+
+    #[test]
+    fn a_removal_is_busy_until_its_own_answer_and_a_stale_one_changes_nothing() {
+        let mut s = State::default();
+        s.remove_generation = 2;
+        s.removing = Some("2.0.1".into());
+        assert!(s.busy());
+        // An older removal answering late: busy and error stay the new one's.
+        s.handle(
+            Event::Removed {
+                generation: 1,
+                version: "2.0.0".into(),
+                error: Some("old".into()),
+            },
+            0.0,
+        );
+        assert!(s.busy());
+        assert_eq!(s.remove_error, None);
+        // Its own answer failing: no longer busy, the error is kept to show.
+        s.handle(
+            Event::Removed {
+                generation: 2,
+                version: "2.0.1".into(),
+                error: Some("in use".into()),
+            },
+            0.0,
+        );
+        assert!(!s.busy());
+        assert_eq!(s.remove_error.as_deref(), Some("in use"));
+        assert_eq!(s.just_removed, None);
+        assert!(s.stale);
+        // A success is remembered once, for unpinning.
+        s.remove_generation = 3;
+        s.removing = Some("2.0.1".into());
+        s.handle(
+            Event::Removed {
+                generation: 3,
+                version: "2.0.1".into(),
+                error: None,
+            },
+            0.0,
+        );
+        assert_eq!(s.just_removed.as_deref(), Some("2.0.1"));
+        assert_eq!(s.remove_error, None);
     }
 }

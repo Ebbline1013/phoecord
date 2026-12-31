@@ -91,11 +91,12 @@ impl Outside {
         }
     }
 
-    /// The PC's values, for the log.
+    /// Which of the PC's values are known, for the log: the names and lengths only,
+    /// never the folders themselves (they hold the user's name).
     pub fn describe(&self) -> String {
         self.pc
             .iter()
-            .map(|(n, v)| format!("{n}={}", v.to_string_lossy()))
+            .map(|(n, v)| format!("{n} ({} chars)", v.len()))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -113,7 +114,7 @@ impl Outside {
             .file_name()
             .map(|n| n.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        if name == WEBVIEW {
+        if name == WEBVIEW && is_webview_runtime(program) {
             return true;
         }
         let stem = name.strip_suffix(".exe").unwrap_or(&name);
@@ -124,16 +125,64 @@ impl Outside {
             }) || self.starts_own(line))
     }
 
-    /// Whether a script host's command line names a program of the portable run.
+    /// Whether a script host's command line names a program of the portable run as
+    /// one of its arguments: an own folder at an argument's start (after whitespace,
+    /// a quote, `=` or `;`), and a program extension at that argument's end (or
+    /// before its own arguments, inside the same quotes). The folder merely
+    /// appearing inside another argument — a link, a note, a `.html` page beside an
+    /// `.exe` — is not starting one of ours, and neither is a path that climbs out
+    /// of the folder with `..`.
     fn starts_own(&self, line: &str) -> bool {
         let line = line.replace('/', "\\").to_lowercase();
         self.portable.own_dirs().iter().chain(&self.own).any(|dir| {
             let dir = dir.to_string_lossy().replace('/', "\\").to_lowercase();
             let dir = format!("{}\\", dir.trim_end_matches('\\'));
             line.match_indices(&dir).any(|(at, _)| {
-                let rest = &line[at + dir.len()..];
-                let path = rest.split(['"', '\'']).next().unwrap_or(rest);
-                PROGRAMS.iter().any(|p| path.contains(p))
+                let before = line[..at].chars().next_back();
+                let quoted = matches!(before, Some('"' | '\''));
+                if !quoted && !matches!(before, None | Some(' ' | '\t' | '=' | ';' | '(')) {
+                    return false;
+                }
+                // The argument as written: to its closing quote, or (unquoted) to
+                // the whitespace or shell separator that ends it.
+                let rest = &line[at..];
+                let end = if quoted {
+                    rest.find(['"', '\'']).unwrap_or(rest.len())
+                } else {
+                    rest.find([' ', '\t', '"', '\'', ';', '&', '|'])
+                        .unwrap_or(rest.len())
+                };
+                let arg = rest[..end].trim_end_matches([')', ',', ';']);
+                if arg.contains("\\..\\") || arg.ends_with("\\..") {
+                    return false;
+                }
+                // The first program extension in the argument ends the program's
+                // path: at the argument's end, or (quoted) before its own
+                // arguments. What stands before it may hold spaces (a folder with
+                // one in its name) but no finished file name of another kind:
+                // `"…\page.html C:\x\y.exe"` names a page, not one of ours.
+                PROGRAMS.iter().any(|ext| {
+                    arg.match_indices(ext).any(|(i, _)| {
+                        let after = &arg[i + ext.len()..];
+                        if !(after.is_empty() || (quoted && after.starts_with([' ', '\t']))) {
+                            return false;
+                        }
+                        // A finished file name before the first space (`page.html`
+                        // above) means the program extension belongs to a later
+                        // argument, not to this path.
+                        let before = &arg[..i];
+                        if !before.contains([' ', '\t']) {
+                            return true;
+                        }
+                        let first = before.split([' ', '\t']).next().unwrap_or_default();
+                        let name = first.rsplit('\\').next().unwrap_or_default();
+                        !name.rsplit_once('.').is_some_and(|(_, e)| {
+                            !e.is_empty()
+                                && e.len() <= 8
+                                && e.bytes().all(|b| b.is_ascii_alphanumeric())
+                        })
+                    })
+                })
             })
         })
     }
@@ -174,14 +223,37 @@ impl Outside {
         let mut dirs = self.own.first().cloned().into_iter().collect::<Vec<_>>();
         dirs.extend(std::env::current_dir().ok());
         let program = program(app, line, &dirs, Path::is_file);
-        // The second look sees through short names, junctions and `subst` drives.
+        // The second look sees through short names, junctions and `subst` drives:
+        // what the program really is decides, so a junction named for the WebView2
+        // runtime but pointing elsewhere does not keep the portable folders, and
+        // the real runtime reached through one does.
         if self.keeps(&program, line, vars)
-            || std::fs::canonicalize(&program).is_ok_and(|p| self.holds(&p))
+            || std::fs::canonicalize(&program)
+                .is_ok_and(|p| self.holds(&p) || self.keeps(&p, line, vars))
         {
             return None;
         }
         Some((program, cleaned))
     }
+}
+
+/// Whether `program` is the WebView2 runtime where Microsoft installs it:
+/// `…\Microsoft\EdgeWebView\Application\<version>\msedgewebview2.exe`. The name
+/// alone, in any folder a program was dropped into, is not the runtime (a copy
+/// bundled with the client is already kept by [`Outside::holds`]).
+fn is_webview_runtime(program: &Path) -> bool {
+    let text = program.to_string_lossy().replace('/', "\\").to_lowercase();
+    let parts: Vec<&str> = text.split('\\').filter(|p| !p.is_empty()).collect();
+    let [.., microsoft, edge, application, version, name] = parts.as_slice() else {
+        return false;
+    };
+    *microsoft == "microsoft"
+        && *edge == "edgewebview"
+        && *application == "application"
+        && *name == WEBVIEW
+        && version
+            .split('.')
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The program `CreateProcessW` runs for `app` and `line`: `app` when given, else the line's
@@ -390,6 +462,16 @@ mod tests {
             o.environment(r"C:\Known\Local\Opera GX\opera.exe", "", &env)
                 .is_some()
         );
+        // The WebView2 runtime's name in any other folder is not the runtime.
+        for spoof in [
+            r"C:\Downloads\msedgewebview2.exe",
+            "msedgewebview2.exe",
+            r"C:\Microsoft\EdgeWebView\Application\msedgewebview2.exe",
+            r"C:\Microsoft\EdgeWebView\Application\latest\msedgewebview2.exe",
+            r"C:\Fake\Microsoft\EdgeWebView\Application\1.2\msedgewebview2.exe.bak",
+        ] {
+            assert!(o.environment(spoof, "", &env).is_some(), "{spoof}");
+        }
     }
 
     #[test]
@@ -430,6 +512,14 @@ mod tests {
         assert!(!kept(
             r#"cmd /c start "" "D:\Phoe\data\temp\page.html" "C:\x\y.exe""#
         ));
+        // An own folder inside another argument, or before a page, starts nothing.
+        assert!(!kept(r#"cmd /c "D:\Phoe\data\temp\page.html C:\x\y.exe""#));
+        assert!(!kept(r"cmd /c D:\Phoe\app\phoecord.exe.txt"));
+        assert!(!kept(r"cmd /c D:\Phoe\..\Opera\opera.exe"));
+        assert!(!kept(&format!(
+            r#"cmd /c start "" "https://example.com/D:\Phoe\app\phoecord.exe""#
+        )));
+        assert!(kept(r#"cmd /c "D:\Phoe\app\phoecord.exe --flag""#));
         assert!(!kept(&format!(
             "rundll32.exe url.dll,FileProtocolHandler {LINK}"
         )));

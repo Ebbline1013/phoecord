@@ -19,6 +19,10 @@ name: Discord build watch
 # By hand (Actions tab, or `gh workflow run discord-watch.yml -f recheck=2.0.101652`):
 # `recheck` checks builds again after a locator fix: `all`, a version, a channel (`stable`) or a
 # platform (`linux`); `ref` is the PhoeCord branch, tag or sha whose `phoecord sigs` runs.
+#
+# Two jobs: `check` builds and runs the `ref`'s code, so it holds no write token and no secret;
+# `report` never runs that code and is the only job that can write (issues, the bump PR, the
+# webhook). The results cross between them as an artifact.
 
 on:
   schedule:
@@ -35,24 +39,34 @@ on:
         default: "main"
 
 permissions:
-  actions: read
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: discord-watch
   cancel-in-progress: false
 
 jobs:
-  watch:
+  check:
+    # Upstream only: a fork's schedule must not open build issues or post to Discord.
+    if: github.repository == 'Nanda070/phoecord'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      count: ${{ steps.new.outputs.count }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install brotli
+      # Pinned with its hash (the cp312 manylinux x86_64 wheel setup-python above fetches);
+      # bump both together with the Python version.
+      - run: |
+          echo 'brotli==1.2.1 --hash=sha256:4b9dd0173ca5e01d1eb307d3c184fe8c09bdc168ede560889b1018d216d38c61' > /tmp/requirements.txt
+          pip install --require-hashes -r /tmp/requirements.txt
 
       - name: Builds checked before
         env:
@@ -82,13 +96,14 @@ jobs:
 
       - name: PhoeCord to check with
         if: steps.new.outputs.sigs != '0'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           path: src
           ref: ${{ github.event.inputs.ref || github.sha }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.new.outputs.sigs != '0'
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.new.outputs.sigs != '0'
         with:
           workspaces: "src -> target"
@@ -96,10 +111,68 @@ jobs:
           save-if: ${{ !github.event.inputs.ref || github.event.inputs.ref == 'main' }}
       - name: Build phoecord
         if: steps.new.outputs.sigs != '0'
-        run: cargo build --release -p phoecord-cli --manifest-path src/Cargo.toml
+        run: cargo build --release --locked -p phoecord-cli --manifest-path src/Cargo.toml
 
-      - name: Check, report and post each build
+      - name: Check each build
         if: steps.new.outputs.count != '0'
+        run: |
+          python -I - <<'EOF'
+          import json, os, subprocess, pathlib
+
+          def run(*cmd, **kw):
+              return subprocess.run(cmd, text=True, capture_output=True, **kw)
+
+          pathlib.Path("watch/results").mkdir(parents=True, exist_ok=True)
+          sha = run("git", "-C", "src", "rev-parse", "--short", "HEAD").stdout.strip()
+          pathlib.Path("watch/results/sha.txt").write_text(sha)
+          for b in json.load(open("watch/new.json")):
+              result = {"build": b, "report": None}
+              if b["sigs"]:
+                  out = pathlib.Path(f"watch/sigs-{b['key']}.txt")
+                  sigs = run("src/target/release/phoecord", "sigs", b["exe"], env={**os.environ, "NO_COLOR": "1"})
+                  out.write_text(sigs.stdout + sigs.stderr)
+                  result["report"] = json.loads(run("python", "-I", "scripts/discord_watch.py", "report", str(out),
+                                                    b["version"], ", ".join(b["channels"]),
+                                                    "--platform", b["name"], check=True).stdout)
+              pathlib.Path(f"watch/results/{b['key']}.json").write_text(json.dumps(result))
+              # Remember the build with its package, so a recheck can fetch it again later.
+              keep = {k: b[k] for k in ("version", "channels", "platform", "arch", "name", "sigs", "url", "sha256")}
+              pathlib.Path("watch/checked").mkdir(parents=True, exist_ok=True)
+              pathlib.Path(f"watch/checked/{b['key']}").write_text(json.dumps(keep))
+          EOF
+
+      - name: Hand the results to the report job
+        if: steps.new.outputs.count != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: discord-watch-results
+          path: |
+            watch/results
+            watch/checked
+          retention-days: 1
+
+  report:
+    needs: check
+    if: github.repository == 'Nanda070/phoecord' && needs.check.outputs.count != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      # The one checkout that keeps its credentials: the bump branch below is pushed from it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: discord-watch-results
+          path: watch
+
+      - name: Report and post each build
         env:
           GH_TOKEN: ${{ github.token }}
           DISCORD_BUILDS_WEBHOOK: ${{ secrets.DISCORD_BUILDS_WEBHOOK }}
@@ -121,69 +194,62 @@ jobs:
               if r.returncode:
                   print("post failed:", r.stderr)
 
-          sha = run("git", "-C", "src", "rev-parse", "--short", "HEAD").stdout.strip()
-          for b in json.load(open("watch/new.json")):
+          sha = pathlib.Path("watch/results/sha.txt").read_text().strip()
+          for path in sorted(pathlib.Path("watch/results").glob("*.json")):
+              result = json.loads(path.read_text())
+              b, report = result["build"], result["report"]
               version, channels, name = b["version"], ", ".join(b["channels"]), b["name"]
               head = f"{'Recheck' if b['recheck'] else 'New Discord build'}: {channels.title()} {version} ({name} {b['arch']})"
               ref = f"\nChecked with PhoeCord `{os.environ['REF']}` ({sha})." if b["recheck"] else ""
               if not b["sigs"]:
                   print(f"{b['key']}: no locator check on {name}, not posted")
+                  continue
+              # One issue per build and platform, never a second one: edit or reopen it only
+              # when the result changed, close it when every locator is found.
+              listed = json.loads(run("gh", "issue", "list", "--state", "all", "--search",
+                                      f'"{report["prefix"]}" in:title',
+                                      "--json", "number,title,state,body,url",
+                                      check=True).stdout)
+              same = [i for i in listed if i["title"].startswith(report["prefix"] + ":")]
+              issue = same[0] if same else None
+              link = issue["url"] if issue else ""
+              if report["all"]:
+                  if issue and issue["state"] == "OPEN":
+                      run("gh", "issue", "close", str(issue["number"]), "--comment",
+                          f"Every locator is found on {version} ({name}) now.", check=True)
+              elif issue is None:
+                  link = run("gh", "issue", "create", "--title", report["title"], "--body",
+                             report["body"], check=True).stdout.strip()
+              elif issue["body"].strip() != report["body"].strip() or issue["title"] != report["title"]:
+                  n = str(issue["number"])
+                  run("gh", "issue", "edit", n, "--title", report["title"], "--body", report["body"], check=True)
+                  if issue["state"] != "OPEN":
+                      run("gh", "issue", "reopen", n, check=True)
+              num = link.rstrip("/").rsplit("/", 1)[-1] if link else ""
+              if report["all"]:
+                  post(head, f"Every locator found: **{report['found']} of {report['total']}**.{ref}", link, "ok")
               else:
-                  out = pathlib.Path(f"watch/sigs-{b['key']}.txt")
-                  sigs = run("src/target/release/phoecord", "sigs", b["exe"], env={**os.environ, "NO_COLOR": "1"})
-                  out.write_text(sigs.stdout + sigs.stderr)
-                  report = json.loads(run("python", "-I", "scripts/discord_watch.py", "report", str(out),
-                                          version, channels, "--platform", name).stdout)
-                  # One issue per build and platform, never a second one: edit or reopen it only
-                  # when the result changed, close it when every locator is found.
-                  listed = json.loads(run("gh", "issue", "list", "--state", "all", "--search",
-                                          f'"{report["prefix"]}" in:title',
-                                          "--json", "number,title,state,body,url",
-                                          check=True).stdout)
-                  same = [i for i in listed if i["title"].startswith(report["prefix"] + ":")]
-                  issue = same[0] if same else None
-                  link = issue["url"] if issue else ""
-                  if report["all"]:
-                      if issue and issue["state"] == "OPEN":
-                          run("gh", "issue", "close", str(issue["number"]), "--comment",
-                              f"Every locator is found on {version} ({name}) now.", check=True)
-                  elif issue is None:
-                      link = run("gh", "issue", "create", "--title", report["title"], "--body",
-                                 report["body"], check=True).stdout.strip()
-                  elif issue["body"].strip() != report["body"].strip() or issue["title"] != report["title"]:
-                      n = str(issue["number"])
-                      run("gh", "issue", "edit", n, "--title", report["title"], "--body", report["body"], check=True)
-                      if issue["state"] != "OPEN":
-                          run("gh", "issue", "reopen", n, check=True)
-                  num = link.rstrip("/").rsplit("/", 1)[-1] if link else ""
-                  if report["all"]:
-                      post(head, f"Every locator found: **{report['found']} of {report['total']}**.{ref}", link, "ok")
-                  else:
-                      post(head, f"**{report['found']} of {report['total']}** locators found, "
-                                 f"**{report['total'] - report['found']}** missed: [#{num}]({link}).{ref}", link, "missed")
-                  has_table = re.search(r'^\[build\."' + re.escape(version) + r'(\.0)?(\+[0-9a-f]+)?"\]',
-                                        pathlib.Path("signatures/phoenix.toml").read_text(), re.M)
-                  if b["platform"] == "win" and report["all"] and has_table and "stable" in b["channels"]:
-                      branch = f"discord-watch/{version}"
-                      run("git", "checkout", "-B", branch, "origin/main", check=True)
-                      run("python", "-I", "scripts/discord_watch.py", "bump", version, "stable", check=True)
-                      run("git", "-c", "user.name=github-actions[bot]",
-                          "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                          "commit", "-am", f"chore(signatures): support Discord {version}", check=True)
-                      run("git", "push", "-f", "origin", branch, check=True)
-                      run("gh", "pr", "create", "--head", branch, "--title", f"Support Discord {version}",
-                          "--body", f"The build watch found every locator on {version} ({channels}) and a "
-                                    f"signature table for it: `signatures/discord.json` now points at it.")
-                      run("git", "checkout", "-", check=True)
-              # Remember the build with its package, so a recheck can fetch it again later.
-              keep = {k: b[k] for k in ("version", "channels", "platform", "arch", "name", "sigs", "url", "sha256")}
-              pathlib.Path("watch/checked").mkdir(parents=True, exist_ok=True)
-              pathlib.Path(f"watch/checked/{b['key']}").write_text(json.dumps(keep))
+                  post(head, f"**{report['found']} of {report['total']}** locators found, "
+                             f"**{report['total'] - report['found']}** missed: [#{num}]({link}).{ref}", link, "missed")
+              has_table = re.search(r'^\[build\."' + re.escape(version) + r'(\.0)?(\+[0-9a-f]+)?"\]',
+                                    pathlib.Path("signatures/phoenix.toml").read_text(), re.M)
+              if b["platform"] == "win" and report["all"] and has_table and "stable" in b["channels"]:
+                  branch = f"discord-watch/{version}"
+                  run("git", "checkout", "-B", branch, "origin/main", check=True)
+                  run("python", "-I", "scripts/discord_watch.py", "bump", version, "stable", check=True)
+                  run("git", "-c", "user.name=github-actions[bot]",
+                      "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                      "commit", "-am", f"chore(signatures): support Discord {version}", check=True)
+                  run("git", "push", "-f", "origin", branch, check=True)
+                  run("gh", "pr", "create", "--head", branch, "--title", f"Support Discord {version}",
+                      "--body", f"The build watch found every locator on {version} ({channels}) and a "
+                                f"signature table for it: `signatures/discord.json` now points at it.")
+                  run("git", "checkout", "-", check=True)
           EOF
 
       - name: Remember the checked builds
-        if: always() && steps.new.outputs.count != '0'
-        uses: actions/upload-artifact@v7
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: discord-watch-checked
           path: watch/checked

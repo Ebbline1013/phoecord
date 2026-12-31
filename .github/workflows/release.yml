@@ -45,7 +45,25 @@ jobs:
     name: tag matches Cargo.toml
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A tag is the owner's, on main
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          # The signing secrets below must not be reachable from any commit somebody tags:
+          # only the repository owner tagging a commit that is on main gets a release build.
+          if [ "$GITHUB_ACTOR" != "$GITHUB_REPOSITORY_OWNER" ]; then
+            echo "::error::tag pushed by $GITHUB_ACTOR, not the repository owner $GITHUB_REPOSITORY_OWNER"
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tag $GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
+            exit 1
+          fi
       - name: Compare the tag with the workspace version
         shell: bash
         run: |
@@ -100,8 +118,10 @@ jobs:
     needs: installers
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: phoecord-*
           path: parts
@@ -111,14 +131,15 @@ jobs:
         run: |
           $files = Get-ChildItem parts -Recurse -File | Where-Object Name -match '\.(exe|zip)$'
           foreach ($f in $files | Where-Object Name -like '*.zip') { 7z x -y -bso0 "-ounpacked/$($f.BaseName)" $f.FullName }
-          ./scripts/package/av-scan.ps1 -Path (@($files.FullName) + @((Resolve-Path unpacked).Path))
+          # On a tag a Defender find stops the release; on main it is a warning to look at.
+          ./scripts/package/av-scan.ps1 -Path (@($files.FullName) + @((Resolve-Path unpacked).Path)) -FailOnFind:($env:GITHUB_REF_TYPE -eq 'tag')
 
   checksums:
     name: SHA256SUMS
     needs: [installers, defender]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: phoecord-*
           path: parts
@@ -126,8 +147,32 @@ jobs:
       - name: Collect and checksum
         run: |
           mkdir release
+          # Two artifacts carrying the same file name would silently overwrite each other in
+          # the flattening below: refuse instead.
+          dup=$(find parts -type f ! -name 'SHA256SUMS-*.txt' -printf '%f\n' | sort | uniq -d)
+          if [ -n "$dup" ]; then echo "::error::same file name from two artifacts: $dup"; exit 1; fi
           # The per-OS checksum lists of package.yml are replaced by the one SHA256SUMS below.
           find parts -type f ! -name 'SHA256SUMS-*.txt' -exec cp {} release/ \;
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # Exactly the files a release of this version holds (scripts/sign-release.ps1
+            # checks the same list before signing): nothing missing, nothing extra riding
+            # into the signed SHA256SUMS.
+            v=${GITHUB_REF_NAME#v}
+            expected=$(printf '%s\n' \
+              "PhoeCord_${v}_x64-setup.exe" "PhoeCord_${v}_aarch64.dmg" \
+              "PhoeCord_${v}_amd64.deb" "PhoeCord_${v}_x86_64.rpm" \
+              "PhoeCord_${v}_x86_64.AppImage" "PhoeCord_${v}_x86_64.flatpak" \
+              "PhoeCord_${v}_arm64.deb" "PhoeCord_${v}_aarch64.rpm" \
+              "PhoeCord_${v}_aarch64.AppImage" "PhoeCord_${v}_aarch64.flatpak" \
+              "phoecord-v${v}-windows-x86_64.zip" "phoecord-v${v}-linux-x86_64.tar.gz" \
+              "phoecord-v${v}-linux-aarch64.tar.gz" "phoecord-v${v}-macos-aarch64.tar.gz" | sort)
+            actual=$(find release -maxdepth 1 -type f -printf '%f\n' | sort)
+            if [ "$expected" != "$actual" ]; then
+              echo "::error::release files are not the expected set"
+              diff <(echo "$expected") <(echo "$actual") || true
+              exit 1
+            fi
+          fi
           cd release
           # Written outside the folder first, so the list never contains itself.
           find . -maxdepth 1 -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum > ../SHA256SUMS
@@ -137,7 +182,7 @@ jobs:
           # PhoeCord Portable's launcher needs this asset, covered by the owner's signature of SHA256SUMS.
           grep -Eq '^[0-9a-f]{64} [ *]phoecord-.*-windows-x86_64\.zip$' SHA256SUMS \
             || { echo "::error::no phoecord-*-windows-x86_64.zip in SHA256SUMS"; exit 1; }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-files
           path: release/*
@@ -152,8 +197,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-files
           path: release

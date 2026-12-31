@@ -336,14 +336,14 @@ fn labels_follow_the_pages_order() {
 fn the_click_closure_is_told_by_each_checked_builds_layout() {
     // A closure of 0.1.0.2498: three counted pointers in the context, the weak handle at 0x38,
     // the page at 0x58.
-    fn closure(layout: &CaptureLayout, page: u8) -> &'static [u64] {
+    fn closure(layout: &CaptureLayout, page: usize) -> &'static [u64] {
         let mut words = vec![0u64; layout.len / 8];
         words[0] = 1;
         for offset in layout.counted {
             words[offset / 8] = 0x1000 + *offset as u64;
         }
         words[(layout.weak + 8) / 8] = 0x2000;
-        words[layout.page / 8] = u64::from(page);
+        words[layout.page / 8] = page as u64;
         Box::leak(words.into_boxed_slice())
     }
     for layout in [CAPTURES_2208, CAPTURES_2498] {
@@ -352,12 +352,25 @@ fn the_click_closure_is_told_by_each_checked_builds_layout() {
             looks_like_captures(&ProcessMemory, at, &layout),
             "{layout:?}"
         );
-        let at = closure(&layout, CLIENT_PAGES).as_ptr() as usize;
+        let at = closure(&layout, usize::from(CLIENT_PAGES)).as_ptr() as usize;
         assert!(
             !looks_like_captures(&ProcessMemory, at, &layout),
             "a page the client lacks"
         );
     }
+    // A page word that would cut down to a page the client has is not one either.
+    for word in [256, 256 + usize::from(CARRIER), usize::MAX] {
+        let at = closure(&CAPTURES_2208, word).as_ptr() as usize;
+        assert!(
+            !looks_like_captures(&ProcessMemory, at, &CAPTURES_2208),
+            "{word:#x}"
+        );
+        assert_eq!(client_page(word), None, "{word:#x}");
+    }
+    assert_eq!(
+        client_page(usize::from(CLIENT_PAGES) - 1),
+        Some(CLIENT_PAGES - 1)
+    );
     // A closure of the other build is not taken for this one's.
     let theirs = closure(&CAPTURES_2498, 3).as_ptr() as usize;
     assert!(!looks_like_captures(&ProcessMemory, theirs, &CAPTURES_2208));
@@ -467,6 +480,9 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
 fn a_carrier_nobody_chose_is_told_apart_from_a_chosen_16() {
     assert_eq!(chosen_carrier(None, || None, || None), None);
     assert_eq!(chosen_carrier(Some("31"), || None, || Some(99)), None);
+    // 30 is the count of the client's pages, not one of them, from any source.
+    assert_eq!(chosen_carrier(Some("30"), || Some(30), || Some(30)), None);
+    assert_eq!(chosen_carrier(Some("29"), || None, || None), Some(29));
     assert_eq!(chosen_carrier(None, || None, || Some(16)), Some(16));
     assert_eq!(chosen_carrier(Some("25"), || None, || None), Some(25));
 }
@@ -492,6 +508,60 @@ fn the_carrier_is_16_unless_a_valid_override_names_another() {
         "past the client's pages"
     );
     assert_eq!(carrier_from(Some("-1"), || Some(300), || Some(99)), CARRIER);
+}
+
+#[test]
+fn a_captures_layout_clone_counted_cannot_clone_is_refused() {
+    assert!(CAPTURES_2208.valid() && CAPTURES_2498.valid());
+    let bad = [
+        // A counted offset in the weak handle, past the context, on the tag, unaligned, twice.
+        CaptureLayout {
+            counted: &[0x30],
+            ..CAPTURES_2208
+        },
+        CaptureLayout {
+            counted: &[0x58],
+            ..CAPTURES_2208
+        },
+        CaptureLayout {
+            counted: &[0],
+            ..CAPTURES_2208
+        },
+        CaptureLayout {
+            counted: &[0x0c],
+            ..CAPTURES_2208
+        },
+        CaptureLayout {
+            counted: &[0x08, 0x08],
+            ..CAPTURES_2208
+        },
+        // The page inside the weak handle, past the closure, and a closure too large to hold.
+        CaptureLayout {
+            page: 0x38,
+            ..CAPTURES_2208
+        },
+        CaptureLayout {
+            page: 0x58,
+            ..CAPTURES_2208
+        },
+        CaptureLayout {
+            len: CAPTURES_MAX + 8,
+            ..CAPTURES_2208
+        },
+    ];
+    for layout in bad {
+        assert!(!layout.valid(), "{layout:?}");
+        // SAFETY: nothing of it is called; the layout is refused as it is made.
+        let made = unsafe {
+            Sidebar::new(
+                &ProcessMemory,
+                stand_in::FUNCTIONS,
+                stand_in::vtable(),
+                layout,
+            )
+        };
+        assert_eq!(made.err(), Some(SidebarError::OtherVtable), "{layout:?}");
+    }
 }
 
 #[test]

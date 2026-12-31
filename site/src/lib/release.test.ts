@@ -33,8 +33,19 @@ test("each button takes its own file", async () => {
     "phoecord-v1.4.4-linux-x86_64.tar.gz", "phoecord-v1.4.4-windows-x86_64.zip", "PhoeCord-Portable-0.1.1-win-x64.zip",
     "PhoeCord_1.4.4_arm64.deb", "PhoeCord_1.4.4_aarch64.rpm",
     "PhoeCord_1.4.4_x86_64.AppImage", "PhoeCord_1.4.4_x86_64.flatpak", "PhoeCord_1.4.4_aarch64.AppImage", "PhoeCord_1.4.4_aarch64.flatpak"];
-  const assets = names.map((name) => ({ name, browser_download_url: name }));
-  const [r, portable] = await withReply(async () => Response.json({ tag_name: "v1.4.4", html_url: "u", assets }));
-  assert.deepEqual(r.assets, { windows: names[0], macosArm: names[1], deb: names[2], rpm: names[3], archive: names[4], debArm: names[7], rpmArm: names[8], appimage: names[9], flatpak: names[10], appimageArm: names[11], flatpakArm: names[12] });
-  assert.equal(portable.zip, names[6]);
+  const url = (name: string) => `https://github.com/Nanda070/phoecord/releases/download/v1.4.4/${name}`;
+  const assets = names.map((name) => ({ name, browser_download_url: url(name) }));
+  const [r, portable] = await withReply(async () => Response.json({ tag_name: "v1.4.4", html_url: "https://github.com/Nanda070/phoecord/releases/tag/v1.4.4", assets }));
+  assert.deepEqual(r.assets, { windows: url(names[0]), macosArm: url(names[1]), deb: url(names[2]), rpm: url(names[3]), archive: url(names[4]), debArm: url(names[7]), rpmArm: url(names[8]), appimage: url(names[9]), flatpak: url(names[10]), appimageArm: url(names[11]), flatpakArm: url(names[12]) });
+  // The portable zip's URL here is under the wrong repository, so it is refused.
+  assert.equal(portable.zip, PORTABLE_LATEST);
+});
+
+test("a download URL outside the repository is refused", async () => {
+  const assets = [{ name: "PhoeCord_1.4.4_x64-setup.exe", browser_download_url: "https://evil.example/PhoeCord_1.4.4_x64-setup.exe" },
+    { name: "PhoeCord-Portable-0.1.1-win-x64.zip", browser_download_url: "https://github.com/phoecord/phoecord-portable/releases/download/v0.1.1/PhoeCord-Portable-0.1.1-win-x64.zip" }];
+  const [r, portable] = await withReply(async () => Response.json({ tag_name: "v1.4.4", html_url: "https://evil.example/", assets }));
+  assert.equal(r.assets.windows, LATEST);
+  assert.equal(r.url, LATEST);
+  assert.equal(portable.zip, assets[1].browser_download_url);
 });

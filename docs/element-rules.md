@@ -23,7 +23,7 @@ css = '''
 
 `file` (a path next to `theme.toml`, or an absolute one) is read first, then `css`, as one sheet. The themes picker copies the picked theme to the active `theme.toml` next to `config.toml`, so a relative `file` is looked for there: keep the rules in `css`, or give `file` an absolute path, for a theme that is picked from the list. Variables are the theme's `[colors]` tokens (`var(--background-base-lower)`, each token as `--` and its name) under the CSS's own `:root`, `.theme-dark`, `.theme-light` and `@media (prefers-color-scheme)` ones; a later text's variables reach an earlier one's rules. Everything else is an element rule. Element rules inside those blocks apply in their mode (`.theme-light { #sidebar-nav { background: #f2f3f5; } }`), and `var()` reads that mode's variables, with CSS's fallback. PhoeCord does not read Phoenix's light or dark switch yet: the dark sheet (the rules outside any mode, and those in `.theme-dark` and `prefers-color-scheme: dark`) is the one applied. A variable whose name is no palette token (`--panel`) is the theme's own. `@shader` blocks are skipped.
 
-`server_row`, `server_row_top` and `server_row_bottom` are CSS texts beside `css`, read after it only while the HorizontalServerList plugin is on (the last two for its place): for a theme whose own rules take the server list to be a column at the left. The row's scrolling box is `#phoecord-server-row`, the space it fills `#phoecord-server-bar` (an empty box behind it, for a background and a border); Discord's own list, `#rail-nav`, is then laid out out of sight. See `themes/midnight.toml`.
+`server_row`, `server_row_top` and `server_row_bottom` are legacy keys from the removed plugin system: they are accepted in `[elements]` so an old theme still loads, but their CSS is never read. Put every rule in `file` or `css`.
 
 Phoenix has no DOM. While Discord lays out an element, its window holds the stack of element IDs from the root down to it; that stack, with a level for each container without an ID, is the element's path, and selectors match it as CSS matches a DOM path. IDs (`#dm-list`) are strings Discord's engineers wrote and work like classes; component type names (`Avatar`) work like tag names. A rule is written into the element's style each frame, before Discord lays it out. Rules apply in file order and a later one wins; there is no specificity.
 
@@ -44,32 +44,21 @@ The card's switch turns the rules off and keeps the file. If a rule hid the sett
 
 ## Finding IDs
 
-PhoeCord's element ID recorder records the IDs of the containers Discord lays out ([RUNBOOK](RUNBOOK.md) §3i): `phoecord theme elements on` starts a recording, `phoecord theme elements dump` prints the ID paths seen most often and writes them all to `element-ids.json` in PhoeCord's data folder (`--out <file>` copies it), `phoecord theme elements off` stops it, keeping what it saw, and `phoecord theme elements reset` forgets that. Each path is the IDs from the window's root down, the container's own last; `div` is a container without an ID (`div:nth-child(n)` when it is the n-th child of a `Div`). `phoecord theme elements tree --under <id>` shows the layout under an ID: each container's bounds, its `:nth-child` place (none when a component rendered it, which `:nth-child` cannot match) and the sizes, margins and padding Discord gave it. IDs are Discord's and can change with an update.
+PhoeCord's element ID recorder records the IDs of the containers Discord lays out ([RUNBOOK](RUNBOOK.md), "Recording element IDs"): `phoecord theme elements on` starts a recording, `phoecord theme elements dump` prints the ID paths seen most often and writes them all to `element-ids.json` in PhoeCord's data folder (`--out <file>` copies it), `phoecord theme elements off` stops it, keeping what it saw, and `phoecord theme elements reset` forgets that. Each path is the IDs from the window's root down, the container's own last; `div` is a container without an ID (`div:nth-child(n)` when it is the n-th child of a `Div`). `phoecord theme elements tree --under <id>` shows the layout under an ID: each container's bounds, its `:nth-child` place (none when a component rendered it, which `:nth-child` cannot match) and the sizes, margins and padding Discord gave it. IDs are Discord's and can change with an update.
 
 ## PhoeCord's own elements
 
-PhoeCord's overlay containers (what it draws over Discord's window) carry element IDs, so a theme moves or hides them with the same rules. Each ID is on the container PhoeCord pins or places; its own position (`position: absolute`, `top`, `left` or `right`, `bottom`) is written when the container is built and the rules after it, when the layout begins, so a rule wins. A row pinned with `left` (the title bar's) is moved with `left`; `right` set as well would stretch it.
+PhoeCord's own containers inside Discord — its settings pages and their sidebar entries — carry element IDs, so a theme moves or hides them with the same rules. The IDs that exist today:
 
-| ID | The container | Pinned at (default) |
-|---|---|---|
-| `#phoecord-title-buttons` | the plugin buttons in the title bar | `top: 4px; left: 200px`; with ChannelTabs on `top: 4px; right: 224px` |
-| `#phoecord-bookmark-bar` | ChannelTabs' bookmarks, on a line under the title bar; `#app-body` gets `margin-top: 32px` for it | `top: 40px; left: 8px; right: 8px` |
-| `#phoecord-panels-menu` | CollapsibleUI's menu under its button in the title bar, over the whole window | `top: 36px; left: 200px` |
-| `#phoecord-toolbox` | the toolbox button (and its menu) over the title bar | `top`, `left: 80px` |
-| `#phoecord-chat-bar-buttons` | the plugin buttons row beside Discord's chat input buttons (in flow, no position) | none |
-| `#phoecord-account-card` | the quick-switch card over the account panel | its corner |
-| `#phoecord-call-timer` | the call timer row on the voice panel | its row |
-| `#phoecord-spotify-card` | the SpotifyControls card at the top of the user panel's stack (inside `#user-panels-host`); its cover is `#phoecord-spotify-card::image`; without rules it takes the palette's icon colour, and from a light theme its `panel-bg` and text colours too | none (its place is a holder's) |
-| `#phoecord-spotify-cover`, `#phoecord-spotify-cover-large` | the card's cover, small or enlarged by a click, and in it the enlarged picture (behind the small one until the click) | none |
-| `#phoecord-spotify-title`, `#phoecord-spotify-artist`, `#phoecord-spotify-album` | the card's lines of text; without an album it has two | none |
-| `#phoecord-spotify-buttons` | the card's row of buttons, each with its own ID: `#spotify-shuffle`, `#spotify-previous`, `#spotify-toggle`, `#spotify-next`, `#spotify-repeat` (their icons are pictures in the palette's icon colour, so `::icon` does not reach them) | none |
-| `#phoecord-spotify-times` | the row with the two times, under the bar | none |
-| `#phoecord-spotify-track`, `#phoecord-spotify-progress` | the bar, and the part of it already played | none |
-| `#phoecord-char-counter` | the character counter row beside the composer buttons | none |
-| `#phoecord-gif-provider` | the GIF provider picker | its corner |
-| `#phoecord-notifications` | the notification cards in the bottom-right corner | `bottom`, `right` |
+| ID | The container |
+|---|---|
+| `#phoecord-settings` | PhoeCord's settings page host |
+| `#phoecord-page-scroll`, `#phoecord-page-modal-body`, `#phoecord-page-scrim` | the page's scroll area, modal body and scrim |
+| `#phoecord-sidebar-main`, `#phoecord-sidebar-themes`, `#phoecord-sidebar-backup` | PhoeCord's entries in Discord's settings sidebar |
 
-Example, for a short title bar: `#phoecord-title-buttons { top: 90px; }` or `#phoecord-toolbox { display: none; }`. The Spotify card's height is fixed and Discord's panel starts right under it, so a rule that makes the card taller covers the panel. The IDs also show in `phoecord theme elements dump`.
+Containers of the removed plugin system (title-bar and chat-bar button rows, a toolbox, plugin cards and the like) no longer exist; rules naming them simply match nothing. What a given build actually lays out is what the recorder shows (`phoecord theme elements dump`, above) — trust that over this table after a Discord update.
+
+Example: `#phoecord-sidebar-backup { display: none; }` hides that sidebar entry. The IDs also show in `phoecord theme elements dump`.
 
 ## Selectors
 

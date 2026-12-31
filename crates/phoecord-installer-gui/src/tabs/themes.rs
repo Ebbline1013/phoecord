@@ -52,6 +52,13 @@ const WEIGHTS: [(i64, &str); 5] = [
 
 /// Longest side of the decoded background picture kept for the preview.
 const PICTURE_MAX: u32 = 960;
+/// The largest background picture file the preview will decode at all, and the
+/// largest it may be in pixels and in one allocation: a picture past these is
+/// reported unreadable instead of being decoded whole into memory first (a
+/// small file can still claim enormous dimensions). Generous for a photo.
+const PICTURE_MAX_FILE: u64 = 32 * 1024 * 1024;
+const PICTURE_MAX_SIDE: u32 = 16_384;
+const PICTURE_MAX_ALLOC: u64 = 256 * 1024 * 1024;
 
 /// Why the background picture is not shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,20 +73,58 @@ enum PicFault {
 type Decoding =
     std::sync::Arc<std::sync::Mutex<Option<(Result<image::RgbaImage, PicFault>, Moving)>>>;
 
-/// Read and decode the background picture, scaled down for the preview.
+/// Read and decode the background picture, scaled down for the preview. Runs
+/// on a worker (see [`State::picture`]); the limits keep a hostile or broken
+/// file from allocating without bound before the thumbnail shrinks it.
 fn decode_picture(path: &Path) -> Result<image::RgbaImage, PicFault> {
-    let reader = image::ImageReader::open(path).map_err(|_| PicFault::Missing)?;
-    reader
+    if std::fs::metadata(path)
+        .map_err(|_| PicFault::Missing)?
+        .len()
+        > PICTURE_MAX_FILE
+    {
+        return Err(PicFault::Undecodable);
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(PICTURE_MAX_SIDE);
+    limits.max_image_height = Some(PICTURE_MAX_SIDE);
+    limits.max_alloc = Some(PICTURE_MAX_ALLOC);
+    let mut reader = image::ImageReader::open(path)
+        .map_err(|_| PicFault::Missing)?
         .with_guessed_format()
-        .ok()
-        .and_then(|r| r.decode().ok())
+        .map_err(|_| PicFault::Undecodable)?;
+    reader.limits(limits);
+    reader
+        .decode()
         .map(|img| img.thumbnail(PICTURE_MAX, PICTURE_MAX).to_rgba8())
-        .ok_or(PicFault::Undecodable)
+        .map_err(|_| PicFault::Undecodable)
 }
+
+/// What a file looked like when it was decoded, to notice it changing on disk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let m = std::fs::metadata(path).ok()?;
+    Some(Stamp {
+        len: m.len(),
+        modified: m.modified().ok(),
+    })
+}
+
+/// How often the background picture file is checked for changes while shown.
+const PICTURE_RECHECK: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The background picture as the preview needs it.
 struct Pic {
     path: String,
+    /// The file as it was when decoding started, and when it was last checked.
+    stamp: Option<Stamp>,
+    checked: std::time::Instant,
+    /// A decode is running; the picture already shown stays until it lands.
+    pending: bool,
     decoding: Decoding,
     /// `None` while decoding or when the file could not be read or decoded.
     base: Option<image::RgbaImage>,
@@ -89,8 +134,39 @@ struct Pic {
     glass: Option<(i64, TextureHandle)>,
 }
 
+/// Why saving to PhoeCord failed, as the toast words it.
+enum SaveFault {
+    /// The background picture could not be read: its path.
+    Background(String),
+    /// Saving itself failed: the error's words.
+    Save(String),
+}
+
+/// A "Save to PhoeCord" running on a worker: `None` until it is done. The
+/// picture decode and blur in it must not run on the window's thread.
+type Saving = std::sync::Arc<std::sync::Mutex<Option<Result<String, SaveFault>>>>;
+
 pub struct State {
     pub project: Project,
+    /// The project as it was last opened, saved or reset: the editor is dirty
+    /// (holds work a replacement would lose) while it differs from this.
+    clean: Project,
+    /// A project opened from a file, waiting for the user to say the editor's
+    /// unsaved work may be replaced by it.
+    pending_open: Option<Project>,
+    /// The kept project text that could not be read at start, kept whole so it
+    /// can be put aside (see `App::put_corrupt_project_aside`) instead of
+    /// being silently replaced by the defaults.
+    corrupt: Option<String>,
+    /// Putting the corrupt text aside as a file was already tried this run
+    /// (a failure is reported once, not every frame).
+    corrupt_tried: bool,
+    /// "Save to PhoeCord" running on a worker, if any (one at a time).
+    saving: Option<Saving>,
+    /// Theme-link updates running now, by theme id, with the generation each
+    /// was started with (`tabs/theme_link.rs`): a second click starts nothing
+    /// and a stale answer is dropped.
+    pub(crate) updating_themes: HashMap<String, u64>,
     /// The "PhoeCord themes" section above the editors.
     pub(crate) cards: crate::tabs::phoecord_themes::State,
     section: usize,
@@ -100,6 +176,12 @@ pub struct State {
     /// The tab was shown in this run (PDSTheme plays its start sound once).
     greeted: bool,
 }
+
+/// Where the kept project text that could not be read is put aside in eframe
+/// storage. The app's `save` writes it there before the defaults replace
+/// [`STORE_KEY`] (that half is `app.rs`'s; until then the text is also written
+/// to a `.bak` file in the data folder when the tab is first shown).
+pub const STORE_BAK_KEY: &str = "theme_project.bak";
 
 /// An opened project without a background picture on another computer: reading it would sign the
 /// user in there, and the file may be anybody's. A picture the user picks is not touched.
@@ -111,19 +193,48 @@ fn without_network_picture(mut project: Project) -> Project {
 }
 
 impl State {
-    /// The project kept from the last start, or PDSTheme's defaults.
+    /// The project kept from the last start, or PDSTheme's defaults. Text that
+    /// is there but cannot be read is not thrown away: it is kept in
+    /// [`State::corrupt`] to be put aside, and only then do the defaults
+    /// stand in for it.
     pub fn load(stored: Option<String>) -> State {
-        let project = stored
-            .and_then(|t| Project::from_json(&t).ok())
-            .unwrap_or_default();
+        let (project, corrupt) = match stored {
+            Some(t) if !t.trim().is_empty() => match Project::from_json(&t) {
+                Ok(p) => (p, None),
+                Err(_) => (Project::default(), Some(t)),
+            },
+            _ => (Project::default(), None),
+        };
         State {
+            clean: project.clone(),
             project,
+            pending_open: None,
+            corrupt,
+            corrupt_tried: false,
+            saving: None,
+            updating_themes: HashMap::new(),
             cards: Default::default(),
             section: 0,
             hex: HashMap::new(),
             pic: None,
             greeted: false,
         }
+    }
+
+    /// The kept project text that could not be read, if any, for the app to
+    /// put aside under [`STORE_BAK_KEY`] when it saves.
+    pub(crate) fn corrupt_backup(&self) -> Option<&str> {
+        self.corrupt.as_deref()
+    }
+
+    /// The editor holds work that replacing the project would lose.
+    pub(crate) fn editor_dirty(&self) -> bool {
+        self.project != self.clean
+    }
+
+    /// The editor's project is the kept one again (opened, saved, reset).
+    fn mark_clean(&mut self) {
+        self.clean = self.project.clone();
     }
 
     /// Forget colour fields being typed into (after the settings changed from outside).
@@ -146,8 +257,23 @@ impl State {
         if s.bg_type != "image" || s.bg_image.is_empty() {
             return None;
         }
-        if self.pic.as_ref().is_none_or(|p| p.path != s.bg_image) {
-            // A photo can be large: decode it off the window's thread.
+        // The same path with a changed file (edited in another program) is
+        // decoded again; checked at most every couple of seconds, and only
+        // once the last decode has landed, so a slow decode is not restarted.
+        let changed = self.pic.as_mut().is_some_and(|p| {
+            p.path == s.bg_image
+                && !p.pending
+                && (p.base.is_some() || p.fault.is_some())
+                && p.checked.elapsed() >= PICTURE_RECHECK
+                && {
+                    p.checked = std::time::Instant::now();
+                    stamp(Path::new(&s.bg_image)) != p.stamp
+                }
+        });
+        if changed || self.pic.as_ref().is_none_or(|p| p.path != s.bg_image) {
+            // A photo can be large: decode it off the window's thread. The old
+            // worker, if any, writes only its own slot, which is dropped here,
+            // so a stale decode cannot overwrite the new picture.
             let decoding: Decoding = Default::default();
             let (slot, path, ctx2) = (decoding.clone(), s.bg_image.clone(), ctx.clone());
             std::thread::spawn(move || {
@@ -158,25 +284,46 @@ impl State {
                 }
                 ctx2.request_repaint();
             });
+            // The same path re-decoded keeps showing the old picture (and its
+            // textures) until the new decode lands; a new path starts empty.
+            let old = self.pic.take().filter(|p| p.path == s.bg_image);
+            let (base, moving, back, glass) = match old {
+                Some(p) => (p.base, p.moving, p.back, p.glass),
+                None => (None, Moving::No, None, None),
+            };
             self.pic = Some(Pic {
+                stamp: stamp(Path::new(&s.bg_image)),
+                checked: std::time::Instant::now(),
+                pending: true,
                 path: s.bg_image.clone(),
                 decoding,
-                base: None,
+                base,
                 fault: None,
-                moving: Moving::No,
-                back: None,
-                glass: None,
+                moving,
+                back,
+                glass,
             });
         }
         let pic = self.pic.as_mut()?;
-        if pic.base.is_none()
-            && pic.fault.is_none()
+        if pic.pending
             && let Some((done, moving)) = pic.decoding.lock().ok().and_then(|mut g| g.take())
         {
+            pic.pending = false;
             pic.moving = moving;
             match done {
-                Ok(img) => pic.base = Some(img),
-                Err(f) => pic.fault = Some(f),
+                Ok(img) => {
+                    pic.base = Some(img);
+                    pic.fault = None;
+                    // Textures of the picture before this one.
+                    pic.back = None;
+                    pic.glass = None;
+                }
+                Err(f) => {
+                    pic.base = None;
+                    pic.fault = Some(f);
+                    pic.back = None;
+                    pic.glass = None;
+                }
             }
         }
         let base = pic.base.as_ref()?;
@@ -261,6 +408,8 @@ impl App {
             self.themes.greeted = true;
             self.sounds.play(Sfx::Startup);
         }
+        self.put_corrupt_project_aside(&ctx);
+        self.poll_theme_save(&ctx);
         let side = if area.width() < 900.0 {
             theme::S5
         } else {
@@ -341,6 +490,7 @@ impl App {
             }
         }
         top.add_space(theme::S3);
+        self.pending_open_banner(&mut top);
         self.phoecord_themes_section(&mut top);
         top.add_space(theme::S3);
         let labels: Vec<String> = SECTIONS.iter().map(|k| self.tr.t(k)).collect();
@@ -447,6 +597,132 @@ impl App {
         }
     }
 
+    /// The kept project text that could not be read is written whole to a
+    /// `.bak` file in the data folder (never over an older one) before the
+    /// defaults stand in for it, and the user is told where it went. The
+    /// storage half ([`STORE_BAK_KEY`]) is the app's `save`; this covers the
+    /// tab being opened, that covers it never being opened.
+    fn put_corrupt_project_aside(&mut self, ctx: &egui::Context) {
+        if self.themes.corrupt_tried || self.themes.corrupt_backup().is_none() {
+            return;
+        }
+        let Some(text) = self.themes.corrupt.take() else {
+            return;
+        };
+        self.themes.corrupt_tried = true;
+        let dir = self.backend.mode.paths().data;
+        let written = (|| -> std::io::Result<std::path::PathBuf> {
+            use std::io::Write;
+            std::fs::create_dir_all(&dir)?;
+            for n in 0.. {
+                let name = if n == 0 {
+                    STORE_BAK_KEY.to_string()
+                } else {
+                    format!("{STORE_BAK_KEY}.{n}")
+                };
+                let path = dir.join(name);
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                {
+                    Ok(mut f) => {
+                        f.write_all(text.as_bytes()).and_then(|()| f.sync_all())?;
+                        return Ok(path);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            unreachable!("the loop only leaves by returning")
+        })();
+        self.sounds.play(Sfx::Error);
+        match written {
+            Ok(path) => {
+                let t = self.tr.f(
+                    "gui-theme-project-corrupt",
+                    &[("path", &path.display().to_string())],
+                );
+                self.toast(ctx, t, Tone::Danger);
+            }
+            Err(e) => {
+                // Kept for the storage backup; not retried every frame.
+                self.themes.corrupt = Some(text);
+                let t = self.tr.f("gui-err-io", &[("why", &e.to_string())]);
+                self.toast(ctx, t, Tone::Danger);
+            }
+        }
+    }
+
+    /// A "Save to PhoeCord" that finished on its worker.
+    fn poll_theme_save(&mut self, ctx: &egui::Context) {
+        let Some(slot) = &self.themes.saving else {
+            return;
+        };
+        let Some(done) = slot.lock().ok().and_then(|mut g| g.take()) else {
+            return;
+        };
+        self.themes.saving = None;
+        match done {
+            Ok(id) => {
+                self.sounds.play(Sfx::Success);
+                self.themes.cards.stale();
+                let t = self.tr.f("gui-theme-phoecord-saved", &[("name", &id)]);
+                self.toast(ctx, t, Tone::Ok);
+            }
+            Err(SaveFault::Background(path)) => {
+                self.sounds.play(Sfx::Error);
+                let t = self
+                    .tr
+                    .f("gui-theme-phoecord-bg-failed", &[("path", path.as_str())]);
+                self.toast(ctx, t, Tone::Danger);
+            }
+            Err(SaveFault::Save(e)) => {
+                self.sounds.play(Sfx::Error);
+                let t = self.tr.f("gui-theme-save-failed", &[("error", &e)]);
+                self.toast(ctx, t, Tone::Danger);
+            }
+        }
+    }
+
+    /// The question over an opened project that would replace unsaved work.
+    fn pending_open_banner(&mut self, ui: &mut egui::Ui) {
+        if self.themes.pending_open.is_none() {
+            return;
+        }
+        widgets::banner(
+            ui,
+            Tone::Warn,
+            icon::WARNING,
+            &self.tr.t("gui-theme-project-open-anyway-title"),
+            &self.tr.t("gui-theme-project-open-anyway-body"),
+            None,
+        );
+        ui.add_space(theme::S2);
+        let open = self.tr.t("gui-theme-project-open");
+        let cancel = self.tr.t("gui-cancel");
+        match button_row(
+            ui,
+            vec![
+                Button::new(&open, Kind::Primary).icon(icon::FOLDER_OPEN),
+                Button::new(&cancel, Kind::Ghost),
+            ],
+        ) {
+            Some(0) => {
+                if let Some(p) = self.themes.pending_open.take() {
+                    self.themes.project = p;
+                    self.themes.hex.clear();
+                    self.themes.mark_clean();
+                    let t = self.tr.t("gui-theme-project-loaded");
+                    self.toast(&ui.ctx().clone(), t, Tone::Ok);
+                }
+            }
+            Some(1) => self.themes.pending_open = None,
+            _ => {}
+        }
+        ui.add_space(theme::S3);
+    }
+
     fn theme_action(&mut self, ctx: &egui::Context, a: Action) {
         match a {
             Action::Surprise => {
@@ -466,18 +742,22 @@ impl App {
                 // PDSTheme: `click` for the export button, then `success` or `error` for the
                 // saved file.
                 self.sounds.play(Sfx::Click);
-                let Some(mut path) = rfd::FileDialog::new()
-                    .set_title(self.tr.t("gui-theme-export"))
-                    .set_file_name(model::suggested_css_name(self.themes.s()))
-                    .add_filter("CSS", &["css"])
-                    .save_file()
-                else {
+                let Some(path) = pick_save_path(
+                    &self.tr.t("gui-theme-export"),
+                    model::suggested_css_name(self.themes.s()),
+                    "CSS",
+                    &["css"],
+                    ".css",
+                    ".css",
+                ) else {
                     return;
                 };
-                if !path.to_string_lossy().to_lowercase().ends_with(".css") {
-                    path.as_mut_os_string().push(".css");
-                }
-                let res = std::fs::write(&path, cssgen::build_css(self.themes.s()));
+                // Whole or not at all: a full disk leaves the old file, never
+                // half of the new one.
+                let res = phoecord_core::atomic::write(
+                    &path,
+                    cssgen::build_css(self.themes.s()).as_bytes(),
+                );
                 self.sounds.play(if res.is_ok() {
                     Sfx::Success
                 } else {
@@ -486,68 +766,57 @@ impl App {
                 self.theme_saved(ctx, res, "gui-theme-exported");
             }
             Action::SaveToPhoeCord => {
-                self.sounds.play(Sfx::Click);
-                let s = self.themes.s().clone();
-                let picture = phoecord_theme::background_picture(&s);
-                if let Some(Err(path)) = &picture {
-                    self.sounds.play(Sfx::Error);
-                    let t = self
-                        .tr
-                        .f("gui-theme-phoecord-bg-failed", &[("path", path.as_str())]);
-                    self.toast(ctx, t, Tone::Danger);
+                // One at a time: a second click while one runs would save a
+                // second copy under a new name.
+                if self.themes.saving.is_some() {
                     return;
                 }
-
+                self.sounds.play(Sfx::Click);
+                let s = self.themes.s().clone();
                 // The Phoenix side (task 3.1.3): `<data>/themes`, the folder
                 // `ui::themes_page::folder` and `ui::themes::select` watch (2.3.22, 2.3.24) —
                 // picking the theme there is the Phoenix half of "save to PhoeCord". Joined by
                 // hand, not through `themes_page` itself, since that module is behind the
                 // loader's `dll` feature (Windows hooking) this setup never turns on.
                 let dir = self.backend.mode.paths().data.join("themes");
-                let without_bg = phoecord_theme::to_toml(&s, None);
-                let id =
-                    match phoecord_loader::ui::themes::save_new(&dir, &s.theme_name, &without_bg) {
-                        Ok(id) => id,
-                        Err(e) => {
-                            self.sounds.play(Sfx::Error);
-                            let t = self
-                                .tr
-                                .f("gui-theme-save-failed", &[("error", &e.to_string())]);
-                            self.toast(ctx, t, Tone::Danger);
-                            return;
-                        }
-                    };
-                if let Some(Ok(picture)) = picture {
-                    // The toml above has no id to name the picture after yet; `save_new` just
-                    // claimed one, so the picture is saved now and the file rewritten with it.
-                    if let Err(e) = phoecord_theme::save_picture(&dir, &id, &s, &picture) {
-                        self.sounds.play(Sfx::Error);
-                        let t = self.tr.f("gui-theme-save-failed", &[("error", &e)]);
-                        self.toast(ctx, t, Tone::Danger);
-                        return;
+                // Decoding and blurring the background picture and writing the
+                // files run on a worker, not the window's thread; the answer
+                // is picked up in `poll_theme_save`.
+                let slot: Saving = Default::default();
+                let stopped = self.tr.t("gui-theme-save-stopped");
+                let (out, ctx2) = (slot.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    // A panic in the worker must still answer, or the button
+                    // would stay busy for good.
+                    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        save_to_phoecord(&dir, &s)
+                    }))
+                    .unwrap_or_else(|_| Err(SaveFault::Save(stopped)));
+                    if let Ok(mut g) = out.lock() {
+                        *g = Some(done);
                     }
-                }
-
-                // Nothing else to ask: the theme is in PhoeCord's themes folder, and the CSS
-                // has its own "Export" button.
-                self.sounds.play(Sfx::Success);
-                let t = self.tr.f("gui-theme-phoecord-saved", &[("name", &id)]);
-                self.toast(ctx, t, Tone::Ok);
+                    ctx2.request_repaint();
+                });
+                self.themes.saving = Some(slot);
             }
             Action::Save => {
-                let Some(mut path) = rfd::FileDialog::new()
-                    .set_title(self.tr.t("gui-theme-project-save"))
-                    .set_file_name(model::suggested_project_name(self.themes.s()))
-                    .add_filter(self.tr.t("gui-theme-project-filter"), &["json"])
-                    .save_file()
-                else {
+                // PDSTheme's rule: a name not ending in `.json` gets `.pds.json`
+                // (`pick_save_path` asks again when that name already exists).
+                let Some(path) = pick_save_path(
+                    &self.tr.t("gui-theme-project-save"),
+                    model::suggested_project_name(self.themes.s()),
+                    &self.tr.t("gui-theme-project-filter"),
+                    &["json"],
+                    ".json",
+                    ".pds.json",
+                ) else {
                     return;
                 };
-                // PDSTheme's rule: a name not ending in `.json` gets `.pds.json`.
-                if !path.to_string_lossy().to_lowercase().ends_with(".json") {
-                    path.as_mut_os_string().push(".pds.json");
+                let res =
+                    phoecord_core::atomic::write(&path, self.themes.project.to_json().as_bytes());
+                if res.is_ok() {
+                    self.themes.mark_clean();
                 }
-                let res = std::fs::write(&path, self.themes.project.to_json());
                 self.theme_saved(ctx, res, "gui-theme-project-saved");
             }
             Action::Open => {
@@ -566,9 +835,15 @@ impl App {
                             .map_err(|e| e.to_string())
                     });
                 match loaded {
+                    Ok(p) if self.themes.editor_dirty() && p != self.themes.project => {
+                        // Unsaved work would be lost: ask first (the banner at
+                        // the top of the tab), keep editing meanwhile.
+                        self.themes.pending_open = Some(p);
+                    }
                     Ok(p) => {
                         self.themes.project = p;
                         self.themes.hex.clear();
+                        self.themes.mark_clean();
                         let t = self.tr.t("gui-theme-project-loaded");
                         self.toast(ctx, t, Tone::Ok);
                     }
@@ -631,6 +906,7 @@ impl App {
                 // does not know stay.
                 self.themes.project.settings = Settings::default();
                 self.themes.hex.clear();
+                self.themes.mark_clean();
                 self.sounds.play(Sfx::Success);
                 let t = self.tr.t("gui-theme-reset-done");
                 let ctx = ui.ctx().clone();
@@ -641,6 +917,64 @@ impl App {
             _ => true,
         }
     }
+}
+
+/// The save dialog, with the suffix rule applied honestly: a picked name not
+/// ending in `accepted` gets `append` added, and when that made a name that
+/// already exists — one the native dialog never asked about, so its overwrite
+/// question never covered it — the dialog is shown again with that name, so
+/// overwriting is always the user's confirmed choice. `None` when cancelled.
+fn pick_save_path(
+    title: &str,
+    suggested: String,
+    filter: &str,
+    exts: &[&str],
+    accepted: &str,
+    append: &str,
+) -> Option<std::path::PathBuf> {
+    let mut name = suggested;
+    let mut dir: Option<std::path::PathBuf> = None;
+    loop {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(title)
+            .set_file_name(name.clone())
+            .add_filter(filter, exts);
+        if let Some(d) = &dir {
+            dialog = dialog.set_directory(d);
+        }
+        let mut path = dialog.save_file()?;
+        if path.to_string_lossy().to_lowercase().ends_with(accepted) {
+            return Some(path);
+        }
+        path.as_mut_os_string().push(append);
+        if std::fs::symlink_metadata(&path).is_err() {
+            return Some(path);
+        }
+        name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dir = path.parent().map(|d| d.to_path_buf());
+    }
+}
+
+/// "Save to PhoeCord" itself, on a worker: the picture, then the theme file
+/// (a new name is claimed, never an existing theme overwritten), then the
+/// picture beside it. Returns the saved theme's id.
+fn save_to_phoecord(dir: &Path, s: &Settings) -> Result<String, SaveFault> {
+    let picture = phoecord_theme::background_picture(s);
+    if let Some(Err(path)) = &picture {
+        return Err(SaveFault::Background(path.clone()));
+    }
+    let without_bg = phoecord_theme::to_toml(s, None);
+    let id = phoecord_loader::ui::themes::save_new(dir, &s.theme_name, &without_bg)
+        .map_err(|e| SaveFault::Save(e.to_string()))?;
+    if let Some(Ok(picture)) = picture {
+        // The toml above has no id to name the picture after yet; `save_new` just
+        // claimed one, so the picture is saved now and the file rewritten with it.
+        phoecord_theme::save_picture(dir, &id, s, &picture).map_err(SaveFault::Save)?;
+    }
+    Ok(id)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -945,6 +1279,7 @@ fn general(ui: &mut egui::Ui, tr: &Tr, st: &mut State) -> Option<Action> {
             let save = tr.t("gui-theme-phoecord-save");
             if Button::new(&save, Kind::Primary)
                 .icon(icon::DOWNLOAD_SIMPLE)
+                .busy(st.saving.is_some())
                 .show(ui)
                 .clicked()
             {
@@ -1530,10 +1865,38 @@ mod tests {
     #[test]
     fn a_first_start_holds_pdstheme_defaults() {
         assert_eq!(State::load(None).project.settings, Settings::default());
-        assert_eq!(
-            State::load(Some("not json".into())).project.settings,
-            Settings::default()
-        );
+        assert_eq!(State::load(None).corrupt_backup(), None);
+        assert_eq!(State::load(Some("  ".into())).corrupt_backup(), None);
+    }
+
+    #[test]
+    fn a_kept_project_that_cannot_be_read_is_kept_to_put_aside() {
+        // The defaults stand in, but the unreadable text is not thrown away.
+        let st = State::load(Some("not json".into()));
+        assert_eq!(st.project.settings, Settings::default());
+        assert_eq!(st.corrupt_backup(), Some("not json"));
+        let st = State::load(Some("{\"settings\":{}}".into()));
+        assert_eq!(st.corrupt_backup(), None);
+    }
+
+    #[test]
+    fn the_editor_is_dirty_until_the_project_is_kept_again() {
+        let mut st = State::load(None);
+        assert!(!st.editor_dirty());
+        st.set("radius", 3.0);
+        assert!(st.editor_dirty());
+        st.mark_clean();
+        assert!(!st.editor_dirty());
+    }
+
+    #[test]
+    fn an_oversized_picture_file_is_not_decoded() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.png");
+        let f = std::fs::File::create(&big).unwrap();
+        f.set_len(PICTURE_MAX_FILE + 1).unwrap();
+        drop(f);
+        assert_eq!(decode_picture(&big).unwrap_err(), PicFault::Undecodable);
     }
 
     #[test]

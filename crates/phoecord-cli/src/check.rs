@@ -226,7 +226,9 @@ mod tests {
                 entry("palette", Err(ResolveError::Ambiguous(3))),
             ],
         );
-        let text = lines(&r, true, &Localizer::new("en")).join("\n");
+        let text = lines(&r, true, &Localizer::new("en"))
+            .join("\n")
+            .replace(['\u{2068}', '\u{2069}'], "");
         for part in ["1.0.0.1", "ab12", "send", "0x00001020", "palette", "1"] {
             assert!(text.contains(part), "{part} not in {text}");
         }
@@ -260,7 +262,10 @@ mod tests {
                 },
                 response: Err("not decoded".into()),
             }),
-            allocator: Err("needs the http transport".into()),
+            allocator: Ok(phoecord_sigs::targets::Allocator {
+                alloc: 0x41c510,
+                dealloc: 0x49e5f0,
+            }),
             gateway_frames: Err("x".into()),
             gateway_send: Ok(0x49e5f0),
             gateway_send_text: Err("x".into()),
@@ -337,23 +342,25 @@ mod tests {
         let mut r = report(
             Some("1.0.0.1"),
             vec![Entry {
-                name: "http_send".into(),
+                name: "rust_alloc".into(),
                 result: Err(ResolveError::NotFound),
             }],
         );
         r.structural = Some(targets);
         let l10n = Localizer::new("en");
-        let text = lines(&r, true, &l10n).join("\n");
+        let text = lines(&r, true, &l10n)
+            .join("\n")
+            .replace(['\u{2068}', '\u{2069}'], "");
         for part in [
             l10n.t("cli-check-structural"),
             l10n.t("cli-check-structural-found"),
             "0x0041c510".into(),
-            "gateway_send".into(),
+            "rust_dealloc".into(),
             "0x0049e5f0".into(),
         ] {
             assert!(text.contains(&part), "{part} not in {text}");
         }
-        assert!(r.passed(), "the one AOB miss is found structurally");
+        assert!(!r.passed(), "the other used names are still missing");
         r.table = None;
         assert!(!r.passed(), "no table and structural misses");
     }
@@ -379,10 +386,9 @@ mod tests {
             },
         ];
         let l10n = Localizer::new("en");
-        let text = lines(&r, true, &l10n).join(
-            "
-",
-        );
+        let text = lines(&r, true, &l10n)
+            .join("\n")
+            .replace(['\u{2068}', '\u{2069}'], "");
         for part in [
             l10n.t("cli-check-locators"),
             "send 0x00002000 (masked AOB)".into(),
@@ -422,7 +428,9 @@ mod tests {
             },
         ];
         let l10n = Localizer::new("en");
-        let text = lines(&r, false, &l10n).join("\n");
+        let text = lines(&r, false, &l10n)
+            .join("\n")
+            .replace(['\u{2068}', '\u{2069}'], "");
         for part in [
             "send".to_string(),
             "http_send".into(),

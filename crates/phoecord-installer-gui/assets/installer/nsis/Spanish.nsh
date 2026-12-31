@@ -1,0 +1,25 @@
+﻿; Spanish strings for cargo-packager's own NSIS pages (the stock NSIS Spanish file covers the rest).
+; Same keys as cargo-packager 0.11's languages/English.nsh. UTF-8 with BOM: NSIS reads it as Unicode.
+LangString addOrReinstall ${LANG_SPANISH} "Añadir o reinstalar componentes"
+LangString alreadyInstalled ${LANG_SPANISH} "Ya está instalado"
+LangString alreadyInstalledLong ${LANG_SPANISH} "${PRODUCTNAME} ${VERSION} ya está instalado. Elige la acción que quieres realizar y haz clic en Siguiente para continuar."
+LangString appRunning ${LANG_SPANISH} "${PRODUCTNAME} se está ejecutando. Ciérralo primero e inténtalo de nuevo."
+LangString appRunningOkKill ${LANG_SPANISH} "${PRODUCTNAME} se está ejecutando.$\nHaz clic en Aceptar para cerrarlo"
+LangString chooseMaintenanceOption ${LANG_SPANISH} "Elige la acción de mantenimiento que quieres realizar."
+LangString choowHowToInstall ${LANG_SPANISH} "Elige cómo instalar ${PRODUCTNAME}."
+LangString createDesktop ${LANG_SPANISH} "Crear un acceso directo en el escritorio"
+LangString dontUninstall ${LANG_SPANISH} "No desinstalar"
+LangString dontUninstallDowngrade ${LANG_SPANISH} "No desinstalar (este instalador no permite volver a una versión anterior sin desinstalar)"
+LangString failedToKillApp ${LANG_SPANISH} "No se pudo cerrar ${PRODUCTNAME}. Ciérralo tú e inténtalo de nuevo"
+LangString newerVersionInstalled ${LANG_SPANISH} "Ya hay una versión más nueva de ${PRODUCTNAME} instalada. No se recomienda instalar una versión anterior; si aun así la necesitas, desinstala primero la actual. Elige la acción que quieres realizar y haz clic en Siguiente para continuar."
+LangString older ${LANG_SPANISH} "anterior"
+LangString olderOrUnknownVersionInstalled ${LANG_SPANISH} "La versión $R4 de ${PRODUCTNAME} está instalada en tu sistema. Se recomienda desinstalarla antes de instalar. Elige la acción que quieres realizar y haz clic en Siguiente para continuar."
+LangString silentDowngrades ${LANG_SPANISH} "Este instalador no permite volver a una versión anterior, así que la instalación silenciosa no puede continuar. Ejecuta el instalador con su ventana normal.$\n"
+LangString unableToUninstall ${LANG_SPANISH} "No se pudo desinstalar."
+LangString uninstallApp ${LANG_SPANISH} "Desinstalar ${PRODUCTNAME}"
+LangString uninstallBeforeInstalling ${LANG_SPANISH} "Desinstalar antes de instalar"
+LangString unknown ${LANG_SPANISH} "desconocida"
+LangString deleteAppData ${LANG_SPANISH} "Eliminar los datos de la aplicación"
+
+; PhoeCord's own string (its English one is in installer.nsi).
+LangString phoecordSetupRunning ${LANG_SPANISH} "${PRODUCTNAME} se está instalando o actualizando ahora mismo. Espera a que termine e inténtalo de nuevo."

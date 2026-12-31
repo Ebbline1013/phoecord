@@ -77,6 +77,64 @@ impl Running {
         }))
     }
 
+    /// The image a located result is checked against before a hook takes it
+    /// ([`crate::found::Scan::image`]): every readable `PT_LOAD` at its running address,
+    /// with the `PT_GNU_EH_FRAME` function table. A segment `/proc/self/maps` does not
+    /// list as readable whole is left out, and no executable segment at all is no image
+    /// (every name then misses, never passes unchecked).
+    pub fn validation_image(&self) -> Option<phoecord_sigs::image::Image<'static>> {
+        use phoecord_sigs::image::{DataHits, Format, Segment};
+        use std::borrow::Cow;
+        let mut segments = Vec::new();
+        for load in elf::loads(&self.programs).filter(|p| p.readable()) {
+            let (Ok(vaddr), Ok(len)) = (usize::try_from(load.vaddr), usize::try_from(load.memsz))
+            else {
+                continue;
+            };
+            let Some(start) = self.bias.checked_add(vaddr) else {
+                continue;
+            };
+            let Some(end) = start.checked_add(len) else {
+                continue;
+            };
+            if len == 0 || !maps::readable(&self.maps, start..end) {
+                continue;
+            }
+            // SAFETY: `start..end` is a readable `PT_LOAD` of the client's image, which
+            // `/proc/self/maps` lists as readable without a gap; the executable stays
+            // mapped for the life of the process, so the slice stays valid. It is only
+            // read, as [`Running::code`]'s slice is.
+            let bytes = unsafe { std::slice::from_raw_parts(start as *const u8, len) };
+            segments.push(Segment {
+                addr: start,
+                bytes: Cow::Borrowed(bytes),
+                executable: load.executable(),
+                writable: load.writable(),
+            });
+        }
+        if !segments.iter().any(|segment| segment.executable) {
+            return None;
+        }
+        let eh_frame_hdr = self
+            .programs
+            .iter()
+            .find(|p| p.kind == elf::PT_GNU_EH_FRAME)
+            .and_then(|p| usize::try_from(p.vaddr).ok())
+            .and_then(|vaddr| self.bias.checked_add(vaddr));
+        Some(phoecord_sigs::image::Image {
+            path: String::new(),
+            format: Format::Elf,
+            build_id: None,
+            segments,
+            eh_frame_hdr,
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        })
+    }
+
     /// One past the highest link address of any `PT_LOAD`: no located target lies beyond.
     pub fn image_len(&self) -> u32 {
         elf::loads(&self.programs)

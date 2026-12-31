@@ -842,12 +842,6 @@ pub(crate) mod stand_in {
             })
     }
 
-    /// A style's right padding in pixels at 100 % zoom, if it is set.
-    pub fn padding_right(style: &[u8]) -> Option<f32> {
-        (word_at(style, PADDING[1]) != NO_DEFINITE)
-            .then(|| float_at(style, PADDING[1] + 4) * ZOOM_REM)
-    }
-
     /// A style's left padding in pixels at 100 % zoom, if it is set.
     pub fn padding_left(style: &[u8]) -> Option<f32> {
         (word_at(style, PADDING[3]) != NO_DEFINITE)

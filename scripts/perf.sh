@@ -13,7 +13,6 @@
 #   PERF_ROUNDS  how often each case runs, the smallest number counts (default 1: ten runs of
 #                one commit were within 0.3 % of each other)
 #   PERF_JOBS    cargo's -j; CARGO_TARGET_DIR is respected
-#   PERF_SIZES=0 leaves the three programs, their sizes and the locators out (much less to build)
 set -euo pipefail
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$root"
@@ -24,7 +23,6 @@ head=$(git rev-parse --verify "${head:-HEAD}^{commit}")
 work=${PERF_DIR:-$root/target/perf}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$root/target}
 rounds=${PERF_ROUNDS:-1}
-sizes=${PERF_SIZES:-1}
 
 # The release profile without link-time optimisation, which takes most of a release build: both sides
 # are built the same way, so the difference still shows. Symbols stay for callgrind.
@@ -57,20 +55,10 @@ build() { # <base|head> <commit>
   git -C "$src" checkout --quiet --force --detach "$2"
   local out=$work/$1 release=$CARGO_TARGET_DIR/release
   echo "==> building $1 ($(git log -1 --format='%h %s' "$2"))" >&2
-  local programs=()
-  if [ "$sizes" = 1 ]; then
-    programs=(-p phoecord-cli -p phoecord-loader -p phoecord-installer-gui --lib --bins)
-    # Together, so that nothing is compiled twice; but on Windows the loader's library brings an
-    # allocator of its own, and a program can have only one.
-    if [ -n "$exe" ]; then
-      compile "${programs[@]}"
-      programs=()
-    fi
-  fi
-  if [ ${#programs[@]} -gt 0 ]; then
-    compile "${programs[@]}"
-  fi
-  [ "$sizes" = 1 ] || return 0
+  local programs=(-p phoecord-cli -p phoecord-loader -p phoecord-installer-gui --lib --bins)
+  # Together, so that nothing is compiled twice; but on Windows the loader's library brings an
+  # allocator of its own, and a program can have only one.
+  compile "${programs[@]}"
   local file
   for file in "phoecord$exe" "${lib}phoecord_loader.$so" "phoecord-installer$exe"; do
     cp "$release/$file" "$out/$file"
@@ -93,7 +81,7 @@ run() { # <base|head> <round>
   cd "$out"
   # The locators on a program that is not Discord: reading and indexing the file and the searches
   # that find nothing. They miss, so `sigs` ends with an error.
-  if [ $callgrind = 1 ] && [ "$sizes" = 1 ]; then
+  if [ $callgrind = 1 ]; then
     counted sigs.callgrind '' "$out/phoecord" sigs "$work/inputs/program" > sigs.log || [ $? = 1 ]
     echo "locators instructions $(sed -n 's/^totals: //p' sigs.callgrind)" > "sigs.$2.txt"
   fi

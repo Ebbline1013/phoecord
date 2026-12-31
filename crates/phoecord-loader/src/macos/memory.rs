@@ -96,8 +96,21 @@ pub unsafe fn write_data(addr: usize, bytes: &[u8]) -> bool {
     }
     // SAFETY: `sysconf` has no preconditions.
     let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(16384);
+    if page == 0 || !page.is_power_of_two() {
+        return false;
+    }
     let first = addr & !(page - 1);
-    let len = (addr + bytes.len()).div_ceil(page) * page - first;
+    // The range the caller promises, checked: a wrapping end would protect the wrong pages.
+    let Some(end) = addr.checked_add(bytes.len()) else {
+        return false;
+    };
+    let Some(len) = end
+        .div_ceil(page)
+        .checked_mul(page)
+        .and_then(|top| top.checked_sub(first))
+    else {
+        return false;
+    };
     // SAFETY: pages of this process's own memory; adding write access changes no content.
     let kr = unsafe {
         mach::mach_vm_protect(

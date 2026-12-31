@@ -136,23 +136,40 @@ mod install {
                 targets.len()
             )));
         }
+        if targets.is_empty() {
+            return Err(HookError::Detour(
+                "no copy of the colour builder to hook".into(),
+            ));
+        }
         if ORIGINALS[0].load(Ordering::Acquire) != 0 {
             return Err(HookError::Detour(
                 "the colour remap is already prepared".into(),
             ));
         }
+        // Every detour first, the layouts and trampolines only once all are in: a
+        // refused copy leaves nothing behind (the set is rolled back), so a later
+        // prepare can still run instead of meeting a half-prepared remap.
+        let before = set.len();
+        let mut added = Vec::with_capacity(targets.len());
         for (n, &(target, layout)) in targets.iter().enumerate() {
+            // SAFETY: forwarded from the caller's contract; the entry passes every argument on.
+            match unsafe { set.add(target as *const (), ENTRIES[n] as *const ()) } {
+                Ok(hook) => added.push((layout, hook.original() as usize)),
+                Err(e) => {
+                    let _ = set.roll_back(before);
+                    return Err(e);
+                }
+            }
+        }
+        for (n, (layout, original)) in added.into_iter().enumerate() {
             let code = match layout {
                 Layout::Rgba => 0,
                 Layout::Rgb24 => 1,
                 Layout::Abgr => 2,
             };
-            // Stored before the set is installed, as the trampoline is.
+            // Stored before the set is installed, so the detour never runs without them.
             LAYOUTS[n].store(code, Ordering::Relaxed);
-            // SAFETY: forwarded from the caller's contract; the entry passes every argument on.
-            let hook = unsafe { set.add(target as *const (), ENTRIES[n] as *const ()) }?;
-            // Stored before the set is installed, so the detour never runs without it.
-            ORIGINALS[n].store(hook.original() as usize, Ordering::Release);
+            ORIGINALS[n].store(original, Ordering::Release);
         }
         Ok(())
     }

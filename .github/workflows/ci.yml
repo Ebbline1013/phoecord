@@ -28,8 +28,10 @@ jobs:
     name: rustfmt
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - run: cargo fmt --all --check
@@ -38,11 +40,14 @@ jobs:
     name: generated docs are fresh
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - run: python scripts/gen_decisions.py --check
+      - run: python3 scripts/check_code_map.py
       - run: python -I scripts/check_i18n.py
 
   check:
@@ -53,18 +58,19 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 2
       # A PR of texts only: the job reports, its steps are skipped.
       - uses: ./.github/actions/needs-build
         id: needs
       - uses: ./.github/actions/rust-on-fast-disk
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.needs.outputs.code == 'true'
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.needs.outputs.code == 'true'
         with:
           # Only main saves: PR caches pushed main's out of the 10 GB.
@@ -74,17 +80,17 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: cargo clippy
         if: steps.needs.outputs.code == 'true'
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo test
         if: steps.needs.outputs.code == 'true'
-        run: cargo test --workspace --no-fail-fast
+        run: cargo test --workspace --locked --no-fail-fast
       # 3.4.3: the loader's shared object links, stays out of a process that is not the client,
       # and in a stand-in client (a small program named and placed like Phoenix) starts its
       # worker and writes loader.log without disturbing the process.
       - name: Linux loader smoke test (LD_PRELOAD)
         if: runner.os == 'Linux' && steps.needs.outputs.code == 'true'
         run: |
-          cargo build -p phoecord-loader
+          cargo build -p phoecord-loader --locked
           so="$PWD/target/debug/libphoecord_loader.so"
           LD_PRELOAD="$so" /bin/true
           d=$(mktemp -d)
@@ -106,18 +112,19 @@ jobs:
     name: MSRV (1.88)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 2
       # A PR of texts only: the job reports, its steps are skipped.
       - uses: ./.github/actions/needs-build
         id: needs
       # Pinned through `toolchain:` rather than `@1.88` so Dependabot does not "bump" the MSRV.
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         if: steps.needs.outputs.code == 'true'
         with:
           toolchain: "1.88"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.needs.outputs.code == 'true'
         with:
           # Only main saves: PR caches pushed main's out of the 10 GB.
@@ -125,5 +132,5 @@ jobs:
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
         if: steps.needs.outputs.code == 'true'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - run: cargo check --workspace
+      - run: cargo check --workspace --locked
         if: steps.needs.outputs.code == 'true'

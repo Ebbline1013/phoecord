@@ -106,6 +106,7 @@ pub enum Insn {
     Cset {
         rd: Reg,
         cond: u8,
+        wide: bool,
     },
     /// `csinc rd, rn, rm, cond`: `rd = cond ? rn : rm + 1`.
     Csinc {
@@ -129,6 +130,7 @@ pub enum Insn {
         rt: Reg,
         nonzero: bool,
         target: usize,
+        wide: bool,
     },
     Tbz {
         rt: Reg,
@@ -255,7 +257,13 @@ pub fn decode(word: u32, pc: usize) -> Insn {
             rt: rd,
             rn,
             imm: sign_extend((word >> 12) & 0x1FF, 9),
-            load: (word >> 22) & 1 == 1,
+            // Integer opc 01/10/11 are loads (10/11 sign-extend); SIMD opc
+            // 10 stores a q register and 11 loads one.
+            load: if (word >> 26) & 1 == 1 {
+                (word >> 22) & 1 == 1
+            } else {
+                (word >> 22) & 3 != 0
+            },
         },
         // ldr/str (unsigned immediate), integer registers: size 0..3, opc 0/1.
         _ if word & 0x3B00_0000 == 0x3900_0000 && (word >> 26) & 1 == 0 => {
@@ -278,7 +286,9 @@ pub fn decode(word: u32, pc: usize) -> Insn {
                 _ => Insn::Other(word),
             }
         }
-        _ if word & 0x7F80_0000 == 0x5280_0000 => {
+        // A 32-bit move-wide with hw 2 or 3 is unallocated, not a shift by
+        // 32 or 48.
+        _ if word & 0x7F80_0000 == 0x5280_0000 && (wide || (word >> 21) & 3 < 2) => {
             let hw = (word >> 21) & 3;
             Insn::MovZ {
                 rd,
@@ -286,13 +296,13 @@ pub fn decode(word: u32, pc: usize) -> Insn {
                 wide,
             }
         }
-        _ if word & 0x7F80_0000 == 0x7280_0000 => Insn::MovK {
+        _ if word & 0x7F80_0000 == 0x7280_0000 && (wide || (word >> 21) & 3 < 2) => Insn::MovK {
             rd,
             imm: ((word >> 5) & 0xFFFF) as u16,
             shift: (16 * ((word >> 21) & 3)) as u8,
             wide,
         },
-        _ if word & 0x7F80_0000 == 0x1280_0000 => {
+        _ if word & 0x7F80_0000 == 0x1280_0000 && (wide || (word >> 21) & 3 < 2) => {
             let hw = (word >> 21) & 3;
             Insn::MovN {
                 rd,
@@ -324,6 +334,7 @@ pub fn decode(word: u32, pc: usize) -> Insn {
         _ if word & 0x7FFF_0FE0 == 0x1A9F_07E0 => Insn::Cset {
             rd,
             cond: (((word >> 12) & 0xF) ^ 1) as u8,
+            wide,
         },
         _ if word & 0x7FE0_0C00 == 0x1A80_0400 => Insn::Csinc {
             rd,
@@ -346,6 +357,7 @@ pub fn decode(word: u32, pc: usize) -> Insn {
             rt: rd,
             nonzero: (word >> 24) & 1 == 1,
             target: rel(pc, (word >> 5) & 0x7_FFFF, 19),
+            wide,
         },
         _ if word & 0x7E00_0000 == 0x3600_0000 => Insn::Tbz {
             rt: rd,
@@ -407,8 +419,14 @@ pub const fn madd(insn: Insn) -> Option<(Reg, Reg, Reg, Reg)> {
 #[must_use]
 pub fn vec_stride(code: &[u8], vec: Reg) -> Option<usize> {
     const LEN: usize = 0x10;
+    if vec == 31 {
+        return None;
+    }
     let mut len = 0u32;
     let mut imm = [None::<u64>; 32];
+    // Anything not known to leave every register alone ends the straight
+    // line: an undecoded write to the length or size register would
+    // otherwise leave a stale value for the `madd` to multiply.
     for (_, insn) in decode_all(code, 0) {
         let wrote = match insn {
             Insn::Load {
@@ -416,17 +434,44 @@ pub fn vec_stride(code: &[u8], vec: Reg) -> Option<usize> {
                 rn,
                 offset: LEN,
                 size: 8,
-            } if rn == vec => {
+            } if rn == vec && rt != 31 => {
                 len |= 1 << rt;
                 Some(rt)
             }
             Insn::MovZ { rd, imm: value, .. } => {
-                imm[usize::from(rd)] = Some(value);
-                len &= !(1 << rd);
-                None
+                if rd == vec {
+                    return None;
+                }
+                if rd != 31 {
+                    imm[usize::from(rd)] = Some(value);
+                    len &= !(1 << rd);
+                }
+                continue;
             }
-            Insn::Bl { .. } | Insn::B { .. } | Insn::Ret | Insn::Br { .. } | Insn::Blr { .. } => {
-                return None;
+            Insn::Store { .. }
+            | Insn::CmpImm { .. }
+            | Insn::CmnImm { .. }
+            | Insn::CmpReg { .. }
+            | Insn::AddImm { rd: 31, rn: 31, .. } => continue,
+            Insn::Bl { .. }
+            | Insn::B { .. }
+            | Insn::BCond { .. }
+            | Insn::Cbz { .. }
+            | Insn::Tbz { .. }
+            | Insn::Ret
+            | Insn::Br { .. }
+            | Insn::Blr { .. } => return None,
+            Insn::Writeback { rt, rn, load, .. } => {
+                if rn == vec || (load && rt == vec) {
+                    return None;
+                }
+                for reg in [rt, rn] {
+                    if reg != 31 {
+                        len &= !(1 << reg);
+                        imm[usize::from(reg)] = None;
+                    }
+                }
+                continue;
             }
             Insn::Load { rt: rd, .. }
             | Insn::LoadReg { rt: rd, .. }
@@ -434,8 +479,15 @@ pub fn vec_stride(code: &[u8], vec: Reg) -> Option<usize> {
             | Insn::MovReg { rd, .. }
             | Insn::MovK { rd, .. }
             | Insn::MovN { rd, .. }
+            | Insn::Bic { rd, .. }
+            | Insn::Cset { rd, .. }
+            | Insn::Csinc { rd, .. }
+            | Insn::LdAdd { rt: rd, .. }
+            | Insn::Adr { rd, .. }
             | Insn::Adrp { rd, .. } => {
-                len &= !(1 << rd);
+                if rd != 31 {
+                    len &= !(1 << rd);
+                }
                 Some(rd)
             }
             Insn::Other(word) if word & 0xFFC0_0000 == 0xA940_0000 => {
@@ -443,12 +495,15 @@ pub fn vec_stride(code: &[u8], vec: Reg) -> Option<usize> {
                 let (rt, rt2) = ((word & 0x1F) as Reg, ((word >> 10) & 0x1F) as Reg);
                 let offset = sign_extend((word >> 15) & 0x7F, 7) * 8;
                 let rn = ((word >> 5) & 0x1F) as Reg;
-                len &= !(1 << rt | 1 << rt2);
-                imm[usize::from(rt)] = None;
-                imm[usize::from(rt2)] = None;
-                if rn == vec && offset == 8 {
+                for reg in [rt, rt2] {
+                    if reg != 31 {
+                        len &= !(1 << reg);
+                        imm[usize::from(reg)] = None;
+                    }
+                }
+                if rn == vec && offset == 8 && rt2 != 31 {
                     len |= 1 << rt2;
-                } else if rn == vec && offset == 0x10 {
+                } else if rn == vec && offset == 0x10 && rt != 31 {
                     len |= 1 << rt;
                 }
                 if rt == vec || rt2 == vec {
@@ -456,10 +511,12 @@ pub fn vec_stride(code: &[u8], vec: Reg) -> Option<usize> {
                 }
                 continue;
             }
+            // stp xT, xT2, [xN, #imm7 * 8] writes no register.
+            Insn::Other(word) if word & 0xFFC0_0000 == 0xA900_0000 => continue,
             _ => match madd(insn) {
-                Some((_, n, m, _)) => {
-                    let held = |r: Reg| len & (1 << r) != 0;
-                    let size = |r: Reg| imm[usize::from(r)];
+                Some((rd, n, m, _)) => {
+                    let held = |r: Reg| r != 31 && len & (1 << r) != 0;
+                    let size = |r: Reg| (r != 31).then(|| imm[usize::from(r)]).flatten();
                     let by = match (held(n), held(m)) {
                         (true, false) => size(m),
                         (false, true) => size(n),
@@ -468,13 +525,21 @@ pub fn vec_stride(code: &[u8], vec: Reg) -> Option<usize> {
                     if let Some(by) = by {
                         return usize::try_from(by).ok();
                     }
-                    None
+                    if rd == vec {
+                        return None;
+                    }
+                    if rd != 31 {
+                        len &= !(1 << rd);
+                    }
+                    Some(rd)
                 }
-                None => None,
+                None => return None,
             },
         };
         if let Some(rt) = wrote {
-            imm[usize::from(rt)] = None;
+            if rt != 31 {
+                imm[usize::from(rt)] = None;
+            }
             if rt == vec {
                 return None;
             }
@@ -682,7 +747,7 @@ fn format_insn(word: u32, pc: usize) -> String {
             format!("bic {}, {}, {}", x(rd, wide), x(rn, wide), x(rm, wide))
         }
         Insn::MovReg { rd, rm, wide } => format!("mov {}, {}", x(rd, wide), x(rm, wide)),
-        Insn::Cset { rd, cond } => format!("cset {}, {}", x(rd, false), cond_name(cond)),
+        Insn::Cset { rd, cond, wide } => format!("cset {}, {}", x(rd, wide), cond_name(cond)),
         Insn::Csinc {
             rd,
             rn,
@@ -705,9 +770,10 @@ fn format_insn(word: u32, pc: usize) -> String {
             rt,
             nonzero,
             target,
+            wide,
         } => {
             let op = if nonzero { "cbnz" } else { "cbz" };
-            format!("{op} x{rt}, {target:#x}")
+            format!("{op} {}, {target:#x}", x(rt, wide))
         }
         Insn::Tbz {
             rt,
@@ -1408,6 +1474,57 @@ mod tests {
         // A call before the multiply ends the head.
         let called = [0xF940_080B, 0x9400_0000, 0x5280_960C, 0x9B0C_296B];
         assert_eq!(vec_stride(&bytes(&called), 0), None);
+        // add x12, x12, x12 doubles the size: the stale immediate must not win.
+        let doubled = [0xF940_080B, 0x5280_960C, 0x8B0C_018C, 0x9B0C_296B];
+        assert_eq!(vec_stride(&bytes(&doubled), 0), None);
+        // mov x0, #0 moves the Vec itself.
+        let moved = [0xF940_080B, 0xD280_0000, 0x5280_960C, 0x9B0C_296B];
+        assert_eq!(vec_stride(&bytes(&moved), 0), None);
+        // A conditional branch ends the straight line.
+        let branched = [0xF940_080B, 0x3400_0040, 0x5280_960C, 0x9B0C_296B];
+        assert_eq!(vec_stride(&bytes(&branched), 0), None);
+    }
+
+    #[test]
+    fn writeback_and_widths_decode_as_written() {
+        // ldrsb w8, [x3, #0xe8]! and ldrsw x8, [x3, #0xe8]! are loads.
+        for word in [0x388E_8C68, 0xB88E_8C68] {
+            assert!(matches!(
+                decode(word, 0),
+                Insn::Writeback { load: true, .. }
+            ));
+        }
+        // str q0, [x3, #0xb8]! stores.
+        assert!(matches!(
+            decode(0x3C8B_8C60, 0),
+            Insn::Writeback { load: false, .. }
+        ));
+        assert!(matches!(
+            decode(0x3400_0040, 0),
+            Insn::Cbz { wide: false, .. }
+        ));
+        assert!(matches!(
+            decode(0xB400_0040, 0),
+            Insn::Cbz { wide: true, .. }
+        ));
+        // movz w0, #1, lsl #32 is unallocated; lsl #16 is fine.
+        assert_eq!(decode(0x52C0_0020, 0), Insn::Other(0x52C0_0020));
+        assert!(matches!(
+            decode(0x52A0_0020, 0),
+            Insn::MovZ {
+                imm: 0x1_0000,
+                wide: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            decode(0x1A9F_07E0, 0),
+            Insn::Cset { wide: false, .. }
+        ));
+        assert!(matches!(
+            decode(0x9A9F_07E0, 0),
+            Insn::Cset { wide: true, .. }
+        ));
     }
 
     #[test]
@@ -1537,6 +1654,7 @@ mod tests {
             Insn::Cset {
                 rd: 0,
                 cond: cond::NE,
+                wide: false,
             }
         );
         assert_eq!(
@@ -1544,6 +1662,7 @@ mod tests {
             Insn::Cset {
                 rd: 0,
                 cond: cond::EQ,
+                wide: false,
             }
         );
         assert_eq!(

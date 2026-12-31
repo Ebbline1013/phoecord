@@ -99,6 +99,10 @@ pub struct BackgroundHook<C> {
 
 impl<C: BackgroundClient> ViewHook for BackgroundHook<C> {
     fn after(&self, call: &RenderCall) {
+        // Running at all is the proof the hook was installed: only now may
+        // the background be claimed on, and a picture asked for earlier is
+        // applied (`worker::background_ready`).
+        crate::worker::background_ready();
         let url = current()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -248,15 +252,18 @@ impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
 /// ([`crate::hooks::frames::CX_APP`]). 0 when it cannot be read or is no pointer: GPUI's `img` is
 /// then not called, and the client's own image element builds the picture (fitted whole).
 pub(crate) fn app_of<M: Memory>(memory: &M, call: &RenderCall) -> usize {
-    memory
-        .word(call.cx.wrapping_add(crate::hooks::frames::CX_APP))
+    call.cx
+        .checked_add(crate::hooks::frames::CX_APP)
+        .and_then(|at| memory.word(at))
         .filter(|&app| crate::hooks::image::is_pointer(app))
         .unwrap_or(0)
 }
 
 impl<M: Memory + Send + Sync + 'static> BackgroundClient for WrapClient<M> {
     fn draw(&self, call: &RenderCall, url: &str) {
-        let at = call.out + APP_CONTENT;
+        let Some(at) = call.out.checked_add(APP_CONTENT) else {
+            return self.refuse("the root view's output address wraps");
+        };
         // Nothing is built for an output that holds no element there: a picture built and not
         // used would only stay in the frame's arena.
         if !holds_element(&self.memory, at) {
@@ -335,7 +342,7 @@ mod tests {
             ..image
         };
         let line = built_line(
-            "http://127.0.0.1:5000/phoecord/background/ab.png",
+            "http://127.0.0.1:5000/phoecord/background/0123456789abcdef0123456789abcdef.png",
             &as_made,
             false,
         );

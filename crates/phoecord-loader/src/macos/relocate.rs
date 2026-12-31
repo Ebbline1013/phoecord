@@ -201,10 +201,58 @@ fn decode(word: u32, pc: usize) -> Form {
     Form::Plain
 }
 
-/// Whether `word` names `reg` in its destination field (bits 0..5). Conservative: a store's
-/// source register is counted too.
+/// Whether `word` may write `reg`, decoding every destination field, not only bits 0..5.
+///
+/// Conservative where a form is ambiguous: a store's source registers are counted too, and
+/// pair/atomic forms count the second register of the pair (explicit in bits 10..15 for a
+/// load/store pair and for the exclusive pair, implicit `Rt + 1` / `Rs + 1` for a pair
+/// compare-and-swap or swap) and the status register in bits 16..20 of an exclusive store.
+/// A pre-/post-indexed load or store also writes its base register (bits 5..10) back, pair
+/// forms included. Counting a register that is only read costs at most the other scratch
+/// register (or, when both are counted, the hook); missing one that is written would let the
+/// jump back clobber a value the opening had just put there.
 fn may_write(word: u32, reg: u32) -> bool {
-    word & 0x1F == reg
+    let rt = word & 0x1F;
+    let rn = (word >> 5) & 0x1F;
+    let rt2 = (word >> 10) & 0x1F;
+    let rs = (word >> 16) & 0x1F;
+    if rt == reg {
+        return true;
+    }
+    // Load/store pair (incl. LDPSW and the SIMD pairs): Rt2 is the second register, and
+    // the pre-/post-indexed forms (bits 23..25 = 01 or 11) write the base back.
+    if word & 0x3A00_0000 == 0x2800_0000 {
+        return rt2 == reg || (matches!((word >> 23) & 3, 1 | 3) && rn == reg);
+    }
+    // A single load/store with a signed immediate offset (bit 21 clear; the
+    // unsigned-offset form has bit 24 set and the register-offset form bit 21 set):
+    // the pre-/post-indexed forms (bits 10..12 = 01 or 11) write the base back.
+    // This is told apart from the LSE atomics below, whose top bits overlap, first.
+    if word & 0x3B20_0000 == 0x3800_0000 {
+        if matches!((word >> 10) & 3, 1 | 3) {
+            return rn == reg;
+        }
+        // Bits 10..12 clear is the unscaled form, whose immediate occupies the fields
+        // an atomic's Rs and Rt2 would; count them anyway rather than tell the two
+        // apart wrongly.
+        return (word >> 10) & 3 == 0
+            && (rt2 == reg || rs == reg || rt + 1 == reg || rs + 1 == reg);
+    }
+    // Load/store exclusive and compare-and-swap (bits 24..30 = 001000), and the LSE
+    // atomics (111000): Rs is a store-exclusive's status destination (a source in the
+    // others, counted anyway), Rt2 the exclusive pair's second register, and a pair
+    // form's second destination is the register after Rt (and after Rs on the source
+    // side), which no field names.
+    if matches!(word & 0x3F00_0000, 0x0800_0000 | 0x3800_0000) {
+        return rt2 == reg || rs == reg || rt + 1 == reg || rs + 1 == reg;
+    }
+    // SIMD load/store of one or more structures: the post-indexed forms write the base
+    // back, and which of them do is in the opcode; count the base for the whole class
+    // (bits 24..30 = 001100 with bit 29 either way for the single-structure forms).
+    if matches!(word & 0xBF00_0000, 0x0C00_0000 | 0x0D00_0000) {
+        return rn == reg;
+    }
+    false
 }
 
 fn push(out: &mut Vec<u8>, word: u32) {
@@ -334,6 +382,37 @@ mod tests {
         let w = words(&trampoline(&bytes(&code), 0x1000).unwrap());
         assert_eq!(w[4], ldr_next_literal(16));
         assert_eq!(w[5], br(16));
+    }
+
+    /// The second register of a pair is a destination too (bits 10..15), as are an
+    /// exclusive store's status register, a pair atomic's implicit second register and
+    /// a pre-/post-indexed base written back.
+    #[test]
+    fn every_destination_field_counts_for_the_scratch() {
+        // ldp x0, x17, [sp, #16]
+        let pair = 0xA940_0000 | 17 << 10 | 31 << 5;
+        assert!(may_write(pair, 17) && !may_write(pair, 16));
+        let mut code = PLAIN;
+        code[3] = pair;
+        let w = words(&trampoline(&bytes(&code), 0x1000).unwrap());
+        assert_eq!(w[4], ldr_next_literal(16), "x17 is written by the pair");
+        // ldp x16, x17, [sp]
+        code[3] = 0xA940_0000 | 17 << 10 | 31 << 5 | 16;
+        assert_eq!(
+            trampoline(&bytes(&code), 0x1000),
+            Err(RelocateError::NoScratch)
+        );
+        // stp x0, x1, [x17, #0]! and ldr x0, [x17], #8 write x17 back.
+        assert!(may_write(0xA980_0000 | 1 << 10 | 17 << 5, 17));
+        assert!(may_write(0xF840_0400 | 8 << 12 | 17 << 5, 17));
+        // The signed-offset pair and the unsigned-offset load do not.
+        assert!(!may_write(0xA940_0000 | 1 << 10 | 17 << 5, 17));
+        assert!(!may_write(0xF940_0000 | 17 << 5, 17));
+        // A pair atomic naming x16 writes x17 as well; an exclusive store's status
+        // register is in bits 16..20.
+        assert!(may_write(0x0800_0000 | 16, 17));
+        assert!(may_write(0x0800_0000 | 17 << 16, 17));
+        assert!(may_write(0x3800_0020 | 16, 17), "an LSE atomic pair");
     }
 
     #[test]

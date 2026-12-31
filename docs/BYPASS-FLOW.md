@@ -1,5 +1,14 @@
 # Flow: the service, its strategies and the threat model
 
+> **Historical record — the feature described here has been removed.**
+> PhoeCord no longer ships a plugin system, a traffic proxy, Electron or
+> Android support, or the bypass/Flow service. This document is kept only as
+> history of that removed work: do not follow its steps, settings or file
+> paths on a current build. What remains is themes and Quick CSS, PhoeCord's
+> settings pages, localization, Phoenix fetch/update/launch and the
+> installer — see [`ARCHITECTURE.md`](ARCHITECTURE.md) and
+> [`RUNBOOK.md`](RUNBOOK.md).
+
 A part of [`BYPASS.md`](BYPASS.md) (experimental, off by default, Windows x64 only). Code: `crates/phoecord-flow`, `crates/phoecord-installer/src/flow.rs`; data: `packaging/flow/`; the proof on a real Windows: the "Flow" workflow (`.github/workflows/flow.yml`, `scripts/package/flow-check.ps1`).
 
 ## Talking to it

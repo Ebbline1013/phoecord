@@ -257,6 +257,11 @@ impl Selector {
     /// The longest a selector may be, since it is matched each frame. The
     /// longest of Midnight and system24 is 81 bytes.
     const LONGEST: usize = 1024;
+    /// The most parts a selector may have. Descendant matching is memoised
+    /// (see [`find`]), so this is a backstop rather than the bound itself: a
+    /// selector of nothing but `*` and `div` over a deep path is the shape
+    /// that used to multiply out, and no real theme nests anywhere near this.
+    const MOST_PARTS: usize = 16;
 
     /// Reads `select`, refusing what CSS would read as something else.
     pub fn parse(select: &str) -> Result<Self, String> {
@@ -272,6 +277,12 @@ impl Selector {
                 }
                 child = true;
                 continue;
+            }
+            if parts.len() == Self::MOST_PARTS {
+                return Err(format!(
+                    "{select:?}: a selector has at most {} parts",
+                    Self::MOST_PARTS
+                ));
             }
             parts.push(part(word, child)?);
             child = false;
@@ -350,9 +361,13 @@ impl Selector {
     #[must_use]
     pub fn matches(&self, path: &[Level<'_>]) -> bool {
         let last = self.parts.len() - 1;
+        // One cell per (part, level): whether that part can end at that
+        // level. Filled by [`find`] as it goes, so each pair is settled once
+        // however many ways the search reaches it.
+        let mut memo = vec![None; self.parts.len() * path.len()];
         path.len()
             .checked_sub(1)
-            .is_some_and(|level| matches!(find(&self.parts, last, path, level), Found::Yes))
+            .is_some_and(|level| find(&self.parts, last, path, level, &mut memo))
     }
 }
 
@@ -366,36 +381,44 @@ fn by_names(parts: &[Part]) -> bool {
     })
 }
 
-/// How the search for `parts[..=at]` ending at one level came out.
-enum Found {
-    Yes,
-    NotHere,
-    /// Not here nor at any level above: ends the searches that called it, so
-    /// that each `div` or `*` does not multiply the work by the path's depth.
-    Nowhere,
-}
-
-/// A space is anywhere above, `>` the level directly above. A path read while
-/// painting holds names only, so there `>` reaches the next name.
-fn find(parts: &[Part], at: usize, path: &[Level<'_>], level: usize) -> Found {
-    if !parts[at].matches(&path[level]) {
-        return Found::NotHere;
+/// Whether `parts[..=at]` can end at `path[level]`: a space is anywhere
+/// above, `>` the level directly above. A path read while painting holds
+/// names only, so there `>` reaches the next name.
+///
+/// The answer for one (part, level) pair never changes during a match, and
+/// `memo` keeps it: without that, a selector of `*`s and `div`s over a deep
+/// path tries every way of spreading its parts over the levels above, which
+/// multiplies out combinatorially when the first part matches nowhere. With
+/// it, the work is bounded by parts × levels², and parts are capped at
+/// [`Selector::MOST_PARTS`] when read.
+fn find(
+    parts: &[Part],
+    at: usize,
+    path: &[Level<'_>],
+    level: usize,
+    memo: &mut [Option<bool>],
+) -> bool {
+    let cell = at * path.len() + level;
+    if let Some(found) = memo[cell] {
+        return found;
     }
-    if at == 0 {
-        return Found::Yes;
-    }
-    if parts[at].child {
-        return level
-            .checked_sub(1)
-            .map_or(Found::Nowhere, |above| find(parts, at - 1, path, above));
-    }
-    for above in (0..level).rev() {
-        match find(parts, at - 1, path, above) {
-            Found::NotHere => {}
-            found => return found,
-        }
-    }
-    Found::Nowhere
+    // Guard the cell while computing it: the search only ever moves to a
+    // part above at a level above, so it cannot come back here, but a
+    // provisional `false` keeps that true by construction.
+    memo[cell] = Some(false);
+    let found = parts[at].matches(&path[level])
+        && (at == 0
+            || if parts[at].child {
+                level
+                    .checked_sub(1)
+                    .is_some_and(|above| find(parts, at - 1, path, above, memo))
+            } else {
+                (0..level)
+                    .rev()
+                    .any(|above| find(parts, at - 1, path, above, memo))
+            });
+    memo[cell] = Some(found);
+    found
 }
 
 fn part(token: &str, child: bool) -> Result<Part, String> {
@@ -736,6 +759,37 @@ mod tests {
             let err = Selector::parse(select).expect_err(select);
             assert!(err.contains(why), "{select}: {err}");
         }
+    }
+
+    /// A selector of wildcards whose first part matches nowhere, over a deep
+    /// path: the shape that used to try every spreading of its parts over
+    /// the levels above. It answers at once now, and a part over the cap is
+    /// refused when read. (No clock is asserted: finishing at all is the
+    /// regression check, since the old search would not.)
+    #[test]
+    fn wildcards_over_a_deep_path_do_not_multiply_out() {
+        let path: Vec<Level<'_>> = (0..200).map(|_| named("panel")).collect();
+        let deep = format!("#missing {}", "* ".repeat(14));
+        let selector = Selector::parse(deep.trim()).expect("15 parts");
+        assert!(!selector.matches(&path));
+        let hits = format!("{}#panel", "* ".repeat(15));
+        let selector = Selector::parse(&hits).expect("16 parts");
+        assert!(selector.matches(&path));
+        let over = format!("{}#panel", "* ".repeat(16));
+        let err = Selector::parse(&over).expect_err("17 parts");
+        assert!(err.contains("at most 16 parts"), "{err}");
+        // The same with `div`, which matches the unnamed levels too.
+        let mixed: Vec<Level<'_>> = (0..200)
+            .map(|n| {
+                if n % 2 == 0 {
+                    named("panel")
+                } else {
+                    Level::EMPTY
+                }
+            })
+            .collect();
+        let selector = Selector::parse("#missing div div div div div div div div").expect("divs");
+        assert!(!selector.matches(&mixed));
     }
 
     #[test]

@@ -254,6 +254,21 @@ impl App {
     /// started from here, one of them pinned as the default if the user wants that, the kept
     /// ones removable.
     fn discord_builds_here(&mut self, ui: &mut egui::Ui, phoenix: &Client) {
+        // Before the empty check: removing the last kept build empties the
+        // list, and its pin must still be taken away.
+        if let Some(removed) = self.discord.just_removed.take()
+            && self
+                .config
+                .phoenix
+                .build
+                .as_deref()
+                .is_some_and(|d| phoecord_installer::discord_build::same_build(d, &removed))
+            && let Err(e) = self.save_config(|c| c.phoenix.build = None)
+        {
+            // The build is gone but the pin could not be taken away: say so
+            // where removal errors are shown, not silently.
+            self.discord.remove_error = Some(e);
+        }
         let beside = self
             .discord
             .found
@@ -261,6 +276,16 @@ impl App {
             .map(|f| f.beside.clone())
             .unwrap_or_default();
         if beside.is_empty() {
+            // A removal error is shown even with nothing left to list.
+            if let Some(e) = &self.discord.remove_error {
+                ui.add_space(theme::S3);
+                widgets::text(
+                    ui,
+                    self.tr.f("gui-dbuild-here-error", &[("why", e)]),
+                    theme::regular(theme::T_CAPTION),
+                    color::DANGER,
+                );
+            }
             return;
         }
         let gate_only = self
@@ -316,9 +341,13 @@ impl App {
                     &self.tr.t(key),
                     tone,
                 );
+                // While a build is being removed every row waits: starting or
+                // pinning one (above all the one going away) would race it.
+                let removing = self.discord.removing.clone();
                 let t = self.tr.t("gui-dbuild-here-start");
                 if Button::new(&t, Kind::Ghost)
                     .icon(icon::PLAY)
+                    .enabled(removing.is_none())
                     .show(ui)
                     .clicked()
                 {
@@ -328,7 +357,11 @@ impl App {
                     widgets::caption(ui, self.tr.t("gui-dbuild-here-default"));
                 } else {
                     let t = self.tr.t("gui-dbuild-here-make-default");
-                    if Button::new(&t, Kind::Ghost).show(ui).clicked() {
+                    if Button::new(&t, Kind::Ghost)
+                        .enabled(removing.is_none())
+                        .show(ui)
+                        .clicked()
+                    {
                         make_default = Some(value.clone());
                     }
                 }
@@ -336,6 +369,8 @@ impl App {
                     let t = self.tr.t("gui-dbuild-here-remove");
                     if Button::new(&t, Kind::Ghost)
                         .icon(icon::TRASH)
+                        .busy(removing.as_deref() == Some(b.as_str()))
+                        .enabled(removing.is_none())
                         .show(ui)
                         .clicked()
                     {
@@ -363,15 +398,8 @@ impl App {
             self.toast(ui.ctx(), t, Tone::Danger);
         }
         if let Some(version) = remove {
-            if self
-                .config
-                .phoenix
-                .build
-                .as_deref()
-                .is_some_and(|d| phoecord_installer::discord_build::same_build(d, &version))
-            {
-                let _ = self.save_config(|c| c.phoenix.build = None);
-            }
+            // The pin is taken away only once the removal has succeeded
+            // (`just_removed` above): a failed removal keeps its default.
             self.discord
                 .remove_beside(&self.backend, phoenix.root.clone(), version);
         }
@@ -458,10 +486,20 @@ impl App {
             ) == Some(0)
             {
                 // Following the release again, so the new build is the one started.
-                if self.config.phoenix.build.is_some() {
-                    let _ = self.save_config(|c| c.phoenix.build = None);
+                // If the pin cannot be taken away, say so and do not download
+                // a build that would not be the one started.
+                let unpinned = if self.config.phoenix.build.is_some() {
+                    self.save_config(|c| c.phoenix.build = None)
+                } else {
+                    Ok(())
+                };
+                match unpinned {
+                    Ok(()) => self.discord.update(&self.backend, phoenix, release),
+                    Err(e) => {
+                        let t = self.tr.f("gui-err-io", &[("why", &e)]);
+                        self.toast(ui.ctx(), t, Tone::Danger);
+                    }
                 }
-                self.discord.update(&self.backend, phoenix, release);
             }
         }
     }

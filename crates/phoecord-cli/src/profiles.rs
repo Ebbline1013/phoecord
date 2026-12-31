@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use phoecord_core::profile;
-use phoecord_i18n::{Args, Localizer};
+use phoecord_i18n::{Args, Localizer, is_yes};
 use phoecord_installer::log::InstallLog;
 use phoecord_installer::profiles::{self, ProfileError};
 use phoecord_installer::system::{Env, RealSystem};
@@ -40,7 +40,9 @@ pub fn main_paths() -> Paths {
 ///
 /// Called first in `main`: it changes this process's environment, which the client inherits.
 pub fn enter(args: &[String]) {
-    let asked = profile::from_args(args);
+    // A `--profile` with no name enters nothing here; clap refuses the command line
+    // itself a moment later, so the main profile is not launched by mistake.
+    let asked = profile::from_args(args).ok().flatten();
     let inherited = std::env::var_os(profile::ENV).is_some();
     let restarting = args.iter().any(|a| a == "--after-exit");
     let name = asked.or_else(|| restarting.then(profile::current).flatten());
@@ -170,10 +172,7 @@ pub fn remove(name: &str, yes: bool, l: &Localizer) -> Result<()> {
         std::io::stdout().flush()?;
         let mut line = String::new();
         std::io::stdin().lock().read_line(&mut line)?;
-        if !matches!(
-            line.trim().to_lowercase().as_str(),
-            "y" | "yes" | "д" | "да" | "t" | "tak" | "はい" | "うん"
-        ) {
+        if !is_yes(&line) {
             println!("{}", l.t("cli-profile-kept"));
             return Ok(());
         }

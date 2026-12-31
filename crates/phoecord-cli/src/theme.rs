@@ -16,7 +16,7 @@
 use crate::tf;
 use anyhow::{Context, Result};
 use clap::Subcommand;
-use phoecord_i18n::Localizer;
+use phoecord_i18n::{Localizer, is_yes};
 use phoecord_loader::element_ids::{self as rec, Control, Dump};
 use phoecord_loader::theme::import::import;
 use phoecord_loader::theme::{fetch, icon_packs, link, looks, quick, user_theme_path};
@@ -193,7 +193,8 @@ pub fn run(cmd: ThemeCmd, paths: &Paths, l10n: &Localizer) -> Result<()> {
             let toml = r.theme_text(&name, None);
             match out {
                 Some(path) => {
-                    std::fs::write(&path, &toml).with_context(|| {
+                    // Never overwrite: `--out` naming an existing file is the user's to clear.
+                    write_new(&path, toml.as_bytes()).with_context(|| {
                         tf(
                             l10n,
                             "cli-theme-err-write",
@@ -223,11 +224,13 @@ fn icons(paths: &Paths, cmd: IconsCmd, l10n: &Localizer) -> Result<()> {
     let say = |key: &str, args: &[(&str, &str)]| tf(l10n, key, args);
     let failed = |e: icon_packs::PackError| anyhow::anyhow!(e.text(&say));
     let dir = icon_packs::folder(&paths.data);
-    let mut config = config(paths)?;
-    let active = looks::Looks::read(&config).icon_pack;
+    let mut cfg = config(paths)?;
+    let active = looks::Looks::read(&cfg).icon_pack;
     let mut switch = |to: Option<String>| -> Result<()> {
-        looks::apply(&mut config, &looks::Edit::IconPack(to));
-        config.save(&paths.config)
+        // Reload first: installing a pack took time, and another writer may have saved since.
+        cfg = config(paths)?;
+        looks::apply(&mut cfg, &looks::Edit::IconPack(to));
+        cfg.save(&paths.config)
     };
     match cmd {
         IconsCmd::List => {
@@ -248,7 +251,7 @@ fn icons(paths: &Paths, cmd: IconsCmd, l10n: &Localizer) -> Result<()> {
                 .get(..8)
                 .is_some_and(|s| s.eq_ignore_ascii_case("https://"));
             let pack = match is_link {
-                true => icon_packs::from_link(&from, &fetch::via(None)),
+                true => icon_packs::from_link(&from, &fetch::get),
                 false => icon_packs::from_path(std::path::Path::new(&from)),
             };
             let pack = pack.map_err(failed)?;
@@ -280,6 +283,16 @@ fn icons(paths: &Paths, cmd: IconsCmd, l10n: &Localizer) -> Result<()> {
     Ok(())
 }
 
+/// Writes `bytes` to a new file; an existing `path` is an error, never overwritten.
+fn write_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    f.write_all(bytes)
+}
+
 fn config(paths: &Paths) -> Result<Config> {
     match paths.config.is_file() {
         true => Config::load(&paths.config),
@@ -293,7 +306,7 @@ fn install(paths: &Paths, url: &str, yes: bool, apply: bool, l10n: &Localizer) -
     let say = |key: &str, args: &[(&str, &str)]| tf(l10n, key, args);
     let failed = |e: link::LinkError| anyhow::anyhow!(e.text(&say));
     eprintln!("{}", l10n.t("cli-theme-link-reading"));
-    let get = fetch::via(None);
+    let get = fetch::get;
     let found = link::look(url, &get).map_err(failed)?;
     println!("{}", found.name);
     for line in found.lines(&say) {
@@ -397,7 +410,14 @@ fn elements(
         )
     );
     if let Some(out) = out {
-        std::fs::copy(&dump_path, &out).with_context(|| {
+        let dump = std::fs::read(&dump_path).with_context(|| {
+            tf(
+                l10n,
+                "cli-theme-err-write",
+                &[("path", &out.display().to_string())],
+            )
+        })?;
+        write_new(&out, &dump).with_context(|| {
             tf(
                 l10n,
                 "cli-theme-err-write",
@@ -513,25 +533,4 @@ mod tests {
         assert_eq!(wait_for(&path, 3), Some(dump));
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
-
-/// Whether `line` is a yes, in the languages PhoeCord speaks.
-fn is_yes(line: &str) -> bool {
-    matches!(
-        line.trim().to_lowercase().as_str(),
-        "y" | "yes"
-            | "д"
-            | "да"
-            | "tak"
-            | "sí"
-            | "si"
-            | "s"
-            | "evet"
-            | "e"
-            | "ya"
-            | "نعم"
-            | "ن"
-            | "はい"
-            | "うん"
-    )
 }

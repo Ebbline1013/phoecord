@@ -65,9 +65,9 @@ pub fn read_file_version<R: Read + Seek>(r: &mut R) -> Option<String> {
 
     // Type -> name -> language: the first entry of the second and third level is enough, a
     // Discord executable has one version resource.
-    let by_type = find_entry(r, root, root, Some(RT_VERSION))?;
-    let by_name = find_entry(r, root, by_type, None)?;
-    let leaf = find_entry(r, root, by_name, None)?;
+    let by_type = find_entry(r, root, root, Some(RT_VERSION), true)?;
+    let by_name = find_entry(r, root, by_type, None, true)?;
+    let leaf = find_entry(r, root, by_name, None, false)?;
     // `leaf` points at an IMAGE_RESOURCE_DATA_ENTRY: the RVA and the size of the version block.
     let data_entry = read_at(r, leaf, 8)?;
     let block_at = map.offset(u32_at(&data_entry, 0)?)?;
@@ -94,7 +94,14 @@ impl SectionMap {
             let virtual_address = u32_at(s, 12)?;
             let raw_size = u32_at(s, 16)?;
             let raw_offset = u32_at(s, 20)?;
-            out.push((virtual_address, virtual_size.max(raw_size), raw_offset));
+            // What is in the file: a section whose virtual size runs past its raw
+            // size is zero-filled there, not backed by the bytes that follow it.
+            let len = if virtual_size == 0 {
+                raw_size
+            } else {
+                virtual_size.min(raw_size)
+            };
+            out.push((virtual_address, len, raw_offset));
         }
         Some(SectionMap(out))
     }
@@ -111,7 +118,13 @@ impl SectionMap {
 /// An entry of the resource directory at `dir` (a file offset): the one with id `want`, or the
 /// first one when `want` is `None`. Returns the file offset of what it points at: a subdirectory
 /// (relative to `root`) or a data entry.
-fn find_entry<R: Read + Seek>(r: &mut R, root: u64, dir: u64, want: Option<u32>) -> Option<u64> {
+fn find_entry<R: Read + Seek>(
+    r: &mut R,
+    root: u64,
+    dir: u64,
+    want: Option<u32>,
+    subdirectory: bool,
+) -> Option<u64> {
     let head = read_at(r, dir, 16)?;
     let named = usize::from(u16_at(&head, 12)?);
     let ids = usize::from(u16_at(&head, 14)?);
@@ -128,7 +141,12 @@ fn find_entry<R: Read + Seek>(r: &mut R, root: u64, dir: u64, want: Option<u32>)
             None => true,
         };
         if wanted {
-            // The high bit says "a subdirectory"; the rest is an offset from the directory root.
+            // The high bit says "a subdirectory"; the rest is an offset from the
+            // directory root. An entry that does not point where this level must
+            // point is a corrupt directory, not a version resource.
+            if (target & 0x8000_0000 != 0) != subdirectory {
+                return None;
+            }
             return Some(root + u64::from(target & 0x7FFF_FFFF));
         }
     }

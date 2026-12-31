@@ -42,6 +42,24 @@ $info = gh release view $Tag --json 'isDraft,assets' | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw "no release $Tag" }
 if (-not $info.isDraft) { throw "$Tag is already published; signing must happen before it is" }
 $names = @($info.assets | ForEach-Object { $_.name })
+# Exactly the files a release of this version holds (release.yml checks the same list when it
+# writes SHA256SUMS): the signature below must never cover a file nobody expected, and a
+# missing platform must not be signed over. Update both lists together.
+$expected = @(
+    "PhoeCord_${version}_x64-setup.exe", "PhoeCord_${version}_aarch64.dmg",
+    "PhoeCord_${version}_amd64.deb", "PhoeCord_${version}_x86_64.rpm",
+    "PhoeCord_${version}_x86_64.AppImage", "PhoeCord_${version}_x86_64.flatpak",
+    "PhoeCord_${version}_arm64.deb", "PhoeCord_${version}_aarch64.rpm",
+    "PhoeCord_${version}_aarch64.AppImage", "PhoeCord_${version}_aarch64.flatpak",
+    "phoecord-v${version}-windows-x86_64.zip", "phoecord-v${version}-linux-x86_64.tar.gz",
+    "phoecord-v${version}-linux-aarch64.tar.gz", "phoecord-v${version}-macos-aarch64.tar.gz",
+    'SHA256SUMS'
+)
+$unexpected = @($names | Where-Object { $expected -notcontains $_ })
+$missing = @($expected | Where-Object { $names -notcontains $_ })
+if ($unexpected -or $missing) {
+    throw ("refusing to sign: unexpected [$($unexpected -join ', ')], missing [$($missing -join ', ')]")
+}
 if ($names -contains 'SHA256SUMS.minisig') { throw "$Tag already has SHA256SUMS.minisig" }
 if ($names -notcontains 'SHA256SUMS') { throw "$Tag has no SHA256SUMS" }
 
@@ -57,7 +75,9 @@ $listed = @{}
 foreach ($line in Get-Content $sums) {
     if (-not $line.Trim()) { continue }
     if ($line -notmatch '^([0-9a-fA-F]{64}) [ *]?(.+)$') { throw "bad SHA256SUMS line: $line" }
-    $listed[$Matches[2].Trim()] = $Matches[1].ToLower()
+    $name = $Matches[2].Trim()
+    if ($listed.ContainsKey($name)) { throw "SHA256SUMS lists $name twice" }
+    $listed[$name] = $Matches[1].ToLower()
 }
 $bad = @()
 foreach ($n in $names) {

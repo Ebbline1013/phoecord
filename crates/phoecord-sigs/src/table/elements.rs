@@ -83,103 +83,6 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
             .and_then(|f| input_new(ix, f)),
     );
     put(
-        "modifier_update",
-        modifier_update(ix).map(|update| update.func),
-    );
-    let avatar = avatar_layout(ix);
-    put(
-        "avatar_render",
-        avatar
-            .as_ref()
-            .map(|a| a.render_closure)
-            .map_err(Clone::clone),
-    );
-    put(
-        "avatar_render_2",
-        avatar
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|a| a.twin.ok_or_else(|| "one avatar render closure".to_owned())),
-    );
-    put("status_dot_metrics", status_dot_metrics(ix));
-    let bubble = status_bubble_closures(ix);
-    for (at, name) in ["status_bubble_render", "status_bubble_render_2"]
-        .into_iter()
-        .enumerate()
-    {
-        put(
-            name,
-            bubble.as_ref().map_err(Clone::clone).and_then(|c| {
-                c.get(at)
-                    .copied()
-                    .ok_or_else(|| format!("{} bubble render closures", c.len()))
-            }),
-        );
-    }
-    let style = |bubble: usize| {
-        let style = &layout.as_ref().map_err(Clone::clone)?.style;
-        locate::status_bubble::node_style(ix, bubble, style)
-    };
-    let bubble_box = status_bubble_box(ix, &style);
-    put("node_style_mut", bubble_box.clone().and_then(style));
-    put("status_bubble_box", bubble_box);
-    for (at, name) in ["avatar_render_3", "avatar_render_4"]
-        .into_iter()
-        .enumerate()
-    {
-        put(
-            name,
-            avatar.as_ref().map_err(Clone::clone).and_then(|a| {
-                Some(a.plain[at])
-                    .filter(|&f| f != 0)
-                    .ok_or_else(|| "no plain-cell avatar closure".to_owned())
-            }),
-        );
-    }
-    let banners = banner_renders(ix);
-    for (at, name) in BANNER_RENDERS.iter().enumerate() {
-        put(
-            name,
-            banners.as_ref().map_err(Clone::clone).and_then(|b| {
-                b.get(at)
-                    .copied()
-                    .ok_or_else(|| format!("{} banner render closures", b.len()))
-            }),
-        );
-    }
-    put(
-        "profile_roles_render",
-        locate::profile_roles::roles_section(ix),
-    );
-    // The chat input's button row (gift, GIF, stickers, emoji, apps), which the chat bar's
-    // plugin buttons sit beside.
-    put(
-        "composer_buttons_render",
-        locate::composer::composer_buttons(ix),
-    );
-    // The box a message is edited in, which AddAttachments' button goes in (P.26).
-    put("edit_field_render", locate::composer::edit_field(ix));
-    // The GIF picker, which GifProviderSwitcher's selector goes on (P.12).
-    put(
-        "gif_picker_render",
-        locate::gif_picker::gif_picker(ix).map(|p| p.render),
-    );
-    // The server list's tooltip, which MemberCount's counts go under.
-    put(
-        "server_tooltip_render",
-        locate::server_tooltip::tooltip(ix).map(|t| t.render),
-    );
-    let add = reaction_add(ix);
-    put("reaction_add", add.clone());
-    let steps = add.and_then(|add| reaction_steps(ix, add));
-    put("reaction_command_step", steps.clone().map(|(step, _)| step));
-    put(
-        "reaction_command_step_twin",
-        steps.and_then(|(_, twin)| {
-            twin.ok_or_else(|| "one reaction command step on this build (no twin)".to_owned())
-        }),
-    );
-    put(
         "element_image",
         layout
             .as_ref()
@@ -1910,24 +1813,6 @@ pub fn status_bubble_closures(ix: &Index<'_>) -> Found<Vec<usize>> {
         return Err(format!("status bubble render closures: {closures:x?}"));
     }
     Ok(closures)
-}
-
-/// The builder of the status bubble's box (`status_bubble_box`), `(&mut props, cx) -> node`, on a
-/// build where the bubble is no component ([`locate::status_bubble::status_bubble_box`]). The hook
-/// on it writes the box's style through the client's node `style_mut`, so a build without that one
-/// has nothing for it either. On arm64 `style` finds that one from the box
-/// ([`locate::status_bubble::node_style`], also `node_style_mut`).
-fn status_bubble_box(ix: &Index<'_>, style: &dyn Fn(usize) -> Found<usize>) -> Found<usize> {
-    let func = locate::status_bubble::status_bubble_box(ix)?;
-    if ix.isa == Isa::Aarch64 {
-        style(func).map_err(|e| format!("the status bubble's box needs the node style: {e}"))?;
-        return Ok(func);
-    }
-    locate::header::message_header(ix)
-        .and_then(|header| locate::header::node_text(ix, &header))
-        .and_then(|text| locate::header::node_style(ix, &text))
-        .map_err(|e| format!("the status bubble's box needs the node style: {e}"))?;
-    Ok(func)
 }
 
 /// The source of `mana_gpui::components::avatar_status`, the status dot.

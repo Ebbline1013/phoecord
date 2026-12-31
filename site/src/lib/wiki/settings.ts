@@ -40,8 +40,8 @@ export const PAGE: TPage = {
           head: [["Setting", "Настройка", "Ayar"], ["At first", "Сначала", "Başta"], ["What it does", "Что делает", "Ne yapar"]],
           rows: [
             ["{phoenix-pc-language}", "{phoenix-pc-language-system}", ["The language of PhoeCord's pages, menus and messages.", "Язык страниц, меню и сообщений PhoeCord.", "PhoeCord sayfalarının, menülerinin ve mesajlarının dili."]],
-            ["{phoenix-pc-no-expiry}", "{phoenix-settings-off}", "{phoenix-pc-no-expiry-hint}"],
-            ["{phoenix-pc-updates}", "{phoenix-settings-on}", "{phoenix-pc-updates-hint}"],
+            ["{phoenix-pc-no-expiry}", ["Off", "Выкл", "Kapalı"], "{phoenix-pc-no-expiry-hint}"],
+            ["{phoenix-pc-updates}", ["On", "Вкл", "Açık"], "{phoenix-pc-updates-hint}"],
           ],
         } },
       ],

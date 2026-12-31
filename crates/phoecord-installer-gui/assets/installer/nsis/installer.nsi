@@ -45,7 +45,6 @@ Unicode true
 !include WordFunc.nsh
 !include "FileAssociation.nsh"
 !include "StrFunc.nsh"
-!include "StrFunc.nsh"
 ${StrCase}
 ${StrLoc}
 
@@ -392,7 +391,7 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
-; PhoeCord: its own string; the Russian, Turkish, Indonesian, Arabic and Japanese ones are in Russian.nsh, Turkish.nsh, Indonesian.nsh, Arabic.nsh and Japanese.nsh.
+; PhoeCord: its own string; the Russian, Polish, Spanish, Turkish, Indonesian, Arabic and Japanese ones are in Russian.nsh, Polish.nsh, Spanish.nsh, Turkish.nsh, Indonesian.nsh, Arabic.nsh and Japanese.nsh.
 LangString phoecordSetupRunning ${LANG_ENGLISH} "${PRODUCTNAME} is being installed or updated right now. Wait until it is done, then try again."
 
 !macro SetContext
@@ -542,15 +541,100 @@ SectionEnd
 {{unescape_newlines preinstall_section}}
 {{/if}}
 
+; PhoeCord: find or end only the process running this install's own copy of an executable.
+; nsis_tauri_utils::FindProcess/KillProcess take a bare file name and match it in every
+; session, so they also ended a same-named copy elsewhere (PhoeCord Portable, another
+; install, another user's) and, on a shared PC, could fail the setup over a process this
+; user cannot even see. The pinned plugin has no path or current-user variant, so this walks
+; the process list itself (a Toolhelp snapshot) and compares each same-named process's image
+; path with $INSTDIR. A process that cannot be opened (another user's, elevated) or whose
+; path does not match exactly (a junction inside $INSTDIR, a path longer than the buffer) is
+; left alone; the file it holds is then moved aside instead, as before.
+; MODE is `find` ($R0 = 0 when this install's copy is running, 1 when it is not) or `kill`
+; (ends every such process; $R0 = 0 when every one was ended or none was running, 1 when one
+; that matched could not be ended). EXE is a plain file name in $INSTDIR. The
+; PROCESSENTRY32W layout below is the 32-bit one cargo-packager's NSIS stub uses (dwSize,
+; cntUsage, th32ProcessID, the remaining 24 header bytes, szExeFile[260]); on a hypothetical
+; 64-bit stub the name would not match and nothing would be ended.
+!macro PhoeCordInstalledProcess MODE EXE
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  Push $R8
+  Push $R9
+  !if "${MODE}" == "kill"
+    StrCpy $R0 0
+    ; PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE
+    !define /redef PHOECORD_PROCESS_ACCESS 0x1001
+  !else
+    StrCpy $R0 1
+    ; PROCESS_QUERY_LIMITED_INFORMATION
+    !define /redef PHOECORD_PROCESS_ACCESS 0x1000
+  !endif
+  System::Call 'kernel32::GetCurrentProcessId() i .rR9'
+  ; TH32CS_SNAPPROCESS
+  System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p .r3'
+  ${If} $3 <> 0
+  ${AndIf} $3 != -1
+    System::Call '*(&l4,i,i,&v24,&t260) p .r4'
+    ${If} $4 <> 0
+      System::Call 'kernel32::Process32FirstW(p r3, p r4) i .r5'
+      ${While} $5 <> 0
+        System::Call '*$4(i,i,i .r6,&v24,&t260 .r7)'
+        ${If} $7 == "${EXE}"
+        ${AndIf} $6 <> $R9
+          System::Call 'kernel32::OpenProcess(i ${PHOECORD_PROCESS_ACCESS}, i 0, i r6) p .r8'
+          ${If} $8 <> 0
+            System::Call 'kernel32::QueryFullProcessImageNameW(p r8, i 0, t .r9, *i 1024) i .rR8'
+            ${If} $R8 <> 0
+            ${AndIf} $9 == "$INSTDIR\${EXE}"
+              !if "${MODE}" == "kill"
+                System::Call 'kernel32::TerminateProcess(p r8, i 1) i .rR8'
+                ${If} $R8 == 0
+                  StrCpy $R0 1
+                ${EndIf}
+              !else
+                StrCpy $R0 0
+              !endif
+            ${EndIf}
+            System::Call 'kernel32::CloseHandle(p r8)'
+          ${EndIf}
+        ${EndIf}
+        System::Call 'kernel32::Process32NextW(p r3, p r4) i .r5'
+      ${EndWhile}
+      System::Free $4
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r3)'
+  !if "${MODE}" == "kill"
+  ${Else}
+    ; No snapshot, no proof: report failure rather than claim the process is gone.
+    StrCpy $R0 1
+  !endif
+  ${EndIf}
+  Pop $R9
+  Pop $R8
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+!macroend
+
 !macro CheckIfAppIsRunning
-  nsis_tauri_utils::FindProcess "${MAINBINARYNAME}.exe"
-  Pop $R0
+  ; PhoeCord: only this install's own window counts; a same-named copy elsewhere is not
+  ; asked about and not ended.
+  !insertmacro PhoeCordInstalledProcess find "${MAINBINARYNAME}.exe"
   ${If} $R0 = 0
       IfSilent kill 0
       ${IfThen} $PassiveMode != 1 ${|} MessageBox MB_OKCANCEL "$(appRunningOkKill)" IDOK kill IDCANCEL cancel ${|}
       kill:
-        nsis_tauri_utils::KillProcess "${MAINBINARYNAME}.exe"
-        Pop $R0
+        !insertmacro PhoeCordInstalledProcess kill "${MAINBINARYNAME}.exe"
         Sleep 500
         ${If} $R0 = 0
           Goto app_check_done
@@ -575,17 +659,16 @@ SectionEnd
 
 ; PhoeCord: stop PhoeCord's proxies before files are replaced: a running phoecord.exe is locked
 ; (ruling Q7). `phoecord stop` stops the proxies of this install; a phoecord.exe older than 0.6
-; has no `stop`, so whatever still runs under that name is ended after it.
+; has no `stop`, so this install's copy is ended after it if it still runs. A same-named copy
+; elsewhere (PhoeCord Portable) is left alone.
 !macro PhoeCordStopProxies
   ${If} ${FileExists} "$INSTDIR\phoecord.exe"
     nsExec::Exec '"$INSTDIR\phoecord.exe" stop'
     Pop $R0
   ${EndIf}
-  nsis_tauri_utils::FindProcess "phoecord.exe"
-  Pop $R0
+  !insertmacro PhoeCordInstalledProcess find "phoecord.exe"
   ${If} $R0 = 0
-    nsis_tauri_utils::KillProcess "phoecord.exe"
-    Pop $R0
+    !insertmacro PhoeCordInstalledProcess kill "phoecord.exe"
     Sleep 500
   ${EndIf}
 !macroend
@@ -667,8 +750,8 @@ Section Install
     IfErrors 0 phoecord_copied_{{@index}}
     IntOp $R2 $R2 + 1
     IntCmp $R2 20 phoecord_held_{{@index}} 0 phoecord_held_{{@index}}
-    nsis_tauri_utils::KillProcess "{{this}}"
-    Pop $R0
+    ; Only this install's copy: a same-named process elsewhere does not hold this file.
+    !insertmacro PhoeCordInstalledProcess kill "{{this}}"
     Sleep 250
     !insertmacro PhoeCordMoveAside "$INSTDIR\\{{this}}"
     Goto phoecord_copy_{{@index}}
@@ -812,19 +895,13 @@ Section Uninstall
   ${EndIf}
   ClearErrors
 
-  ; PhoeCord: `uninstall` stops the proxies it finds. One that still runs keeps its file, and the
-  ; folder with it. Ended by name only then: another copy (PhoeCord Portable) has the same name.
-  ${If} ${FileExists} "$INSTDIR\phoecord.exe"
-    ClearErrors
-    FileOpen $R1 "$INSTDIR\phoecord.exe" a
-    ${If} ${Errors}
-      nsis_tauri_utils::KillProcess "phoecord.exe"
-      Pop $R0
-      Sleep 500
-    ${Else}
-      FileClose $R1
-    ${EndIf}
-    ClearErrors
+  ; PhoeCord: `uninstall` stops the proxies it finds. One that still runs keeps its file, and
+  ; the folder with it, so this install's copy is ended here; another copy (PhoeCord
+  ; Portable) with the same name is left alone.
+  !insertmacro PhoeCordInstalledProcess find "phoecord.exe"
+  ${If} $R0 = 0
+    !insertmacro PhoeCordInstalledProcess kill "phoecord.exe"
+    Sleep 500
   ${EndIf}
 
   ; Delete the app directory and its content from disk

@@ -46,4 +46,7 @@ workspace = true
 [dev-dependencies]
 # Builds small `full.distro` packages for the unpack tests.
 brotli = "9"
+base64 = "0.22"
+blake2 = "0.10"
+ed25519-dalek = "2"
 tempfile = "3"

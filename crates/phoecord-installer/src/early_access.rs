@@ -17,6 +17,7 @@
 
 use crate::discover;
 use crate::log::{Entry, InstallLog, Step};
+use crate::shortcut;
 use crate::system::{Env, Os, System};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
@@ -30,7 +31,8 @@ use std::path::{Path, PathBuf};
 /// deliberate one: the count goes back to 0 first. Returns the count it found when it reset one.
 pub fn reset_boot_attempts(data: &Path) -> Option<u64> {
     let file = data.join(BOOT_STATE);
-    let text = std::fs::read_to_string(&file).ok()?;
+    // A link is not followed, and the state is a small JSON object, never read unbounded.
+    let text = String::from_utf8(shortcut::read_capped(&file, 1024 * 1024)?).ok()?;
     let mut state: serde_json::Value = serde_json::from_str(&text).ok()?;
     let attempts = state.get("attempts")?.as_u64()?;
     if attempts == 0 {
@@ -38,9 +40,8 @@ pub fn reset_boot_attempts(data: &Path) -> Option<u64> {
     }
     state["attempts"] = serde_json::Value::from(0u64);
     let out = serde_json::to_string(&state).ok()?;
-    let tmp = file.with_extension("phoecord-tmp");
-    std::fs::write(&tmp, out).ok()?;
-    std::fs::rename(&tmp, &file).ok()?;
+    // Whole or not at all, under a name no other writer shares.
+    phoecord_core::atomic::write(&file, out.as_bytes()).ok()?;
     Some(attempts)
 }
 
@@ -71,6 +72,23 @@ pub fn wanted(entries: &[Entry]) -> Option<PathBuf> {
     })
 }
 
+/// Whether PhoeCord is set up on this PC, by what a current setup records: its shortcut file
+/// or its sign-in entry. The `CaTrusted`/`RunKey` lines an older PhoeCord logged are not it:
+/// a PC that only ever had the removed proxy is not set up for Phoenix, and its shortcuts
+/// must not be made (or kept) on that say-so.
+#[must_use]
+pub fn is_set_up(entries: &[Entry]) -> bool {
+    entries.iter().any(|e| {
+        matches!(
+            e.step,
+            Step::File { .. }
+                | Step::DiscordRunKey { .. }
+                | Step::DiscordRunKeyRemoved { .. }
+                | Step::DiscordOpenOnStartup { .. }
+        )
+    })
+}
+
 /// Removes PhoeCord's `version.dll` (by the hashes `entries` logged for it) and [`BESIDE_FILE`]
 /// from every `phoenix-*` folder in `discord_dir`, whatever was logged: Discord may have made
 /// folders PhoeCord placed the DLL in and the log missed. Returns what was removed.
@@ -89,20 +107,34 @@ pub fn remove_all(discord_dir: &Path, entries: &[Entry]) -> Vec<PathBuf> {
         .flatten()
     {
         let name = dir.file_name().to_string_lossy().into_owned();
-        if !phoecord_loader::version::is_early_access_dir(&name) {
+        if !phoecord_loader::version::is_early_access_dir(&name)
+            || dir.file_type().is_ok_and(|t| t.is_symlink())
+        {
             continue;
         }
         let dll = dir.path().join(crate::loader::DLL_NAME);
-        if crate::loader::file_sha256(&dll)
+        let ours_here = crate::loader::file_sha256(&dll)
             .ok()
             .flatten()
-            .is_some_and(|h| ours.contains(&h.as_str()))
-            && std::fs::remove_file(&dll).is_ok()
-        {
+            .is_some_and(|h| ours.contains(&h.as_str()));
+        if ours_here && std::fs::remove_file(&dll).is_ok() {
             removed.push(dll);
         }
+        // The note beside it goes only when it is the one that build wrote (`mode=...`), or
+        // the DLL it stood beside was ours: a file of that name somebody else put there, in a
+        // folder PhoeCord never placed anything in, is not PhoeCord's to delete.
         let beside = dir.path().join(BESIDE_FILE);
-        if std::fs::remove_file(&beside).is_ok() {
+        let noted = shortcut::read_capped(&beside, 4096)
+            .and_then(|b| String::from_utf8(b).ok())
+            .is_some_and(|t| {
+                let t = t.trim();
+                t.strip_prefix("mode=").is_some_and(|m| {
+                    !m.is_empty()
+                        && m.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                })
+            });
+        if (ours_here || noted) && std::fs::remove_file(&beside).is_ok() {
             removed.push(beside);
         }
     }
@@ -123,7 +155,13 @@ pub fn remove_markers(data_dir: &Path) -> Vec<PathBuf> {
         .map(|n| data_dir.join(n))
         .filter(|p| std::fs::remove_file(p).is_ok())
         .collect();
-    if std::fs::remove_dir_all(&icons).is_ok() {
+    // A link at the icons folder's place is unlinked, never emptied through.
+    let icons_gone = if shortcut::is_symlink(&icons) {
+        std::fs::remove_file(&icons).is_ok()
+    } else {
+        std::fs::remove_dir_all(&icons).is_ok()
+    };
+    if icons_gone {
         removed.push(icons);
     }
     removed
@@ -186,7 +224,16 @@ pub fn adopt_phoecord_install(
     if added {
         clients.push(app);
     }
-    let _ = std::fs::create_dir_all(data_dir).and_then(|()| std::fs::write(&marker, b""));
+    if shortcut::is_symlink(&marker) {
+        let _ = std::fs::remove_file(&marker);
+    }
+    let _ = std::fs::create_dir_all(data_dir).and_then(|()| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&marker)
+            .map(|_| ())
+    });
     added
 }
 
@@ -204,10 +251,10 @@ pub fn list_phoecord_install(app: &Path, clients: &mut Vec<PathBuf>) -> bool {
 /// in `app` by its folder.
 #[must_use]
 pub fn install_shortcut_arguments(app: &Path) -> String {
+    let app = shortcut::strip_controls(&app.display().to_string()).replace('"', "");
     format!(
-        "{} --client \"{}\"",
-        crate::shortcut::arguments(crate::Channel::Phoenix),
-        app.display()
+        "{} --client \"{app}\"",
+        crate::shortcut::arguments(crate::Channel::Phoenix)
     )
 }
 
@@ -253,13 +300,22 @@ pub fn ensure_shortcuts(
             add(d, &other, install_shortcut_arguments(app));
         }
     }
+    // The exe too: a PhoeCord that moved (a new install folder) must retarget the shortcuts,
+    // not leave them pointing at the old binary because the files still exist.
     let state = match phoecord_install {
-        Some(app) => format!("early+client={}", app.display()),
-        None => "early".to_string(),
+        Some(app) => format!(
+            "early+client={}+exe={}",
+            app.display(),
+            env.phoecord_exe.display()
+        ),
+        None => format!("early+exe={}", env.phoecord_exe.display()),
     };
     let marker = env.data_dir.join(SHORTCUTS);
-    if std::fs::read_to_string(&marker).ok().as_deref() == Some(state.as_str())
-        && wanted.iter().all(|(f, _, _)| f.exists())
+    let marked = shortcut::read_capped(&marker, 64 * 1024).and_then(|b| String::from_utf8(b).ok());
+    if marked.as_deref() == Some(state.as_str())
+        && wanted
+            .iter()
+            .all(|(f, _, _)| f.exists() && !shortcut::is_symlink(f))
     {
         return Ok(Vec::new());
     }
@@ -271,6 +327,9 @@ pub fn ensure_shortcuts(
         let existed = file.exists();
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;
+        }
+        if shortcut::is_symlink(&file) {
+            std::fs::remove_file(&file)?;
         }
         sys.shortcut_create(
             &file,
@@ -287,7 +346,7 @@ pub fn ensure_shortcuts(
         }
         written.push(file);
     }
-    let _ = std::fs::write(&marker, &state);
+    let _ = shortcut::write_file_replace(&marker, state.as_bytes());
     Ok(written)
 }
 
@@ -374,7 +433,7 @@ fn taskbar_pins(env: &Env) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")))
         .filter(|p| {
-            std::fs::read(p).is_ok_and(|b| {
+            shortcut::read_capped(p, 1024 * 1024).is_some_and(|b| {
                 crate::shortcut::is_branded(&b, None, crate::shortcut::PHOENIX_APP_ID)
             })
         })
@@ -439,10 +498,32 @@ pub fn linux_shortcuts(env: &Env, clients: &[discover::Client]) -> Result<Vec<Pa
         let logged = entries
             .iter()
             .any(|e| matches!(&e.step, Step::File { path } if *path == file));
-        if logged && std::fs::read_to_string(&file).ok().as_deref() == Some(text.as_str()) {
+        let present =
+            shortcut::read_capped(&file, 64 * 1024).and_then(|b| String::from_utf8(b).ok());
+        if logged && present.as_deref() == Some(text.as_str()) {
             continue;
         }
-        std::fs::write(&file, text)?;
+        // Ownership before overwriting: an entry PhoeCord never logged is only taken
+        // over when it is recognisably PhoeCord's own (its comment, and an `Exec=` of
+        // this very program). A foreign entry of the same name, or a link, is left
+        // alone and never logged, so uninstall cannot delete it either.
+        if !logged && std::fs::symlink_metadata(&file).is_ok() {
+            let ours = present.as_deref().is_some_and(|t| {
+                t.contains("Comment=Start Discord Phoenix through PhoeCord")
+                    && t.lines().any(|l| {
+                        l.starts_with("Exec=")
+                            && l.contains(&env.phoecord_exe.display().to_string())
+                    })
+            });
+            if !ours {
+                tracing::warn!(
+                    "{} is not PhoeCord's entry; leaving it alone",
+                    file.display()
+                );
+                continue;
+            }
+        }
+        shortcut::write_file_replace(&file, text.as_bytes())?;
         if !logged {
             log.record(Step::File { path: file.clone() })?;
         }

@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- **Fingerprint lock** (`[phoenix] fingerprint_lock`, off by default): with it on, opening Discord through PhoeCord asks for Windows Hello or Touch ID first (a PIN or the password works too, as the OS allows), and Phoenix is not started until it passes. The switch is on PhoeCord's settings page inside Discord; turning it on or off asks once there, and it cannot be turned on where no verification is available (Linux included, for now). It stops someone opening Discord from PhoeCord's shortcut while you are away; starting Phoenix directly, or editing `config.toml` by hand, still gets in, and a backup never carries it.
 - Japanese (`ja`): the installer window (drawn with the operating system's Japanese font), the pages inside Discord, the command line, the terms of use and the Windows setup. Chosen from the system's language, with "日本語" in the language pickers or with `--lang ja`; `phoecord` takes `はい` and `うん` as a yes.
 
 ### Fixed

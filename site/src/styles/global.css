@@ -103,8 +103,8 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .footer { position: relative; margin-top: 110px; padding: 44px 0 52px; border-top: 1px solid var(--line); background: var(--surface); }
 .footer-inner { display: flex; justify-content: space-between; gap: 32px; }
 .footer p { margin: 12px 0 0; max-width: 520px; color: var(--muted); font-size: 15.5px; }
-/* Two short columns, so the footer stays low (five links each). */
-.footer-links { display: grid; grid-template-columns: repeat(2, max-content); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 10px 48px; align-content: start; }
+/* Two short columns, so the footer stays low. */
+.footer-links { display: grid; grid-template-columns: repeat(2, max-content); grid-template-rows: repeat(4, auto); grid-auto-flow: column; gap: 10px 48px; align-content: start; }
 .footer-links a { color: var(--muted); }
 .footer-links a:hover { color: var(--text); }
 /* The home's Discord block moves here on phones. */
@@ -116,47 +116,6 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .page-head h1 { font-size: clamp(40px, 6.6vw, 92px); line-height: 1; font-weight: 700; letter-spacing: -.045em; }
 .page-head h1:is(:lang(ru), :lang(tr)) { font-size: clamp(36px, 5.4vw, 76px); }
 .page-head p { max-width: 40em; margin: 14px 0 0; color: var(--muted); font-size: 19px; }
-
-/* ---------- Banners: the gallery, the pictures are the design ---------- */
-.gal-head { padding: 48px 0 24px; }
-.gal-head p { max-width: 48em; }
-.gal-head strong { color: var(--text); font-weight: 600; }
-.gal-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-.gal-bar .btn { order: 1; }
-.gal-switch { display: inline-flex; gap: 4px; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-tile); background: var(--surface); }
-.gal-switch label { position: relative; cursor: pointer; }
-.gal-switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.gal-switch span { position: relative; display: block; padding: 8px 16px; border-radius: 10px; color: var(--muted); font-size: 16px; font-weight: 600; pointer-events: none; }
-.gal-switch label:hover span { color: var(--text); }
-.gal-switch input:checked + span { background: var(--raised-hover); color: var(--text); }
-.gal-switch input:focus-visible + span { outline: 2px solid var(--flame-3); outline-offset: 2px; }
-.gal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
-.gal-grid[data-kind="profile"] { grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); }
-.gal-grid[data-kind="profile"], .gal:has(input[value="profile"]:checked) .gal-grid[data-kind="banner"] { display: none; }
-.gal:has(input[value="profile"]:checked) .gal-grid[data-kind="profile"] { display: grid; }
-.shot { position: relative; display: block; overflow: hidden; border: 1px solid var(--rim); border-radius: var(--r-tile); background: var(--surface); }
-.shot img { width: 100%; height: auto; aspect-ratio: 17 / 6; object-fit: cover; color: var(--muted); font-size: 15px; transition: transform .2s var(--ease-out); }
-.gal-grid[data-kind="profile"] img { aspect-ratio: 3 / 5; }
-.shot-no { position: absolute; left: 8px; bottom: 8px; padding: 4px 12px; border-radius: 999px; background: var(--glass-strong); color: var(--text); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) { a.shot[href]:hover img { transform: scale(1.04); } }
-a.shot[href]:hover { border-color: var(--muted); }
-.gal-empty { max-width: 40em; margin: 0; padding: 32px 0; border-block: 1px solid var(--line); color: var(--text); }
-.gal .about-more { margin-top: 48px; }
-/* The newest banner leads: two columns and two rows, once there are pictures to stand beside it. */
-@media (min-width: 1024px) {
-  .gal-grid[data-kind="banner"] > :first-child:nth-last-child(n + 3) { grid-column: span 2; grid-row: span 2; position: relative; }
-  .gal-grid[data-kind="banner"] > :first-child:nth-last-child(n + 3) .shot { position: absolute; inset: 0; }
-  .gal-grid[data-kind="banner"] > :first-child:nth-last-child(n + 3) img { height: 100%; aspect-ratio: auto; }
-}
-@media (max-width: 1023px) { .gal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 639px) {
-  .gal-head { padding: 32px 0 24px; }
-  .gal-bar { flex-direction: column; align-items: stretch; }
-  .gal-bar .btn { order: 0; }
-  .gal-switch label { flex: auto; text-align: center; }
-  .gal-grid[data-kind="banner"] { grid-template-columns: minmax(0, 1fr); }
-  .gal-grid[data-kind="profile"] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-}
 
 /* ---------- The phoenix: a canvas behind the page ---------- */
 .phoenix { --still: url("/phoenix.webp"); position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; opacity: 0; pointer-events: none; background: center / cover no-repeat; }
@@ -235,13 +194,6 @@ body:not(:has(.phoenix))::before {
 :root:not(:has(.phoenix.on:not(.off))) .reborn::before { content: ""; width: min(560px, 100%); aspect-ratio: 1; margin-bottom: -12px; background: url("/phoenix-tall.webp") top / 100% auto no-repeat; mask-image: radial-gradient(closest-side, #000 62%, transparent); }
 .reborn .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .reborn p { max-width: 32em; margin: 16px 0 28px; color: color-mix(in srgb, var(--text) 78%, var(--muted)); font-size: 19.5px; text-wrap: balance; }
-.meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin-top: auto; color: var(--muted); font-size: 14.4px; }
-.st { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.st.done { color: var(--ok); }
-.st.partial { color: var(--flame-3); }
-.st.planned { color: var(--link); }
-.st.na, .st.replaced { color: var(--muted); }
 
 /* ---------- The light button on Discord's blue ---------- */
 .btn-light { background: var(--on-discord); color: var(--discord-ink); }
@@ -338,8 +290,6 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 .guide .doc-hero { padding-top: 14px; }
 .guide .doc-lead { margin-bottom: 12px; }
 .guide-meta { margin: 0; color: var(--muted); font-size: 15.5px; }
-.guide-list { margin-top: 32px; }
-.guide .st { white-space: nowrap; }
 .guide-more { padding-top: 64px; }
 .guide-more h2 { margin: 0 0 16px; font-size: clamp(24px, 3.2vw, 30px); }
 .guide-more ul { margin: 0; padding-left: 1.3em; }
@@ -413,8 +363,6 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 .cr-k { color: var(--muted); }
 .cr-note { margin: 18px 0 0; font-size: 15.5px; }
 .cr-note a { color: var(--muted); }
-.cr-group { margin-top: 30px; }
-.cr-group-title { margin: 0 0 4px; color: var(--muted); font-weight: 600; font-size: 15px; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes lit { from { opacity: 0; transform: translateX(-8px); } }
@@ -457,7 +405,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   body:not(:has(.phoenix))::before { animation: glow 4.5s var(--ease-out) both; }
 
   /* Hover lifts and <details> content. */
-  .menu[open] .menu-panel, .fpanel:not([hidden]), .faq-item[open] .faq-a { animation: drop-in .2s var(--ease-out) both; }
+  .menu[open] .menu-panel, .faq-item[open] .faq-a { animation: drop-in .2s var(--ease-out) both; }
 
   @supports (animation-timeline: view()) {
   }
@@ -482,8 +430,6 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .menu { display: block; margin-left: auto; }
   .hero-words { margin: auto 0 0; }
   .guide-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .side { display: none; }
-  .mfilters { display: block; position: sticky; top: 64px; z-index: 5; margin: 0 -24px 24px; padding: 12px 24px; background: var(--glass-strong); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
   .os-grid { grid-template-columns: minmax(0, 1fr); }
   .wiki { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .wiki-toc { display: none; }
@@ -533,11 +479,6 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .footer { margin-top: 56px; }
   .footer-inner { flex-direction: column; }
 
-  .node { grid-area: node; align-self: center; width: 40px; height: 40px; border-radius: 12px; }
-  .node img { width: 26px; height: 26px; }
-  .res { grid-area: res; justify-self: start; flex-direction: column-reverse; align-items: flex-start; text-align: left; }
-  .verdict { justify-content: flex-start; }
-
   .section { padding-top: 72px; }
   .sec-head { flex-direction: column; align-items: start; gap: 8px; margin-bottom: 24px; }
   .guide-card { min-height: 0; }
@@ -545,7 +486,6 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .page-head-tall { padding: 64px 0 28px; }
   .page-head h1 { font-size: 41.4px; }
   .page-head h1:is(:lang(ru), :lang(tr)), .doc-hero h1:is(:lang(ru), :lang(tr)), .cr-hero h1:is(:lang(ru), :lang(tr)) { font-size: 34.5px; }
-  .mfilters { margin: 0 -16px 20px; padding: 10px 16px; }
 
   .steps-about { padding-left: 26px; }
   .steps-about::before { left: 5px; }
@@ -561,13 +501,4 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .cr-name { font-size: 30px; }
   .cr-cards { grid-template-columns: minmax(0, 1fr); }
   .read-progress { top: 64px; }
-
-  .settings-table thead { display: none; }
-  .settings-table, .settings-table tbody, .settings-table tr, .settings-table td { display: block; }
-  .settings-table tr { padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  .settings-table tr:last-child { border-bottom: 0; }
-  .settings-table td { padding: 2px 0; border: 0; }
-  .settings-table td:first-child { font-weight: 600; }
-  .settings-table td[data-label]:not(:first-child)::before { content: attr(data-label) ": "; color: var(--muted); }
-  .settings-table td:empty { display: none; }
 }

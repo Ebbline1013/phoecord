@@ -37,7 +37,7 @@
 - **Themes** that cover the whole Phoenix window (a theme can also style Discord's own panels with CSS rules, [`docs/element-rules.md`](docs/element-rules.md)), themes from a link, Quick CSS, icon packs and animated backgrounds (Windows), plus PhoeCord's own settings pages inside the client.
 - **Vencord themes convert** with `phoecord theme import`.
 - **Phoenix only**: Windows, Linux and macOS with Apple Silicon. There is no support for Discord's Electron client, Android or iPhone, and no proxy: PhoeCord never sits in your traffic.
-- **Structural locators**: hooks are found from the client's own code, not from fixed addresses, so an update breaks at most the on-screen layer, never the client.
+- **Structural locators**: hooks are found from the client's own code, not from fixed addresses, so a Discord update is meant to break at most the on-screen layer, not the client; a build PhoeCord does not recognise starts without its layer rather than guessing.
 - **Private**: no telemetry, no account, no local certificate authority.
 - **Signed updates**: installed copies update themselves and check every file before installing.
 
@@ -117,5 +117,5 @@ Thanks to [Zed](https://github.com/zed-industries/zed) for open-sourcing GPUI. N
 ---
 
 <p align="center">
-  <sub>© 2026 Cheterin Group · <a href="LICENSE">GPL-3.0</a> · <a href="SECURITY.md">report a leak privately</a></sub>
+  <sub>© 2026 Cheterin Group · <a href="LICENSE">GPL-3.0</a> · <a href="SECURITY.md">report a leak privately</a> · terms: <a href="docs/TERMS.md">EN</a> / <a href="docs/TERMS.ru.md">RU</a> / <a href="docs/TERMS.ja.md">JA</a></sub>
 </p>

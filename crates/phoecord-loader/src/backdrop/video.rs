@@ -32,8 +32,22 @@ const VERSION: u32 = 0x0002_0070;
 const LITE: u32 = 1;
 /// Reads in a row that give no frame before the file is given up.
 const EMPTY: u32 = 1000;
+/// Reads one shown frame may take, frames passed over included. Passing over ends when the
+/// frames' times have moved `1/fps` past the one shown, so a file whose times never move (or
+/// keep going backwards) would be read for ever without this; a real file needs a handful.
+const READS: u32 = 10_000;
+
+/// Whether `reads` reads for one shown frame have used up [`READS`].
+fn over_read_limit(reads: u32) -> bool {
+    reads > READS
+}
+
 /// The length a frame without one is taken to have, in Media Foundation's 100 ns.
 const FRAME: i64 = 333_333;
+/// The longest a frame is taken to stay, in 100 ns: ten seconds. A file whose times jump
+/// further (or to the end of the range) is not waited out, and the multiplication into
+/// nanoseconds cannot overflow.
+const LONGEST: i64 = 100_000_000;
 
 type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
 type Shutdown = unsafe extern "system" fn() -> HRESULT;
@@ -276,7 +290,16 @@ impl Video {
 
     /// [`Video::open`]; with `card` off the processor decodes.
     fn open_with(path: &Path, card: bool) -> Result<Video, String> {
+        // A local file only, checked before anything looks at it: looking at a share is
+        // what signs in to the other computer, and the reader below is given the path as
+        // a URL, which a scheme in it would stream.
+        if !super::settings::is_local_path(path) {
+            return Err("not a local video file".into());
+        }
         let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+        if !meta.is_file() {
+            return Err("not a local video file".into());
+        }
         limits::check_file(meta.len())?;
         let platform = Platform::start()?;
         let card = card.then(graphics).flatten().and_then(|manager| {
@@ -358,8 +381,12 @@ impl Video {
     fn decode(&mut self, fps: u32) -> Result<Duration, String> {
         // In Media Foundation's 100 ns.
         let shortest = (limits::shortest(fps).as_nanos() / 100) as i64;
-        let mut empty = 0;
+        let (mut empty, mut reads) = (0, 0);
         loop {
+            reads += 1;
+            if over_read_limit(reads) {
+                return Err("the video's frames do not move on".into());
+            }
             let (mut flags, mut at, mut sample) = (0u32, 0i64, None);
             // SAFETY: a synchronous read; the out pointers outlive it.
             unsafe {
@@ -410,12 +437,18 @@ impl Video {
                     continue;
                 }
                 if passed > 0 {
-                    self.step = passed;
+                    self.step = passed.min(LONGEST);
                 }
             }
             self.copy(&sample)?;
             self.shown = Some(at);
-            return Ok(Duration::from_nanos(self.step as u64 * 100));
+            // `step` is clamped where it is set; checked here too, so no file's times
+            // can overflow the multiplication.
+            let nanos = u64::try_from(self.step.clamp(0, LONGEST))
+                .unwrap_or(0)
+                .checked_mul(100)
+                .unwrap_or(u64::MAX);
+            return Ok(Duration::from_nanos(nanos));
         }
     }
 

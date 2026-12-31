@@ -43,9 +43,9 @@ export const PAGE: TPage = {
       blocks: [
         { ul: [
           [
-            "**Logs** have no token in them. The zip from **{gui-logs-collect}** also hides cookies, e-mails and IDs. Look through it before you give it to anybody.",
-            "**В логах** нет токена. Zip от **{gui-logs-collect}** скрывает и cookie, почту и ID. Просмотрите его, прежде чем кому-то отдавать.",
-            "**Günlüklerde** token yoktur. **{gui-logs-collect}** düğmesinin zip'i çerezleri, e-postaları ve kimlikleri de gizler. Birine vermeden önce göz at.",
+            "The zip from **{gui-logs-collect}** tries to hide tokens, cookies, e-mails and IDs in the logs it collects, but no masking is perfect: look through it yourself before you give it to anybody, and never send it anywhere public.",
+            "Zip от **{gui-logs-collect}** старается скрыть токены, cookie, почту и ID в собранных логах, но маскировка не бывает идеальной: просмотрите его сами, прежде чем кому-то отдавать, и никогда не отправляйте в публичные места.",
+            "**{gui-logs-collect}** düğmesinin zip'i, topladığı günlüklerdeki token, çerez, e-posta ve kimlikleri gizlemeye çalışır ama hiçbir gizleme kusursuz değildir: birine vermeden önce kendin göz at ve asla herkese açık bir yere gönderme.",
           ],
           ["**Everything else:** [Files and logs](/wiki/files).", "**Всё остальное:** [Файлы и логи](/wiki/files).", "**Gerisi:** [Dosyalar ve günlükler](/wiki/files)."],
         ] },
@@ -58,15 +58,6 @@ export const PAGE: TPage = {
         { table: {
           head: ["", ""],
           rows: [
-            [[
-              "**IPC pipe**",
-              "**IPC-канал**",
-              "**IPC kanalı**",
-            ], [
-              `The Windows named pipe \`\\\\.\\pipe\\phoecord-<SID>\` accepts only your user, only from this computer; through it the loader reads and sets its own keys and draws PhoeCord's pages and themes. It cannot read your token. Details: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
-              `Именованный канал Windows \`\\\\.\\pipe\\phoecord-<SID>\` принимает только вашего пользователя и только с этого компьютера; через него загрузчик читает и меняет свои ключи и рисует страницы и темы PhoeCord. Прочитать токен через него нельзя. Подробнее: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
-              `Windows'taki \`\\\\.\\pipe\\phoecord-<SID>\` adlı kanal yalnızca senin kullanıcını ve yalnızca bu bilgisayardan kabul eder. Yükleyici bu kanal üzerinden kendi anahtarlarını okur ve ayarlar, PhoeCord sayfalarını ve temalarını çizer. Token'ını okuyamaz. Ayrıntılar: [SECURITY.md](${REPO}/blob/main/SECURITY.md)`,
-            ]],
             [[
               "**Updates**",
               "**Обновления**",

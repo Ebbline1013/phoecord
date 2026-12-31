@@ -135,12 +135,21 @@ pub struct Report {
 }
 
 impl Report {
-    /// Entries found by their signature, or by the structural locator of the same name.
+    /// Used entries found by their signature, or by the structural
+    /// locator of the same name.
     pub fn found(&self) -> usize {
         self.entries
             .iter()
+            .filter(|e| crate::signatures::USED.contains(&e.name.as_str()))
             .filter(|e| e.result.is_ok() || self.structural_rva(&e.name).is_some())
             .count()
+    }
+
+    fn name_found(&self, name: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.name == name && e.result.is_ok())
+            || self.structural_rva(name).is_some()
     }
 
     /// The RVA the structural locators found for a signature name they cover.
@@ -161,10 +170,12 @@ impl Report {
     /// exactly once or was found structurally; or there is no table and every structural target
     /// was found.
     pub fn passed(&self) -> bool {
-        let table =
-            self.table.is_some() && !self.entries.is_empty() && self.found() == self.entries.len();
-        let structural_only = self.table.is_none() && self.structural_passed();
-        (table || structural_only) && self.skipped.is_empty()
+        // Judged on the names the loader uses: every one found by the
+        // table or structurally. Extra entries count for nothing.
+        let used = crate::signatures::USED
+            .iter()
+            .all(|name| self.name_found(name));
+        (used && (self.table.is_some() || self.structural_passed())) && self.skipped.is_empty()
     }
 
     /// Every typed locator found its target, or the structural locators found the same one.
@@ -270,7 +281,12 @@ fn structurally_ready_in(
     if let (Some(memo), Some(stamp)) = (&memo, stamp) {
         // Only an answer about an exe that could be read and is still the same file: Discord's
         // updater may have replaced it meanwhile.
-        if std::fs::metadata(exe).is_ok() && file_stamp(exe).as_ref() == Some(&stamp) {
+        // A false answer with no cached targets behind it may be a
+        // mostly-miss locate: do not let it stick in the memo.
+        if std::fs::metadata(exe).is_ok()
+            && file_stamp(exe).as_ref() == Some(&stamp)
+            && (ready || cached_here(local, &build))
+        {
             let _ = ReadyMemo::change(memo, |m| m.put(exe, stamp, &source, ready, &build));
         }
     }
@@ -295,7 +311,13 @@ fn remembered(local: Option<&OsStr>, exe: &Path) -> Option<bool> {
 /// What an answer in the memo was given by: the locator code and the release, as the targets'
 /// own cache asks for both.
 fn ready_source() -> String {
-    format!("{}+{}", crate::structural::PHOECORD, phoecord_sigs::SOURCE)
+    format!(
+        "{}+{}+{}+{}",
+        crate::structural::PHOECORD,
+        phoecord_sigs::SOURCE,
+        crate::structural::PLATFORM,
+        crate::structural::LOADER_GENERATION
+    )
 }
 
 /// Whether `locators.json` holds what this PhoeCord found on `build`.
@@ -473,10 +495,14 @@ pub fn check(exe: &[u8], signatures_dir: &Path) -> Result<Report, CheckError> {
 /// as the loader skips them; what they held is then simply not found.
 pub fn ui_plan(exe: &[u8], signatures_dir: &Path) -> Result<(ClientVersion, Plan), CheckError> {
     let version = version::detect(exe).map_err(CheckError::Exe)?;
-    let text = Pe::parse(exe)
-        .map_err(|e| CheckError::Exe(e.into()))?
+    let pe = Pe::parse(exe).map_err(|e| CheckError::Exe(e.into()))?;
+    let text = pe
         .section_bytes(".text")
         .ok_or(CheckError::Exe(VersionError::NoTextSection))?;
+    // What a result is checked against before the plan takes it, as in the loader: the
+    // file's own segments at its preferred base. No image, no result.
+    let base = pe.image_base as usize;
+    let image = crate::structural::validation_image(&pe, base, None);
     let image_len = Pe::image_size(exe)
         .ok()
         .and_then(|n| u32::try_from(n).ok())
@@ -497,6 +523,8 @@ pub fn ui_plan(exe: &[u8], signatures_dir: &Path) -> Result<(ClientVersion, Plan
             image_len,
             structural: structural.as_ref(),
             build: version.file_version.as_deref().unwrap_or(""),
+            image: image.as_ref(),
+            base,
         };
         Plan::resolve(|target| match target {
             // The palette hook rests on the structural `ManaTheme` (the accessor's AOB is the
@@ -714,19 +742,15 @@ mod tests {
 
     #[test]
     fn every_signature_found_passes() {
-        let dir = Dir::new(
-            "pass",
-            &[("a.toml", "[build.\"1.0.0.1\"]\nf = { aob = \"55 8B EC\" }")],
-        );
+        let mut table = "[build.\"1.0.0.1\"]\n".to_owned();
+        for name in crate::signatures::USED {
+            table.push_str(&format!("{name} = {{ aob = \"55 8B EC\" }}\n"));
+        }
+        let dir = Dir::new("pass", &[("a.toml", &table)]);
         let r = check(&exe(), &dir.0).unwrap();
         assert_eq!(r.table.as_deref(), Some("1.0.0.1"));
-        assert_eq!(
-            r.entries,
-            [Entry {
-                name: "f".into(),
-                result: Ok(0x202)
-            }]
-        );
+        assert_eq!(r.entries.len(), crate::signatures::USED.len());
+        assert!(r.entries.iter().all(|e| e.result == Ok(0x202)));
         assert!(r.passed());
     }
 
@@ -737,21 +761,23 @@ mod tests {
             &[(
                 "a.toml",
                 "[build.\"1.0.0.1\"]\n\
-                 a = { aob = \"55 8B EC\" }\n\
-                 b = { aob = \"90 90\" }\n\
-                 c = { aob = \"11 22\" }",
+                 element_div = { aob = \"55 8B EC\" }\n\
+                 element_text = { aob = \"90 90\" }\n\
+                 element_group = { aob = \"11 22\" }",
             )],
         );
         let r = check(&exe(), &dir.0).unwrap();
-        let results: Vec<_> = r.entries.iter().map(|e| &e.result).collect();
-        assert_eq!(
-            results,
-            [
-                &Ok(0x202),
-                &Err(ResolveError::Ambiguous(2)),
-                &Err(ResolveError::NotFound)
-            ]
-        );
+        // Entries come in the table's (sorted) name order, not the file's.
+        let result = |name: &str| {
+            &r.entries
+                .iter()
+                .find(|e| e.name == name)
+                .unwrap_or_else(|| panic!("{name}"))
+                .result
+        };
+        assert_eq!(result("element_div"), &Ok(0x202));
+        assert_eq!(result("element_text"), &Err(ResolveError::Ambiguous(2)));
+        assert_eq!(result("element_group"), &Err(ResolveError::NotFound));
         assert_eq!(r.found(), 1);
         assert!(!r.passed());
     }
@@ -760,7 +786,10 @@ mod tests {
     fn unknown_build_and_empty_table_fail() {
         let other = Dir::new(
             "other",
-            &[("a.toml", "[build.\"9.9.9.9\"]\nf = { aob = \"55 8B EC\" }")],
+            &[(
+                "a.toml",
+                "[build.\"9.9.9.9\"]\nelement_div = { aob = \"55 8B EC\" }",
+            )],
         );
         let r = check(&exe(), &other.0).unwrap();
         assert!(r.table.is_none() && r.entries.is_empty() && !r.passed());
@@ -774,7 +803,10 @@ mod tests {
         let dir = Dir::new(
             "skipped",
             &[
-                ("a.toml", "[build.\"1.0.0.1\"]\nf = { aob = \"55 8B EC\" }"),
+                (
+                    "a.toml",
+                    "[build.\"1.0.0.1\"]\nelement_div = { aob = \"55 8B EC\" }",
+                ),
                 ("b.toml", "garbage ["),
             ],
         );
@@ -804,7 +836,7 @@ mod tests {
             &[(
                 "z.toml",
                 "[build.\"0.1.0.2208\"]
-only = { aob = \"55 8B EC\" }",
+element_div = { aob = \"55 8B EC\" }",
             )],
         );
         let (set, _) = SignatureSet::load_with_builtin(Some(&dir.0));
@@ -851,7 +883,10 @@ only = { aob = \"55 8B EC\" }",
     fn a_build_without_a_table_is_an_unknown_build() {
         let dir = Dir::new(
             "plan-unknown",
-            &[("a.toml", "[build.\"9.9.9.9\"]\nf = { aob = \"55 8B EC\" }")],
+            &[(
+                "a.toml",
+                "[build.\"9.9.9.9\"]\nelement_div = { aob = \"55 8B EC\" }",
+            )],
         );
         let (_, plan) = ui_plan(&exe_with_image_size(), &dir.0).unwrap();
         assert_eq!(plan, Plan::unknown_build());

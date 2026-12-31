@@ -181,9 +181,14 @@ impl SearchLock {
                 return lock.ok().flatten();
             }
             // Asked for on every look: the search clears a mark of an earlier start as it begins.
+            // Created, never written through: a mark (or a link) already there is the signal
+            // itself, and following it could truncate whatever it points at.
             if !is_background() {
                 asked = true;
-                let _ = std::fs::write(&hurry, b"");
+                let _ = std::fs::File::options()
+                    .write(true)
+                    .create_new(true)
+                    .open(&hurry);
             }
             std::thread::sleep(POLL);
         }
@@ -261,25 +266,143 @@ pub(crate) fn change_whole(
     }
 }
 
+/// The most a whole-file change reads of what is there now. The files changed this way are
+/// caches of a few hundred KB; one far past this is not read whole (it counts as none, so
+/// the cache starts again) instead of being held in memory at whatever size it was made.
+pub(crate) const WHOLE_LIMIT: u64 = 16 << 20;
+
+/// `path`'s bytes, at most `most + 1` of them, so a caller can tell "over `most`" from
+/// "exactly `most`" without ever holding more than that.
+pub(crate) fn read_up_to(path: &Path, most: u64) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(most.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// A name beside `path` that nobody can have planted a link at: the file's own name, then
+/// a suffix from the process's random state, its id, the time and a counter.
+fn temporary_name(path: &Path) -> std::path::PathBuf {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::AtomicU64;
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u32(std::process::id());
+    hasher.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+    if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        hasher.write_u128(now.as_nanos());
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".tmp-{:016x}", hasher.finish()));
+    std::path::PathBuf::from(name)
+}
+
+/// A new temporary file beside `path`, created exclusively (`O_EXCL`): a file or link
+/// already at the name is never followed or truncated, another name is tried instead.
+/// Owner-only where the OS has modes; `private` also keeps other processes from opening
+/// it at all on Windows, where the others may be read and renamed meanwhile.
+pub(crate) fn create_temporary(
+    path: &Path,
+    private: bool,
+) -> io::Result<(std::path::PathBuf, std::fs::File)> {
+    for _ in 0..16 {
+        let tmp = temporary_name(path);
+        let mut options = std::fs::File::options();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+            let share = if private {
+                0
+            } else {
+                FILE_SHARE_READ | FILE_SHARE_DELETE
+            };
+            std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, share);
+        }
+        #[cfg(not(windows))]
+        let _ = private;
+        match options.open(&tmp) {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free temporary name",
+    ))
+}
+
+/// Renames `tmp` onto `path`. A link at `path` is removed first, as itself: the rename
+/// must replace the name, never write through to whatever a planted link points at.
+/// The temporary file goes away again when the rename fails.
+pub(crate) fn rename_replacing(tmp: &Path, path: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        std::fs::remove_file(path)?;
+    }
+    std::fs::rename(tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(tmp);
+    })
+}
+
 fn change_once(
     path: &Path,
     change: &impl Fn(Option<&[u8]>) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
     use std::io::Write;
-    let tmp = path.with_extension("json.tmp");
-    let mut options = std::fs::File::options();
-    options.write(true).create(true).truncate(true);
-    // Until it has its final name nobody else can write it; it may be read and renamed.
+    // On Windows the fixed temporary name used to serialise two processes changing the
+    // file at once (the second could not open it for writing and retried); a fresh
+    // name each time cannot, so a lock file beside it does instead: held open with no
+    // sharing for the whole read-change-rename, let go with the process however it
+    // ends. A link at the lock's name is refused, never followed.
     #[cfg(windows)]
-    {
-        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
-        let share = FILE_SHARE_READ | FILE_SHARE_DELETE;
-        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, share);
+    let _lock = {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".lock");
+        let lock = std::path::PathBuf::from(name);
+        if std::fs::symlink_metadata(&lock).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the cache lock is a link",
+            ));
+        }
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(&lock)?
+    };
+    let (tmp, mut file) = create_temporary(path, false)?;
+    let done = (|| {
+        // A link at `path` is not read through either: what it points at is not the cache.
+        let old = if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+            None
+        } else {
+            read_up_to(path, WHOLE_LIMIT)
+                .ok()
+                .filter(|b| b.len() as u64 <= WHOLE_LIMIT)
+        };
+        file.write_all(&change(old.as_deref())?)?;
+        file.sync_all()
+    })();
+    drop(file);
+    match done {
+        Ok(()) => rename_replacing(&tmp, path),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
     }
-    let mut file = options.open(&tmp)?;
-    let old = std::fs::read(path).ok();
-    file.write_all(&change(old.as_deref())?)?;
-    std::fs::rename(&tmp, path)
 }
 
 /// Another process has the file open: a sharing violation, or access denied for a rename.
@@ -296,12 +419,36 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let file = t.path().join("in").join("locators.json");
         write_whole(&file, b"one").unwrap();
-        // What a process that was ended while it wrote leaves.
+        // What a process that was ended while it wrote leaves, at the old fixed name and
+        // at a planted link there: neither is followed or in the way.
         std::fs::write(file.with_extension("json.tmp"), b"half of someth").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"one");
         write_whole(&file, b"two").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"two");
-        assert!(!file.with_extension("json.tmp").exists());
+        let left: Vec<_> = std::fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left.len(), 2, "the file and the planted one: {left:?}");
+    }
+
+    /// A link where the cache belongs, and one where a temporary file used to go, are
+    /// never written through: the cache becomes a file of its own and the link's target
+    /// is untouched.
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_link_is_never_written_through() {
+        let t = tempfile::tempdir().unwrap();
+        let target = t.path().join("elsewhere");
+        std::fs::write(&target, b"keep me").unwrap();
+        let file = t.path().join("locators.json");
+        std::os::unix::fs::symlink(&target, &file).unwrap();
+        std::os::unix::fs::symlink(&target, file.with_extension("json.tmp")).unwrap();
+        write_whole(&file, b"cache").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"cache");
+        assert!(!std::fs::symlink_metadata(&file).unwrap().is_symlink());
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep me");
     }
 
     #[cfg(windows)]

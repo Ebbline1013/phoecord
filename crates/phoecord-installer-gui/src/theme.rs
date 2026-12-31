@@ -7,7 +7,9 @@
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, Visuals,
 };
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Garnet on near-black. Text colours keep at least 4.5:1 against [`BG`] and [`SURFACE`].
 pub mod color {
@@ -118,47 +120,195 @@ pub fn icon(size: f32) -> FontId {
 }
 
 /// A Japanese font of the operating system, if one is installed: Onest has no Japanese glyphs,
-/// so without this the Japanese window would draw squares. The first face of a `.ttc` collection
-/// is the Japanese one in each of these. `None` on a system with no Japanese font (the window
-/// then falls back the way it does for Arabic; see `text::NOT_DRAWN`).
-fn japanese_system_font() -> Option<Vec<u8>> {
-    #[cfg(target_os = "windows")]
-    let candidates: Vec<std::path::PathBuf> = {
-        let windir = std::env::var_os("WINDIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
-        ["YuGothM.ttc", "YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"]
-            .iter()
-            .map(|name| windir.join("Fonts").join(name))
-            .collect()
-    };
-    #[cfg(target_os = "macos")]
-    let candidates: Vec<std::path::PathBuf> = [
+/// so without this the Japanese window would draw squares. `None` on a system with no usable
+/// Japanese font; the window then shows English instead of Japanese (see `text::drawn`).
+///
+/// The font is only read when Japanese is actually wanted (the OS language is Japanese, or
+/// Japanese was picked in the window): it is several megabytes, and most starts never draw a
+/// Japanese glyph. A candidate is only used after it has been parsed the way egui parses it
+/// (`ab_glyph`, the parser under egui's text) and shown to carry kana and kanji, so a broken or
+/// substituted file is skipped for the next candidate instead of reaching egui, which panics on
+/// a font it cannot parse.
+struct JapaneseFont {
+    bytes: Vec<u8>,
+    /// The face inside a `.ttc` collection that carries Japanese (0 for a plain font file).
+    index: u32,
+}
+
+static JAPANESE_FONT: OnceLock<Option<Arc<JapaneseFont>>> = OnceLock::new();
+/// Japanese was picked in the window, so the font belongs in the font set even on a system
+/// whose OS language is not Japanese.
+static JAPANESE_WANTED: AtomicBool = AtomicBool::new(false);
+static JAPANESE_INSTALLED: AtomicBool = AtomicBool::new(false);
+/// The window's context, kept so picking Japanese after the start can still install the font
+/// (`text::Tr::new` has no context of its own). Replaced by every [`apply`].
+static CONTEXT: Mutex<Option<egui::Context>> = Mutex::new(None);
+
+/// Whether a usable Japanese system font exists. The first call reads and parses the
+/// candidates; later calls answer from the cache. Call it only when Japanese is wanted.
+pub fn japanese_font_available() -> bool {
+    japanese_font().is_some()
+}
+
+/// Whether Japanese glyphs can be drawn right now, without reading anything: the font is in
+/// the window's font set, or it was already loaded for an earlier Japanese window. The
+/// language list uses it to name Japanese in English until the font is there, instead of
+/// drawing squares or reading the font just to label the list.
+pub fn japanese_font_ready() -> bool {
+    JAPANESE_INSTALLED.load(Ordering::Relaxed) || matches!(JAPANESE_FONT.get(), Some(Some(_)))
+}
+
+/// Japanese was picked: load the system font and put it in the window's font set, once.
+/// Takes effect from the next frame; a no-op when there is no usable font (the window is
+/// showing English then) or no window yet ([`apply`] picks the wish up when it runs).
+pub fn ensure_japanese_font() {
+    JAPANESE_WANTED.store(true, Ordering::Relaxed);
+    if JAPANESE_INSTALLED.load(Ordering::Relaxed) || !japanese_font_available() {
+        return;
+    }
+    let ctx = CONTEXT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(ctx) = ctx
+        && !JAPANESE_INSTALLED.swap(true, Ordering::Relaxed)
+    {
+        ctx.set_fonts(fonts(true));
+        ctx.request_repaint();
+    }
+}
+
+fn japanese_font() -> Option<Arc<JapaneseFont>> {
+    JAPANESE_FONT
+        .get_or_init(|| {
+            japanese_font_candidates().iter().find_map(|path| {
+                let bytes = read_font_candidate(path)?;
+                let index = japanese_face_index(&bytes)?;
+                Some(Arc::new(JapaneseFont { bytes, index }))
+            })
+        })
+        .clone()
+}
+
+/// System Japanese fonts are megabytes; anything far outside that is not one, and reading it
+/// whole would only waste memory.
+const MIN_FONT_BYTES: u64 = 16 * 1024;
+const MAX_FONT_BYTES: u64 = 64 * 1024 * 1024;
+
+fn read_font_candidate(path: &Path) -> Option<Vec<u8>> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || !(MIN_FONT_BYTES..=MAX_FONT_BYTES).contains(&meta.len()) {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let len = u64::try_from(bytes.len()).ok()?;
+    (MIN_FONT_BYTES..=MAX_FONT_BYTES)
+        .contains(&len)
+        .then_some(bytes)
+}
+
+/// The index of the first face of `bytes` that egui can parse and that carries Japanese, or
+/// `None` when no face does. A `.ttc` collection is searched face by face: its first face is
+/// not the Japanese one in every collection.
+fn japanese_face_index(bytes: &[u8]) -> Option<u32> {
+    use ab_glyph::Font as _;
+
+    // TrueType, TrueType collections and CFF OpenType: what egui's parser reads. Anything
+    // else (a text file, a WOFF) is not a candidate, whatever its name says.
+    let magic: [u8; 4] = bytes.get(..4)?.try_into().ok()?;
+    if magic != [0, 1, 0, 0] && magic != *b"true" && magic != *b"ttcf" && magic != *b"OTTO" {
+        return None;
+    }
+    (0..32).find(|&index| {
+        let Ok(face) = ab_glyph::FontRef::try_from_slice_and_index(bytes, index) else {
+            return false;
+        };
+        face.units_per_em().is_some_and(|upem| upem > 0.0)
+            && ['あ', 'ア', '日', '語']
+                .iter()
+                .all(|&c| face.glyph_id(c).0 != 0)
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn japanese_font_candidates() -> Vec<PathBuf> {
+    // Only an absolute path on a local drive is trusted from `WINDIR`: a relative value (or a
+    // UNC one, which would read over the network) is environment pollution, not the Windows
+    // folder, and the fixed default is safer than following it. The file itself is still
+    // parsed and checked for Japanese glyphs before use, like every candidate.
+    let windir = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .filter(|path| trusted_windir(path))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    ["YuGothM.ttc", "YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"]
+        .iter()
+        .map(|name| windir.join("Fonts").join(name))
+        .collect()
+}
+
+#[cfg(target_os = "windows")]
+fn trusted_windir(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+
+    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return false;
+    }
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => matches!(prefix.kind(), Prefix::Disk(_)),
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn japanese_font_candidates() -> Vec<PathBuf> {
+    [
         "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
         "/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc",
         "/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
     ]
     .iter()
-    .map(std::path::PathBuf::from)
-    .collect();
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let candidates: Vec<std::path::PathBuf> = [
+    .map(PathBuf::from)
+    .collect()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn japanese_font_candidates() -> Vec<PathBuf> {
+    // The usual homes of Noto Sans CJK / Noto Sans JP, IPA and IPAex Gothic, Takao Gothic and
+    // VL Gothic on Debian and Ubuntu, Fedora, openSUSE and Arch. A path that is not there
+    // costs one failed stat; the first file that parses as a Japanese font wins.
+    [
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJKjp-Regular.otf",
+        "/usr/share/fonts/truetype/noto/NotoSansCJKjp-Regular.otf",
+        "/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf",
+        "/usr/share/fonts/truetype/noto/NotoSansJP-Regular.otf",
+        "/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf",
+        "/usr/share/fonts/truetype/ipaexfont-gothic/ipaexg.ttf",
+        "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
         "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf",
+        "/usr/share/fonts/ipa-gothic/ipag.ttf",
         "/usr/share/fonts/TTF/ipag.ttf",
+        "/usr/share/fonts/TTF/ipaexg.ttf",
+        "/usr/share/fonts/truetype/takao-gothic/TakaoGothic.ttf",
+        "/usr/share/fonts/truetype/takao-gothic/TakaoPGothic.ttf",
+        "/usr/share/fonts/truetype/vlgothic/VL-Gothic-Regular.ttf",
+        "/usr/share/fonts/truetype/vlgothic/VL-PGothic-Regular.ttf",
+        "/usr/share/fonts/TTF/VL-Gothic-Regular.ttf",
+        "/usr/share/fonts/TTF/VL-PGothic-Regular.ttf",
     ]
     .iter()
-    .map(std::path::PathBuf::from)
-    .collect();
-    candidates.iter().find_map(|path| std::fs::read(path).ok())
+    .map(PathBuf::from)
+    .collect()
 }
 
 /// Onest (Latin and Cyrillic, SIL OFL 1.1, `LICENSES/OFL-onest.txt`) in three weights, with the
 /// Phosphor icon font as a fallback for icon glyphs, the system's Japanese font for Japanese
-/// glyphs and egui's own fonts for anything else.
-pub fn fonts() -> FontDefinitions {
+/// glyphs when `include_japanese` (and one is usable) and egui's own fonts for anything else.
+fn fonts(include_japanese: bool) -> FontDefinitions {
     let mut f = FontDefinitions::default();
     let add = |f: &mut FontDefinitions, name: &str, bytes: &'static [u8]| {
         f.font_data
@@ -184,11 +334,10 @@ pub fn fonts() -> FontDefinitions {
     // Japanese font (so Japanese text draws, in every weight family below too).
     let fallbacks: Vec<String> = f.families[&FontFamily::Proportional].clone();
     let mut prop = vec!["onest-regular".to_string()];
-    if let Some(bytes) = japanese_system_font() {
-        f.font_data.insert(
-            "japanese-system".into(),
-            Arc::new(FontData::from_owned(bytes)),
-        );
+    if include_japanese && let Some(font) = japanese_font() {
+        let mut data = FontData::from_owned(font.bytes.clone());
+        data.index = font.index;
+        f.font_data.insert("japanese-system".into(), Arc::new(data));
         prop.push("japanese-system".to_string());
     }
     prop.extend(fallbacks);
@@ -208,7 +357,17 @@ pub fn fonts() -> FontDefinitions {
 
 /// egui's own widgets (text fields, scroll bars, tooltips) in the same palette.
 pub fn apply(ctx: &egui::Context) {
-    ctx.set_fonts(fonts());
+    *CONTEXT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ctx.clone());
+    // The Japanese system font is read at the start only when Japanese is the OS language (or
+    // was already picked in this process); picking it later installs it through
+    // `ensure_japanese_font`. Other starts never touch the file.
+    let japanese = (JAPANESE_WANTED.load(Ordering::Relaxed)
+        || phoecord_i18n::detect_os_language().as_deref() == Some("ja"))
+        && japanese_font_available();
+    JAPANESE_INSTALLED.store(japanese, Ordering::Relaxed);
+    ctx.set_fonts(fonts(japanese));
     let mut v = Visuals::dark();
     v.panel_fill = color::BG;
     v.window_fill = color::SURFACE;
@@ -357,6 +516,27 @@ mod tests {
         ] {
             assert!(contrast(fg, bg) >= 4.5, "{fg:?} on {bg:?}");
         }
+    }
+
+    #[test]
+    fn a_font_without_japanese_is_not_a_japanese_font() {
+        // Onest parses fine but has no kana or kanji: a substituted candidate like it must be
+        // skipped, not handed to egui as the Japanese font.
+        let onest = include_bytes!("../assets/fonts/Onest-Regular.ttf");
+        assert_eq!(japanese_face_index(onest), None);
+    }
+
+    #[test]
+    fn broken_candidates_are_rejected() {
+        assert_eq!(japanese_face_index(b""), None);
+        assert_eq!(japanese_face_index(b"not a font at all, just text"), None);
+        // Right magic, nothing behind it.
+        assert_eq!(japanese_face_index(&[0, 1, 0, 0]), None);
+        assert_eq!(japanese_face_index(b"ttcf"), None);
+        assert_eq!(japanese_face_index(b"OTTO"), None);
+        // A real font cut short.
+        let onest = include_bytes!("../assets/fonts/Onest-Regular.ttf");
+        assert_eq!(japanese_face_index(&onest[..64]), None);
     }
 
     #[test]

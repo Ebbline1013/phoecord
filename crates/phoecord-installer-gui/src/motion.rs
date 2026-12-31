@@ -115,7 +115,22 @@ pub fn tween(ctx: &Context, id: Id, target: f32, dur: f32, ease: Ease) -> f32 {
 /// (rows and dialogs appearing).
 pub fn tween_from(ctx: &Context, id: Id, initial: f32, target: f32, dur: f32, ease: Ease) -> f32 {
     let now = ctx.input(|i| i.time);
-    let reduce = reduced(ctx);
+    if reduced(ctx) {
+        // Settled at the target, so turning "Reduce motion" off again does not
+        // jump back to where the tween was heading from.
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                id,
+                Tween {
+                    from: target,
+                    to: target,
+                    start: now,
+                    dur,
+                },
+            )
+        });
+        return target;
+    }
     let stored = ctx.data(|d| d.get_temp::<Tween>(id));
     let tw = match stored {
         Some(t) if t.to == target => t,
@@ -134,9 +149,6 @@ pub fn tween_from(ctx: &Context, id: Id, initial: f32, target: f32, dur: f32, ea
     };
     if stored.is_none_or(|s| s.to != target) {
         ctx.data_mut(|d| d.insert_temp(id, tw));
-    }
-    if reduce {
-        return target;
     }
     let p = tw.progress(now);
     if p < 1.0 {
@@ -245,6 +257,9 @@ mod tests {
             let v = tween(ctx, id, 10.0, 0.2, linear);
             assert!((5.0..=10.0).contains(&v));
             set_reduced(ctx, true);
+            assert_eq!(tween(ctx, id, 20.0, 0.2, linear), 20.0);
+            // Turning it off again does not jump back towards 5.
+            set_reduced(ctx, false);
             assert_eq!(tween(ctx, id, 20.0, 0.2, linear), 20.0);
         });
     }

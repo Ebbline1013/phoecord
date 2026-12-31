@@ -15,7 +15,7 @@
 #                          portable.txt next to or above it, runs on the portable folders only
 #   loader\version.dll     the loader, built as phoecord_loader.dll; never beside phoecord.exe,
 #                          where the DLL search order would load it into PhoeCord's own programs
-#   LICENSE, NOTICE, TERMS.md, TERMS.ru.md, LICENSES\...
+#   LICENSE, NOTICE, TERMS.md, TERMS.ru.md, TERMS.ja.md, LICENSES\...
 set -euo pipefail
 
 tag=${1:?usage: windows-zip.sh <tag> <out-dir> [<release-dir>]}
@@ -36,7 +36,7 @@ cp "$rel/phoecord.exe" "$stage/"
 cp "$rel/phoecord-installer.exe" "$stage/"
 mkdir "$stage/loader"
 cp "$rel/phoecord_loader.dll" "$stage/loader/version.dll"
-for f in LICENSE NOTICE docs/TERMS.md docs/TERMS.ru.md; do
+for f in LICENSE NOTICE docs/TERMS.md docs/TERMS.ru.md docs/TERMS.ja.md; do
   if [ -f "$f" ]; then cp "$f" "$stage/"; fi
 done
 if [ -d LICENSES ]; then cp -R LICENSES "$stage/"; fi

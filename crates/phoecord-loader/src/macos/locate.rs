@@ -71,8 +71,18 @@ pub fn version_of(path: &Path, data: &[u8]) -> Result<ClientVersion, String> {
     let mut end = start;
     for s in file.image.segments.iter().filter(|s| s.executable) {
         hasher.update(&s.bytes);
-        end = end.max(s.addr + s.bytes.len());
+        let seg_end = s
+            .addr
+            .checked_add(s.bytes.len())
+            .ok_or("a segment ends outside the address space")?;
+        end = end.max(seg_end);
     }
+    let text_rva = start
+        .checked_sub(base)
+        .ok_or("the code starts before its segment")?;
+    let text_len = end
+        .checked_sub(start)
+        .ok_or("the code ends before it starts")?;
     Ok(ClientVersion {
         file_version: bundle_version(path),
         text_hash: hasher
@@ -80,8 +90,8 @@ pub fn version_of(path: &Path, data: &[u8]) -> Result<ClientVersion, String> {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect(),
-        text_rva: u32::try_from(start - base).map_err(|_| "the code is past 4 GB")?,
-        text_len: u32::try_from(end - start).map_err(|_| "the code is larger than 4 GB")?,
+        text_rva: u32::try_from(text_rva).map_err(|_| "the code is past 4 GB")?,
+        text_len: u32::try_from(text_len).map_err(|_| "the code is larger than 4 GB")?,
     })
 }
 

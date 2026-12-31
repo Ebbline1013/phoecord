@@ -55,7 +55,15 @@ impl App {
                 .inspect(|zip| {
                     // Shows the file in Finder or Explorer, ready to be dragged into a chat.
                     if cfg!(windows) {
-                        let _ = std::process::Command::new("explorer")
+                        // By full path: a bare "explorer" would be looked for beside this
+                        // program's exe (and on PATH) first. A relative or missing SystemRoot
+                        // is environment pollution, not the Windows folder.
+                        let explorer = std::env::var_os("SystemRoot")
+                            .map(PathBuf::from)
+                            .filter(|root| root.is_absolute())
+                            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+                            .join("explorer.exe");
+                        let _ = std::process::Command::new(explorer)
                             .arg(format!("/select,{}", zip.display()))
                             .status();
                     } else {

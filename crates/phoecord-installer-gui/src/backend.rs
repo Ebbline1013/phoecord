@@ -13,6 +13,7 @@ use phoecord_installer::uninstall::UninstallReport;
 use phoecord_transport::config::{Config, Paths};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// How the window was started.
@@ -407,73 +408,283 @@ pub enum Msg {
     LogsCollected(Result<std::path::PathBuf, String>),
     /// A job on a profile (`tabs/profiles.rs`).
     Profile(crate::tabs::profiles::Done),
+    /// "Update now" finished without this process being replaced: `Ok` when there was
+    /// nothing left to install (the note was stale, or another start is installing it),
+    /// `Err` with why it could not be installed. On success the process exits instead.
+    UpdateInstalled(Result<(), String>),
+    /// The background update check failed; kept for the Settings line, never a toast.
+    UpdateFailed(String),
+    /// A job could not even report in its own shape: its thread could not be started, or
+    /// it panicked. `name` is the job name given to [`Backend::spawn_job`] /
+    /// [`Backend::spawn`]; the window folds it into that job's own failure state, so no
+    /// busy flag is left standing. Jobs with a known done-message of their own (install,
+    /// uninstall, launch, the Discord toggles) report through that instead.
+    JobFailed {
+        name: String,
+        why: String,
+    },
 }
 
-/// The window's handle on background work. Every job is a thread that ends by sending a message
-/// and asking for a repaint; a status poller runs for the life of the window.
+/// Jobs the window starts by itself, that only read or check: they run behind every
+/// user-started job (see [`Gate`]) and never keep the window from closing, because
+/// abandoning them mid-way loses nothing (the update check's files are written
+/// atomically and re-checked by hash; the Discord build check only reads and caches).
+/// Every other job name is user-started or changes the machine. The names are the ones
+/// passed to [`Backend::spawn_job`] / [`Backend::spawn`], so they are a contract.
+fn is_background(name: &str) -> bool {
+    matches!(name, "update-check" | "discord-build-check")
+}
+
+/// One job at a time, in the order they were asked for, background jobs last.
+///
+/// Install, uninstall, the update download and install, a Discord build download, a
+/// profile removal and the rest all write overlapping folders, shortcuts and logs, so
+/// none of them may overlap another. Jobs queue on their own threads instead of being
+/// refused: every caller sets its busy state before spawning and clears it when the
+/// done-message arrives, and a queued job still sends that message, so nothing is left
+/// spinning and no caller needs a "refused" path. The price is head-of-line waiting
+/// (an install clicked during a Discord download starts when the download ends); the
+/// busy state and the close protection cover the queue as well as the running job.
+/// A job must never wait for another job's message: it would wait for itself.
+struct Gate {
+    state: Mutex<GateState>,
+    freed: Condvar,
+}
+
+#[derive(Default)]
+struct GateState {
+    running: bool,
+    next: u64,
+    /// `(ticket, background)` of the jobs waiting their turn.
+    waiting: Vec<(u64, bool)>,
+    /// User-started or machine-changing jobs running or queued: the window must not
+    /// close while this is above zero.
+    protected: usize,
+}
+
+/// Lock, recovering from a poisoned mutex: a job that panicked while holding it must
+/// not wedge every later job (the state is plain counters, still consistent).
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Gate {
+    fn new() -> Arc<Gate> {
+        Arc::new(Gate {
+            state: Mutex::new(GateState::default()),
+            freed: Condvar::new(),
+        })
+    }
+
+    /// Wait for this job's turn. User-started jobs go before background ones, first
+    /// asked first within each kind.
+    fn acquire(self: &Arc<Gate>, background: bool) -> GateGuard {
+        let mut st = lock(&self.state);
+        let ticket = st.next;
+        st.next += 1;
+        st.waiting.push((ticket, background));
+        loop {
+            let first = st
+                .waiting
+                .iter()
+                .min_by_key(|(t, bg)| (*bg, *t))
+                .map(|(t, _)| *t);
+            if !st.running && first == Some(ticket) {
+                st.waiting.retain(|(t, _)| *t != ticket);
+                st.running = true;
+                return GateGuard(self.clone());
+            }
+            st = self.freed.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Count one protected job from the moment it is asked for (queued counts: closing
+    /// would drop it before it ever ran). `None` for background jobs.
+    fn protect(self: &Arc<Gate>, background: bool) -> Option<ProtectGuard> {
+        if background {
+            return None;
+        }
+        lock(&self.state).protected += 1;
+        Some(ProtectGuard(self.clone()))
+    }
+
+    fn protected(&self) -> usize {
+        lock(&self.state).protected
+    }
+}
+
+struct GateGuard(Arc<Gate>);
+
+impl Drop for GateGuard {
+    fn drop(&mut self) {
+        lock(&self.0.state).running = false;
+        self.0.freed.notify_all();
+    }
+}
+
+struct ProtectGuard(Arc<Gate>);
+
+impl Drop for ProtectGuard {
+    fn drop(&mut self) {
+        let mut st = lock(&self.0.state);
+        st.protected = st.protected.saturating_sub(1);
+    }
+}
+
+/// What a panicking job said, for its failure message.
+fn panic_text(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        s.to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "the job stopped unexpectedly".to_string()
+    }
+}
+
+/// The status poller, kept so a dead one can be started again.
+struct Poller {
+    handle: Option<std::thread::JoinHandle<()>>,
+    poke: Sender<()>,
+    /// Which start `poke` belongs to: a refresh that finds its poke dead must not
+    /// forget a newer poller another thread started in the meantime (that would
+    /// leave two pollers running, only one of them poked).
+    generation: u64,
+    /// When starting it was last tried, so a machine that cannot start threads is not
+    /// asked again every frame.
+    last_try: Option<Instant>,
+}
+
+/// The window's handle on background work. Every job is a thread that ends by sending a
+/// message and asking for a repaint; jobs run one at a time through [`Gate`], and a
+/// status poller runs for the life of the window.
 #[derive(Clone)]
 pub struct Backend {
     pub mode: Mode,
     tx: Sender<Msg>,
-    poke: Sender<()>,
     ctx: eframe::egui::Context,
+    gate: Arc<Gate>,
+    poller: Arc<Mutex<Poller>>,
 }
 
 impl Backend {
     pub fn start(mode: Mode, ctx: eframe::egui::Context) -> (Backend, Receiver<Msg>) {
         let (tx, rx) = std::sync::mpsc::channel();
-        let (poke, poked) = std::sync::mpsc::channel::<()>();
-        {
-            let (tx, mode, ctx) = (tx.clone(), mode.clone(), ctx.clone());
-            std::thread::Builder::new()
-                .name("status".into())
-                .spawn(move || {
-                    loop {
-                        if tx.send(Msg::Status(Box::new(read_status(&mode)))).is_err() {
-                            return;
-                        }
-                        ctx.request_repaint();
-                        match poked.recv_timeout(Duration::from_secs(3)) {
-                            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                            Err(_) => return,
-                        }
-                        // Several pokes in a row: one refresh.
-                        while poked.try_recv().is_ok() {}
-                    }
-                })
-                .expect("cannot start a thread");
-        }
-        (
-            Backend {
-                mode,
-                tx,
+        let (poke, _) = std::sync::mpsc::channel::<()>();
+        let backend = Backend {
+            mode,
+            tx,
+            ctx,
+            gate: Gate::new(),
+            poller: Arc::new(Mutex::new(Poller {
+                handle: None,
                 poke,
-                ctx,
-            },
-            rx,
-        )
+                generation: 0,
+                last_try: None,
+            })),
+        };
+        backend.ensure_status_poller();
+        (backend, rx)
     }
 
     pub fn ctx_clone(&self) -> eframe::egui::Context {
         self.ctx.clone()
     }
 
-    /// Run `job` on its own thread and send what it returns.
-    pub fn spawn_job(&self, name: &str, job: impl FnOnce() -> Option<Msg> + Send + 'static) {
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-        let _ = std::thread::Builder::new()
-            .name(name.into())
+    /// Start the status poller if it is not running: it was never started (its thread
+    /// could not be), or it died. Called every frame by the window, so a dead poller
+    /// comes back instead of the status quietly going stale for the rest of the run.
+    /// A poller that panics reading the status survives that itself (see the loop).
+    pub fn ensure_status_poller(&self) {
+        let mut poller = lock(&self.poller);
+        if poller.handle.as_ref().is_some_and(|h| !h.is_finished()) {
+            return;
+        }
+        if poller
+            .last_try
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        poller.last_try = Some(Instant::now());
+        poller.handle = None;
+        let (poke, poked) = std::sync::mpsc::channel::<()>();
+        let (tx, mode, ctx) = (self.tx.clone(), self.mode.clone(), self.ctx.clone());
+        let started = std::thread::Builder::new()
+            .name("status".into())
             .spawn(move || {
-                if let Some(m) = job() {
-                    let _ = tx.send(m);
-                    ctx.request_repaint();
+                loop {
+                    // A panic reading the status (a half-written config, a folder
+                    // vanishing mid-read) skips this round, never the poller.
+                    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        read_status(&mode)
+                    }));
+                    if let Ok(status) = read {
+                        if tx.send(Msg::Status(Box::new(status))).is_err() {
+                            return;
+                        }
+                        ctx.request_repaint();
+                    }
+                    match poked.recv_timeout(Duration::from_secs(3)) {
+                        Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(_) => return,
+                    }
+                    // Several pokes in a row: one refresh.
+                    while poked.try_recv().is_ok() {}
                 }
             });
+        match started {
+            Ok(handle) => {
+                poller.handle = Some(handle);
+                poller.poke = poke;
+                poller.generation = poller.generation.wrapping_add(1);
+            }
+            // No thread to be had: the next frame tries again (throttled above), and
+            // the window shows its loading state meanwhile instead of crashing.
+            Err(_) => {}
+        }
     }
 
-    /// Read the status again now.
+    /// Run `job` on its own thread, in turn with every other job, and send what it
+    /// returns. `None` is a job with nothing to say. If the thread cannot be started
+    /// or the job panics, [`Msg::JobFailed`] is sent instead, so the caller's busy
+    /// state always clears.
+    pub fn spawn_job(&self, name: &str, job: impl FnOnce() -> Option<Msg> + Send + 'static) {
+        let name = name.to_string();
+        self.spawn_inner(
+            name.clone(),
+            Arc::new(move |why| Msg::JobFailed {
+                name: name.clone(),
+                why,
+            }),
+            move |_| job(),
+        );
+    }
+
+    /// Read the status again now, restarting the poller first if it died.
     pub fn refresh(&self) {
-        let _ = self.poke.send(());
+        self.ensure_status_poller();
+        let (poke, generation) = {
+            let poller = lock(&self.poller);
+            (poller.poke.clone(), poller.generation)
+        };
+        if poke.send(()).is_err() {
+            // The poller is gone (its receiving end dropped with it): forget the
+            // handle so the next `ensure_status_poller` starts a fresh one, and try
+            // once more right away. Only if it is still that poller: another thread
+            // may have started a new one already, and forgetting its handle would
+            // start a second one beside it.
+            {
+                let mut poller = lock(&self.poller);
+                if poller.generation == generation {
+                    poller.handle = None;
+                    poller.last_try = None;
+                }
+            }
+            self.ensure_status_poller();
+            let poke = lock(&self.poller).poke.clone();
+            let _ = poke.send(());
+        }
     }
 
     pub fn send(&self, m: Msg) {
@@ -481,87 +692,160 @@ impl Backend {
         self.ctx.request_repaint();
     }
 
+    /// How many user-started or machine-changing jobs are running or queued. The
+    /// window refuses to close while this is above zero.
+    pub fn protected_jobs(&self) -> usize {
+        self.gate.protected()
+    }
+
+    /// [`Backend::spawn_job`] for the jobs in `tabs/` that send their own done-message
+    /// from inside `f`. A panic or a thread that cannot start still reports, as
+    /// [`Msg::JobFailed`] under `name`.
     pub(crate) fn spawn(&self, name: &str, f: impl FnOnce(&Backend) + Send + 'static) {
-        let me = self.clone();
-        std::thread::Builder::new()
-            .name(name.into())
+        let name = name.to_string();
+        self.spawn_inner(
+            name.clone(),
+            Arc::new(move |why| Msg::JobFailed {
+                name: name.clone(),
+                why,
+            }),
+            move |b| {
+                f(b);
+                None
+            },
+        );
+    }
+
+    /// A job whose failure has a done-message of its own shape: `fallback` builds it
+    /// from why the job could not report (thread start failed, or it panicked).
+    pub(crate) fn spawn_msg(
+        &self,
+        name: &str,
+        fallback: impl Fn(String) -> Msg + Send + Sync + 'static,
+        job: impl FnOnce(&Backend) -> Msg + Send + 'static,
+    ) {
+        self.spawn_inner(name.to_string(), Arc::new(fallback), move |b| Some(job(b)));
+    }
+
+    fn spawn_inner(
+        &self,
+        name: String,
+        fallback: Arc<dyn Fn(String) -> Msg + Send + Sync>,
+        job: impl FnOnce(&Backend) -> Option<Msg> + Send + 'static,
+    ) {
+        let background = is_background(&name);
+        let protect = self.gate.protect(background);
+        let backend = self.clone();
+        let gate = self.gate.clone();
+        let fallback_in_thread = fallback.clone();
+        let started = std::thread::Builder::new()
+            .name(name.clone())
             .spawn(move || {
-                f(&me);
-                me.refresh();
-            })
-            .expect("cannot start a thread");
+                let _turn = gate.acquire(background);
+                // The job's own captures are its own business; the shared state it can
+                // touch (the gate, the channels) is built to survive a panic in it.
+                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&backend)));
+                // The work is over before the message goes out, so the close protection
+                // lifts with the done-message, not a frame after it.
+                drop(protect);
+                match done {
+                    Ok(Some(m)) => backend.send(m),
+                    Ok(None) => {}
+                    Err(payload) => backend.send(fallback_in_thread(panic_text(payload))),
+                }
+                backend.refresh();
+            });
+        if let Err(e) = started {
+            // The closure (and its protect guard) was dropped with the failed start,
+            // so the count is already right; only the message is still owed.
+            self.send(fallback(format!("could not start the {name} job: {e}")));
+        }
     }
 
     /// Install (or repair) PhoeCord, with a shortcut for `target` (one exact install).
     pub fn install(&self, target: Option<Target>) {
-        self.spawn("install", move |b| {
-            let r = (|| -> Result<()> {
-                let paths = b.mode.paths();
-                Config::load_or_init(&paths.config)?;
-                let env = b.mode.env()?;
-                if !b.mode.is_dry() && !env.phoecord_exe.is_file() {
-                    bail!("missing-binary");
-                }
-                let sys = b.mode.system();
-                phoecord_installer::install::install_target_with_progress(
-                    &env,
-                    sys.as_ref(),
-                    target.as_ref(),
-                    &mut |p, s| b.send(Msg::Install(p, s)),
-                )?;
-                Ok(())
-            })();
-            b.send(Msg::InstallDone(r.map_err(|e| format!("{e:#}"))));
-        });
+        self.spawn_msg(
+            "install",
+            |why| Msg::InstallDone(Err(why)),
+            move |b| {
+                let r = (|| -> Result<()> {
+                    let paths = b.mode.paths();
+                    Config::load_or_init(&paths.config)?;
+                    let env = b.mode.env()?;
+                    if !b.mode.is_dry() && !env.phoecord_exe.is_file() {
+                        bail!("missing-binary");
+                    }
+                    let sys = b.mode.system();
+                    phoecord_installer::install::install_target_with_progress(
+                        &env,
+                        sys.as_ref(),
+                        target.as_ref(),
+                        &mut |p, s| b.send(Msg::Install(p, s)),
+                    )?;
+                    Ok(())
+                })();
+                Msg::InstallDone(r.map_err(|e| format!("{e:#}")))
+            },
+        );
     }
 
     /// Turn "open Discord with PhoeCord at sign-in" on (for `target`) or off, and say how it went.
     pub fn set_discord_autostart(&self, on: bool, target: Option<Target>) {
-        self.spawn("discord-autostart", move |b| {
-            let r = (|| -> Result<()> {
-                use phoecord_installer::discord_autostart as da;
-                let env = b.mode.env()?;
-                let sys = b.mode.system();
-                std::fs::create_dir_all(&env.data_dir)?;
-                let log = InstallLog::in_dir(&env.data_dir);
-                if on {
-                    da::set_opted_out(&env, false)?;
-                    if let Some(t) = &target {
-                        // The user asked for it just now: no "disabled" state is carried over.
-                        da::enable_explicit(&env, sys.as_ref(), &log, t)?;
+        self.spawn_msg(
+            "discord-autostart",
+            |why| Msg::DiscordAutostart(Err(why)),
+            move |b| {
+                let r = (|| -> Result<()> {
+                    use phoecord_installer::discord_autostart as da;
+                    let env = b.mode.env()?;
+                    let sys = b.mode.system();
+                    std::fs::create_dir_all(&env.data_dir)?;
+                    let log = InstallLog::in_dir(&env.data_dir);
+                    if on {
+                        da::set_opted_out(&env, false)?;
+                        if let Some(t) = &target {
+                            // The user asked for it just now: no "disabled" state is
+                            // carried over.
+                            da::enable_explicit(&env, sys.as_ref(), &log, t)?;
+                        }
+                        Ok(())
+                    } else {
+                        da::disable(&env, sys.as_ref(), &log)
                     }
-                    Ok(())
-                } else {
-                    da::disable(&env, sys.as_ref(), &log)
-                }
-            })();
-            b.send(Msg::DiscordAutostart(r.map_err(|e| format!("{e:#}"))));
-        });
+                })();
+                Msg::DiscordAutostart(r.map_err(|e| format!("{e:#}")))
+            },
+        );
     }
 
     /// Turn "Discord's own shortcuts open PhoeCord" on or off, and say how it went.
     pub fn set_discord_shortcuts(&self, on: bool) {
-        self.spawn("discord-shortcuts", move |b| {
-            let r = (|| -> Result<()> {
-                use phoecord_installer::discord_shortcuts as ds;
-                let env = b.mode.env()?;
-                let sys = b.mode.system();
-                std::fs::create_dir_all(&env.data_dir)?;
-                let log = InstallLog::in_dir(&env.data_dir);
-                if on {
-                    let clients = b.mode.clients();
-                    let desktop = dirs::desktop_dir();
-                    ds::enable(&env, sys.as_ref(), &log, &clients, desktop.as_deref()).map(|_| ())
-                } else {
-                    ds::disable(&env, sys.as_ref(), &log)
-                }
-            })();
-            b.send(Msg::DiscordShortcuts(r.map_err(|e| format!("{e:#}"))));
-        });
+        self.spawn_msg(
+            "discord-shortcuts",
+            |why| Msg::DiscordShortcuts(Err(why)),
+            move |b| {
+                let r = (|| -> Result<()> {
+                    use phoecord_installer::discord_shortcuts as ds;
+                    let env = b.mode.env()?;
+                    let sys = b.mode.system();
+                    std::fs::create_dir_all(&env.data_dir)?;
+                    let log = InstallLog::in_dir(&env.data_dir);
+                    if on {
+                        let clients = b.mode.clients();
+                        let desktop = dirs::desktop_dir();
+                        ds::enable(&env, sys.as_ref(), &log, &clients, desktop.as_deref())
+                            .map(|_| ())
+                    } else {
+                        ds::disable(&env, sys.as_ref(), &log)
+                    }
+                })();
+                Msg::DiscordShortcuts(r.map_err(|e| format!("{e:#}")))
+            },
+        );
     }
 
     pub fn uninstall(&self) {
-        self.spawn("uninstall", move |b| {
+        self.spawn_msg("uninstall", |why| Msg::UninstallDone(Err(why)), move |b| {
             let r = (|| -> Result<UninstallReport> {
                 let env = b.mode.env()?;
                 if env.skip_host_write("uninstall (nothing was installed on this PC)") {
@@ -572,9 +856,7 @@ impl Backend {
                 let sys = b.mode.system();
                 phoecord_installer::uninstall::uninstall_all(&env, sys.as_ref())
             })();
-            b.send(Msg::UninstallDone(
-                r.map(Box::new).map_err(|e| format!("{e:#}")),
-            ));
+            Msg::UninstallDone(r.map(Box::new).map_err(|e| format!("{e:#}")))
         });
     }
 
@@ -592,7 +874,7 @@ impl Backend {
 
     /// [`Backend::launch`] of the install in folder `client` (`--client`), `None` for the first.
     pub fn launch_client(&self, channel: Channel, client: Option<PathBuf>, build: Option<String>) {
-        self.spawn("launch", move |b| {
+        self.spawn_msg("launch", launch_failed, move |b| {
             let r = if b.mode.is_dry() {
                 Ok(())
             } else {
@@ -606,13 +888,13 @@ impl Backend {
                 )
                 .map_err(Box::new)
             };
-            b.send(Msg::Launched(r));
+            Msg::Launched(r)
         });
     }
 
     /// `phoecord launch --profile <name>`, watched like any other start ([`Msg::Launched`]).
     pub fn launch_profile(&self, name: String) {
-        self.spawn("launch-profile", move |b| {
+        self.spawn_msg("launch-profile", launch_failed, move |b| {
             let r = if b.mode.is_dry() {
                 Ok(())
             } else {
@@ -631,9 +913,17 @@ impl Backend {
                 )
                 .map_err(Box::new)
             };
-            b.send(Msg::Launched(r));
+            Msg::Launched(r)
         });
     }
+}
+
+/// The [`Msg::Launched`] a launch job reports when it could not report for itself.
+fn launch_failed(why: String) -> Msg {
+    Msg::Launched(Err(Box::new(LaunchFailure {
+        said: why,
+        log: None,
+    })))
 }
 
 /// Why "Open Discord" failed.
@@ -775,6 +1065,129 @@ pub fn open_path(p: &Path) -> Result<()> {
         .spawn()
         .with_context(|| format!("opening {}", p.display()))?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// One window at a time
+// ---------------------------------------------------------------------------------------------
+
+/// Held for the life of the window (or the update splash): a second start of the same
+/// kind, for the same data folder, finds it held and goes away instead of opening a
+/// second window onto the same install, config and jobs. The update splash has its own
+/// kind, so it can stand beside the window; a dry run's sandbox is its own data folder,
+/// so it never blocks (or is blocked by) the real window. The lock is the operating
+/// system's, on a file in the runtime/temp folder named after the data folder: it ends
+/// with the process however that ends, leaves nothing in the data folder for the
+/// uninstaller to trip over, and a leftover file blocks nobody.
+pub struct InstanceGuard(Option<std::fs::File>);
+
+/// Take the `kind` (`"window"` or `"splash"`) guard for `data`. `None`: another start
+/// holds it, even after waiting `wait` for a handover (an update relaunch starts the
+/// new window before the old one exits, so the new one waits for the old one's guard
+/// instead of going away). A lock that cannot even be tried (no temp folder, another
+/// user's file) fails open: a window that might double is better than no window.
+pub fn take_instance(data: &Path, kind: &str, wait: Duration) -> Option<InstanceGuard> {
+    let file = instance_lock_file(data, kind);
+    let deadline = Instant::now() + wait;
+    loop {
+        match open_instance_lock(&file) {
+            Ok(Some(f)) => return Some(InstanceGuard(Some(f))),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(None) => return None,
+            Err(_) => return Some(InstanceGuard(None)),
+        }
+    }
+}
+
+impl Drop for InstanceGuard {
+    fn drop(&mut self) {
+        // Let go explicitly before closing: on Unix the lock belongs to the open file,
+        // and a program another thread is starting holds a copy until it runs, which
+        // would keep a relaunched window waiting for a guard nobody holds any more.
+        #[cfg(unix)]
+        if let Some(f) = &self.0 {
+            use std::os::unix::io::AsRawFd;
+            // SAFETY: `f` is open; LOCK_UN on its descriptor only drops our lock.
+            unsafe { flock(f.as_raw_fd(), LOCK_UN) };
+        }
+    }
+}
+
+/// Where the guard for `data` lives: the per-user runtime folder where there is one
+/// (Linux), else the temp folder (per-user on Windows and macOS). The name carries a
+/// hash of the data folder's absolute path, so two installs, a portable copy and a dry
+/// run each guard only themselves. FNV-1a, written out so the name is the same for
+/// every build: an old and a new window during an update must meet on the same file.
+fn instance_lock_file(data: &Path, kind: &str) -> PathBuf {
+    let absolute = std::path::absolute(data).unwrap_or_else(|_| data.to_path_buf());
+    let text = absolute.to_string_lossy();
+    #[cfg(windows)]
+    let text = text.to_lowercase();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in text.as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let dir = dirs::runtime_dir().unwrap_or_else(std::env::temp_dir);
+    dir.join(format!("phoecord-{kind}-{hash:016x}.lock"))
+}
+
+/// The lock file opened and held; `Ok(None)` when another process holds it. The same
+/// mechanism as the update's apply lock (`phoecord_installer::apply_lock`), which is
+/// for the updates folder and cannot be pointed at a file of our choosing.
+#[cfg(windows)]
+fn open_instance_lock(file: &Path) -> std::io::Result<Option<std::fs::File>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    /// `ERROR_SHARING_VIOLATION`: another process has the file open.
+    const SHARING_VIOLATION: i32 = 32;
+    match std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(file)
+    {
+        Ok(f) => Ok(Some(f)),
+        Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(unix)]
+const LOCK_EX: i32 = 2;
+#[cfg(unix)]
+const LOCK_UN: i32 = 8;
+#[cfg(unix)]
+const LOCK_NB: i32 = 4;
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn flock(fd: i32, operation: i32) -> i32;
+}
+
+#[cfg(unix)]
+fn open_instance_lock(file: &Path) -> std::io::Result<Option<std::fs::File>> {
+    use std::os::unix::io::AsRawFd;
+    let f = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(file)?;
+    // SAFETY: `f` is open; a non-blocking exclusive flock on its descriptor.
+    if unsafe { flock(f.as_raw_fd(), LOCK_EX | LOCK_NB) } == 0 {
+        return Ok(Some(f));
+    }
+    let e = std::io::Error::last_os_error();
+    // EWOULDBLOCK: 11 on Linux, 35 on macOS. Another process holds it.
+    if matches!(e.raw_os_error(), Some(11) | Some(35)) {
+        Ok(None)
+    } else {
+        Err(e)
+    }
 }
 
 #[cfg(test)]
@@ -955,5 +1368,107 @@ mod tests {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(!Mode::from_args(&args(&["x", "--demo"])).demo);
         assert!(Mode::from_args(&args(&["x", "--dry-run", "--demo"])).demo);
+    }
+
+    /// Wait until `what` holds, for the gate tests: the queued threads get there
+    /// on their own, this only keeps the test from racing them.
+    fn wait_until(what: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !what() {
+            assert!(Instant::now() < deadline, "timed out waiting");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn jobs_run_one_at_a_time_and_background_jobs_go_last() {
+        let gate = Gate::new();
+        let first = gate.acquire(false);
+        let (tx, rx) = std::sync::mpsc::channel::<&str>();
+        // The background job queues first, the user-started one after it: the
+        // user-started one still goes first when the gate frees.
+        for (background, name) in [(true, "background"), (false, "user")] {
+            let (job_gate, tx) = (gate.clone(), tx.clone());
+            std::thread::spawn(move || {
+                let _turn = job_gate.acquire(background);
+                tx.send(name).unwrap();
+            });
+            let queued = if background { 1 } else { 2 };
+            wait_until(|| lock(&gate.state).waiting.len() == queued);
+        }
+        drop(first);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), "user");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "background"
+        );
+    }
+
+    #[test]
+    fn only_user_started_jobs_protect_the_window_from_closing() {
+        let gate = Gate::new();
+        assert_eq!(gate.protected(), 0);
+        let held = gate.protect(false);
+        assert_eq!(gate.protected(), 1);
+        assert!(gate.protect(true).is_none());
+        assert_eq!(gate.protected(), 1);
+        drop(held);
+        assert_eq!(gate.protected(), 0);
+    }
+
+    #[test]
+    fn a_panicking_job_reports_job_failed_and_lifts_its_protection() {
+        let t = tempfile::tempdir().unwrap();
+        let (backend, rx) = Backend::start(dry(t.path()), eframe::egui::Context::default());
+        backend.spawn_job("test-panic", || panic!("boom"));
+        // The status poller reports too; the job's own failure is the one waited for.
+        loop {
+            match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Msg::JobFailed { name, why } => {
+                    assert_eq!(name, "test-panic");
+                    assert_eq!(why, "boom");
+                    break;
+                }
+                _ => continue,
+            }
+        }
+        assert_eq!(backend.protected_jobs(), 0);
+    }
+
+    #[test]
+    fn a_dead_status_poller_is_started_again() {
+        let t = tempfile::tempdir().unwrap();
+        let (backend, _rx) = Backend::start(dry(t.path()), eframe::egui::Context::default());
+        {
+            let mut poller = lock(&backend.poller);
+            poller.handle = Some(std::thread::spawn(|| {}));
+            poller.last_try = None;
+        }
+        wait_until(|| {
+            lock(&backend.poller)
+                .handle
+                .as_ref()
+                .is_some_and(|h| h.is_finished())
+        });
+        backend.ensure_status_poller();
+        let poller = lock(&backend.poller);
+        assert!(
+            poller.handle.as_ref().is_some_and(|h| !h.is_finished()),
+            "a fresh poller runs"
+        );
+    }
+
+    #[test]
+    fn one_instance_guard_per_kind_and_data_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let window = take_instance(t.path(), "window", Duration::ZERO).unwrap();
+        // The same kind for the same folder: held, even by this process.
+        assert!(take_instance(t.path(), "window", Duration::ZERO).is_none());
+        // The splash stands beside the window.
+        let splash = take_instance(t.path(), "splash", Duration::ZERO).unwrap();
+        drop(splash);
+        drop(window);
+        // Let go, the next start takes it.
+        assert!(take_instance(t.path(), "window", Duration::ZERO).is_some());
     }
 }

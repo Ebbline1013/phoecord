@@ -12,12 +12,6 @@ PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
 Exceptions and third-party notices:
 
-- crates/phoecord-plugin-sdk, crates/phoecord-plugin-sdk-macros, wit/ and
-  docs/_template/code/ are licensed under the MIT license
-  (LICENSES/MIT-sdk.txt), so third-party plugins built on them may use any
-  license.
-- Code from the v0 network proxy is MIT-licensed by its author; its notice is
-  kept in LICENSES/MIT-v0.txt.
 - The theme core in crates/phoecord-installer-gui/src/pds/ is ported from
   PDSTheme by PrikolProvider (https://github.com/PrikolProvider/PDSTheme),
   MIT-licensed, as are its UI sounds in
@@ -27,9 +21,6 @@ Exceptions and third-party notices:
   theme import (crates/phoecord-loader/src/theme/midnight/) are from Midnight 2.1.1 by refact0r
   (https://github.com/refact0r/midnight-discord, commit fe87a211), MIT-licensed; its notice is
   kept in LICENSES/MIT-midnight-discord.txt.
-- The light step of the experimental bypass (crates/phoecord-proxy/src/bypass/) uses the
-  methods of ByeDPI by hufrea (https://github.com/hufrea/byedpi), MIT-licensed; its notice is
-  kept in LICENSES/MIT-byedpi.txt.
 - The built-in Catppuccin themes (themes/catppuccin-*.toml: Latte, Frappé, Macchiato, Mocha) are a palette port of
   Catppuccin for Discord (https://github.com/catppuccin/discord), Copyright (c) 2022 Catppuccin,
   MIT-licensed; its notice is kept in LICENSES/MIT-catppuccin-discord.txt.
@@ -66,26 +57,17 @@ Exceptions and third-party notices:
 - The Rajdhani font files in themes/fonts/ (Rajdhani-*.ttf, used by the built-in Cyberpunk
   theme) are Copyright (c) 2014, Indian Type Foundry (https://github.com/google/fonts, ofl/rajdhani),
   licensed under the SIL Open Font License 1.1 (LICENSES/OFL-rajdhani.txt).
-- The account icons in crates/phoecord-plugins/assets/connections/ are marks from
-  Simple Icons (https://github.com/simple-icons/simple-icons, release 16.40.0),
-  dedicated to the public domain under CC0 1.0 (LICENSES/CC0-simple-icons.txt),
-  drawn in white by scripts/make_connection_icons.py. The marks are trademarks
-  of their owners.
-- PhoeCord Flow (packaging/flow/, a separate download): its strategies are from
-  zapret-discord-youtube by Flowseal (https://github.com/Flowseal/zapret-discord-youtube, commit
-  25e5ea9d), SplitWire-Turkey by Cagri Taskin (https://github.com/cagritaskn/SplitWire-Turkey) and
-  zapret-turkey-configs by Erdem Metin (https://github.com/erdometo/zapret-turkey-configs), all
-  MIT-licensed. The package itself carries zapret2 by bol-van (MIT), WinDivert by basil00
-  (LGPL-3.0 or GPL-2.0) and the Cygwin DLL (LGPL-3.0-or-later); see
-  packaging/flow/THIRD-PARTY.txt and packaging/flow/licenses/.
-- The FontLoader plugin (crates/phoecord-plugins/src/font_loader.rs) is ported
-  from Equicord's fontLoader plugin by vmohammad
-  (https://github.com/Equicord/Equicord, src/equicordplugins/fontLoader/index.tsx),
-  Copyright (c) 2025 Vendicated and contributors, licensed under
-  GPL-3.0-or-later; its header names the original file.
-- Code adapted from Vencord (GPL-3.0-or-later, Copyright (c) Vendicated and
-  contributors) carries a header naming the original file. The icons in
-  crates/phoecord-loader/assets/spotify are drawn from the paths in its
-  spotifyControls plugin, which are Google's Material Icons (Apache-2.0).
+- The account icons credited in the PhoeCord window are marks from Simple Icons
+  (https://github.com/simple-icons/simple-icons, release 16.40.0), dedicated to the
+  public domain under CC0 1.0 (LICENSES/CC0-simple-icons.txt). The marks are
+  trademarks of their owners.
+- The Onest font files in crates/phoecord-installer-gui/assets/fonts/ (Onest-*.ttf,
+  the PhoeCord window's font) are Copyright 2021 The Onest Project Authors
+  (https://github.com/googlefonts/onest), licensed under the SIL Open Font License
+  1.1 (LICENSES/OFL-onest.txt).
+- Portions of the loader, the theme engine and the structural locators are adapted
+  from sunbird (https://github.com/sunbird-tools/sunbird), Copyright (c) its authors,
+  licensed under the EUPL-1.2 and used under its compatibility clause with the
+  GPL-3.0; the files are listed in LICENSES/EUPL-1.2-sunbird.txt.
 
-PhoeCord is not affiliated with Discord Inc., Vencord or Zed Industries.
+PhoeCord is not affiliated with Discord Inc. or Zed Industries.

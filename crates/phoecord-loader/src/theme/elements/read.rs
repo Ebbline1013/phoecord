@@ -278,6 +278,9 @@ pub enum Scope {
     Both,
     Dark,
     Light,
+    /// Both appearances named at once (`.theme-dark.theme-light`, a light block inside a
+    /// dark one): it holds in neither, and is not read as both.
+    Never,
 }
 
 impl Scope {
@@ -286,6 +289,16 @@ impl Scope {
             (self, mode),
             (Self::Both, _) | (Self::Dark, ThemeMode::Dark) | (Self::Light, ThemeMode::Light)
         )
+    }
+
+    /// This scope inside `outer`: the modes both allow.
+    pub const fn within(self, outer: Scope) -> Scope {
+        match (outer, self) {
+            (Scope::Both, scope) | (scope, Scope::Both) => scope,
+            (Scope::Dark, Scope::Dark) => Scope::Dark,
+            (Scope::Light, Scope::Light) => Scope::Light,
+            _ => Scope::Never,
+        }
     }
 }
 
@@ -349,7 +362,8 @@ fn classify_single_selector(selector: &str) -> Option<Scope> {
     match (has_dark, has_light) {
         (true, false) => Some(Scope::Dark),
         (false, true) => Some(Scope::Light),
-        _ => Some(Scope::Both),
+        (true, true) => Some(Scope::Never),
+        (false, false) => Some(Scope::Both),
     }
 }
 
@@ -373,14 +387,17 @@ fn classify_selector(selector_list: &str) -> Option<Scope> {
             }
             Some(Scope::Dark) => want_dark = true,
             Some(Scope::Light) => want_light = true,
-            None => {}
+            Some(Scope::Never) | None => {}
         }
     }
     match (want_dark, want_light) {
         (true, true) => Some(Scope::Both),
         (true, false) => Some(Scope::Dark),
         (false, true) => Some(Scope::Light),
-        (false, false) => None,
+        // Every selector named both appearances: the block holds in neither. (A selector
+        // that names an element is not this function's to judge; `global_scope` refuses
+        // the list first.)
+        (false, false) => Some(Scope::Never),
     }
 }
 
@@ -423,10 +440,10 @@ impl Declared {
     /// Adds the variables of `css` to those read before; a later one wins.
     pub fn read(&mut self, css: &str) {
         let (clean, _) = blank_comments(css);
-        self.blocks(&clean, 0, None);
+        self.blocks(&clean, 0, Scope::Both);
     }
 
-    fn blocks(&mut self, clean: &str, depth: usize, forced: Option<Scope>) {
+    fn blocks(&mut self, clean: &str, depth: usize, forced: Scope) {
         if depth > MAX_MEDIA_DEPTH {
             return;
         }
@@ -439,42 +456,49 @@ impl Declared {
                     && body.contains('{')
                     && let Some(media) = classify_media(selector)
                 {
-                    let combined = match (forced, media) {
-                        (None, s) => Some(s),
-                        (Some(prev), s) if prev == s => Some(s),
-                        _ => None,
-                    };
-                    if let Some(next) = combined {
-                        self.blocks(body, depth + 1, Some(next));
-                    }
+                    self.blocks(body, depth + 1, media.within(forced));
                 }
                 continue;
             }
-            let Some(scope) = classify_selector(selector) else {
+            // Only a block whose every selector is a global or theme scope declares
+            // variables for a mode. One that also names an element (`#nav, .theme-dark`,
+            // `.theme-light, .foo`) sets them on that element, and taking them for the
+            // mode's would leak them to every rule.
+            let Some(scope) = global_scope(selector) else {
                 continue;
             };
-            let effective = match (forced, scope) {
-                (None, s) => Some(s),
-                (Some(f), Scope::Both) => Some(f),
-                (Some(f), s) if f == s => Some(f),
-                _ => None,
-            };
+            let effective = scope.within(forced);
             let target = match effective {
-                None => continue,
-                Some(Scope::Both) => &mut self.root,
-                Some(Scope::Dark) => &mut self.dark,
-                Some(Scope::Light) => &mut self.light,
+                Scope::Never => continue,
+                Scope::Both => &mut self.root,
+                Scope::Dark => &mut self.dark,
+                Scope::Light => &mut self.light,
             };
             for (name, raw) in declarations(body, 0).filter_map(|said| said.said.ok()) {
                 if !name.starts_with("--")
+                    || name.len() > 128
                     || name.contains([' ', '\t', '\r', '\n', '{', '}', '(', ')'])
                 {
                     continue;
                 }
                 let value = strip_important(raw);
-                if !value.is_empty() {
-                    target.insert(name.to_ascii_lowercase(), value.to_owned());
+                // Bounded as they are gathered, since the map is cloned
+                // for each mode and each value is copied into every
+                // declaration that reads it: a theme's variables are
+                // hundreds, each a colour or a length.
+                if value.is_empty() || value.len() > 32_768 {
+                    continue;
                 }
+                let name = name.to_ascii_lowercase();
+                if target.len() >= 4096 && !target.contains_key(&name) {
+                    continue;
+                }
+                target.insert(name, value.to_owned());
+            }
+            // Blocks of a mode nested in this one (`.theme-dark { :root { … } }`) declare
+            // theirs inside this one's scope, as the rules reader reads them.
+            if depth < MAX_MEDIA_DEPTH && body.contains('{') {
+                self.blocks(body, depth + 1, effective);
             }
         }
     }
@@ -601,10 +625,19 @@ impl<'a> Vars<'a> {
             let (name, fallback) = split_once(inside, b',')
                 .map_or((inside, None), |(name, fallback)| (name, Some(fallback)));
             let value = self.value(&name.trim().to_ascii_lowercase());
-            out.push_str(&match (value, fallback) {
+            let value = match (value, fallback) {
                 (Err(Unread::Why(_)), Some(fallback)) => self.text(fallback.trim(), nest + 1)?,
                 (value, _) => value?,
-            });
+            };
+            // Held before the copy is made, not after: one variable's
+            // value can be far longer than a declaration may become.
+            if out.len() + value.len() > MAX_VAR_BYTES {
+                return Err(Unread::Why(format!(
+                    "a value longer than {} KB",
+                    MAX_VAR_BYTES / 1024
+                )));
+            }
+            out.push_str(&value);
             if out.len() > MAX_VAR_BYTES {
                 return Err(Unread::Why(format!(
                     "a value longer than {} KB",

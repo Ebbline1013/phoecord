@@ -79,23 +79,30 @@ pub fn check_state(r: Result<Checked, String>, current: &str) -> CheckState {
 }
 
 /// The "Check for updates" button: ask GitHub now (ignoring the hourly limit) on a worker and
-/// download a newer release. The answer comes back as [`Msg::UpdateChecked`].
+/// download a newer release. The answer comes back as [`Msg::UpdateChecked`], a worker that
+/// cannot start or panics as its `Failed` state, so the button never stays busy.
 pub fn check_now(backend: &Backend) {
     let current = update::current_version().to_string();
     if backend.mode.is_dry() {
         // `--dry-run` never touches the network.
-        backend.spawn_job("update-check-now", move || {
-            Some(Msg::UpdateChecked(CheckState::UpToDate(current)))
-        });
+        backend.spawn_msg(
+            "update-check-now",
+            |why| Msg::UpdateChecked(CheckState::Failed(why)),
+            move |_| Msg::UpdateChecked(CheckState::UpToDate(current)),
+        );
         return;
     }
     let data = backend.mode.paths().data;
-    backend.spawn_job("update-check-now", move || {
-        let fetch = HttpFetch;
-        let u = Updater::system(&data, &phoecord_exe(), &fetch);
-        let r = u.check(update::now(), true).map_err(|e| format!("{e:#}"));
-        Some(Msg::UpdateChecked(check_state(r, &current)))
-    });
+    backend.spawn_msg(
+        "update-check-now",
+        |why| Msg::UpdateChecked(CheckState::Failed(why)),
+        move |_| {
+            let fetch = HttpFetch;
+            let u = Updater::system(&data, &phoecord_exe(), &fetch);
+            let r = u.check(update::now(), true).map_err(|e| format!("{e:#}"));
+            Msg::UpdateChecked(check_state(r, &current))
+        },
+    );
 }
 
 fn auto_enabled(mode: &Mode) -> bool {
@@ -120,12 +127,18 @@ pub fn at_start(mode: &Mode) -> Vec<Note> {
     let data = mode.paths().data;
     let u = Updater::system(&data, &phoecord_exe(), &fetch);
     let mut notes = Vec::new();
-    if let Ok(Some(a)) = u.settle() {
-        let _ = u.mark_shown();
-        notes.push(Note::Applied {
-            from: a.from,
-            to: a.to,
-        });
+    match u.settle() {
+        Ok(Some(a)) => {
+            let _ = u.mark_shown();
+            notes.push(Note::Applied {
+                from: a.from,
+                to: a.to,
+            });
+        }
+        Ok(None) => {}
+        // Settling failed (the state file could not be written): say so instead
+        // of opening as if nothing had happened.
+        Err(e) => notes.push(Note::Failed(format!("{e:#}"))),
     }
     // An update another start is putting in replaces this very program: wait for it and open the
     // new window. One that takes too long does not keep the window closed.
@@ -151,8 +164,19 @@ pub fn at_start(mode: &Mode) -> Vec<Note> {
 /// Without `by_hand` it waits while a Discord is open ([`update::apply_at_start`]): `Ok(Some)` is
 /// the version left waiting for that reason.
 fn apply_ready(u: &Updater<'_>, by_hand: bool) -> Result<Option<String>, String> {
-    let Ok(Some((p, file))) = u.ready() else {
-        return Ok(None);
+    // A download that no longer hashes to what was checked is deleted and
+    // forgotten by `ready`, with the reason kept in the state: that is a
+    // failure to show, not a quiet "nothing to install".
+    let error_before = u.state().error;
+    let (p, file) = match u.ready() {
+        Ok(Some(ready)) => ready,
+        Ok(None) => {
+            return match u.state().error {
+                Some(why) if Some(&why) != error_before.as_ref() => Err(why),
+                _ => Ok(None),
+            };
+        }
+        Err(e) => return Err(format!("{e:#}")),
     };
     if !update::apply_at_start(by_hand, update::discord_running) {
         return Ok(Some(p.version));
@@ -164,7 +188,9 @@ fn apply_ready(u: &Updater<'_>, by_hand: bool) -> Result<Option<String>, String>
     let Some(lock) = u.lock(&p) else {
         return Ok(None);
     };
-    let _ = u.begin_apply();
+    // The try is counted before it runs, so a setup that keeps failing is given
+    // up on; if the count cannot be kept, do not run it uncounted.
+    u.begin_apply().map_err(|e| format!("{e:#}"))?;
     match update::execute(&actions, lock) {
         Ok(true) => std::process::exit(0),
         Ok(false) => Ok(None),
@@ -177,16 +203,28 @@ fn apply_ready(u: &Updater<'_>, by_hand: bool) -> Result<Option<String>, String>
 }
 
 /// The "Update to X" button: install the download now (the window closes and opens again).
-pub fn install_now(mode: &Mode) -> Result<(), String> {
-    if mode.is_dry() {
-        return Ok(());
-    }
-    let fetch = HttpFetch;
-    apply_ready(
-        &Updater::system(&mode.paths().data, &phoecord_exe(), &fetch),
-        true,
-    )
-    .map(|_| ())
+/// On a worker, never on the window's thread: the download is hashed again and, on macOS
+/// and Linux, the app is replaced where it stands, which froze the window for seconds.
+/// The answer comes back as [`Msg::UpdateInstalled`] (on success this process exits
+/// instead), and a worker that cannot start or panics answers as its `Err`.
+pub fn install_now(backend: &Backend) {
+    let mode = backend.mode.clone();
+    backend.spawn_msg(
+        "update-install",
+        |why| Msg::UpdateInstalled(Err(why)),
+        move |_| {
+            if mode.is_dry() {
+                return Msg::UpdateInstalled(Ok(()));
+            }
+            let fetch = HttpFetch;
+            let r = apply_ready(
+                &Updater::system(&mode.paths().data, &phoecord_exe(), &fetch),
+                true,
+            )
+            .map(|_| ());
+            Msg::UpdateInstalled(r)
+        },
+    );
 }
 
 /// Lets a downloaded update read the client before it is put in ([`phoecord_installer::warm`]).
@@ -200,29 +238,37 @@ fn read_ahead(u: &Updater<'_>, clients: &[std::path::PathBuf]) {
 }
 
 /// Once the window is open: check (at most once an hour) and download in the background.
+/// The config reads happen on the worker too, so opening the window waits for none of it.
 pub fn check_in_background(backend: &Backend) {
-    if backend.mode.is_dry() || !auto_enabled(&backend.mode) {
+    if backend.mode.is_dry() {
         return;
     }
-    let data = backend.mode.paths().data;
-    let clients = Config::load(&backend.mode.paths().config).map_or_else(
-        |_| Vec::new(),
-        |c| phoecord_installer::discover::picked_clients(&c),
-    );
+    let mode = backend.mode.clone();
+    // `spawn_job`, not `spawn_msg`: most checks have nothing to say. A worker
+    // that cannot start or panics still reports, as `Msg::JobFailed` under
+    // "update-check", which the window keeps for the Settings line the same way.
     backend.spawn_job("update-check", move || {
+        if !auto_enabled(&mode) {
+            return None;
+        }
         let fetch = HttpFetch;
-        let u = Updater::system(&data, &phoecord_exe(), &fetch);
+        let u = Updater::system(&mode.paths().data, &phoecord_exe(), &fetch);
         match u.check(update::now(), false) {
             Ok(Checked::Ready(p)) => {
+                let clients = Config::load(&mode.paths().config).map_or_else(
+                    |_| Vec::new(),
+                    |c| phoecord_installer::discover::picked_clients(&c),
+                );
                 read_ahead(&u, &clients);
                 Some(Msg::Update(Note::Ready(p.version)))
             }
             Ok(Checked::Manual { version, page }) => {
                 Some(Msg::Update(Note::Manual { version, page }))
             }
-            // A failed check is not worth a toast: it is kept in `state.json` (`error`), which
-            // the Settings line shows.
-            Ok(_) | Err(_) => None,
+            Ok(_) => None,
+            // A failed check is not worth a toast: the window keeps it for the
+            // Settings line (it is in `state.json` too).
+            Err(e) => Some(Msg::UpdateFailed(format!("{e:#}"))),
         }
     });
 }

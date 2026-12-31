@@ -11,7 +11,6 @@ LangString createDesktop ${LANG_JAPANESE} "デスクトップにショートカ�
 LangString dontUninstall ${LANG_JAPANESE} "アンインストールしない"
 LangString dontUninstallDowngrade ${LANG_JAPANESE} "アンインストールしない（アンインストールなしのダウングレードはこのインストーラーでは無効です）"
 LangString failedToKillApp ${LANG_JAPANESE} "${PRODUCTNAME} を閉じられませんでした。自分で閉じてから、もう一度お試しください"
-LangString installingWebview2 ${LANG_JAPANESE} "WebView2 をインストールしています..."
 LangString newerVersionInstalled ${LANG_JAPANESE} "${PRODUCTNAME} の新しいバージョンがすでにインストールされています。古いバージョンのインストールはおすすめしません。どうしても必要な場合は、先に現在のバージョンをアンインストールしてください。実行する操作を選んで「次へ」をクリックしてください。"
 LangString older ${LANG_JAPANESE} "古い"
 LangString olderOrUnknownVersionInstalled ${LANG_JAPANESE} "${PRODUCTNAME} のバージョン $R4 がこのシステムにインストールされています。インストール前にアンインストールすることをおすすめします。実行する操作を選んで「次へ」をクリックしてください。"

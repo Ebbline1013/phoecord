@@ -2,8 +2,10 @@
 //! actions and PhoeCord's own settings from `config.toml`.
 //!
 //! Only settings that are safe to change from inside the client are here: the language,
-//! `[phoenix] no_expiry` and `no_tray`, and `[update] auto`. `[phoenix] also_inject` (DLLs
-//! loaded into the client) stays in the file.
+//! `[phoenix] no_expiry`, `no_tray` and `fingerprint_lock`, and `[update] auto`.
+//! `[phoenix] also_inject` (DLLs loaded into the client) stays in the file. The fingerprint
+//! lock's [`Edit`] is written only after the OS has verified the person at the keyboard
+//! ([`crate::hooks::settings_host`]); nothing here asks or checks that itself.
 //!
 //! An [`Edit`] is checked and written straight to `config.toml` ([`file_commit`]), which the
 //! loader reads itself. A [`QuickAction`] runs with [`run`].
@@ -52,6 +54,10 @@ pub const KEYS: &[&str] = &[
     "phoenix-pc-no-expiry-hint",
     "phoenix-pc-discord-tray",
     "phoenix-pc-discord-tray-hint",
+    "phoenix-pc-fingerprint",
+    "phoenix-pc-fingerprint-hint",
+    "phoenix-pc-fingerprint-err-unavailable",
+    "phoenix-pc-fingerprint-err-failed",
     "phoenix-pc-needs-restart",
     "phoenix-pc-err-language",
     "phoenix-pc-err-open",
@@ -139,6 +145,8 @@ pub enum Setting {
     DiscordTray,
     /// `[update] auto`, as the installer window's switch.
     AutoUpdate,
+    /// `[phoenix] fingerprint_lock`: the OS verifies the person before Discord opens.
+    FingerprintLock,
 }
 
 /// Whether automatic updates are on: `[update] auto` in `config.toml`, on unless set off (the
@@ -154,13 +162,11 @@ pub fn auto_update(config: &Config) -> bool {
 }
 
 fn set_auto_update(config: &mut Config, on: bool) {
+    // Something else under `update` is left as it is, not replaced by a table.
     let update = config
         .extra
         .entry("update")
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    if !update.is_table() {
-        *update = toml::Value::Table(toml::Table::new());
-    }
     if let Some(t) = update.as_table_mut() {
         t.insert("auto".into(), toml::Value::Boolean(on));
     }
@@ -249,6 +255,16 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
             warning: None,
         },
         Field {
+            setting: Setting::FingerprintLock,
+            label: ui("phoenix-pc-fingerprint"),
+            hint: Some(ui("phoenix-pc-fingerprint-hint")),
+            input: Input::Switch {
+                on: config.phoenix.fingerprint_lock,
+            },
+            restart_note: Some(ui("phoenix-pc-needs-restart")),
+            warning: None,
+        },
+        Field {
             setting: Setting::DiscordTray,
             label: ui("phoenix-pc-discord-tray"),
             hint: Some(ui("phoenix-pc-discord-tray-hint")),
@@ -278,6 +294,8 @@ pub enum Edit {
     /// Discord's own tray icon shows.
     DiscordTray(bool),
     AutoUpdate(bool),
+    /// Written only after a verification passed; see the module note.
+    FingerprintLock(bool),
     /// From the Themes page.
     ThemeSchedule(super::theme_schedule::Edit),
     /// From the Themes page: the animated background.
@@ -323,6 +341,7 @@ pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
         Edit::NoExpiry(on) => config.phoenix.no_expiry = *on,
         Edit::DiscordTray(on) => config.phoenix.no_tray = !*on,
         Edit::AutoUpdate(on) => set_auto_update(config, *on),
+        Edit::FingerprintLock(on) => config.phoenix.fingerprint_lock = *on,
         Edit::ThemeSchedule(edit) => super::theme_schedule::Schedule::apply(config, edit),
         Edit::Backdrop(edit) => crate::backdrop::settings::Settings::apply(config, edit),
         Edit::Looks(edit) => crate::theme::looks::apply(config, edit),
@@ -365,12 +384,15 @@ mod tests {
             Input::Switch { on: true }
         );
         assert!(field(&p, Setting::NoExpiry).restart_note.is_some());
+        assert_eq!(
+            field(&p, Setting::FingerprintLock).input,
+            Input::Switch { on: false },
+            "the lock is off unless set"
+        );
         assert!(p.fields.iter().all(|f| f.warning.is_none()));
 
-        let mut c = Config {
-            language: Some("ru-RU".into()),
-            ..Config::default()
-        };
+        let mut c = Config::default();
+        c.language = Some("ru-RU".into());
         let p = page(&c, &ui);
         assert!(matches!(
             field(&p, Setting::Language).input,
@@ -427,6 +449,19 @@ mod tests {
     }
 
     #[test]
+    fn the_fingerprint_lock_shows_and_sets() {
+        let mut config = Config::default();
+        apply(&mut config, &Edit::FingerprintLock(true)).unwrap();
+        assert!(config.phoenix.fingerprint_lock);
+        assert_eq!(
+            field(&page(&config, &ui), Setting::FingerprintLock).input,
+            Input::Switch { on: true }
+        );
+        apply(&mut config, &Edit::FingerprintLock(false)).unwrap();
+        assert!(!config.phoenix.fingerprint_lock);
+    }
+
+    #[test]
     fn quick_actions_open_the_folder_the_source_and_restart() {
         let t = tempfile::tempdir().unwrap();
         let paths = Paths {
@@ -459,7 +494,7 @@ mod tests {
         for lang in ["en", "ru", "pl", "es", "tr", "id", "ar", "ja"] {
             let tr = phoecord_i18n::Localizer::new(lang);
             for key in KEYS {
-                assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
+                assert!(tr.has(key), "{lang}: {key} missing");
             }
         }
     }

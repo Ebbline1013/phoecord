@@ -1,4 +1,4 @@
-//! The terms screen: the text of `TERMS.md` (or `TERMS.ru.md`), drawn from its Markdown, with
+//! The terms screen: the text of `TERMS.md` (or `TERMS.ru.md` / `TERMS.ja.md`), drawn from its Markdown, with
 //! "I accept" and "Quit". Accepting stores the version in the data folder (1.4.7); a newer version
 //! of the terms is shown again on the next start.
 
@@ -28,7 +28,8 @@ pub fn blocks(md: &str) -> Vec<Block> {
     for line in md.lines() {
         let l = line.trim_end();
         // The window shows the version itself.
-        if l.starts_with("Version:") || l.starts_with("Версия:") {
+        if l.starts_with("Version:") || l.starts_with("Версия:") || l.starts_with("バージョン:")
+        {
             continue;
         }
         if let Some(h) = l.strip_prefix("# ") {
@@ -171,11 +172,23 @@ mod tests {
 
     #[test]
     fn real_terms_parse_into_headings_paragraphs_and_bullets() {
-        for lang in ["en", "ru"] {
+        for lang in ["en", "ru", "ja"] {
             let b = blocks(phoecord_installer::terms::text(lang));
             assert!(matches!(b[0], Block::Title(_)));
             assert!(b.iter().filter(|x| matches!(x, Block::Heading(_))).count() >= 5);
             assert!(b.iter().any(|x| matches!(x, Block::Bullet(_))));
+            // The version line is the window's to show, not part of the text.
+            for x in &b {
+                let text = match x {
+                    Block::Title(t) | Block::Heading(t) | Block::Para(t) | Block::Bullet(t) => t,
+                };
+                assert!(
+                    !text.starts_with("Version:")
+                        && !text.starts_with("Версия:")
+                        && !text.starts_with("バージョン:"),
+                    "{lang}: {text}"
+                );
+            }
             // No raw Markdown markers survive inline parsing.
             for x in &b {
                 if let Block::Para(p) | Block::Bullet(p) = x {

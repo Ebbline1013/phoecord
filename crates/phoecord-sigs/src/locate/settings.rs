@@ -672,11 +672,20 @@ pub fn settings_carrier(ix: &Index<'_>, section: &Section) -> Found<u8> {
     for &target in &targets {
         *counts.entry(target).or_default() += 1;
     }
-    let default = counts
-        .iter()
-        .max_by_key(|&(target, count)| (*count, std::cmp::Reverse(*target)))
-        .map(|(&target, _)| target)
+    let most = counts
+        .values()
+        .copied()
+        .max()
         .ok_or("an empty page table")?;
+    let defaults = counts
+        .iter()
+        .filter(|&(_, count)| *count == most)
+        .map(|(&target, _)| target)
+        .collect::<Vec<_>>();
+    let default = match defaults[..] {
+        [one] => one,
+        _ => return Err("settings page table default is tied".to_owned()),
+    };
     // An entry outside the render is past the end of a shorter table.
     let own = |page: u8| {
         let target = targets[usize::from(page)];

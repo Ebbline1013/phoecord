@@ -3,7 +3,7 @@
 
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 use image::{AnimationDecoder, Frames, ImageDecoder, Limits};
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -62,8 +62,9 @@ fn open(bytes: &Arc<[u8]>) -> Result<Option<Opened>, String> {
             Some((decoder.into_frames(), size))
         }
         image::ImageFormat::WebP => {
-            let decoder = WebPDecoder::new(reader()).map_err(text)?;
+            let mut decoder = WebPDecoder::new(reader()).map_err(text)?;
             let size = checked(decoder.dimensions())?;
+            decoder.set_limits(limits).map_err(text)?;
             decoder
                 .has_animation()
                 .then(|| (decoder.into_frames(), size))
@@ -80,15 +81,48 @@ fn open(bytes: &Arc<[u8]>) -> Result<Option<Opened>, String> {
     })
 }
 
+/// The file at `path`, at most [`MAX_FILE`] of it: the cap is on the read itself, not on
+/// a size checked before it, so a file that grows or is swapped between the two is still
+/// refused, and never read whole first.
+fn read_capped(path: &Path) -> Result<Arc<[u8]>, String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_FILE + 1).read_to_end(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_FILE {
+        return Err(format!("larger than {} MB", MAX_FILE / 1024 / 1024));
+    }
+    Ok(bytes.into())
+}
+
 impl Movie {
     /// The animation in the file at `path`; `None` when it holds one frame only.
     pub fn load(path: &Path) -> Result<Option<Movie>, String> {
-        let text = |e: std::io::Error| e.to_string();
-        let len = std::fs::metadata(path).map_err(text)?.len();
-        if len > MAX_FILE {
-            return Err(format!("larger than {} MB", MAX_FILE / 1024 / 1024));
+        Movie::of(read_capped(path)?)
+    }
+
+    /// Whether every frame of the animation at `path` together is at most `frames` frames
+    /// and `pixels` pixels: for a player that expands the whole animation at once (macOS's
+    /// `NSImage`), where one frame at a time here is no bound on what it holds. The frames
+    /// are read one at a time and let go, and the count stops at the first over.
+    pub fn expansion_within(path: &Path, frames: usize, pixels: u64) -> Result<bool, String> {
+        let bytes = read_capped(path)?;
+        let Some((frames_read, (width, height))) = open(&bytes)? else {
+            return Ok(true);
+        };
+        let each = u64::from(width) * u64::from(height);
+        let mut total = 0u64;
+        for (count, frame) in frames_read.enumerate() {
+            if count >= frames {
+                return Ok(false);
+            }
+            frame.map_err(|e| e.to_string())?;
+            total = total.checked_add(each).ok_or("too many pixels")?;
+            if total > pixels {
+                return Ok(false);
+            }
         }
-        Movie::of(std::fs::read(path).map_err(text)?.into())
+        Ok(true)
     }
 
     fn of(bytes: Arc<[u8]>) -> Result<Option<Movie>, String> {
@@ -208,6 +242,30 @@ pub(crate) mod tests {
         bytes[6..10].copy_from_slice(&[0xff, 0xff, 0xff, 0xff]);
         let why = Movie::of(bytes.into()).err().unwrap();
         assert!(why.contains("larger than 4K"), "{why}");
+    }
+
+    #[test]
+    fn a_file_over_the_cap_is_refused_by_the_read() {
+        let path =
+            std::env::temp_dir().join(format!("phoecord-movie-big-{}.gif", std::process::id()));
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_FILE + 1)
+            .unwrap();
+        let why = Movie::load(&path).err().unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(why.contains("larger than"), "{why}");
+    }
+
+    #[test]
+    fn the_whole_expansion_is_counted_before_it_is_handed_over() {
+        let path = std::env::temp_dir().join(format!("phoecord-movie-{}.gif", std::process::id()));
+        std::fs::write(&path, gif(&[[255, 0, 0], [0, 255, 0], [0, 0, 255]], 4, 2)).unwrap();
+        // Three frames of 4x2: 24 pixels together.
+        assert!(Movie::expansion_within(&path, 3, 24).unwrap());
+        assert!(!Movie::expansion_within(&path, 2, 24).unwrap());
+        assert!(!Movie::expansion_within(&path, 3, 23).unwrap());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

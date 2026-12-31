@@ -23,6 +23,32 @@ static INIT: extern "C" fn() = init;
 /// When the constructor ran, for the worker's first line.
 static STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
+/// The running build's `.text` hash, once the worker has identified it: what a hook
+/// install failure or a panic is marked against ([`mark_failed`]).
+static TEXT_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Marks this build failed in the launcher's check cache after `what` — a hook that was
+/// attempted and failed to install, or a panic — and logs whether the mark was written.
+/// Never for a locator miss, a skipped part or a client the hooks do not apply to
+/// ([`crate::start::mark_launch_failed`]).
+fn mark_failed(log: &Logger, what: &str) {
+    let Some(hash) = TEXT_HASH.get() else {
+        log.log(&format!(
+            "{what}: the build is not identified yet, so it is not marked failed"
+        ));
+        return;
+    };
+    if crate::start::mark_launch_failed(hash) {
+        log.log(&format!(
+            "{what}: this build is marked failed; the next launch goes gate-only"
+        ));
+    } else {
+        log.log(&format!(
+            "{what}: not marked failed (no launcher check cache to mark)"
+        ));
+    }
+}
+
 /// The process's arguments, from `/proc/self/cmdline` (glibc hands a constructor `argv` too, but
 /// not every libc does).
 fn args() -> Vec<String> {
@@ -52,11 +78,20 @@ fn constructor() {
         start::Start::StayOut(_) => return,
     };
     let _ = STARTED.set(Instant::now());
-    let _ = std::thread::Builder::new()
+    if let Err(e) = std::thread::Builder::new()
         .name("phoecord-loader".into())
         .spawn(move || {
-            let _ = std::panic::catch_unwind(|| worker(gate_only));
-        });
+            if std::panic::catch_unwind(|| worker(gate_only)).is_err() {
+                mark_failed(&Logger::from_env(), "the loader worker panicked");
+            }
+        })
+    {
+        // Nothing else will ever run or log in this process: say so now, or the loader is
+        // silently absent.
+        Logger::from_env().log(&format!(
+            "worker thread could not start ({e}); the loader stays off"
+        ));
+    }
 }
 
 fn worker(gate_only: bool) {
@@ -112,6 +147,7 @@ fn analyze(log: &Logger) {
         if cached { "read from the cache" } else { "ran" },
         phoecord_sigs::SOURCE
     ));
+    let _ = TEXT_HASH.set(v.text_hash.clone());
     if let Some(line) =
         crate::supported::mismatch_line(Some(&build), &crate::supported::Manifest::builtin())
     {
@@ -132,6 +168,7 @@ fn analyze(log: &Logger) {
             return;
         }
     };
+    let checked = running.validation_image();
     let scan = crate::found::Scan {
         sigs: &[],
         text,
@@ -139,6 +176,8 @@ fn analyze(log: &Logger) {
         image_len: running.image_len(),
         structural: crate::structural::current(),
         build: &build,
+        image: checked.as_ref(),
+        base: running.bias,
     };
     if let Some(range) = running.image_range() {
         crate::hooks::set_image(range.clone());
@@ -217,10 +256,13 @@ fn message_alerts(log: &Logger, base: usize, targets: &phoecord_sigs::targets::T
         Ok(rva) => *rva,
         Err(e) => return log.log(&format!("message_alerts: off (not found: {e})")),
     };
+    let Some(target) = base.checked_add(rva) else {
+        return log.log(&format!("message_alerts: off (rva {rva:#x} wraps)"));
+    };
     let installed = match crate::hook::global().lock() {
-        // SAFETY: `base + rva` is the unique match of the structural locator in this image: the
+        // SAFETY: `target` is the unique match of the structural locator in this image: the
         // access module's function in the client's table of "are alerts held?" functions.
-        Ok(mut set) => set.install_new(|set| unsafe { message_alerts::prepare(set, base + rva) }),
+        Ok(mut set) => set.install_new(|set| unsafe { message_alerts::prepare(set, target) }),
         Err(_) => return log.log("message_alerts: off (hook set poisoned)"),
     };
     log.log(&match installed {
@@ -290,7 +332,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
         return false;
     }
     let started = Instant::now();
-    let installed = set.install_all();
+    // `install_since` takes out what this call added when installing fails, as everywhere.
+    let installed = set.install_since(before);
     let left = super::suspend::left_running();
     if !left.is_empty() {
         log.log(&format!(
@@ -318,10 +361,17 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             true
         }
         Err(e) => {
-            let _ = set.roll_back(before);
             log.log(&format!(
                 "UI hooks: not installed ({e}); the client runs untouched"
             ));
+            mark_failed(log, "the UI hooks failed to install");
+            // The hooks are rolled back, but the live reload still starts: the schedule,
+            // the icon pack and the element rules follow the files with every hook off.
+            // (`start_linux_theme` also logs the prepared theme's line; the line above is
+            // the one that says it did not go in.)
+            if let Some(t) = theme {
+                crate::worker::start_linux_theme(log, t);
+            }
             false
         }
     }

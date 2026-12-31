@@ -1,9 +1,5 @@
 # PhoeCord shared strings (Arabic).
 
-plugin-enabled = تم تفعيل الإضافة { $name }.
-
-proxy-stopped = تم إيقاف الوكيل.
-
 # CLI: setup, uninstall, paths
 cli-intro =
     PhoeCord تعديل محلي لتطبيق Discord Phoenix: سمات وQuick CSS وصفحات إعدادات PhoeCord داخل Discord.
@@ -38,6 +34,7 @@ cmd-setup = الإعداد الأول: كتابة الإعدادات وتوجي�
 cmd-uninstall = التراجع عن كل ما فعله `setup`: التشغيل التلقائي والاختصارات والملفات المنشأة (تبقى إعداداتك)
 cmd-log = عرض أحدث أسطر سجل PhoeCord نفسه
 cmd-paths = طباعة أماكن الإعدادات والسمات وملفات التهيئة
+cmd-stop = إيقاف عمليات PhoeCord الجارية لهذا التثبيت
 cli-help-usage = الاستخدام:
 cli-help-commands = الأوامر
 cli-help-options = الخيارات
@@ -49,8 +46,13 @@ cli-arg-log-n = عدد السجلات المعروضة (الافتراضي 20)
 
 # CLI: launch
 cli-starting = جارٍ تشغيل { $program }
+cli-fingerprint-reason = تحقق من هويتك لفتح Discord
+cli-fingerprint-cancelled = أُلغي التحقق؛ لم يتم تشغيل Discord
+cli-fingerprint-unavailable = التحقق ببصمة الإصبع غير متاح ({ $why })؛ لم يتم تشغيل Discord
+cli-fingerprint-failed = لم ينجح التحقق ({ $why })؛ لم يتم تشغيل Discord
 cli-err-start-discord = تشغيل Discord
 cli-err-also-inject-missing = الملف { $path } (من --also-inject أو also_inject في القسم [phoenix] من config.toml) غير موجود؛ لم يُشغَّل Discord Phoenix
+cli-also-inject-hash-mismatch = لا يطابق { $path } البصمة المسجّلة له في config.toml ([phoenix] also_inject_hashes)، لذا لم يُشغَّل Discord Phoenix. إن كنت قد حدّثته بنفسك، فاحذف سطر بصمته في config.toml لقبول الملف الجديد
 cli-err-no-discord-linux = لم يُعثر على Discord في PATH؛ حدّد الأمر: phoecord launch -- /path/to/discord
 cli-err-no-discord-windows = لم يُعثر على Discord في %LOCALAPPDATA%؛ حدّد الأمر: phoecord launch -- C:\path\to\Discord.exe
 cli-err-no-discord-macos = لم يُعثر على Discord في /Applications؛ حدّد الأمر: phoecord launch -- /path/to/Discord
@@ -83,16 +85,13 @@ cli-arg-accept-terms = تخطي سؤال الشروط: قرأت TERMS.md وأق�
 # Bug fixes 1.4.8
 cli-uninstall-stopped = تم إيقاف وكيل PhoeCord القديم (العملية { $pid })
 cli-uninstall-stop-failed = تعذّر إيقاف وكيل PhoeCord القديم قيد التشغيل: { $why }
-cli-arg-channel = أي Discord تريد تشغيله: stable أو ptb أو canary أو phoenix (يلزم عند وجود أكثر من واحد؛ ولا يُشغَّل Phoenix إلا إذا سُمّي)
+cli-arg-channel = أي Discord تريد تشغيله: phoenix، العميل الوحيد الذي يشغّله PhoeCord
 cli-err-channel-not-installed = تطبيق Discord { $channel } غير مثبّت
 cli-err-phoenix-not-installed = تطبيق Discord Phoenix غير مثبّت. ثبّته بالأمر: phoecord phoenix install (أو من علامة التبويب «التثبيت» في تطبيق PhoeCord). يبحث عنه PhoeCord في %LOCALAPPDATA%\DiscordPhoenix\app؛ وإن كان في مكان آخر: phoecord launch -- C:\path\to\Discord.exe
 cli-err-phoenix-build-missing = بنية Discord Phoenix رقم { $version } غير موجودة على هذا الحاسوب، فلم يُشغَّل شيء. البنيات الموجودة: { $builds }. مرّر إحداها إلى --build، أو --build latest لأحدث بنية في الإصدار.
 cli-err-phoenix-client-missing = لا يوجد Discord Phoenix في { $dir }، فلم يُشغَّل شيء. حدّد مجلد Phoenix المثبّت أو مجلد بنية داخل DiscordPhoenix\phoecord-builds.
 cli-err-phoenix-build-conflict = الخيار --client يشير إلى بنية Discord Phoenix رقم { $client } لكن --build يطلب { $build }؛ مرّر أحدهما فقط.
-cli-err-several-clients = توجد عدة نسخ مثبّتة من Discord، فلم تُختر أي منها. استخدم --channel:
-    { $list }
 cli-start-failed-log = التفاصيل في السجل: { $path }
-cli-arg-setup-channel = إضافة اختصار إلى قائمة ابدأ يشغّل هذا الـ Discord عبر PhoeCord: stable أو ptb أو canary أو phoenix (الافتراضي: الوحيد المثبّت، ما عدا Phoenix)
 cli-shortcut-created = أُضيف الاختصار «{ $name }»: { $path }
 cli-shortcut-unsupported = لا اختصارات على هذا النظام؛ شغّل Discord بالأمر `phoecord launch --channel { $channel }`.
 cli-shortcut-skipped = لم يُضَف اختصار: { $why }
@@ -263,7 +262,6 @@ gui-credits-anime = سمة NotAnotherAnimeTheme: من puckzxz (Unlicense)
 cli-step-loader-wanted = اختيار تثبيت المُحمِّل لـ Discord { $channel }
 cli-step-loader-copy = ملف DLL للمُحمِّل { $path }
 cli-kept-not-ours = غيّره برنامج آخر، فتُرك في مكانه
-cli-arg-setup-loader = تثبيت المُحمِّل الأصلي (version.dll) أيضًا في نسخة Discord المختارة؛ على Windows فقط. يعيده كل تشغيل بـ `phoecord launch` وكل تشغيل تلقائي بعد تحديث Discord
 
 # phoecord dev
 cmd-dev = أدوات للمطوّرين
@@ -548,24 +546,11 @@ cli-err-in-process-windows-only = تثبيت Discord Phoenix غير مدعوم �
 cli-err-in-process-no-loader = لا يمكن تشغيل Discord Phoenix داخل العملية: لا يوجد مُحمِّل في { $path } (انسخ `phoecord_loader.dll` الناتج من `cargo build -p phoecord-loader --release` إلى هناك باسم `version.dll`، أو شغّل PhoeCord المثبّت)
 
 # Phoenix: the PhoeCord settings tab (task 2.3.3)
-phoenix-settings-on = مفعّل
-phoenix-settings-off = معطّل
 phoenix-settings-save-failed = لم يُحفظ الإعداد
 phoenix-sidebar-heading = PhoeCord
 phoenix-sidebar-phoecord = PhoeCord
 phoenix-sidebar-themes = السمات
 phoenix-sidebar-backup = النسخ الاحتياطي والاستعادة
-
-# Phoenix: the overlay over the client (task 2.3.21)
-overlay-more =
-    { $count ->
-        [zero] لا إشعارات أخرى
-        [one] إشعار واحد آخر
-        [two] إشعاران آخران
-        [few] { $count } إشعارات أخرى
-        [many] { $count } إشعارًا آخر
-       *[other] { $count } إشعار آخر
-    }
 
 # Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)
 phoenix-pc-title = PhoeCord
@@ -585,6 +570,10 @@ phoenix-pc-no-expiry = متابعة استخدام بنية Discord منتهية
 phoenix-pc-no-expiry-hint = يوقف Discord البنية بعد 14 يومًا من صنعها ويعرض «Build expired». فعّل هذا الخيار لتجاهل ذلك. معطّل افتراضيًا؛ وقد يرفض Discord الحساب رغم ذلك مع بنية قديمة جدًا.
 phoenix-pc-discord-tray = أيقونة Discord نفسه في علبة النظام
 phoenix-pc-discord-tray-hint = أيقونة Discord في منطقة الإشعارات. عند التعطيل يبدأ Discord من دونها (وتبقى أيقونة PhoeCord)، وتنتقل النافذة المغلقة إلى شريط المهام بدلًا من علبة النظام. مفعّل افتراضيًا.
+phoenix-pc-fingerprint = قفل بصمة الإصبع
+phoenix-pc-fingerprint-hint = يطلب Windows Hello أو Touch ID (ويعمل الرقم السري أو كلمة المرور أيضًا) قبل فتح Discord. يمنع فتح Discord من اختصار PhoeCord أثناء غيابك؛ أما بدء Phoenix مباشرة أو تحرير config.toml يدويًا فيسمحان بالدخول. والتشغيل والإيقاف يطلبان مرة واحدة هنا أيضًا.
+phoenix-pc-fingerprint-err-unavailable = التحقق ببصمة الإصبع غير متاح على هذا الكمبيوتر ({ $why })، لذا لم يتغير القفل.
+phoenix-pc-fingerprint-err-failed = لم ينجح التحقق، لذا لم يتغير قفل بصمة الإصبع.
 phoenix-pc-updates = تثبيت تحديثات PhoeCord تلقائيًا
 phoenix-pc-updates-hint = يبحث PhoeCord عن إصدار موقّع جديد مرة كل ساعة على الأكثر ويثبّته عند التشغيل القادم.
 phoenix-pc-needs-restart = يسري بعد إعادة تشغيل Discord.
@@ -692,6 +681,7 @@ theme-link-lost-entries = المدخلات التي لا يقرؤها PhoeCord: 
 theme-link-same = السمة «{ $name }» محدّثة.
 theme-link-updated = تم تحديث «{ $name }».
 theme-link-updated-copy = تم تحديث «{ $name }». كنت قد غيّرتها: حُفظت نسختك باسم { $copy }.
+theme-link-held = أُبقي التحديث ولم يُطبَّق تلقائيًا: { $reason }. حدّث السمة يدويًا لتطبيقه.
 theme-link-err-link = لا يستطيع PhoeCord قبول هذا الرابط. يجب أن يبدأ بـ https://
 theme-link-err-size = حجم الملف أكبر من { $kb } KB، وهذا أكثر من المتوقع.
 theme-link-err-text = محتوى الرابط ليس نصًا.
@@ -713,6 +703,7 @@ phoenix-backup-export-pick = حفظ نسخة PhoeCord الاحتياطية
 phoenix-backup-import-pick = اختر نسخة PhoeCord احتياطية
 phoenix-backup-exported = تم حفظ النسخة الاحتياطية.
 phoenix-backup-theme-left-out = ملف السمة النشطة معطوب، فلا تحتوي النسخة الاحتياطية على سمة.
+phoenix-backup-quick-css-left-out = تعذرت قراءة Quick CSS كنص، لذا لا تحتوي النسخة الاحتياطية عليه.
 phoenix-backup-confirm-title = هل تريد استيراد هذه النسخة الاحتياطية؟
 phoenix-backup-confirm-yes = استيراد واستبدال
 phoenix-backup-nothing = لا يتغير شيء: إعداداتك مطابقة بالفعل.
@@ -735,6 +726,8 @@ phoenix-backup-err-config = تعذر حفظ الإعدادات: { $why }
 
 # Phoenix: PhoeCord's settings pages as drawn (task 2.3.24)
 phoenix-section-ok = حسنًا
+phoenix-section-busy = ما يزال شيء آخر يعمل. حاول مرة أخرى بعد لحظة.
+phoenix-section-config-broken = تعذرت قراءة config.toml، لذا هذه الإعدادات معطلة حتى يتم إصلاحه.
 phoenix-section-read-only = تُعرض النصوص والأرقام والقوائم هنا للاطلاع فقط حاليًا: غيّرها في config.toml.
 phoenix-section-empty = (فارغ)
 phoenix-section-more = …والباقي: { $count }
@@ -794,6 +787,10 @@ gui-theme-project-filter = مشروع PDSTheme
 gui-theme-project-saved = تم حفظ المشروع
 gui-theme-project-loaded = تم فتح المشروع
 gui-theme-project-open-failed = تعذر فتح المشروع: { $error }
+gui-theme-project-open-anyway-title = هل تريد فتح المشروع على أي حال؟
+gui-theme-project-open-anyway-body = يحتوي المحرر على تغييرات غير محفوظة. فتح مشروع آخر يستبدلها.
+gui-theme-project-corrupt = تعذر قراءة مشروع السمة المحفوظ، فوُضع جانبًا كاملًا في { $path }. يبدأ المحرر من الإعدادات الافتراضية.
+gui-theme-save-stopped = توقف الحفظ
 gui-theme-reset = إعادة ضبط الكل
 gui-theme-reset-title = هل تريد إعادة ضبط السمة؟
 gui-theme-reset-body = تعود الألوان والخطوط والخلفية إلى قيمها الافتراضية. لا يمكن التراجع عن ذلك.
@@ -946,7 +943,6 @@ cli-early-access-setup = تم إعداد Discord Phoenix (وصول مبكر): ا
 cmd-autostart = إدخالات بدء التشغيل التي يديرها PhoeCord
 cmd-autostart-discord = فتح Discord عبر PhoeCord عند بدء تشغيل الحاسوب بدلًا من إدخال بدء التشغيل الخاص بـ Discord (Windows): `on` أو `off`
 cli-arg-autostart-discord-state = on: إضافة إدخال بدء التشغيل الخاص بـ PhoeCord وإزالة إدخال Discord (يعيده `off` و`uninstall`)؛ off: إعادته
-cli-arg-autostart-discord-channel = أي Discord يُفتح عند بدء تشغيل الحاسوب: stable أو ptb أو canary أو phoenix (الافتراضي: الوحيد المثبّت)
 cmd-shortcuts = اختصارات Discord نفسه التي يديرها PhoeCord
 cmd-shortcuts-discord = جعل اختصارات Discord نفسه في قائمة ابدأ وسطح المكتب وشريط المهام تشغّله عبر PhoeCord (Windows): `on` أو `off`
 cli-arg-shortcuts-discord-state = on: جعل اختصارات Discord نفسه تشغّله عبر PhoeCord (يعيدها `off` و`uninstall` إلى ما كانت عليه)؛ off: إعادتها
@@ -1007,6 +1003,11 @@ gui-pt-link = من رابط
 gui-pt-from = من { $host }
 gui-pt-installed = تم تثبيت «{ $name }».
 gui-pt-busy = جارٍ قراءة الرابط…
+gui-pt-edit-ask-title = هل تريد فتح «{ $name }» في المحرر على أي حال؟
+gui-pt-edit-ask-body = يحتوي المحرر على تغييرات غير محفوظة. فتح «{ $name }» يستبدل ألوانه، ويبقى كل شيء آخر كما هو.
+gui-pt-broken = تعذر قراءة ملف السمة هذا
+gui-pt-delete-broken-body = «{ $name }» ملف سمة لا يستطيع PhoeCord قراءته. سيُزال من مجلد السمات، مع صورته وسجل رابطه إن وُجدا.
+gui-pt-deleted-partly = تم حذف «{ $name }»، لكن تعذر حذف بعض أجزائه: { $error }
 gui-theme-identity-unsaved = يُحفظ الإصدار والوصف والمصمم في ملف CSS المصدَّر فقط، لا في سمة PhoeCord.
 
 # Profiles: CLI

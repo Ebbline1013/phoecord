@@ -64,7 +64,7 @@ It runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and check
 - **Crate boundaries.** `phoecord-core` depends on none of our crates and does no I/O. The loader (`phoecord-loader`) runs inside Discord Phoenix; everything else stays outside the client.
 - **`unsafe`.** It belongs in the loader (`phoecord-loader`). Elsewhere only for a call into the system that has no safe way (there are a few, in `phoecord-cli` for example). Always with a `// SAFETY:` comment above every block.
 - **Tests without network.** Tests never call Discord and never need a token.
-- **User-facing text.** Every string a user sees goes through the localization layer (`phoecord-i18n`, Fluent: `crates/phoecord-i18n/i18n/<lang>/main.ftl`). English (`en`) is the source language and Russian (`ru`) must be complete: `scripts/check_i18n.py` fails when a key has no Russian translation. Polish (`pl`), Spanish (`es`), Turkish (`tr`), Indonesian (`id`), Arabic (`ar`) and Japanese (`ja`) may be partial: a missing key falls back to English.
+- **User-facing text.** Every string a user sees goes through the localization layer (`phoecord-i18n`, Fluent: `crates/phoecord-i18n/i18n/<lang>/main.ftl`). English (`en`) is the source language and every other language (Russian, Polish, Spanish, Turkish, Indonesian, Arabic, Japanese) must be complete: `scripts/check_i18n.py` fails on a missing or extra key, a duplicate id, or a different set of `{ $variables }`. A new English string is not done until all seven translations carry it.
 - **License.** PhoeCord is GPL-3.0-or-later ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)); by contributing you license your work under it. Never remove the notices in [`LICENSES/`](LICENSES/).
 
 ## What not to send

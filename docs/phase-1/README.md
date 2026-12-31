@@ -10,7 +10,7 @@ The work plan until Phoenix Canary ships, written 23.11.2026 at Nanda's request.
 
 ## What we get
 
-- **A user** installs PhoeCord with one button, starts Discord and gets every Vencord plugin that works on the network (69 of them, fully or in their data part, including the owner's userplugins; see [`docs/PLUGINS.md`](../PLUGINS.md)), on today's client, without Vencord, in English or Russian. Uninstalling is one button too and leaves nothing behind.
+- **A user** installs PhoeCord with one button, starts Discord and gets every Vencord plugin that works on the network (69 of them, fully or in their data part, including the owner's userplugins; see `docs/PLUGINS.md` (removed with the plugin system)), on today's client, without Vencord, in English or Russian. Uninstalling is one button too and leaves nothing behind.
 - **A plugin author** writes a plugin in Rust or TypeScript, builds a `.wasm`, drops it into the `plugins/` folder, and it runs without rebuilding PhoeCord, in a sandbox, with the rights its manifest asks for.
 - **The team**, when Phoenix Canary ships, has: a working loader (`version.dll`) proven on today's client; a signature format; a GPUI reference build for reverse engineering; a report on which GPUI functions to look for.
 
@@ -144,7 +144,7 @@ Order: 1.0 → 1.1 → (1.2 and 1.3 in parallel) → 1.4. Stages 1.5 and 1.6 do 
 - [`docs/CHANGELOG.md`](../CHANGELOG.md): an "Unreleased" line in every PR; versions `0.2`–`0.6` at the end of stages.
 - [`ARCHITECTURE.md`](../ARCHITECTURE.md): on Plugin API changes, the runtime decision and how we reach Phoenix.
 - [`docs/CODE_MAP.md`](../CODE_MAP.md): every new file, config key and env variable.
-- [`docs/PLUGINS.md`](../PLUGINS.md): the plugin's "Where" cell.
+- `docs/PLUGINS.md` (removed with the plugin system): the plugin's "Where" cell.
 - README: the "Plugins" table and the pre-alpha note at the end of each stage (keep it compact; details belong in `docs/PLUGINS.md`).
 - GitHub Releases: one per stage starting at `0.2`.
 

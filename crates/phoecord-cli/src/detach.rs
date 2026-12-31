@@ -46,8 +46,27 @@ pub fn log_path(data: &Path) -> PathBuf {
 /// hole of zero bytes, and lines of one over the other's).
 #[cfg(any(windows, test))]
 fn open_log(file: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::File::create(file)?;
-    std::fs::OpenOptions::new().append(true).open(file)
+    // A link at the log's place is never emptied or appended through: the relaunch
+    // stays in its window instead of truncating whatever the link points at.
+    if let Ok(meta) = std::fs::symlink_metadata(file)
+        && (meta.file_type().is_symlink() || !meta.is_file())
+    {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).append(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NOFOLLOW: a link swapped in after the check above is refused by the open.
+        #[cfg(target_os = "linux")]
+        opts.custom_flags(0o400_000);
+        #[cfg(target_os = "macos")]
+        opts.custom_flags(0x0100);
+    }
+    let log = opts.open(file)?;
+    log.set_len(0)?;
+    Ok(log)
 }
 
 /// How many processes use this process's console (`None`: it has none, or Windows cannot say).

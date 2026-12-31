@@ -532,7 +532,11 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<ImgNew> {
     .into_iter()
     .filter(|found| found.callers.len() >= MIN_PATH_SITES)
     .map(|found| (found.callers.len(), found));
-    let mut found = super::busiest("the element builder that takes asset paths", builders)?;
+    let mut found = super::busiest(
+        "the element builder that takes asset paths",
+        builders,
+        MIN_PATH_SITES,
+    )?;
     // One `Location` for all of them is taken; any is as good as another to `img`.
     found.location = found
         .copies
@@ -823,6 +827,7 @@ mod tests {
             rt: X2,
             nonzero: false,
             target: 0x2000,
+            wide: true,
         });
         assert!(reads_before_writing(Isa::Aarch64, None, &[cbz, call()], X2));
         let mut tbz = step(Op::Branch(0x2000), 0);

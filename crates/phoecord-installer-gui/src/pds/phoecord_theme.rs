@@ -264,6 +264,10 @@ pub fn from_theme(s: &mut Settings, theme: &Theme) -> Vec<&'static str> {
         && put_text(s, "bgImage", &file.to_string_lossy())
     {
         put_text(s, "bgType", "image");
+        // The theme file named this picture, not the user picking it in the editor:
+        // it is shown, but not embedded or copied onward until picked (see
+        // `Settings::bg_image_chosen`).
+        s.bg_image_chosen = false;
         read.extend(["bgImage", "bgType"]);
     }
     read
@@ -278,9 +282,11 @@ fn put_text(s: &mut Settings, key: &str, value: &str) -> bool {
 /// as not in Phoenix, shown in the tab"). The first four are always true: nothing in 2.3.1's
 /// palette can set a font, a shape (radius, button, avatar or message style), a scrollbar style
 /// or run an animation. The rest depend on the project: `customCss` only when it holds something,
-/// and the background only when it is not a decodable picture — a solid or gradient background
-/// has no token, but a picture is Phoenix's own `[background]` (3.1.4) and drops off the list,
-/// the way that task's ruling said it would once it landed.
+/// and the background only when it is not a picture the user picked — a solid or gradient
+/// background has no token, but a picked picture is Phoenix's own `[background]` (3.1.4) and
+/// drops off the list, the way that task's ruling said it would once it landed. A picture an
+/// opened project named is not copied into the theme (see `Settings::bg_image_chosen`), so it
+/// stays on the list.
 pub fn not_in_phoenix(s: &Settings) -> Vec<&'static str> {
     let mut keys = vec![
         "gui-theme-not-in-phoenix-font",
@@ -291,7 +297,7 @@ pub fn not_in_phoenix(s: &Settings) -> Vec<&'static str> {
     if !s.custom_css.trim().is_empty() {
         keys.push("gui-theme-not-in-phoenix-custom-css");
     }
-    if s.bg_type != "image" || s.bg_image.trim().is_empty() {
+    if s.bg_type != "image" || s.bg_image.trim().is_empty() || !s.bg_image_chosen {
         keys.push("gui-theme-not-in-phoenix-background");
     }
     keys
@@ -363,15 +369,22 @@ pub enum Saved {
 
 /// What to save of the project's background picture; `None` and `Some(Err(_))` as
 /// [`baked_background`]. An animation over the loader's limits is baked too: its first frame.
+/// A picture the user did not pick themselves is never copied into the theme: an opened
+/// project can name any local file (see `Settings::bg_image_chosen`).
 pub fn background_picture(s: &Settings) -> Option<Result<Saved, String>> {
-    if s.bg_type != "image" || s.bg_image.trim().is_empty() {
+    if s.bg_type != "image" || s.bg_image.trim().is_empty() || !s.bg_image_chosen {
         return None;
     }
     if let Moving::Plays(ext) = moving(Path::new(&s.bg_image)) {
-        // Read now: the file may be one that saving takes away.
-        return Some(match std::fs::read(&s.bg_image) {
-            Ok(bytes) => Ok(Saved::Animated { ext, bytes }),
-            Err(_) => Err(s.bg_image.clone()),
+        // Read now: the file may be one that saving takes away. `moving` already held it
+        // to the loader's size limit; read no more than that either way.
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        let read =
+            File::open(&s.bg_image).and_then(|f| f.take(MAX_PICTURE + 1).read_to_end(&mut bytes));
+        return Some(match read {
+            Ok(_) if bytes.len() as u64 <= MAX_PICTURE => Ok(Saved::Animated { ext, bytes }),
+            _ => Err(s.bg_image.clone()),
         });
     }
     baked_background(s).map(|r| r.map(Saved::Still))
@@ -386,17 +399,23 @@ pub fn remove_pictures(dir: &Path, id: &str) {
 
 /// The project's background picture with its blur and brightness baked into its own pixels
 /// ([`not_in_phoenix`]'s doc; 3.1.4's ledger entry on background blur). `None` when there is no
-/// picture to bake (`bgType` is not `"image"`, or the field is empty); `Some(Err(_))` when the
-/// file cannot be read or decoded, the same two faults the editor's own preview reports
-/// (`tabs/themes.rs`'s `PicFault`), carrying the path so the caller can say which file failed.
+/// picture to bake (`bgType` is not `"image"`, the field is empty, or the user did not pick
+/// the picture themselves); `Some(Err(_))` when the file cannot be read or decoded, the same
+/// two faults the editor's own preview reports (`tabs/themes.rs`'s `PicFault`), carrying the
+/// path so the caller can say which file failed.
 pub fn baked_background(s: &Settings) -> Option<Result<RgbaImage, String>> {
-    if s.bg_type != "image" || s.bg_image.trim().is_empty() {
+    if s.bg_type != "image" || s.bg_image.trim().is_empty() || !s.bg_image_chosen {
         return None;
     }
     let decoded = image::ImageReader::open(&s.bg_image)
         .ok()
         .and_then(|r| r.with_guessed_format().ok())
-        .and_then(|r| r.decode().ok());
+        .and_then(|mut r| {
+            let mut limits = image::Limits::default();
+            limits.max_alloc = Some(256 * 1024 * 1024);
+            r.limits(limits);
+            r.decode().ok()
+        });
     let Some(img) = decoded else {
         return Some(Err(s.bg_image.clone()));
     };
@@ -630,6 +649,9 @@ mod tests {
 
         s.bg_type = "image".into();
         s.bg_image = "wall.png".into();
+        // Named by an opened project, not picked: it is not copied, so it stays listed.
+        assert!(not_in_phoenix(&s).contains(&"gui-theme-not-in-phoenix-background"));
+        s.bg_image_chosen = true;
         assert!(!not_in_phoenix(&s).contains(&"gui-theme-not-in-phoenix-background"));
     }
 
@@ -707,6 +729,10 @@ mod tests {
         s.bg_type = "image".into();
         s.bg_image = String::new();
         assert!(baked_background(&s).is_none());
+        // A picture an opened project named is not baked or copied either.
+        s.bg_image = "/does/not/exist.png".into();
+        assert!(baked_background(&s).is_none());
+        assert!(background_picture(&s).is_none());
     }
 
     #[test]
@@ -714,6 +740,7 @@ mod tests {
         let s = Settings {
             bg_type: "image".into(),
             bg_image: "/does/not/exist.png".into(),
+            bg_image_chosen: true,
             ..Settings::default()
         };
         assert_eq!(baked_background(&s), Some(Err(s.bg_image.clone())));
@@ -753,6 +780,7 @@ mod tests {
         Settings {
             bg_type: "image".into(),
             bg_image: path.to_string_lossy().into_owned(),
+            bg_image_chosen: true,
             ..Settings::default()
         }
     }
@@ -803,6 +831,9 @@ mod tests {
         from_theme(&mut back, &theme);
         assert_eq!(back.bg_type, "image");
         assert_eq!(Path::new(&back.bg_image), dir.path().join("mine.bg.gif"));
+        // But the theme named it, so saving again does not copy it onward unpicked.
+        assert!(!back.bg_image_chosen);
+        assert!(background_picture(&back).is_none());
 
         gif(&source, 1);
         assert!(matches!(background_picture(&s), Some(Ok(Saved::Still(_)))));
@@ -831,6 +862,7 @@ mod tests {
         let s = Settings {
             bg_type: "image".into(),
             bg_image: path.to_string_lossy().into_owned(),
+            bg_image_chosen: true,
             image_blur: 0,
             image_brightness: 50,
             ..Settings::default()

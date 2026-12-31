@@ -58,11 +58,6 @@ export const PAGE: TPage = {
             "Birden fazla istemci kuruluysa ve `--channel` verilmemişse `launch` onları listeler ve durur: hiçbir zaman sana sormadan seçmez.",
           ],
           [
-            "`phoecord setup --channel canary` adds a Start-menu shortcut \"Discord Canary (PhoeCord)\"; `uninstall` removes it.",
-            "`phoecord setup --channel canary` добавляет ярлык в меню «Пуск» «Discord Canary (PhoeCord)»; `uninstall` его убирает.",
-            "`phoecord setup --channel canary` Başlat menüsüne \"Discord Canary (PhoeCord)\" kısayolunu ekler, `uninstall` onu kaldırır.",
-          ],
-          [
             "macOS needs 13 (Ventura) or later: the client is started with `open -n -a`.",
             "В macOS нужна версия 13 (Ventura) и новее: клиент запускается через `open -n -a`.",
             "macOS 13 (Ventura) veya daha yenisi gerekir: istemci `open -n -a` ile başlatılır.",

@@ -99,10 +99,14 @@ fn updated_beside<'a>(clients: &'a [Client], root: &Path) -> Option<&'a Client> 
             .then(|| crate::discover::version_key(&name["phoenix-".len()..]))
     };
     let (picked, parent) = (version(root)?, root.parent()?);
-    clients.iter().find(|c| {
-        c.root.parent().is_some_and(|p| same_dir(p, parent))
-            && version(&c.root).is_some_and(|v| v > picked)
-    })
+    // The newest beside it, not the first newer one in list order.
+    clients
+        .iter()
+        .filter(|c| {
+            c.root.parent().is_some_and(|p| same_dir(p, parent))
+                && version(&c.root).is_some_and(|v| v > picked)
+        })
+        .max_by_key(|c| version(&c.root))
 }
 
 /// Why the Phoenix build that `launch --build` or `--client` asked for cannot start. The CLI
@@ -276,22 +280,50 @@ fn app_bundle(exe: &Path) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// The command that starts `client` plainly, with no loader injected: its executable from its
-/// own folder, as its shortcut does. On macOS through LaunchServices (`open -W`, so `open`
-/// returns only when Phoenix quits): a child of PhoeCord.app would make TCC treat its reads of
-/// `~/Library/Application Support/discord` as PhoeCord.app reaching into another app's data,
-/// and deny them.
+/// `PATH` for a child, with empty and relative entries taken out: an empty entry means
+/// the current folder and a relative one is resolved there too, so either would let a
+/// program planted beside the client (or in the folder PhoeCord was started from) be
+/// picked up by name. Absolute entries stay, so the user's own tools keep working.
+pub fn sanitized_path() -> Option<std::ffi::OsString> {
+    let path = std::env::var_os("PATH")?;
+    let kept: Vec<PathBuf> = std::env::split_paths(&path)
+        .filter(|p| p.is_absolute())
+        .collect();
+    std::env::join_paths(kept).ok()
+}
+
+/// The macOS command for `client`: through LaunchServices (`open -W`, so `open` returns
+/// only when Phoenix quits), because a child of PhoeCord.app would make TCC treat its
+/// reads of `~/Library/Application Support/discord` as PhoeCord.app reaching into another
+/// app's data, and deny them. `None` when the executable is in no `.app` bundle. Built on
+/// every OS so the shape is tested everywhere; only run on macOS.
+fn macos_client_command(client: &Client) -> Option<Command> {
+    let app = app_bundle(&client.exe)?;
+    // Absolute, with a fixed child `PATH` and no preload variables: `open` found by
+    // name would be whatever a planted `PATH` entry offers first.
+    let mut c = Command::new("/usr/bin/open");
+    c.args(["-W", "-n", "-a"]).arg(app);
+    c.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    c.env_remove("DYLD_INSERT_LIBRARIES");
+    c.env_remove("LD_PRELOAD");
+    crate::process::hide_console(&mut c);
+    Some(c)
+}
+
+/// The command that starts `client` plainly, with no loader injected: its executable from
+/// its own folder, as its shortcut does — on macOS through LaunchServices instead
+/// ([`macos_client_command`]).
 pub fn client_command(client: &Client) -> Command {
     if cfg!(target_os = "macos")
-        && let Some(app) = app_bundle(&client.exe)
+        && let Some(c) = macos_client_command(client)
     {
-        let mut c = Command::new("open");
-        c.args(["-W", "-n", "-a"]).arg(app);
-        crate::process::hide_console(&mut c);
         return c;
     }
     let mut c = Command::new(&client.exe);
     c.current_dir(&client.root);
+    if let Some(path) = sanitized_path() {
+        c.env("PATH", path);
+    }
     crate::process::hide_console(&mut c);
     c
 }
@@ -300,8 +332,13 @@ pub fn client_command(client: &Client) -> Command {
 /// picked from `clients` by `channel`.
 pub fn command(args: &[String], channel: Option<Channel>, clients: &[Client]) -> Result<Command> {
     if let Some((prog, rest)) = args.split_first() {
+        // The program is the user's explicit choice, found as they named it; the child
+        // still gets no empty or relative `PATH` entry to resolve helpers through.
         let mut c = Command::new(prog);
         c.args(rest);
+        if let Some(path) = sanitized_path() {
+            c.env("PATH", path);
+        }
         crate::process::hide_console(&mut c);
         return Ok(c);
     }
@@ -321,6 +358,57 @@ mod tests {
             exe: exe.into(),
             version: None,
         }
+    }
+
+    /// A machine with Discord's early-access Phoenix 2.0.101321, PhoeCord's own install of
+    /// the same build, and build 2.0.101441 kept beside that install.
+    struct Machine {
+        clients: Vec<Client>,
+        early: Client,
+        install: Client,
+        canary_dir: PathBuf,
+    }
+
+    fn machine() -> Machine {
+        let base = Box::leak(Box::new(tempfile::tempdir().unwrap()))
+            .path()
+            .to_path_buf();
+        let put = |dir: &Path, exe: &str| {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(exe), b"exe").unwrap();
+            dir.join(exe)
+        };
+        let early_root = base.join("discord").join("phoenix-2.0.101321");
+        let early = Client {
+            channel: Channel::Phoenix,
+            source: Source::Native,
+            exe: put(&early_root, "Discord.exe"),
+            root: early_root,
+            version: Some("2.0.101321".into()),
+        };
+        let install_root = base.join("DiscordPhoenix");
+        let install = Client {
+            channel: Channel::Phoenix,
+            source: Source::Native,
+            exe: put(&install_root, "Discord.exe"),
+            root: install_root,
+            version: Some("2.0.101321".into()),
+        };
+        let canary_dir = base.join("phoecord-builds").join("2.0.101441");
+        put(&canary_dir, "DiscordCanary.exe");
+        Machine {
+            clients: vec![early.clone(), install.clone()],
+            early,
+            install,
+            canary_dir,
+        }
+    }
+
+    fn requested(client: &Client, build: &str) -> Option<Requested> {
+        Some(Requested {
+            client: client.clone(),
+            build: Some(build.to_string()),
+        })
     }
 
     fn native(channel: Channel) -> Client {
@@ -380,7 +468,10 @@ mod tests {
         assert_eq!(cmd.get_program(), exe.as_os_str());
         assert!(args(&cmd).is_empty(), "{:?}", args(&cmd));
         assert_eq!(cmd.get_current_dir(), Some(app.as_path()));
-        assert_eq!(cmd.get_envs().count(), 0);
+        assert!(
+            cmd.get_envs().all(|(k, _)| k == "PATH"),
+            "only the sanitized PATH is set"
+        );
     }
     #[test]
     fn phoenix_is_the_early_access_one_unless_a_folder_is_named() {
@@ -463,8 +554,9 @@ mod tests {
         let root = "/Users/u/Library/Application Support/discord/phoenix-2.0.101321";
         let exe = format!("{root}/Discord.app/Contents/MacOS/Discord");
         let c = client(Channel::Phoenix, Source::Native, root, &exe);
-        let cmd = client_command(&c);
-        assert_eq!(cmd.get_program().to_string_lossy(), "open");
+        // The macOS shape, built here on any OS; `client_command` runs it on macOS only.
+        let cmd = macos_client_command(&c).unwrap();
+        assert_eq!(cmd.get_program().to_string_lossy(), "/usr/bin/open");
         assert_eq!(args(&cmd)[..3], ["-W", "-n", "-a"]);
         assert_eq!(args(&cmd)[3], format!("{root}/Discord.app"));
     }

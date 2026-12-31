@@ -44,8 +44,9 @@ pub const CARRIER: u8 = 16;
 /// The environment variable that overrides [`CARRIER`] for a live test, before `[phoenix]
 /// settings_carrier` in `config.toml`.
 pub const CARRIER_VAR: &str = "PHOECORD_SETTINGS_CARRIER";
-/// The highest client page value an override may name (Stable 2.0.101989 lists 30).
-const CARRIER_MAX: u8 = 30;
+/// How many pages the client has (Stable 2.0.101989 lists 30); its page value is below this,
+/// and so is any carrier an override may name.
+const CLIENT_PAGES: u8 = 30;
 
 /// The client page PhoeCord's rows navigate to: [`CARRIER`] on the builds whose section render
 /// draws it, the page the locator picks from the render's page table elsewhere (Stable
@@ -102,11 +103,11 @@ fn chosen_carrier(
     configured: impl FnOnce() -> Option<i64>,
     located: impl FnOnce() -> Option<u8>,
 ) -> Option<u8> {
-    let valid = |page: i64| u8::try_from(page).ok().filter(|&page| page <= CARRIER_MAX);
+    let valid = |page: i64| u8::try_from(page).ok().filter(|&page| page < CLIENT_PAGES);
     var.and_then(|var| var.trim().parse::<i64>().ok())
         .and_then(valid)
         .or_else(|| configured().and_then(valid))
-        .or_else(|| located().filter(|&page| page <= CARRIER_MAX))
+        .or_else(|| located().filter(|&page| page < CLIENT_PAGES))
 }
 
 /// The carrier the structural locator read from the section render's page table.
@@ -125,8 +126,6 @@ fn configured_carrier() -> Option<i64> {
     let table = text.parse::<toml::Table>().ok()?;
     table.get("phoenix")?.get("settings_carrier")?.as_integer()
 }
-/// How many pages the client has; its page value is below this.
-const CLIENT_PAGES: u8 = 30;
 
 /// One item of the sidebar's list.
 pub const ITEM_LEN: usize = 0xa8;
@@ -147,6 +146,30 @@ pub struct CaptureLayout {
     /// The counted pointers of the context (their `Arc`s are the ones the context's clone
     /// function increments).
     pub counted: &'static [usize],
+}
+
+impl CaptureLayout {
+    /// Whether the layout can be cloned by [`clone_counted`] and written into a copy: the
+    /// context, the weak handle (`0x20` bytes) and the page lie in order inside `len`, every
+    /// offset is a whole word, and each counted pointer is a distinct word of the context past
+    /// its tag. A layout decoded from a build's code is checked with this before it is used:
+    /// a counted offset outside the context would have [`clone_counted`] count through whatever
+    /// word sits there, and a repeated one would count one `Arc` twice for one copy.
+    fn valid(&self) -> bool {
+        self.len <= CAPTURES_MAX
+            && self.len % 8 == 0
+            && self.weak % 8 == 0
+            && self.page % 8 == 0
+            && self.weak >= 8
+            && self.weak + 0x20 <= self.page
+            && self.page + 8 <= self.len
+            && self.counted.iter().enumerate().all(|(i, &offset)| {
+                offset >= 8
+                    && offset % 8 == 0
+                    && offset + 8 <= self.weak
+                    && !self.counted[..i].contains(&offset)
+            })
+    }
 }
 
 /// 0.1.0.2208 (`ken` 2.3.24): the context's counted pointers are at `+0x08` and `+0x20`.
@@ -188,12 +211,13 @@ fn structural_captures() -> Option<CaptureLayout> {
             .as_ref()
             .ok()?
             .clone();
-        (c.len <= CAPTURES_MAX && c.page < c.len && c.weak < c.page).then(|| CaptureLayout {
+        let layout = CaptureLayout {
             len: c.len,
             weak: c.weak,
             page: c.page,
             counted: Box::leak(c.counted.into_boxed_slice()),
-        })
+        };
+        layout.valid().then_some(layout)
     })
 }
 
@@ -414,7 +438,12 @@ impl Sidebar {
             *word = read(mem, row_vtable + 8 * i)?;
         }
         let [drop_in_place, size, align, calls @ ..] = words;
-        if drop_in_place == 0 || size != captures.len || align != 8 || calls.contains(&0) {
+        if !captures.valid()
+            || drop_in_place == 0
+            || size != captures.len
+            || align != 8
+            || calls.contains(&0)
+        {
             return Err(SidebarError::OtherVtable);
         }
         Ok(Sidebar {
@@ -611,7 +640,11 @@ impl Sidebar {
                 continue;
             }
             let captures = read(mem, item + ROW_BOX)?;
-            let page = read(mem, captures + self.captures.page)? as u8;
+            // The whole word is the page: one past the client's pages (256 + 16 would cut
+            // down to the carrier) is not a page row of the client's, and is left alone.
+            let Some(page) = client_page(read(mem, captures + self.captures.page)?) else {
+                continue;
+            };
             let icon = read(mem, item + ROW_ICON)? as u16;
             rows.push(ClientRow {
                 item,
@@ -700,6 +733,12 @@ impl Sidebar {
 /// `from` must be a live context of `layout`, and `to` have room for `layout.weak` bytes; both
 /// aligned to 8. The counts pass to the copy.
 unsafe fn clone_counted(to: usize, from: usize, layout: &CaptureLayout) {
+    // Checked before any count moves: a layout that is not [`CaptureLayout::valid`] must not
+    // leave some `Arc`s counted for a copy that is never made. [`Sidebar::new`] refuses one,
+    // so this is only the last line, like the overflow abort below.
+    if !layout.valid() {
+        std::process::abort();
+    }
     for offset in layout.counted {
         // SAFETY: each counted pointer is a live `Arc`'s inner block, which starts with its
         // strong count; the client's own code changes it atomically too.
@@ -751,6 +790,12 @@ struct RustString {
     len: usize,
 }
 
+/// The client page a captures word names, when it names one the client has. Never cut down
+/// to a byte first: 256 would read as page 0.
+fn client_page(word: usize) -> Option<u8> {
+    u8::try_from(word).ok().filter(|&page| page < CLIENT_PAGES)
+}
+
 fn read(mem: &dyn Memory, at: usize) -> Result<usize, SidebarError> {
     mem.word(at).ok_or(SidebarError::Unreadable)
 }
@@ -767,7 +812,7 @@ fn looks_like_captures(mem: &dyn Memory, at: usize, layout: &CaptureLayout) -> b
         && pointer(layout.weak + 8)
         && mem
             .word(at + layout.page)
-            .is_some_and(|page| (page as u8) < CLIENT_PAGES)
+            .is_some_and(|page| client_page(page).is_some())
 }
 
 /// The client's three call slots, which the wrappers end in.

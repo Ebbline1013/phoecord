@@ -32,8 +32,8 @@ const HOW: InThree<Guide>[] = [
     ],
     lead: [
       "From the download to Discord with themes, on Windows. Linux and Mac have pages of their own.",
-      "От загрузки до Discord с плагинами на Windows. Для Linux и Mac есть отдельные страницы.",
-      "İndirmeden eklentili Discord'a kadar, Windows için. Linux ve Mac'in kendi sayfaları var.",
+      "От загрузки до Discord с темами на Windows. Для Linux и Mac есть отдельные страницы.",
+      "İndirmeden temalı Discord'a kadar, Windows için. Linux ve Mac'in kendi sayfaları var.",
     ],
     sections: [
       {

@@ -35,16 +35,24 @@ const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
 /// patched the running code (the exe file's own bytes, at the same RVAs). `None` for a PE that
 /// is not x86-64 or has no function table.
 pub fn image<'a>(pe: &Pe<'a>, base: usize, text: Option<&'a [u8]>) -> Option<Image<'a>> {
-    let (pdata_rva, pdata_len) = pe.exception_dir;
-    let pdata = Pdata::new(
-        pe.machine,
-        base,
-        base.checked_add(pdata_rva as usize)?,
-        pdata_len as usize,
-    )?;
+    let image = validation_image(pe, base, text)?;
+    // The locators need the function table; without one there is nothing to locate with.
+    image.pdata?;
+    Some(image)
+}
+
+/// [`image`] for checking a located result against ([`crate::found::Scan`]): the same
+/// segments, but a PE with no function table still gives an image (an entry is then
+/// taken on its segment alone), where the locators would have nothing to work with.
+/// `None` only for a PE that is not x86-64 or whose sections cannot be read.
+pub fn validation_image<'a>(pe: &Pe<'a>, base: usize, text: Option<&'a [u8]>) -> Option<Image<'a>> {
     if pe.machine != 0x8664 {
         return None;
     }
+    let (pdata_rva, pdata_len) = pe.exception_dir;
+    let pdata = base
+        .checked_add(pdata_rva as usize)
+        .and_then(|at| Pdata::new(pe.machine, base, at, pdata_len as usize));
     let mut segments = Vec::new();
     for s in &pe.sections {
         if s.characteristics & IMAGE_SCN_MEM_READ == 0 {
@@ -68,7 +76,7 @@ pub fn image<'a>(pe: &Pe<'a>, base: usize, text: Option<&'a [u8]>) -> Option<Ima
         segments,
         eh_frame_hdr: None,
         arm_exidx: None,
-        pdata: Some(pdata),
+        pdata,
         pointer_width: 8,
         function_starts: None,
         data_hits: DataHits::default(),
@@ -208,7 +216,39 @@ pub const PROBE_LEN: usize = 16;
 pub const PROBE_SKIP: u32 = 16;
 
 /// The code names whose bytes the fingerprint keeps (functions only: data may change at run time).
-const PROBED: &[&str] = &[crate::found::RUST_ALLOC, crate::found::FRAME_SCHEDULE];
+const PROBED: &[&str] = &[
+    crate::found::RUST_ALLOC,
+    crate::found::RUST_DEALLOC,
+    crate::found::FRAME_SCHEDULE,
+    crate::found::APP_NOTIFY,
+    "app_render",
+    "dismiss_build",
+    "dismiss_register",
+    "element_click",
+    "element_div",
+    "element_group",
+    "element_id",
+    "element_image",
+    "element_image_into_any",
+    "element_image_source",
+    "element_input_bar",
+    "element_input_into_any",
+    "element_input_new",
+    "element_input_read",
+    "element_input_value",
+    "element_into_any",
+    "element_layout",
+    "element_push_child",
+    "element_style",
+    "element_style_default",
+    "element_text",
+    "settings_header",
+    "settings_sidebar_clone_weak",
+    "settings_sidebar_list",
+    "settings_sidebar_push",
+    "settings_sidebar_row",
+    "settings_title",
+];
 
 /// A cheap check that a cached entry still describes the code it is used on (#1160): `bytes` (hex)
 /// are the [`PROBE_LEN`] bytes at `rva + PROBE_SKIP` when the locators ran.
@@ -257,7 +297,12 @@ pub fn probe_rvas(t: &Targets) -> Vec<u32> {
         .collect();
     let more = [
         t.mana_theme.as_ref().ok().map(|m| m.set_global),
+        t.mana_theme.as_ref().ok().map(|m| m.global),
+        t.mana_theme.as_ref().ok().map(|m| m.sync_theme),
+        t.mana_theme.as_ref().ok().map(|m| m.sync_pool),
         t.mana_theme.as_ref().ok().map(|m| m.get_mut),
+        t.overlay_render.as_ref().ok().map(|o| o.render),
+        t.settings_page.as_ref().ok().map(|s| s.render),
         t.access_gate.as_ref().ok().copied(),
     ];
     rvas.extend(
@@ -298,8 +343,34 @@ struct Entry {
     phoecord: String,
     #[serde(default)]
     fingerprint: Vec<Probe>,
+    /// OS/arch the entry was found on; empty in older entries (stale).
+    #[serde(default)]
+    platform: String,
+    /// Loader cache generation; bumped when how targets are read changes
+    /// without the locator source or release changing.
+    #[serde(default)]
+    loader: String,
     targets: Targets,
 }
+
+/// This process's platform, part of every cache entry's identity.
+pub const PLATFORM: &str = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+    "windows-x86_64"
+} else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+    "windows-aarch64"
+} else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    "macos-aarch64"
+} else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+    "macos-x86_64"
+} else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    "linux-x86_64"
+} else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+    "linux-aarch64"
+} else {
+    "other"
+};
+/// The loader cache generation written now.
+pub const LOADER_GENERATION: &str = "2";
 
 impl Entry {
     /// Why this entry cannot be used for `source` on this release and image, or `Ok`.
@@ -310,12 +381,20 @@ impl Entry {
 
     /// Why this entry was not written by locator code `source` of release `phoecord`, or `Ok`.
     fn check_release(&self, source: &str, phoecord: &str) -> Result<(), String> {
+        if self.fingerprint.len() > MAX_PROBES {
+            return Err(format!(
+                "a fingerprint of {} probes, more than any entry this release writes",
+                self.fingerprint.len()
+            ));
+        }
         if self.source != source {
             return Err(format!(
                 "found by other locator code ({} here {source})",
                 self.source
             ));
         }
+        // Before the platform: an entry of an older release has no platform
+        // or generation either, and that is the plainer reason it is stale.
         if self.phoecord != phoecord {
             return Err(format!(
                 "written by PhoeCord {}, this is {phoecord}",
@@ -326,12 +405,44 @@ impl Entry {
                 }
             ));
         }
+        if self.platform != PLATFORM || self.loader != LOADER_GENERATION {
+            return Err(format!(
+                "written for platform {:?} loader generation {:?}, \
+                 this is {PLATFORM} {LOADER_GENERATION}",
+                self.platform, self.loader
+            ));
+        }
+        if !self.targets.worth_keeping() {
+            return Err("mostly misses: not worth keeping".to_owned());
+        }
         Ok(())
+    }
+
+    /// Early use (before the build hash is known) needs a fingerprint
+    /// covering every probed function: an empty or partial one proves
+    /// nothing about the running code.
+    fn check_code_early(&self, read: &ReadProbe<'_>) -> Result<(), String> {
+        let want = probe_rvas(&self.targets);
+        if want.is_empty() {
+            return Err("no probed functions".to_owned());
+        }
+        for rva in want {
+            if !self.fingerprint.iter().any(|p| p.rva == rva) {
+                return Err(format!("no fingerprint probe at {rva:#x}"));
+            }
+        }
+        self.check_code(read)
     }
 
     /// Why the code under this entry's probes is not what it was, or `Ok`.
     fn check_code(&self, read: &ReadProbe<'_>) -> Result<(), String> {
         for p in &self.fingerprint {
+            if p.bytes.len() != PROBE_LEN * 2 {
+                return Err(format!(
+                    "the probe at {:#x} is not {PROBE_LEN} bytes",
+                    p.rva
+                ));
+            }
             match read(p.rva) {
                 Some(b) if hex(&b) == p.bytes => {}
                 Some(_) => return Err(format!("the code at {:#x} changed", p.rva)),
@@ -375,6 +486,18 @@ pub struct Cache {
 /// The most builds kept, unreadable entries among them; the oldest go first.
 const KEEP: usize = 8;
 
+/// The largest cache file read. Eight entries with their fingerprints are a few hundred
+/// KB; one far past this is not held whole and counts as an empty cache (the locators
+/// simply run again), however large it was made.
+const MAX_BYTES: u64 = 8 << 20;
+/// The most entries a read cache is used with, unreadable ones among them: what this
+/// release writes is [`KEEP`], and a file naming far more is trimmed to its newest
+/// before anything walks it.
+const MAX_ENTRIES: usize = 64;
+/// The most fingerprint probes one entry may carry: one per probed function, a few
+/// dozen in all. More than this is not an entry this release wrote.
+const MAX_PROBES: usize = 256;
+
 impl Cache {
     /// Where the cache lives: `%LOCALAPPDATA%\PhoeCord\locators.json`.
     pub fn default_path(local_app_data: Option<std::ffi::OsString>) -> Option<PathBuf> {
@@ -387,13 +510,23 @@ impl Cache {
 
     /// The cache at `path`; a missing or unreadable file is an empty cache.
     pub fn load(path: &Path) -> Cache {
-        Cache::parse(std::fs::read(path).ok().as_deref())
+        Cache::parse(
+            crate::search::read_up_to(path, MAX_BYTES)
+                .ok()
+                .filter(|b| b.len() as u64 <= MAX_BYTES)
+                .as_deref(),
+        )
     }
 
     fn parse(bytes: Option<&[u8]>) -> Cache {
-        bytes
+        let mut cache: Cache = bytes
+            .filter(|b| b.len() as u64 <= MAX_BYTES)
             .and_then(|b| serde_json::from_slice(b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // The newest are at the end; anything past the cap is the oldest.
+        let extra = cache.entries.len().saturating_sub(MAX_ENTRIES);
+        cache.entries.drain(..extra);
+        cache
     }
 
     /// The entries this release can read, the oldest first.
@@ -474,7 +607,7 @@ impl Cache {
         read: &ReadProbe<'_>,
     ) -> Option<&Targets> {
         let e = self.one_of_version(version, source)?;
-        e.check_code(read).ok().map(|()| &e.targets)
+        e.check_code_early(read).ok().map(|()| &e.targets)
     }
 
     fn one_of_version(&self, version: &str, source: &str) -> Option<&Entry> {
@@ -503,11 +636,16 @@ impl Cache {
     ) {
         let own = [("build", build), ("source", source), ("phoecord", PHOECORD)];
         self.entries.retain(|e| !e.says(&own));
+        if !targets.worth_keeping() {
+            return;
+        }
         self.entries.extend(Kept::new(Entry {
             build: build.to_string(),
             source: source.to_string(),
             phoecord: PHOECORD.to_string(),
             fingerprint,
+            platform: PLATFORM.to_string(),
+            loader: LOADER_GENERATION.to_string(),
             targets,
         }));
         let extra = self.entries.len().saturating_sub(KEEP);
@@ -545,7 +683,7 @@ pub fn early_tables<'a>(
 /// The cache key of a build: its file version and `.text` hash.
 pub fn build_key(v: &crate::version::ClientVersion) -> String {
     format!(
-        "{}+{}",
+        "{}+{}+{PLATFORM}",
         v.file_version.as_deref().unwrap_or("unknown"),
         v.text_hash
     )
@@ -577,7 +715,7 @@ pub fn cached_checked(
         other => other.describe(),
     };
     let targets = run()?;
-    if let Some(path) = cache {
+    if let Some(path) = cache.filter(|_| targets.worth_keeping()) {
         let fingerprint = fingerprint(&targets, read);
         // Into the file as it is after the search, seconds later.
         let _ = Cache::change(path, |stored| {
@@ -660,9 +798,14 @@ pub(crate) mod tests {
             avatar_viewer: miss(),
             settings_menu: miss(),
             image_into_any: miss(),
-            view_renders: Vec::new(),
+            view_renders: vec![("app_render".to_owned(), Ok(0x3000))],
             traced_views: Vec::new(),
-            settings_page: Err("not in this test".into()),
+            settings_page: Ok(phoecord_sigs::locate::settings_page::SettingsPageFns {
+                render: 0x4000,
+                switch_row: 0x4100,
+                switch_label: 0x4200,
+                switch_into_any: 0x4300,
+            }),
             access_gate: Err("not in this test".into()),
             access_enforced: Err("not in this test".into()),
             alert_hold: Err("not in this test".into()),
@@ -680,8 +823,17 @@ pub(crate) mod tests {
             text_area: Err("not in this test".into()),
             bundled_icons: Err("not in this test".into()),
             emoji_art: Err("not in this test".into()),
-            table: Vec::new(),
-            layouts: phoecord_sigs::table::Layouts::missed("not in this test"),
+            table: vec![("element_div".to_owned(), Ok(0x5000))],
+            layouts: {
+                let mut layouts = phoecord_sigs::table::Layouts::missed("not in this test");
+                layouts.switch_row = Ok(phoecord_sigs::table::SwitchRow {
+                    len: 0x60,
+                    labelled: 0x40,
+                    on_change: 0x50,
+                });
+                layouts.settings_page_byte = Ok(0x18);
+                layouts
+            },
         }
     }
 
@@ -858,7 +1010,17 @@ pub(crate) mod tests {
             phoecord_sigs::SOURCE,
             targets(0x1000),
         );
-        let (sigs, structural) = early_tables(&set, &v, Some(&warm), &no_probes).unwrap();
+        // No fingerprint: early use is refused.
+        let (_, structural) = early_tables(&set, &v, Some(&warm), &no_probes).unwrap();
+        assert!(structural.is_none());
+        let read = image(&[], u32::MAX);
+        warm.put_with(
+            "0.1.0.2208+0bf45c6e",
+            phoecord_sigs::SOURCE,
+            targets(0x1000),
+            fingerprint(&targets(0x1000), &read),
+        );
+        let (sigs, structural) = early_tables(&set, &v, Some(&warm), &read).unwrap();
         assert!(structural.is_some());
         assert!(has(sigs, crate::found::ELEMENT_DIV) && sigs.len() > 20);
         // The table's own entries resolve whatever the structural result covers.
@@ -871,12 +1033,13 @@ pub(crate) mod tests {
         let v = hashless("0.1.0.9999");
         assert!(early_tables(&set, &v, None, &no_probes).is_err());
         let mut warm = Cache::default();
-        warm.put(
+        warm.put_with(
             "0.1.0.9999+150b5198",
             phoecord_sigs::SOURCE,
             targets(0x1000),
+            fingerprint(&targets(0x1000), &read),
         );
-        let (sigs, structural) = early_tables(&set, &v, Some(&warm), &no_probes).unwrap();
+        let (sigs, structural) = early_tables(&set, &v, Some(&warm), &read).unwrap();
         assert!(sigs.is_empty() && structural.is_some());
         // 0.1.0.2498 has a table, cold cache or warm.
         let v = hashless("0.1.0.2498");
@@ -896,6 +1059,9 @@ pub(crate) mod tests {
         let s = Structural {
             targets: targets(0x1000),
         };
+        // Code covering every structural result of `targets` (up to `element_div` at
+        // 0x5000), so each is checked against the image and taken.
+        let checked = crate::found::test_image(0x6000);
         let scan = |structural| Scan {
             sigs,
             text: &[0xCC; 64],
@@ -903,6 +1069,8 @@ pub(crate) mod tests {
             image_len: 0x2000_0000,
             structural,
             build: "0.1.0.2208",
+            image: Some(&checked),
+            base: 0,
         };
         let (with, without) = (scan(Some(&s)), scan(None));
         for sig in sigs {
@@ -925,6 +1093,22 @@ pub(crate) mod tests {
         assert_eq!(c.entries.len(), KEEP);
         assert!(c.get("b0", "s").is_none());
         assert!(c.get(&format!("b{}", KEEP + 2), "s").is_some());
+    }
+
+    /// A cache file far past any real one's size is not read whole, and one naming far
+    /// more entries than are ever kept is trimmed to the newest before use.
+    #[test]
+    fn an_oversized_cache_counts_as_empty_and_a_long_one_is_trimmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("locators.json");
+        std::fs::write(&path, vec![b' '; (MAX_BYTES + 1) as usize]).unwrap();
+        assert!(Cache::load(&path).entries.is_empty());
+        let many = serde_json::json!({
+            "entries": (0..MAX_ENTRIES + 5).map(|i| serde_json::json!({ "n": i }))
+                .collect::<Vec<_>>()
+        });
+        std::fs::write(&path, serde_json::to_vec(&many).unwrap()).unwrap();
+        assert_eq!(Cache::load(&path).entries.len(), MAX_ENTRIES);
     }
 
     /// A fake image for the fingerprint: the bytes at `rva + PROBE_SKIP` are `rva`'s low byte,
@@ -952,13 +1136,16 @@ pub(crate) mod tests {
     #[test]
     fn the_fingerprint_probes_code_only() {
         let t = with_theme(0x1000);
-        assert_eq!(probe_rvas(&t), vec![0x1000, 0x7000]);
+        assert_eq!(
+            probe_rvas(&t),
+            vec![0x1000, 0x2000, 0x3000, 0x4000, 0x5000, 0x7000]
+        );
         let fp = fingerprint(&t, &image(&[], u32::MAX));
-        assert_eq!(fp.len(), 2);
+        assert_eq!(fp.len(), 6);
         assert_eq!(fp[0].rva, 0x1000);
         assert_eq!(fp[0].bytes, "00".repeat(PROBE_LEN));
         // An unreadable RVA is left out, not guessed.
-        assert_eq!(fingerprint(&t, &image(&[], 0x5000)).len(), 1);
+        assert_eq!(fingerprint(&t, &image(&[], 0x5000)).len(), 4);
     }
 
     /// #1160: hit, miss (new build), stale (locator code, PhoeCord update, changed code).

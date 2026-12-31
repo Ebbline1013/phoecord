@@ -60,6 +60,19 @@ fn expected(name: &str) -> String {
     read(&dir().join("expected").join(name))
 }
 
+/// A fixture project as PDSTheme's own export saw it: its picture is one the user picked.
+/// Opening a project here no longer embeds a picture the file merely names
+/// (`Settings::bg_image_chosen`), so the harness picks the fixture's picture explicitly,
+/// the way the editor's picker does; everything else is the file as written.
+fn open(text: &str) -> Result<Project, super::model::LoadError> {
+    let mut project = Project::from_json(text)?;
+    if !project.settings.bg_image.is_empty() {
+        let picture = project.settings.bg_image.clone();
+        project.settings.set("bgImage", &Value::String(picture));
+    }
+    Ok(project)
+}
+
 fn ui_fixture() -> Value {
     serde_json::from_str(&expected("ui.json")).expect("ui.json")
 }
@@ -98,7 +111,7 @@ fn every_preset_gives_pdsthemes_css() {
 fn every_project_gives_pdsthemes_css() {
     let ui = ui_fixture();
     for (case, path) in cases() {
-        let project = Project::from_json(&read(&path)).expect(&case);
+        let project = open(&read(&path)).expect(&case);
         assert_same(
             &case,
             &build_css(&project.settings),
@@ -113,10 +126,10 @@ fn every_project_gives_pdsthemes_css() {
 fn pdstheme_saved_files_round_trip() {
     for (case, _) in cases() {
         let saved = expected(&format!("{case}.saved.pds.json"));
-        let project = Project::from_json(&saved).expect(&case);
+        let project = open(&saved).expect(&case);
         let written = project.to_json();
         assert_same(&format!("{case} saved"), &written, &saved);
-        let again = Project::from_json(&written).expect(&case);
+        let again = open(&written).expect(&case);
         assert_eq!(again, project, "{case}: reopened");
         assert_same(
             &format!("{case} reopened"),
@@ -131,7 +144,7 @@ fn pdstheme_saved_files_round_trip() {
 fn saving_matches_pdstheme_and_keeps_unknown_fields() {
     for (case, path) in cases() {
         let input: Value = serde_json::from_str(&read(&path)).expect(&case);
-        let project = Project::from_json(&read(&path)).expect(&case);
+        let project = open(&read(&path)).expect(&case);
         let ours: Value = serde_json::from_str(&project.to_json()).expect(&case);
         let theirs: Value =
             serde_json::from_str(&expected(&format!("{case}.saved.pds.json"))).expect(&case);
@@ -161,10 +174,10 @@ fn saving_matches_pdstheme_and_keeps_unknown_fields() {
             );
         }
     }
-    let messy = Project::from_json(&read(&dir().join("inputs/messy-values.pds.json"))).unwrap();
+    let messy = open(&read(&dir().join("inputs/messy-values.pds.json"))).unwrap();
     assert!(messy.unknown_settings().contains_key("futureSetting"));
     assert!(messy.unknown_top().contains_key("exportedBy"));
-    let reopened = Project::from_json(&messy.to_json()).unwrap();
+    let reopened = open(&messy.to_json()).unwrap();
     assert_eq!(
         reopened, messy,
         "unknown fields survive a second round trip"

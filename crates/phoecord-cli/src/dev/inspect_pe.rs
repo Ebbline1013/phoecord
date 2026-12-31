@@ -221,7 +221,7 @@ fn inspect<Pe: ImageNtHeaders>(data: &[u8]) -> Result<Report> {
 /// over Windows versions, so the field is read only when `Size` says it is there.
 fn load_config(bytes: &[u8], is_64: bool) -> Result<LoadConfig> {
     // Offsets of `DependentLoadFlags`: after `CSDVersion`, which follows `ProcessHeapFlags`.
-    let flags_at = if is_64 { 0x50 } else { 0x38 };
+    let flags_at = if is_64 { 0x4e } else { 0x36 };
     let Some(size) = read_u32(bytes, 0) else {
         bail!("the Load Configuration directory is truncated");
     };
@@ -553,9 +553,9 @@ mod tests {
         put(&mut b, r + 0x60, &0x2120u64.to_le_bytes());
         put(&mut b, r + 0x100, b"VERSION.dll\0");
         put(&mut b, r + 0x122, b"GetFileVersionInfoW\0");
-        // Load Configuration at 0x2200: size 0x58, DependentLoadFlags (+0x50) = 0x800.
+        // Load Configuration at 0x2200: size 0x58, DependentLoadFlags (+0x4e) = 0x800.
         put(&mut b, r + 0x200, &0x58u32.to_le_bytes());
-        put(&mut b, r + 0x200 + 0x50, &0x0800u16.to_le_bytes());
+        put(&mut b, r + 0x200 + 0x4e, &0x0800u16.to_le_bytes());
         b
     }
 

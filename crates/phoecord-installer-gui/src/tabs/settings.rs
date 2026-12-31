@@ -28,7 +28,48 @@ const DISCORD_PLUS: &str = "https://github.com/PlusInsta/discord-plus";
 const ANIME: &str = "https://github.com/puckzxz/NotAnotherAnimeTheme";
 const SIMPLE_ICONS: &str = "https://github.com/simple-icons/simple-icons";
 
+/// How long a switch whose change runs on a worker stays busy before it is
+/// given up on (the job's answer or the next status read normally lands far
+/// sooner; a lost answer must not leave the switch stuck for good).
+const SWITCH_PENDING_SECS: f64 = 20.0;
+
+/// The state a pending switch is still moving to, if it is: the status has not
+/// caught up with the target yet and the wait has not run out.
+fn pending_target(pending: Option<(bool, f64)>, on: bool, now: f64) -> Option<bool> {
+    match pending {
+        Some((target, since)) if target != on && now - since < SWITCH_PENDING_SECS => Some(target),
+        _ => None,
+    }
+}
+
 impl App {
+    /// A switch whose change runs on a worker (`set_discord_autostart` and
+    /// kin): while it runs the switch shows the state being moved to, busy and
+    /// unclickable, so a second click cannot race the first job and the old
+    /// state is not shown as if nothing had been asked. Returns the state to
+    /// move to on the click that starts the job. The pending mark lives in the
+    /// egui memory, keyed by `id`: the window's own state is the app's, and
+    /// this is only the switch's.
+    fn async_switch(&mut self, ui: &mut egui::Ui, id: &str, on: bool, label: &str) -> Option<bool> {
+        let now = ui.ctx().input(|i| i.time);
+        let key = Id::new(("switch-pending", id));
+        let pending = ui.ctx().data(|d| d.get_temp::<(bool, f64)>(key));
+        if let Some(target) = pending_target(pending, on, now) {
+            widgets::switch_busy(ui, target, label);
+            return None;
+        }
+        if pending.is_some() {
+            // Caught up, or given up on: the mark has done its work.
+            ui.ctx().data_mut(|d| d.remove::<(bool, f64)>(key));
+        }
+        if widgets::switch(ui, on, label).clicked() {
+            let target = !on;
+            ui.ctx().data_mut(|d| d.insert_temp(key, (target, now)));
+            return Some(target);
+        }
+        None
+    }
+
     /// A settings group: title and hint on the left, the control below on narrow windows.
     pub(super) fn setting(
         &mut self,
@@ -211,7 +252,7 @@ impl App {
             ui.add_space(theme::S1);
             let label = app.tr.t("gui-settings-update-check");
             if Button::new(&label, Kind::Secondary)
-                .enabled(!app.update_check.is_checking())
+                .busy(app.update_check.is_checking())
                 .show(ui)
                 .clicked()
             {
@@ -249,7 +290,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let label = app.tr.t("gui-settings-discord-autostart-switch");
                     let on = app.status.as_ref().is_some_and(|s| s.discord_autostart);
-                    if widgets::switch(ui, on, &label).clicked() {
+                    if let Some(want) = app.async_switch(ui, "discord-autostart", on, &label) {
                         // The install the Run value starts: the picked one, else the first.
                         let target = app.status.as_ref().and_then(|s| {
                             app.selected
@@ -261,7 +302,7 @@ impl App {
                                     phoecord_installer::discord_autostart::default_target(&listed)
                                 })
                         });
-                        app.backend.set_discord_autostart(!on, target);
+                        app.backend.set_discord_autostart(want, target);
                     }
                     ui.add_space(theme::S2);
                     widgets::body(ui, label);
@@ -281,8 +322,8 @@ impl App {
                 ui.horizontal(|ui| {
                     let label = app.tr.t("gui-settings-discord-shortcuts-switch");
                     let on = app.status.as_ref().is_some_and(|s| s.discord_shortcuts);
-                    if widgets::switch(ui, on, &label).clicked() {
-                        app.backend.set_discord_shortcuts(!on);
+                    if let Some(want) = app.async_switch(ui, "discord-shortcuts", on, &label) {
+                        app.backend.set_discord_shortcuts(want);
                     }
                     ui.add_space(theme::S2);
                     widgets::body(ui, label);
@@ -664,5 +705,24 @@ impl App {
                 }
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pending_switch_waits_for_the_status_then_lets_go() {
+        // Asked to turn on at t=10, status still off: busy towards on.
+        assert_eq!(pending_target(Some((true, 10.0)), false, 12.0), Some(true));
+        // The status caught up: no longer pending.
+        assert_eq!(pending_target(Some((true, 10.0)), true, 12.0), None);
+        // The answer never came: given up on instead of stuck busy for good.
+        assert_eq!(
+            pending_target(Some((true, 10.0)), false, 10.0 + SWITCH_PENDING_SECS),
+            None
+        );
+        assert_eq!(pending_target(None, false, 12.0), None);
     }
 }

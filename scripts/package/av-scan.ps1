@@ -1,9 +1,10 @@
 # What Windows Defender, with today's signatures, says about files and folders. For a GitHub runner.
 # Nothing is excluded: with -DisableRemediation Defender ignores exclusions, and it only reports.
 #
-# Usage: av-scan.ps1 -Path <file or folder>[, ...]
+# Usage: av-scan.ps1 -Path <file or folder>[, ...] [-FailOnFind]
 # A find is a warning, not an error: it needs a person (is it a false alarm, or a bad file upstream?).
-param([Parameter(Mandatory = $true)][string[]]$Path)
+# release.yml passes -FailOnFind on a tag, so a find stops a release until a person has looked.
+param([Parameter(Mandatory = $true)][string[]]$Path, [switch]$FailOnFind)
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'for a GitHub runner only' }
 
@@ -42,4 +43,5 @@ foreach ($p in $Path) {
     }
 }
 Write-Host "`nDefender: $found of $($Path.Count) reported"
+if ($FailOnFind -and $found -gt 0) { throw "Defender reported $found of $($Path.Count): not releasing until a person has looked" }
 exit 0

@@ -319,13 +319,32 @@ pub fn start(log: &Logger, base: usize, image_len: usize, build: Option<String>)
             return;
         }
     };
-    let target = base.wrapping_add(ids.layout.div_layout);
+    // The image and the container layout inside it, checked before either is
+    // stored: a wrapping `base + rva` could land back inside the range and be
+    // hooked as if it were the layout.
+    let image_end = (base != 0)
+        .then(|| base.checked_add(image_len))
+        .flatten()
+        .filter(|_| image_len > 0);
+    let target = image_end.and_then(|_| {
+        base.checked_add(ids.layout.div_layout)
+            .filter(|_| ids.layout.div_layout < image_len)
+    });
+    let Some(target) = target else {
+        log.log("element ids: recorder off (the container layout is outside Discord's image)");
+        return;
+    };
     TARGET.store(target, Ordering::Release);
-    let image = base..base.saturating_add(image_len);
+    let image = base..image_end.unwrap_or(base);
     let bounds = match crate::structural::current().map(|s| &s.targets.layout_bounds) {
         None => Err("no structural locators on this build".to_owned()),
         Some(Err(why)) => Err(why.clone()),
-        Some(Ok(rva)) if image.contains(&base.wrapping_add(*rva)) => Ok(base.wrapping_add(*rva)),
+        Some(Ok(rva)) if *rva < image_len => match base.checked_add(*rva) {
+            Some(at) if image.contains(&at) => Ok(at),
+            _ => Err(format!(
+                "layout bounds at rva {rva:#x} is outside Discord's image"
+            )),
+        },
         Some(Ok(rva)) => Err(format!(
             "layout bounds at rva {rva:#x} is outside Discord's image"
         )),

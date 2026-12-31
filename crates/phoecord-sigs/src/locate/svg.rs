@@ -95,12 +95,18 @@ fn builders_in(ix: &Index<'_>, func: crate::index::Func<'_>, load: usize) -> Fou
         .map(|&(_, callee)| callee)
         .collect::<Vec<_>>();
     let path = *after.first().ok_or("Svg::path call not found")?;
-    let style_box = after
+    let mut style_boxes = after
         .iter()
         .skip(1)
         .take(SETTERS)
-        .find_map(|&setter| style_field(ix, setter))
-        .ok_or("Svg style box not found")?;
+        .filter_map(|&setter| style_field(ix, setter))
+        .collect::<Vec<_>>();
+    style_boxes.sort_unstable();
+    style_boxes.dedup();
+    let style_box = match style_boxes[..] {
+        [one] => one,
+        _ => return Err(format!("Svg style box matched {} times", style_boxes.len())),
+    };
     // ELF arm64 builds call it from an outlined stub, and ELF builds place
     // their unwind landing pads after the `ret`.
     let flat = func.flat_steps();
@@ -127,6 +133,11 @@ fn builders_in(ix: &Index<'_>, func: crate::index::Func<'_>, load: usize) -> Fou
         })
         .filter(|&size| style_box + 8 <= size && size < 0x1000)
         .ok_or("Svg size not found")?;
+    // `path` copies the whole Svg into its result: its moved size must
+    // agree, or the calls after the load were not svg()/path at all.
+    if moved_size(ix, path).is_some_and(|moved| moved != size) {
+        return Err("Svg::path moves a different size than Svg::into_any".to_owned());
+    }
     Ok(SvgBuilders {
         new,
         path,
@@ -169,7 +180,8 @@ fn builders_by_paths(ix: &Index<'_>) -> Found<SvgBuilders> {
         .filter_map(|((new, path), draws)| {
             Some((draws.len(), (new, path, moved_size(ix, path)?, draws)))
         });
-    let (new, path, size, draws) = busiest("Svg::path given a bundled icon", draws)?;
+    let (new, path, size, draws) =
+        busiest("Svg::path given a bundled icon", draws, MIN_PATH_SITES)?;
 
     let mut anys = BTreeMap::<usize, usize>::new();
     let mut boxes = BTreeMap::<usize, usize>::new();
@@ -191,9 +203,9 @@ fn builders_by_paths(ix: &Index<'_>) -> Found<SvgBuilders> {
     Ok(SvgBuilders {
         new,
         path,
-        into_any: busiest("Svg::into_any", ranked(anys))?,
+        into_any: busiest("Svg::into_any", ranked(anys), 2)?,
         size,
-        style_box: busiest("Svg style box", ranked(boxes))?,
+        style_box: busiest("Svg style box", ranked(boxes), 2)?,
     })
 }
 

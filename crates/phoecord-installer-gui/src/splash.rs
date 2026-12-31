@@ -81,6 +81,20 @@ fn clock_id() -> Id {
 
 fn read(ctx: &egui::Context) -> Option<Clock> {
     if motion::reduced(ctx) {
+        // Mark it over, so turning "Reduce motion" off again a moment later
+        // does not play the opening late, over a window already in use.
+        if ctx.data(|d| d.get_temp::<Clock>(clock_id())).is_none() {
+            ctx.data_mut(|d| {
+                d.insert_temp(
+                    clock_id(),
+                    Clock {
+                        t: HOLD_UNTIL + tail(),
+                        pass: u64::MAX,
+                        out_at: HOLD_UNTIL,
+                    },
+                )
+            });
+        }
         return None;
     }
     Some(

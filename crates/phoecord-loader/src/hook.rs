@@ -41,8 +41,9 @@ use windows_sys::Win32::{
         LibraryLoader::{GetModuleHandleW, GetProcAddress},
         Memory::{GetProcessHeap, HeapLock, HeapUnlock},
         Threading::{
-            GetCurrentProcess, GetCurrentThreadId, GetThreadId, ResumeThread, SuspendThread,
-            THREAD_GET_CONTEXT, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+            GetCurrentProcess, GetCurrentThreadId, GetExitCodeThread, GetThreadId, ResumeThread,
+            SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_LIMITED_INFORMATION,
+            THREAD_SUSPEND_RESUME,
         },
     },
 };
@@ -274,7 +275,7 @@ impl Suspended {
             _heap: HeapHeld::take().ok_or(HookError::Suspend)?,
         };
         let held = &mut guard.held;
-        let (mut listed, mut settled) = (true, false);
+        let (mut listed, mut settled, mut last_fits) = (true, false, true);
         for _ in 0..ROUNDS {
             let (mut new, mut fits) = (false, true);
             let before = held.len();
@@ -289,8 +290,17 @@ impl Suspended {
                     fits = false;
                     return false;
                 }
-                // SAFETY: a thread handle we own. A thread that is ending fails with u32::MAX.
+                // SAFETY: a thread handle we own.
                 if unsafe { SuspendThread(thread) } == u32::MAX {
+                    // A thread that has ended cannot run in the window; one that is still
+                    // alive but could not be suspended would, so the whole hold fails.
+                    const STILL_ACTIVE: u32 = 259;
+                    let mut code = 0u32;
+                    // SAFETY: `thread` is open with THREAD_QUERY_LIMITED_INFORMATION.
+                    let known = unsafe { GetExitCodeThread(thread, &mut code) } != 0;
+                    if !known || code == STILL_ACTIVE {
+                        fits = false;
+                    }
                     return false;
                 }
                 held.push((id, thread));
@@ -304,6 +314,7 @@ impl Suspended {
             for &(_, thread) in &held[before..] {
                 let _ = Self::stopped_at(thread);
             }
+            last_fits = fits;
             settled = listed && fits && !new;
             if !listed || !fits || !new {
                 break;
@@ -312,9 +323,10 @@ impl Suspended {
         if settled {
             return Ok(guard);
         }
-        // Released first: making the text allocates.
+        // Released first: making the text allocates. Only a hold that kept meeting new threads
+        // is `Stuck` (worth another try); a thread that could not be held at all is not.
         drop(guard);
-        Err(if listed {
+        Err(if listed && last_fits {
             HookError::Stuck("new threads kept starting".into())
         } else {
             HookError::Suspend
@@ -346,7 +358,9 @@ impl Suspended {
             let Some(rip) = Self::stopped_at(thread) else {
                 return true; // cannot tell: assume the worst
             };
-            sites.iter().any(|&s| rip >= s && rip < s + PATCH_SPAN)
+            sites
+                .iter()
+                .any(|&s| rip.checked_sub(s).is_some_and(|off| off < PATCH_SPAN))
         })
     }
 
@@ -360,9 +374,15 @@ impl Suspended {
 impl Drop for Suspended {
     fn drop(&mut self) {
         for &(_, h) in &self.held {
-            // SAFETY: `h` is a suspended thread handle we own.
+            // SAFETY: `h` is a suspended thread handle we own. One resume undoes the one
+            // suspend of `all_other_threads`; a failed one is retried, as leaving the thread
+            // suspended would hang the client for good.
             unsafe {
-                ResumeThread(h);
+                for _ in 0..3 {
+                    if ResumeThread(h) != u32::MAX {
+                        break;
+                    }
+                }
                 CloseHandle(h);
             }
         }
@@ -464,6 +484,14 @@ impl HookSet {
         target: *const (),
         detour: *const (),
     ) -> Result<Arc<Hook>, HookError> {
+        // One detour per target in a set: a second would patch over the first's jump, and
+        // removing either would restore bytes the other no longer expects.
+        if self.hooks.iter().any(|h| h.target == target as usize) {
+            return Err(HookError::Detour(format!(
+                "target {:#x} is already hooked in this set",
+                target as usize
+            )));
+        }
         let raw = {
             let _serial = serial();
             // SAFETY: forwarded from the caller's contract.
@@ -503,10 +531,23 @@ impl HookSet {
                 h.was_live.store(true, Ordering::Relaxed);
             }
         }
+        // Room made before the window: nothing may allocate inside it (module docs).
+        let mut done: Vec<&Hook> = Vec::with_capacity(sites.len());
         while_suspended(&sites, || {
             for h in self.hooks.iter().filter(|h| h.is_enabled() != on) {
                 // SAFETY: other threads are suspended and none is inside a patch site.
-                unsafe { h.set_enabled(on)? };
+                match unsafe { h.set_enabled(on) } {
+                    Ok(()) => done.push(h),
+                    Err(e) => {
+                        // Part way is not a state a caller can use: put back what this call
+                        // changed, still inside the window, and report the first failure.
+                        for h in done.iter().rev() {
+                            // SAFETY: as above.
+                            let _ = unsafe { h.set_enabled(!on) };
+                        }
+                        return Err(e);
+                    }
+                }
             }
             Ok::<(), HookError>(())
         })?
@@ -566,10 +607,23 @@ impl HookSet {
             .map(|h| h.target)
             .collect();
         if !sites.is_empty() {
+            // Room made before the window: nothing may allocate inside it (module docs).
+            let mut done: Vec<&Hook> = Vec::with_capacity(sites.len());
             while_suspended(&sites, || {
                 for h in added.iter().filter(|h| h.is_enabled()) {
                     // SAFETY: other threads are suspended and none is inside a patch site.
-                    unsafe { h.set_enabled(false)? };
+                    match unsafe { h.set_enabled(false) } {
+                        Ok(()) => done.push(h),
+                        Err(e) => {
+                            // As in `set_all`: a half-disabled tail stays whole, so a retry
+                            // of this roll-back starts from the state it first met.
+                            for h in done.iter().rev() {
+                                // SAFETY: as above.
+                                let _ = unsafe { h.set_enabled(true) };
+                            }
+                            return Err(e);
+                        }
+                    }
                 }
                 Ok::<(), HookError>(())
             })??;
@@ -835,6 +889,26 @@ mod tests {
         assert_eq!(half(1), 1001);
         set.uninstall_all().unwrap();
         assert_eq!(half(1), 41);
+    }
+
+    /// A second detour on one target would patch over the first's jump: refused, and the
+    /// first is left as it was. After a roll-back the target may be taken again.
+    #[test]
+    fn a_second_detour_on_one_target_is_refused() {
+        let f = |f: extern "C" fn(i32) -> i32| f as *const ();
+        let mut set = HookSet::new();
+        // SAFETY: both functions share the signature `extern "C" fn(i32) -> i32`.
+        unsafe { set.add(f(half), f(plus_1000)) }.unwrap();
+        // SAFETY: as above.
+        assert!(unsafe { set.add(f(half), f(plus_1000)) }.is_err());
+        assert_eq!(set.len(), 1);
+        set.install_all().unwrap();
+        assert_eq!(half(1), 1001);
+        set.roll_back(0).unwrap();
+        assert_eq!(half(1), 41);
+        // SAFETY: as above.
+        unsafe { set.add(f(half), f(plus_1000)) }.unwrap();
+        set.roll_back(0).unwrap();
     }
 
     #[test]

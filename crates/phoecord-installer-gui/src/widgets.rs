@@ -319,9 +319,21 @@ pub fn pill(ui: &mut Ui, id: Id, text: &str, tone: Tone) -> Response {
 
 /// An on/off switch. The knob slides with a light overshoot; the track colour follows.
 pub fn switch(ui: &mut Ui, on: bool, label: &str) -> Response {
+    switch_state(ui, on, label, false)
+}
+
+/// [`switch`] while the change it asked for is still running: it shows the state
+/// being moved to, dimmed with a spinner where the knob sits, and takes no click
+/// (a second click would race the job already running).
+pub fn switch_busy(ui: &mut Ui, on: bool, label: &str) -> Response {
+    switch_state(ui, on, label, true)
+}
+
+fn switch_state(ui: &mut Ui, on: bool, label: &str, busy: bool) -> Response {
     let size = vec2(40.0, 24.0);
-    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, label));
+    let sense = if busy { Sense::hover() } else { Sense::click() };
+    let (rect, mut resp) = ui.allocate_exact_size(size, sense);
+    resp.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, !busy, on, label));
     if resp.clicked() {
         resp.mark_changed();
     }
@@ -343,6 +355,11 @@ pub fn switch(ui: &mut Ui, on: bool, label: &str) -> Response {
     let tc = t.clamp(0.0, 1.0);
     let off_track = theme::lerp_color(color::RAISED, color::RAISED_HOVER, hover);
     let track = theme::lerp_color(off_track, color::ACCENT, tc);
+    let track = if busy {
+        theme::fade(track, 0.55)
+    } else {
+        track
+    };
     let p = ui.painter();
     p.rect(
         rect,
@@ -357,17 +374,21 @@ pub fn switch(ui: &mut Ui, on: bool, label: &str) -> Response {
     let r = 9.0;
     let x = egui::lerp((rect.left() + 3.0 + r)..=(rect.right() - 3.0 - r), t);
     let knob = theme::lerp_color(color::MUTED, Color32::WHITE, tc);
-    // The knob stretches a little while pressed.
-    let w = if resp.is_pointer_button_down_on() {
-        r + 2.0
+    if busy {
+        spinner(p, pos2(x, rect.center().y), r * 0.62, knob, ctx);
     } else {
-        r
-    };
-    p.rect_filled(
-        Rect::from_center_size(pos2(x, rect.center().y), vec2(w * 2.0, r * 2.0)),
-        theme::radius(9),
-        knob,
-    );
+        // The knob stretches a little while pressed.
+        let w = if resp.is_pointer_button_down_on() {
+            r + 2.0
+        } else {
+            r
+        };
+        p.rect_filled(
+            Rect::from_center_size(pos2(x, rect.center().y), vec2(w * 2.0, r * 2.0)),
+            theme::radius(9),
+            knob,
+        );
+    }
     focus_ring(ui, &resp, rect, 12);
     resp
 }

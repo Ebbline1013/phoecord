@@ -221,7 +221,7 @@ mod tests {
         let en = Localizer::new("en");
         for s in Cli::command().get_subcommands() {
             let key = format!("cmd-{}", s.get_name());
-            assert!(en.try_t(&key).is_some(), "missing {key}");
+            assert!(en.has(&key), "missing {key}");
         }
     }
 

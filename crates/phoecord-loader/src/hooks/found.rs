@@ -77,6 +77,11 @@ pub enum LocatorError {
     NotACall(&'static str, u32),
     /// It resolved, but not to the function another entry of the same thing leads to.
     Disagrees(&'static str, u32),
+    /// It resolved to something the image says that name may not point at
+    /// ([`phoecord_sigs::validate::check`]), or there is no image to check it against: a
+    /// crafted table must not be able to aim a detour at data, so this is a miss. The
+    /// reason already names the entry.
+    Invalid(&'static str, String),
     /// The structural locator missed and the signature table has no entry either.
     Structural(&'static str, String),
     /// The target was found, but a field offset it holds could not be read from its code.
@@ -102,6 +107,7 @@ impl fmt::Display for LocatorError {
             LocatorError::Layout(n, why) => {
                 write!(f, "{n}: not used on this build: {why}")
             }
+            LocatorError::Invalid(_, why) => write!(f, "{why}"),
             LocatorError::Disagrees(n, rva) => {
                 write!(
                     f,
@@ -293,6 +299,7 @@ pub struct ElementImage {
 
 /// What a locator scans: the signatures of the selected build and the client's `.text`, and what
 /// the structural locators found on it (2.4.22), which comes first.
+#[derive(Clone, Copy)]
 pub struct Scan<'a> {
     pub sigs: &'a [Signature],
     pub text: &'a [u8],
@@ -305,6 +312,50 @@ pub struct Scan<'a> {
     /// The key [`signatures::SignatureSet::select`] matched `sigs` on (`"<version>"` or
     /// `"<version>+<hash prefix>"`), for the layout checks that are build-specific.
     pub build: &'a str,
+    /// The whole image a result is checked against before it is taken
+    /// ([`phoecord_sigs::validate::check`]): its segments and function table, at the
+    /// addresses [`Scan::base`] counts from. `None` when no image could be built for this
+    /// client, and then every name misses: an unchecked result is never used.
+    pub image: Option<&'a phoecord_sigs::image::Image<'a>>,
+    /// What an RVA is added to to get its address in [`Scan::image`]: the module's
+    /// running base on Windows and Linux, the header's running address on macOS, the
+    /// preferred `ImageBase` for an exe read from disk.
+    pub base: usize,
+}
+
+/// A made-up image for the tests: code at `0x1000..exec_end` with no function table (so
+/// an entry there is taken on its segment alone, as [`phoecord_sigs::validate`] does
+/// without one), and data after it holding a vtable at `exec_end + 0x100` whose drop is
+/// the entry at `0x1010`. Results are RVAs, so a test's [`Scan::base`] is 0.
+#[cfg(test)]
+pub(crate) fn test_image(exec_end: usize) -> phoecord_sigs::image::Image<'static> {
+    use phoecord_sigs::image::{DataHits, Format, Segment};
+    use std::borrow::Cow;
+    let mut data = vec![0u8; 0x1000];
+    for (at, value) in [(0x100usize, 0x1010usize), (0x108, 0x30), (0x110, 8)] {
+        data[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let segment = |addr: usize, bytes: Vec<u8>, executable: bool| Segment {
+        addr,
+        bytes: Cow::Owned(bytes),
+        executable,
+        writable: false,
+    };
+    phoecord_sigs::image::Image {
+        path: String::new(),
+        format: Format::Pe,
+        build_id: None,
+        segments: vec![
+            segment(0x1000, vec![0xCC; exec_end - 0x1000], true),
+            segment(exec_end, data, false),
+        ],
+        eh_frame_hdr: None,
+        arm_exidx: None,
+        pdata: None,
+        pointer_width: 8,
+        function_starts: None,
+        data_hits: DataHits::default(),
+    }
 }
 
 /// `mov r14, [rsi + disp32]`: how `frame_schedule` reads the window's next-frame list.
@@ -326,16 +377,50 @@ impl Scan<'_> {
     /// [`Scan::rva`], and whether a structural locator found it (`true`) rather than the
     /// signature table.
     fn located(&self, name: &'static str) -> Result<(u32, bool), LocatorError> {
+        let mut structural_why = None;
         let structural = match self.structural.and_then(|s| s.rva(name)) {
-            Some(Ok(rva)) if rva >= self.image_len => {
-                return Err(LocatorError::OutOfImage(name, rva));
+            Some(Ok(rva)) if rva < self.image_len => match self.validate(name, rva) {
+                Ok(()) => Some(rva),
+                // What the locators (or their cache) named is not what that name may
+                // point at in this image: not trusted, but the table may still place it.
+                Err(why) => {
+                    structural_why = Some(why.to_string());
+                    None
+                }
+            },
+            // Out of image: not trusted, but the table may still place it.
+            Some(Ok(_)) => None,
+            Some(Err(why)) => {
+                return self.from_table(name, Some(why));
             }
-            Some(Ok(rva)) => return Ok((rva, true)),
-            Some(Err(why)) => Some(why),
             None => None,
         };
+        match self.from_table(name, structural_why) {
+            Ok((table, _)) => {
+                if let Some(found) = structural
+                    && found != table
+                {
+                    eprintln!(
+                        "phoecord: {name}: structural {found:#x} disagrees with the table \
+                         {table:#x}; the table wins"
+                    );
+                }
+                Ok((table, false))
+            }
+            Err(err) => match structural {
+                Some(rva) => Ok((rva, true)),
+                None => Err(err),
+            },
+        }
+    }
+
+    fn from_table(
+        &self,
+        name: &'static str,
+        structural_why: Option<String>,
+    ) -> Result<(u32, bool), LocatorError> {
         let Some(sig) = self.sigs.iter().find(|s| s.name == name) else {
-            return Err(match structural {
+            return Err(match structural_why {
                 Some(why) => LocatorError::Structural(name, why),
                 None => LocatorError::Missing(name),
             });
@@ -346,7 +431,66 @@ impl Scan<'_> {
         if rva >= self.image_len {
             return Err(LocatorError::OutOfImage(name, rva));
         }
+        self.validate(name, rva)?;
         Ok((rva, false))
+    }
+
+    /// Whether `rva` may be used as `name` in this image
+    /// ([`phoecord_sigs::validate::check`]): a function entry, a code site or the vtable,
+    /// by the name's kind. No image to check against is a miss, never a pass. No
+    /// [`phoecord_sigs::index::Index`] is at hand here (building one is the seconds the
+    /// structural cache exists to skip, and the early hooks cannot spend them), so this
+    /// is the image check, not `check_indexed`.
+    fn validate(&self, name: &'static str, rva: u32) -> Result<(), LocatorError> {
+        let Some(image) = self.image else {
+            return Err(LocatorError::Invalid(
+                name,
+                format!("{name}: no image to check it against; not used"),
+            ));
+        };
+        let Some(addr) = self.base.checked_add(rva as usize) else {
+            return Err(LocatorError::Invalid(
+                name,
+                format!("{name}: rva {rva:#x} wraps past the image base"),
+            ));
+        };
+        // `element_layout` is the whole of `StyleRefinement::default()`, the very
+        // function `element_style_default` names ([`Scan::element_layout`] refuses a
+        // build where they differ), so it is checked as that entry.
+        let checked = if name == ELEMENT_LAYOUT {
+            ELEMENT_STYLE_DEFAULT
+        } else {
+            name
+        };
+        phoecord_sigs::validate::check(image, checked, addr)
+            .map_err(|why| LocatorError::Invalid(name, why.replacen(checked, name, 1)))
+    }
+
+    /// Whether `rva` is a call site in this image's code, for the sidebar list call the
+    /// structural locators name ([`Scan::settings_sidebar_with`]): inside an executable
+    /// segment, as a code site is, and no image is a miss as in [`Scan::validate`].
+    fn validate_call_site(&self, name: &'static str, rva: u32) -> Result<(), LocatorError> {
+        let Some(image) = self.image else {
+            return Err(LocatorError::Invalid(
+                name,
+                format!("{name}: no image to check it against; not used"),
+            ));
+        };
+        let addr = self.base.checked_add(rva as usize);
+        let in_code = addr.is_some_and(|addr| {
+            image
+                .segments
+                .iter()
+                .any(|segment| segment.executable && segment.contains(addr))
+        });
+        if in_code {
+            Ok(())
+        } else {
+            Err(LocatorError::Invalid(
+                name,
+                format!("{name}: rva {rva:#x} is not in an executable segment"),
+            ))
+        }
     }
 
     /// Where the `call rel32` at `rva` goes; `None` if there is none there.
@@ -402,7 +546,7 @@ impl Scan<'_> {
     /// at the render's call of the list's method, found structurally
     /// ([`crate::structural::layouts`]'s `sidebar_list_call`).
     pub fn settings_sidebar(&self) -> Result<Found<SettingsSidebar>, LocatorError> {
-        let layouts = crate::structural::layouts();
+        let layouts = self.structural.map(|s| &s.targets.layouts);
         let inlined = layouts
             .and_then(|l| l.sidebar_captures.as_ref().ok())
             .map_or_else(SidebarInlined::default, |c| SidebarInlined {
@@ -430,6 +574,10 @@ impl Scan<'_> {
                 Some(Ok(call)) => {
                     let call = u32::try_from(call)
                         .map_err(|_| LocatorError::OutOfImage(SIDEBAR_LIST, u32::MAX))?;
+                    if call >= self.image_len {
+                        return Err(LocatorError::OutOfImage(SIDEBAR_LIST, call));
+                    }
+                    self.validate_call_site(SIDEBAR_LIST, call)?;
                     if self.calls_through_slot(call) {
                         (call, SidebarList::Call)
                     } else if self.calls_register(call) {
@@ -513,7 +661,9 @@ impl Scan<'_> {
         // (`phoecord_sigs::table::elements::image_news`), whatever its encoding: on Linux it is
         // `call [rip + slot]` through the GOT. A table match is checked at its known place.
         if !structural {
-            let call = rva + IMAGE_STYLE_CALL;
+            let Some(call) = rva.checked_add(IMAGE_STYLE_CALL) else {
+                return Err(LocatorError::NotACall(ELEMENT_IMAGE, rva));
+            };
             match self.call_target(call) {
                 None => return Err(LocatorError::NotACall(ELEMENT_IMAGE, call)),
                 Some(to) if to != layout => {
@@ -687,6 +837,8 @@ mod element_tests {
                 image_len: 0x2000,
                 structural: None,
                 build: "",
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             }
             .element_builders()
         };
@@ -709,6 +861,56 @@ mod element_tests {
             find(&without_the_last),
             Err(LocatorError::Missing(ELEMENT_INTO_ANY))
         );
+    }
+
+    /// A result the image says that name may not point at is a miss, from the table and
+    /// from the structural locators alike, and so is every result with no image to check
+    /// it against: a crafted table cannot aim a hook at data.
+    #[test]
+    fn a_result_the_image_refuses_is_a_miss() {
+        let mut text = vec![0xCCu8; 0x100];
+        text[0x10..0x12].copy_from_slice(&[0xAA, 0x01]);
+        // A `call` at +0x20 whose target is the vtable at 0x1800, in the data.
+        text[0x20..0x27].copy_from_slice(&[0xE8, 0xDB, 0x07, 0, 0, 0xAA, 0x02]);
+        let table = "[build.\"1\"]\n\
+            element_div = { aob = \"AA 01\" }\n\
+            element_push_child = { aob = \"E8 ?? ?? ?? ?? AA 02\", rip = 1 }\n";
+        let set = SignatureSet::parse(table).unwrap();
+        let (_, sigs) = set.select(&version("1")).unwrap();
+        let scan = Scan {
+            sigs,
+            text: &text,
+            text_rva: 0x1000,
+            image_len: 0x2000,
+            structural: None,
+            build: "",
+            image: Some(Box::leak(Box::new(test_image(0x1700)))),
+            base: 0,
+        };
+        assert_eq!(scan.rva_of(ELEMENT_DIV), Ok(0x1010));
+        assert!(matches!(
+            scan.rva_of(ELEMENT_PUSH_CHILD),
+            Err(LocatorError::Invalid(ELEMENT_PUSH_CHILD, _))
+        ));
+        // No image: even the entry in the code is not used unchecked.
+        let unchecked = Scan {
+            image: None,
+            ..scan
+        };
+        assert!(matches!(
+            unchecked.rva_of(ELEMENT_DIV),
+            Err(LocatorError::Invalid(ELEMENT_DIV, _))
+        ));
+        // A structural result in the data is refused the same way, and the table's own
+        // entry in the code is taken instead.
+        let mut targets = crate::structural::tests::targets(0x1110);
+        targets.table = vec![(ELEMENT_DIV.to_owned(), Ok(0x1800))];
+        let structural = crate::structural::Structural { targets };
+        let scan = Scan {
+            structural: Some(&structural),
+            ..scan
+        };
+        assert_eq!(scan.rva_of(ELEMENT_DIV), Ok(0x1010));
     }
 
     #[test]
@@ -738,6 +940,8 @@ mod element_tests {
             image_len: 0x2000,
             structural: None,
             build: "",
+            image: Some(Box::leak(Box::new(test_image(0x1700)))),
+            base: 0,
         };
         assert_eq!(
             scan(sigs).element_clicks(),
@@ -767,6 +971,8 @@ mod element_tests {
                     image_len: 0x2000,
                     structural: None,
                     build: "",
+                    image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                    base: 0,
                 }
                 .element_clicks()
                 .is_err(),
@@ -804,12 +1010,16 @@ element_layout = { aob = \"AA 21\" }",
         use phoecord_sigs::table::elements::ElementWrites;
         type Element = Result<ElementWrites, String>;
         let with = |element: Element, build: &'static str| {
-            let mut targets = crate::structural::tests::targets(0x100);
+            let mut targets = crate::structural::tests::targets(0x1110);
             targets.layouts = layouts(element);
             targets.allocator = Ok(phoecord_sigs::targets::Allocator {
-                alloc: 0x110,
-                dealloc: 0x120,
+                alloc: 0x1110,
+                dealloc: 0x1120,
             });
+            // The fixture's own table already names `element_div` (out of this
+            // image); a second entry of a name is never read (`find` takes the
+            // first), so the names below replace what the fixture put there.
+            targets.table.clear();
             for name in [
                 ELEMENT_DIV,
                 ELEMENT_PUSH_CHILD,
@@ -821,7 +1031,7 @@ element_layout = { aob = \"AA 21\" }",
                 ELEMENT_CLICK,
                 ELEMENT_ID,
             ] {
-                targets.table.push((name.to_owned(), Ok(0x200)));
+                targets.table.push((name.to_owned(), Ok(0x1200)));
             }
             let structural = crate::structural::Structural { targets };
             let scan = Scan {
@@ -831,6 +1041,8 @@ element_layout = { aob = \"AA 21\" }",
                 image_len: 0x2000,
                 structural: Some(&structural),
                 build,
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             };
             // (the Div, the style, the clicks)
             [
@@ -913,6 +1125,8 @@ element_layout = { aob = \"AA 21\" }",
                 image_len: 0x2000,
                 structural: None,
                 build: "",
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             }
             .element_image()
         };
@@ -948,6 +1162,8 @@ element_layout = { aob = \"AA 21\" }",
                 image_len: 0x2000,
                 structural: None,
                 build: "",
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             }
             .element_image(),
             Err(LocatorError::Disagrees(ELEMENT_IMAGE, 0x1080))
@@ -963,6 +1179,8 @@ element_layout = { aob = \"AA 21\" }",
                 image_len: 0x2000,
                 structural: None,
                 build: "",
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             }
             .element_image(),
             Err(LocatorError::NotACall(ELEMENT_IMAGE, 0x1000 + call as u32))
@@ -1003,6 +1221,8 @@ element_layout = { aob = \"AA 21\" }",
             image_len: 0x2000,
             structural: None,
             build: "",
+            image: Some(Box::leak(Box::new(test_image(0x1700)))),
+            base: 0,
         };
         assert_eq!(
             scan.frame_requests(),
@@ -1023,6 +1243,8 @@ element_layout = { aob = \"AA 21\" }",
             image_len: 0x2000,
             structural: None,
             build: "",
+            image: Some(Box::leak(Box::new(test_image(0x1700)))),
+            base: 0,
         };
         assert_eq!(
             scan.frame_requests(),
@@ -1037,6 +1259,8 @@ element_layout = { aob = \"AA 21\" }",
             image_len: 0x2000,
             structural: None,
             build: "",
+            image: Some(Box::leak(Box::new(test_image(0x1700)))),
+            base: 0,
         };
         assert_eq!(
             scan.frame_requests(),
@@ -1071,6 +1295,8 @@ element_layout = { aob = \"AA 21\" }",
                 image_len: 0x2000,
                 structural: None,
                 build: "",
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             }
             .element_input()
         }
@@ -1109,6 +1335,8 @@ element_layout = { aob = \"AA 21\" }",
             image_len: 0x2000,
             structural: None,
             build: "",
+            image: Some(Box::leak(Box::new(test_image(0x1700)))),
+            base: 0,
         };
         assert_eq!(
             scan.element_text(),
@@ -1152,6 +1380,8 @@ element_layout = { aob = \"AA 21\" }",
                 image_len: 0x2000,
                 structural: None,
                 build: "",
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             }
             .element_styling()
         }
@@ -1249,6 +1479,8 @@ mod sidebar_tests {
                 image_len: 0x2000,
                 structural: None,
                 build: "",
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             }
             .settings_sidebar()
         }
@@ -1304,6 +1536,8 @@ mod sidebar_tests {
             image_len: 0x2000,
             structural: None,
             build: "",
+            image: Some(Box::leak(Box::new(test_image(0x1700)))),
+            base: 0,
         };
         let found = scan
             .settings_sidebar_with(Some(Ok(0x1070)), SidebarInlined::default())
@@ -1376,6 +1610,8 @@ mod sidebar_tests {
                 image_len: 0x2000,
                 structural: None,
                 build: "",
+                image: Some(Box::leak(Box::new(test_image(0x1700)))),
+                base: 0,
             }
             .settings_title()
         };
@@ -1438,6 +1674,8 @@ mod view_tests {
             image_len: 0x2000,
             structural: None,
             build: "",
+            image: Some(Box::leak(Box::new(test_image(0x1700)))),
+            base: 0,
         };
         for (i, view) in View::ALL.into_iter().enumerate() {
             let found = scan.view_render(view).unwrap();

@@ -30,6 +30,8 @@ const REPORT_LINES: usize = 30;
 /// The keys of the strings only the drawing uses, so a test can check both languages have them.
 pub const KEYS: &[&str] = &[
     "phoenix-section-ok",
+    "phoenix-section-busy",
+    "phoenix-section-config-broken",
     "phoenix-section-read-only",
     "phoenix-section-empty",
     "phoenix-section-more",
@@ -264,6 +266,9 @@ pub enum Press {
     Dismiss,
     /// Automatic updates on or off.
     AutoUpdate,
+    /// The fingerprint lock on or off; the switch shows the state asked for, and the
+    /// setting changes only after the OS verifies the person ([`Effect::FingerprintLock`]).
+    FingerprintLock,
     /// Opens a link in the browser.
     Link(String),
 }
@@ -285,6 +290,9 @@ pub enum Effect {
         id: String,
         on: bool,
     },
+    /// Turn the fingerprint lock on or off, after the OS verifies the person at the
+    /// keyboard; without a pass the setting stands as it was.
+    FingerprintLock(bool),
     /// The user's own CSS was typed.
     QuickCss(String),
     QuickCssOpen,
@@ -331,9 +339,17 @@ pub struct State {
     theme_link: String,
     /// What is typed as the link of an icon pack.
     icon_link: String,
-    /// Counts the modals opened: a hidden field drawn for an earlier count starts empty
-    /// ([`State::opening`]).
+    /// Counts the times a field's kept text stops being the field's (a page left, a link
+    /// cleared after its install): a hidden field drawn for an earlier count starts from the
+    /// value it is drawn with ([`State::opening`]).
     opening: u64,
+    /// Why `config.toml` cannot be read, while it cannot: every page warns, and a click that
+    /// would change a setting does nothing ([`State::press`]).
+    pub config_broken: Option<String>,
+    /// The fingerprint lock state asked for while the OS prompt is up: the switch shows
+    /// this, not the file's, until the answer settles it ([`State::press`] takes no
+    /// second ask meanwhile). The host clears it when the ask ends, however it ends.
+    pub fingerprint_pending: Option<bool>,
 }
 
 impl State {
@@ -344,6 +360,7 @@ impl State {
             self.notice = None;
             self.schedule_menu = None;
             self.wallpapers = None;
+            self.opening += 1;
         }
     }
 
@@ -378,6 +395,7 @@ impl State {
     /// stays, so that one that failed can be tried again.
     pub fn theme_installed(&mut self) {
         self.theme_link.clear();
+        self.opening += 1;
     }
 
     /// As [`State::theme_installed`], for the icon pack of `link`; another link typed meanwhile
@@ -385,11 +403,36 @@ impl State {
     pub fn icons_installed(&mut self, link: &str) {
         if self.icon_link.trim() == link {
             self.icon_link.clear();
+            self.opening += 1;
         }
     }
 
     /// A click on `press`; `on` is what a switch shows after it.
     pub fn press(&mut self, press: &Press, on: bool) -> Option<Effect> {
+        // With `config.toml` unreadable the pages show the defaults, which are not the
+        // user's settings: nothing that would change one runs until the file reads again.
+        // Looking (a list, a menu, a link) and leaving a confirm step still work.
+        if let Some(why) = &self.config_broken
+            && !matches!(
+                press,
+                Press::Close
+                    | Press::No
+                    | Press::Dismiss
+                    | Press::Link(_)
+                    | Press::Wallpapers
+                    | Press::WallpapersPage(_)
+                    | Press::ScheduleMenu(_)
+            )
+        {
+            let why = why.clone();
+            self.tell(true, vec![why]);
+            return None;
+        }
+        // One fingerprint ask at a time: a second click on its switch while the OS
+        // prompt is up is not another ask, and does not queue one either.
+        if matches!(press, Press::FingerprintLock) && self.fingerprint_pending.is_some() {
+            return None;
+        }
         // A click on anything else leaves the confirm step and the last notice behind.
         if !matches!(press, Press::Yes) {
             self.pending = None;
@@ -408,6 +451,10 @@ impl State {
             Press::NoExpiry => Effect::Own(phoecord_page::Edit::NoExpiry(on)),
             Press::DiscordTray => Effect::Own(phoecord_page::Edit::DiscordTray(on)),
             Press::AutoUpdate => Effect::Own(phoecord_page::Edit::AutoUpdate(on)),
+            Press::FingerprintLock => {
+                self.fingerprint_pending = Some(on);
+                Effect::FingerprintLock(on)
+            }
             Press::Link(url) => Effect::Link(url.clone()),
             Press::Close => return None,
             Press::Theme(id) => Effect::SelectTheme(id.clone()),
@@ -468,6 +515,9 @@ impl State {
 
     /// Text typed into the field `id`: where a text input, once there is one, reports.
     pub fn typed(&mut self, id: &FieldId, text: &str) -> Option<Effect> {
+        if self.config_broken.is_some() {
+            return None;
+        }
         Some(match id {
             FieldId::ThemeLink => {
                 self.theme_link = text.to_string();
@@ -565,6 +615,15 @@ fn restart_modal(ui: Ui<'_>) -> Node {
 /// Title, subtitle and the notice, which every page starts with.
 fn top(state: &State, title: String, subtitle: String, ui: Ui<'_>) -> Vec<Node> {
     let mut out = vec![Node::Title(title), Node::Muted(subtitle)];
+    if let Some(why) = &state.config_broken {
+        out.push(toned(
+            CardTone::Warning,
+            vec![
+                Node::Heading(ui("phoenix-section-warning", &[])),
+                Node::Alert(why.clone()),
+            ],
+        ));
+    }
     if let Some(notice) = &state.notice {
         let (tone, line): (_, fn(String) -> Node) = if notice.failed {
             (CardTone::Warning, Node::Alert)
@@ -624,11 +683,19 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
         match field.input {
             phoecord_page::Input::Switch { on } => out.push(Node::Switch {
                 label: field.label,
-                on,
+                // While the OS prompt for the fingerprint lock is up, its switch shows
+                // the state asked for; the file still holds the old one.
+                on: match field.setting {
+                    phoecord_page::Setting::FingerprintLock => {
+                        state.fingerprint_pending.unwrap_or(on)
+                    }
+                    _ => on,
+                },
                 press: match field.setting {
                     phoecord_page::Setting::NoExpiry => Press::NoExpiry,
                     phoecord_page::Setting::DiscordTray => Press::DiscordTray,
                     phoecord_page::Setting::AutoUpdate => Press::AutoUpdate,
+                    phoecord_page::Setting::FingerprintLock => Press::FingerprintLock,
                     phoecord_page::Setting::Language => Press::Language(None),
                 },
             }),
@@ -1226,5 +1293,89 @@ pub fn split_modal(nodes: &[Node]) -> (&[Node], Option<&Modal>) {
     match nodes.split_last() {
         Some((Node::Modal(modal), rest)) => (rest, Some(modal)),
         _ => (nodes, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_broken_config_disables_the_settings_but_not_looking() {
+        let mut state = State {
+            config_broken: Some("broken".into()),
+            ..State::default()
+        };
+        assert!(state.press(&Press::NoExpiry, true).is_none());
+        assert!(state.notice.is_some(), "the click says why");
+        assert!(state.press(&Press::Export, false).is_none());
+        assert!(state.typed(&FieldId::QuickCss, ".a {}").is_none());
+        // Looking still works, and leaving a confirm step.
+        assert!(matches!(
+            state.press(&Press::Wallpapers, false),
+            Some(Effect::Wallpapers)
+        ));
+        assert!(state.wallpapers.is_some());
+        assert!(state.press(&Press::Close, false).is_none());
+        // Whole again: the same click runs.
+        state.config_broken = None;
+        assert!(matches!(
+            state.press(&Press::NoExpiry, true),
+            Some(Effect::Own(_))
+        ));
+    }
+
+    #[test]
+    fn the_fingerprint_switch_asks_once_and_shows_the_ask() {
+        let mut state = State::default();
+        assert!(matches!(
+            state.press(&Press::FingerprintLock, true),
+            Some(Effect::FingerprintLock(true))
+        ));
+        assert_eq!(state.fingerprint_pending, Some(true));
+        // No second ask while the prompt is up, either way.
+        assert!(state.press(&Press::FingerprintLock, false).is_none());
+        assert_eq!(state.fingerprint_pending, Some(true));
+        // The switch shows the state asked for, not the file's.
+        let ui = |key: &str, _: &[(&str, &str)]| format!("<{key}>");
+        let nodes = phoecord(&state, &Config::default(), &ui);
+        assert!(nodes.iter().any(|n| matches!(
+            n,
+            Node::Switch {
+                on: true,
+                press: Press::FingerprintLock,
+                ..
+            }
+        )));
+        // Settled (the host clears it): the next ask runs.
+        state.fingerprint_pending = None;
+        assert!(matches!(
+            state.press(&Press::FingerprintLock, false),
+            Some(Effect::FingerprintLock(false))
+        ));
+    }
+
+    #[test]
+    fn the_opening_moves_when_a_field_stops_holding_its_text() {
+        let mut state = State::default();
+        let start = state.opening();
+        state.enter(SectionPage::Themes);
+        assert_eq!(state.opening(), start, "the first page is no move");
+        state.enter(SectionPage::Themes);
+        assert_eq!(state.opening(), start, "the same page again is none either");
+        state.enter(SectionPage::Backup);
+        assert_eq!(state.opening(), start + 1, "leaving a page is");
+        state.typed(&FieldId::ThemeLink, "https://example.invalid/t.css");
+        state.theme_installed();
+        assert_eq!(state.opening(), start + 2, "a cleared link field is");
+        state.typed(&FieldId::IconPackLink, "https://example.invalid/i.zip");
+        state.icons_installed("https://example.invalid/other.zip");
+        assert_eq!(
+            state.opening(),
+            start + 2,
+            "another link typed meanwhile stays"
+        );
+        state.icons_installed("https://example.invalid/i.zip");
+        assert_eq!(state.opening(), start + 3);
     }
 }

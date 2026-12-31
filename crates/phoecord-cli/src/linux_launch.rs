@@ -32,6 +32,19 @@ pub fn full(
     cache: &Path,
     also: &[PathBuf],
 ) -> Option<Injected> {
+    // Nothing relative and nothing the preload variable would split ever reaches it,
+    // whoever built the list: a relative entry resolves against the client's folder.
+    let holdable = |p: &Path| {
+        p.is_absolute()
+            && p.to_str().is_some_and(|t| {
+                !t.contains(':')
+                    && !t.chars().any(char::is_control)
+                    && !(cfg!(target_os = "linux") && t.contains(' '))
+            })
+    };
+    if !holdable(loader) || !also.iter().all(|p| holdable(p)) {
+        return None;
+    }
     let choice = Choice {
         why: Why::Forced,
         missing: Vec::new(),
@@ -49,10 +62,12 @@ pub fn preload(dll: &Path, also: &[PathBuf], existing: Option<&str>) -> String {
         .chain(also.iter().map(PathBuf::as_path))
         .map(|p| p.display().to_string())
         .collect();
+    // What the variable already held is kept only as absolute paths: a relative entry
+    // would be searched for in the client's folder, which is not the caller's to offer.
     for p in existing
         .unwrap_or("")
         .split([':', ' '])
-        .filter(|p| !p.is_empty())
+        .filter(|p| p.starts_with('/') && !p.chars().any(char::is_control))
     {
         if !parts.iter().any(|q| q == p) {
             parts.push(p.to_string());
@@ -75,9 +90,30 @@ pub fn preloadable(loader: &Path, data: &Path) -> PathBuf {
     let made = if splits(data) {
         Err(std::io::Error::other("the data folder has one too"))
     } else {
-        // Renamed over the old one: another start may be reading it.
-        let new = link.with_extension(format!("{}.new", std::process::id()));
-        std::os::unix::fs::symlink(loader, &new).and_then(|()| std::fs::rename(&new, &link))
+        // Renamed over the old one: another start may be reading it. The link is made
+        // under a random name first, so a link planted at a guessable one is never
+        // renamed into place pointing somewhere else.
+        let target = std::fs::canonicalize(loader).unwrap_or_else(|_| loader.to_path_buf());
+        let mut done = Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+        for _ in 0..64 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let new = link.with_extension(format!("{}-{nanos:x}.new", std::process::id()));
+            match std::os::unix::fs::symlink(&target, &new) {
+                Ok(()) => {
+                    done = std::fs::rename(&new, &link);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => done = Err(e),
+                Err(e) => {
+                    done = Err(e);
+                    break;
+                }
+            }
+        }
+        done
     };
     match made {
         Ok(()) => link,
@@ -120,6 +156,9 @@ pub fn command(
     let mut c = std::process::Command::new(&s.exe);
     c.args(&s.args);
     c.envs(s.env.iter().map(|(k, v)| (k, v)));
+    if let Some(path) = phoecord_installer::launch::sanitized_path() {
+        c.env("PATH", path);
+    }
     c.env(PRELOAD_VAR, preload(&s.dll, &s.also, existing_preload));
     c.env_remove(ENV_GATE_ONLY);
     if let Some(l) = launcher {
@@ -158,7 +197,7 @@ fn open_through_launch_services(s: &Injected) -> Option<u32> {
     let bundle = phoecord_installer::mac_copy::bundle_of(&s.exe)?;
     let exe = s.exe.to_string_lossy().into_owned();
     let before = pids_of(&exe);
-    let status = std::process::Command::new("/usr/bin/open")
+    let status = helper("/usr/bin/open")
         .arg("-n")
         .arg(&bundle)
         .arg("--args")
@@ -180,9 +219,7 @@ fn open_through_launch_services(s: &Injected) -> Option<u32> {
 /// The ids of the processes whose command line holds `exe` (macOS).
 #[cfg(target_os = "macos")]
 fn pids_of(exe: &str) -> Vec<u32> {
-    let out = std::process::Command::new("/usr/bin/pgrep")
-        .args(["-f", "--", exe])
-        .output();
+    let out = helper("/usr/bin/pgrep").args(["-f", "--", exe]).output();
     out.map(|o| {
         String::from_utf8_lossy(&o.stdout)
             .lines()
@@ -190,6 +227,16 @@ fn pids_of(exe: &str) -> Vec<u32> {
             .collect()
     })
     .unwrap_or_default()
+}
+
+/// A system helper by absolute path, with a fixed child `PATH` and no preload
+/// variables of ours or the parent's reaching it.
+fn helper(program: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(program);
+    c.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    c.env_remove("LD_PRELOAD");
+    c.env_remove("DYLD_INSERT_LIBRARIES");
+    c
 }
 
 /// The clients this process started, so [`wait_exit`] can reap them.
@@ -254,7 +301,7 @@ fn running(pid: u32) -> bool {
         let proc = PathBuf::from(format!("/proc/{pid}"));
         return proc.exists() && !is_zombie(&proc);
     }
-    std::process::Command::new("/bin/ps")
+    helper("/bin/ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])
         .output()
         .is_ok_and(|o| {
@@ -320,6 +367,23 @@ mod tests {
             ),
             "/a/libphoecord_loader.so:/b/mod.so:/c/x.so:/d/y.so"
         );
+    }
+
+    #[test]
+    fn preload_refuses_relative_and_splitting_paths() {
+        let so = Path::new("/a/libphoecord_loader.so");
+        // A relative entry already in the variable is dropped, not searched for in
+        // the client's folder.
+        assert_eq!(
+            preload(so, &[], Some("evil.so:./x.so:/c/y.so")),
+            "/a/libphoecord_loader.so:/c/y.so"
+        );
+        let cache = Path::new("/data/phoenix-check.json");
+        assert!(full(&client(), Path::new("relative.so"), cache, &[]).is_none());
+        assert!(full(&client(), so, cache, &[PathBuf::from("mod.so")]).is_none());
+        assert!(full(&client(), so, cache, &[PathBuf::from("/a:b/mod.so")]).is_none());
+        #[cfg(target_os = "linux")]
+        assert!(full(&client(), so, cache, &[PathBuf::from("/a b/mod.so")]).is_none());
     }
 
     #[cfg(target_os = "linux")]

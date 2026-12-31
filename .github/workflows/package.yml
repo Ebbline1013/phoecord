@@ -69,10 +69,15 @@ jobs:
           - { part: window, targets: "--bin phoecord-installer", files: phoecord-installer.exe }
           - { part: cli-loader, targets: "--lib --bin phoecord", files: phoecord.exe phoecord_loader.dll }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/rust-on-fast-disk
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # No cache restore on a tag: what a release ships is compiled in that run, so a cache
+      # poisoned on main cannot ride into it. Main's warm-up runs still save for other runs.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: github.ref_type != 'tag'
         with:
           # One cache for both, written by the window's job: it has all but some twenty small
           # dependencies of the CLI.
@@ -85,7 +90,7 @@ jobs:
         shell: bash
         run: tar -cf "built-${{ matrix.part }}.tar" -C target/release ${{ matrix.files }}
       # Not named `phoecord-*`: release.yml publishes everything that matches it.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: built-windows-${{ matrix.part }}
           path: built-${{ matrix.part }}.tar
@@ -97,10 +102,12 @@ jobs:
     needs: [build-windows]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/rust-on-fast-disk
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/download-artifact@v8
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: built-windows-*
           path: built
@@ -130,9 +137,14 @@ jobs:
           - { os: ubuntu-22.04-arm, formats: deb, name: linux-aarch64 }
           - { os: macos-latest, formats: app dmg, name: macos-aarch64 }
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # No cache restore on a tag: what a release ships is compiled in that run, so a cache
+      # poisoned on main cannot ride into it. Main's warm-up runs still save for other runs.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: github.ref_type != 'tag'
         with:
           shared-key: release
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -158,8 +170,8 @@ jobs:
           formats: ${{ matrix.formats }}
           name: ${{ matrix.name }}
           # Given to the Mac's job only.
-          macos-sign-p12: ${{ matrix.name == 'macos-aarch64' && secrets.MACOS_SIGN_P12 || '' }}
-          macos-sign-password: ${{ matrix.name == 'macos-aarch64' && secrets.MACOS_SIGN_PASSWORD || '' }}
+          macos-sign-p12: ${{ matrix.name == 'macos-aarch64' && (github.ref_type == 'tag' || github.ref == 'refs/heads/main') && secrets.MACOS_SIGN_P12 || '' }}
+          macos-sign-password: ${{ matrix.name == 'macos-aarch64' && (github.ref_type == 'tag' || github.ref == 'refs/heads/main') && secrets.MACOS_SIGN_PASSWORD || '' }}
           # Given to the Linux job only, and only on a tag or on main: a pull request or a branch
           # builds an unsigned .rpm.
           rpm-signing-key: ${{ startsWith(matrix.name, 'linux-') && (github.ref_type == 'tag' || github.ref == 'refs/heads/main') && secrets.RPM_SIGNING_KEY || '' }}
@@ -173,8 +185,10 @@ jobs:
     if: github.ref_type != 'tag' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: phoecord-installers-ubuntu-22.04
           path: built-rpm

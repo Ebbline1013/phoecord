@@ -1,10 +1,6 @@
 # PhoeCord shared strings (Indonesian).
 # Missing messages fall back to ../en/main.ftl. Variables { $name } must match English.
 
-plugin-enabled = Plugin { $name } diaktifkan.
-
-proxy-stopped = Proxy dihentikan.
-
 # CLI: setup, uninstall, paths
 cli-intro =
     PhoeCord adalah mod lokal untuk Discord Phoenix: tema, Quick CSS, dan halaman pengaturan PhoeCord di dalam Discord.
@@ -39,6 +35,7 @@ cmd-setup = Penyiapan pertama: tulis konfigurasi, arahkan pintasan Discord ke Ph
 cmd-uninstall = Batalkan semua yang dilakukan `setup`: mulai otomatis, pintasan, file yang dibuat (konfigurasimu tetap)
 cmd-log = Tampilkan baris terbaru log PhoeCord sendiri
 cmd-paths = Cetak lokasi konfigurasi, tema, dan pengaturan
+cmd-stop = Hentikan proses PhoeCord yang sedang berjalan dari instalasi ini
 cli-help-usage = Penggunaan:
 cli-help-commands = Perintah
 cli-help-options = Opsi
@@ -50,8 +47,13 @@ cli-arg-log-n = Jumlah entri yang ditampilkan (bawaan 20)
 
 # CLI: launch
 cli-starting = menjalankan { $program }
+cli-fingerprint-reason = Verifikasi bahwa ini Anda untuk membuka Discord
+cli-fingerprint-cancelled = verifikasi dibatalkan; Discord tidak dijalankan
+cli-fingerprint-unavailable = verifikasi sidik jari tidak tersedia ({ $why }); Discord tidak dijalankan
+cli-fingerprint-failed = verifikasi tidak lolos ({ $why }); Discord tidak dijalankan
 cli-err-start-discord = menjalankan Discord
 cli-err-also-inject-missing = { $path } (dari --also-inject atau [phoenix] also_inject di config.toml) tidak ada; Discord Phoenix tidak dijalankan
+cli-also-inject-hash-mismatch = { $path } tidak cocok dengan hash yang tercatat untuknya di config.toml ([phoenix] also_inject_hashes), jadi Discord Phoenix tidak dijalankan. Jika kamu sendiri yang memperbaruinya, hapus baris hash-nya di config.toml untuk menerima berkas baru
 cli-err-no-discord-linux = Discord tidak ditemukan di PATH; berikan perintahnya: phoecord launch -- /path/to/discord
 cli-err-no-discord-windows = Discord tidak ditemukan di %LOCALAPPDATA%; berikan perintahnya: phoecord launch -- C:\path\to\Discord.exe
 cli-err-no-discord-macos = Discord tidak ditemukan di /Applications; berikan perintahnya: phoecord launch -- /path/to/Discord
@@ -84,16 +86,13 @@ cli-arg-accept-terms = Lewati pertanyaan ketentuan: kamu sudah membaca TERMS.md 
 # Bug fixes 1.4.8
 cli-uninstall-stopped = menghentikan proxy PhoeCord lama (proses { $pid })
 cli-uninstall-stop-failed = tidak dapat menghentikan proxy PhoeCord lama yang berjalan: { $why }
-cli-arg-channel = Discord mana yang dijalankan: stable, ptb, canary, atau phoenix (wajib jika lebih dari satu terpasang; Phoenix hanya dijalankan jika disebutkan)
+cli-arg-channel = Discord mana yang dijalankan: phoenix, satu-satunya klien yang dijalankan PhoeCord
 cli-err-channel-not-installed = Discord { $channel } belum terpasang
 cli-err-phoenix-not-installed = Discord Phoenix belum terpasang. Pasang dengan: phoecord phoenix install (atau tab Pasang di aplikasi PhoeCord). PhoeCord mencarinya di %LOCALAPPDATA%\DiscordPhoenix\app; jika punyamu di tempat lain: phoecord launch -- C:\path\to\Discord.exe
 cli-err-phoenix-build-missing = Build Discord Phoenix { $version } tidak ada di PC ini, jadi tidak ada yang dijalankan. Build tersedia: { $builds }. Berikan salah satunya ke --build, atau --build latest untuk rilis terbaru.
 cli-err-phoenix-client-missing = tidak ada Discord Phoenix di { $dir }, jadi tidak ada yang dijalankan. Berikan folder instalasi Phoenix atau folder build di DiscordPhoenix\phoecord-builds.
 cli-err-phoenix-build-conflict = --client adalah build Discord Phoenix { $client } tetapi --build meminta { $build }; berikan salah satu saja.
-cli-err-several-clients = beberapa klien Discord terpasang, jadi tidak ada yang dipilih otomatis. Berikan --channel:
-    { $list }
 cli-start-failed-log = Detail ada di log: { $path }
-cli-arg-setup-channel = Tambahkan pintasan Start menu yang menjalankan Discord ini lewat PhoeCord: stable, ptb, canary, atau phoenix (bawaan: satu-satunya yang terpasang, kecuali Phoenix)
 cli-shortcut-created = pintasan "{ $name }" ditambahkan: { $path }
 cli-shortcut-unsupported = Tidak ada pintasan di sistem ini; jalankan Discord dengan `phoecord launch --channel { $channel }`.
 cli-shortcut-skipped = Tidak ada pintasan yang ditambahkan: { $why }
@@ -264,7 +263,6 @@ gui-credits-anime = NotAnotherAnimeTheme: oleh puckzxz (Unlicense)
 cli-step-loader-wanted = opt-in loader untuk Discord { $channel }
 cli-step-loader-copy = DLL loader { $path }
 cli-kept-not-ours = diubah program lain, dibiarkan apa adanya
-cli-arg-setup-loader = Ikut pasang loader native (version.dll) ke Discord yang dipilih; khusus Windows. Setiap `phoecord launch` dan autostart mengembalikannya setelah pembaruan Discord
 
 # phoecord dev
 cmd-dev = Alat untuk pengembang
@@ -550,20 +548,11 @@ cli-err-in-process-windows-only = Memasang Discord Phoenix belum didukung di sis
 cli-err-in-process-no-loader = Discord Phoenix tidak bisa berjalan in-process: tidak ada loader di { $path } (salin `phoecord_loader.dll` dari `cargo build -p phoecord-loader --release` ke sana sebagai `version.dll`, atau jalankan PhoeCord yang terpasang)
 
 # Phoenix: the PhoeCord settings tab (task 2.3.3)
-phoenix-settings-on = Aktif
-phoenix-settings-off = Nonaktif
 phoenix-settings-save-failed = Pengaturan gagal disimpan
 phoenix-sidebar-heading = PhoeCord
 phoenix-sidebar-phoecord = PhoeCord
 phoenix-sidebar-themes = Tema
 phoenix-sidebar-backup = Cadangkan & Pulihkan
-
-# Phoenix: the overlay over the client (task 2.3.21)
-overlay-more =
-    { $count ->
-        [one] { $count } notifikasi lainnya
-       *[other] { $count } notifikasi lainnya
-    }
 
 # Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)
 phoenix-pc-title = PhoeCord
@@ -583,6 +572,10 @@ phoenix-pc-no-expiry = Tetap pakai build Discord yang kedaluwarsa
 phoenix-pc-no-expiry-hint = Discord menghentikan build 14 hari setelah dibuat dan menampilkan "Build kedaluwarsa". Nyalakan untuk mengabaikannya. Mati secara bawaan; Discord tetap bisa menolak akun pada build yang terlalu lama.
 phoenix-pc-discord-tray = Ikon tray milik Discord
 phoenix-pc-discord-tray-hint = Ikon Discord di area notifikasi. Mati: Discord dibuka tanpa ikon itu (ikon PhoeCord tetap ada), dan jendela yang ditutup masuk ke taskbar, bukan ke tray. Nyala secara bawaan.
+phoenix-pc-fingerprint = Kunci sidik jari
+phoenix-pc-fingerprint-hint = Meminta Windows Hello atau Touch ID (PIN atau kata sandi juga bisa) sebelum Discord dibuka. Ini mencegah orang membuka Discord dari pintasan PhoeCord saat Anda pergi; memulai Phoenix langsung, atau mengedit config.toml dengan tangan, tetap bisa masuk. Menghidupkan atau mematikannya juga meminta sekali di sini.
+phoenix-pc-fingerprint-err-unavailable = Verifikasi sidik jari tidak tersedia di komputer ini ({ $why }), jadi kunci tidak diubah.
+phoenix-pc-fingerprint-err-failed = Verifikasi tidak lolos, jadi kunci sidik jari tidak diubah.
 phoenix-pc-updates = Pasang pembaruan PhoeCord otomatis
 phoenix-pc-updates-hint = Paling sering sejam sekali PhoeCord mengecek rilis bertanda tangan baru lalu memasangnya saat mulai berikutnya.
 phoenix-pc-needs-restart = Berlaku setelah Discord di-restart.
@@ -690,6 +683,7 @@ theme-link-lost-entries = Entri yang tidak dibaca PhoeCord: { $count } ({ $names
 theme-link-same = "{ $name }" sudah terbaru.
 theme-link-updated = "{ $name }" diperbarui.
 theme-link-updated-copy = "{ $name }" diperbarui. Kamu sempat mengubahnya: versimu disimpan sebagai { $copy }.
+theme-link-held = Pembaruan ditahan dan tidak diterapkan sendiri: { $reason }. Perbarui tema secara manual untuk menerapkannya.
 theme-link-err-link = Ini bukan link yang bisa dipakai PhoeCord. Harus diawali dengan https://
 theme-link-err-size = File lebih dari { $kb } KB, terlalu besar untuk file ini.
 theme-link-err-text = Link berisi sesuatu yang bukan teks.
@@ -711,6 +705,7 @@ phoenix-backup-export-pick = Simpan cadangan PhoeCord
 phoenix-backup-import-pick = Pilih cadangan PhoeCord
 phoenix-backup-exported = Cadangan disimpan.
 phoenix-backup-theme-left-out = File tema aktif rusak, jadi cadangan tidak menyertakan tema.
+phoenix-backup-quick-css-left-out = Quick CSS tidak dapat dibaca sebagai teks, jadi cadangan tidak memuatnya.
 phoenix-backup-confirm-title = Impor cadangan ini?
 phoenix-backup-confirm-yes = Impor dan timpa
 phoenix-backup-nothing = Tidak ada yang berubah: pengaturanmu sudah sama.
@@ -733,6 +728,8 @@ phoenix-backup-err-config = Pengaturan gagal disimpan: { $why }
 
 # Phoenix: PhoeCord's settings pages as drawn (task 2.3.24)
 phoenix-section-ok = OK
+phoenix-section-busy = Sesuatu yang lain masih berjalan. Coba lagi sebentar lagi.
+phoenix-section-config-broken = config.toml tidak dapat dibaca, jadi pengaturan ini dinonaktifkan sampai diperbaiki.
 phoenix-section-read-only = Teks, angka, dan daftar baru bisa dilihat di sini untuk sekarang: ubah lewat config.toml.
 phoenix-section-empty = (kosong)
 phoenix-section-more = …dan { $count } lainnya
@@ -792,6 +789,10 @@ gui-theme-project-filter = Proyek PDSTheme
 gui-theme-project-saved = Proyek disimpan
 gui-theme-project-loaded = Proyek dibuka
 gui-theme-project-open-failed = Tidak bisa membuka proyek: { $error }
+gui-theme-project-open-anyway-title = Tetap buka proyeknya?
+gui-theme-project-open-anyway-body = Editor berisi perubahan yang belum disimpan. Membuka proyek lain akan menggantinya.
+gui-theme-project-corrupt = Proyek tema yang tersimpan tidak bisa dibaca, jadi disimpan utuh di { $path }. Editor dimulai dari pengaturan bawaan.
+gui-theme-save-stopped = penyimpanan berhenti
 gui-theme-reset = Reset semua
 gui-theme-reset-title = Reset tema?
 gui-theme-reset-body = Warna, font, dan latar belakang kembali ke bawaan. Tindakan ini tidak bisa dibatalkan.
@@ -944,7 +945,6 @@ cli-early-access-setup = Discord Phoenix (akses awal) sudah disiapkan: buka lewa
 cmd-autostart = Entri mulai otomatis yang dikelola PhoeCord
 cmd-autostart-discord = Buka Discord lewat PhoeCord saat startup menggantikan entri mulai otomatis asli Discord (Windows): `on` atau `off`
 cli-arg-autostart-discord-state = on: tambah entri mulai otomatis PhoeCord dan cabut entri asli Discord (dikembalikan oleh `off` dan `uninstall`); off: kembalikan
-cli-arg-autostart-discord-channel = Discord mana yang dibuka saat startup: stable, ptb, canary, atau phoenix (bawaan: satu-satunya yang terpasang)
 cmd-shortcuts = Pintasan milik Discord yang dikelola PhoeCord
 cmd-shortcuts-discord = Buat pintasan Discord di menu Start, desktop, dan taskbar membuka Discord lewat PhoeCord (Windows): `on` atau `off`
 cli-arg-shortcuts-discord-state = on: pintasan milik Discord membuka Discord lewat PhoeCord (`off` dan `uninstall` mengembalikannya seperti semula); off: kembalikan
@@ -1005,6 +1005,11 @@ gui-pt-link = Dari link
 gui-pt-from = Dari { $host }
 gui-pt-installed = "{ $name }" terpasang.
 gui-pt-busy = Membaca link…
+gui-pt-edit-ask-title = Tetap buka "{ $name }" di editor?
+gui-pt-edit-ask-body = Editor berisi perubahan yang belum disimpan. Membuka "{ $name }" mengganti warnanya; sisanya tetap seperti sebelumnya.
+gui-pt-broken = Berkas tema ini tidak bisa dibaca
+gui-pt-delete-broken-body = "{ $name }" adalah berkas tema yang tidak bisa dibaca PhoeCord. Berkas itu dihapus dari folder tema, beserta gambar dan catatan link-nya jika ada.
+gui-pt-deleted-partly = "{ $name }" dihapus, tetapi sebagian tidak bisa dihapus: { $error }
 gui-theme-identity-unsaved = Versi, deskripsi, dan pembuat hanya masuk ke CSS hasil ekspor, bukan ke tema PhoeCord.
 
 # The card after a Discord update (hooks not found on a new build).

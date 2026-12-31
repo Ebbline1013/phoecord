@@ -10,6 +10,62 @@ use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "install.log";
 
+/// The file that says a folder is PhoeCord's own data folder, written when
+/// PhoeCord first records an install step there. `uninstall` only removes
+/// whole fixed-name folders (`cache`, `updates`, ...) recursively from a
+/// folder carrying it: a folder that merely has such names in it (the data
+/// folder pointed at the wrong place, a folder PhoeCord never owned) is not
+/// emptied on the strength of the names alone.
+pub const OWNER_MARKER: &str = ".phoecord-data";
+const OWNER_MARKER_TEXT: &str = "This folder is PhoeCord's data folder.\n";
+/// The largest `install.log` that is read: a log of install steps is small,
+/// and an unbounded read of a planted file is a way to hang or exhaust
+/// `uninstall` before it can refuse anything.
+const MAX_LOG_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Whether `data` carries PhoeCord's ownership marker as a regular file
+/// (a link of that name says nothing about the folder it sits in).
+pub fn data_is_owned(data: &Path) -> bool {
+    let marker = data.join(OWNER_MARKER);
+    let Ok(meta) = marker.symlink_metadata() else {
+        return false;
+    };
+    if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 4096 {
+        return false;
+    }
+    std::fs::read(&marker).is_ok_and(|bytes| bytes == OWNER_MARKER_TEXT.as_bytes())
+}
+
+/// Write the ownership marker into `data` when it is not there yet. An
+/// existing file of that name is left as it is (it is not overwritten to
+/// claim a folder), and a link of that name is refused.
+fn mark_owned(data: &Path) -> Result<()> {
+    let marker = data.join(OWNER_MARKER);
+    match marker.symlink_metadata() {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            anyhow::bail!("{} is a link, not PhoeCord's marker", marker.display())
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&marker)
+            {
+                Ok(mut f) => {
+                    f.write_all(OWNER_MARKER_TEXT.as_bytes())?;
+                    f.sync_all()?;
+                    Ok(())
+                }
+                // Another PhoeCord wrote it first.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+                Err(e) => Err(e).with_context(|| format!("writing {}", marker.display())),
+            }
+        }
+        Err(e) => Err(e).with_context(|| format!("checking {}", marker.display())),
+    }
+}
+
 /// One thing the installer created.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "snake_case")]
@@ -142,11 +198,27 @@ impl InstallLog {
     /// was written (a full disk, a power cut: no line end, no entry) is left out; any other line
     /// that is not an entry is an error.
     pub fn read(&self) -> Result<Vec<Entry>> {
-        let bytes = match std::fs::read(&self.path) {
-            Ok(b) => b,
+        // A link in the log's place would have `uninstall` act on a log from
+        // somewhere else, and an endless or huge file would hang it: the log
+        // PhoeCord writes is a regular file of bounded size.
+        match self.path.symlink_metadata() {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+                anyhow::bail!("{} is not a regular file", self.path.display())
+            }
+            Ok(meta) if meta.len() > MAX_LOG_BYTES => {
+                anyhow::bail!("{} is too large to be an install log", self.path.display())
+            }
+            Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e).with_context(|| format!("reading {}", self.path.display())),
-        };
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(&self.path)
+            .and_then(|f| f.take(MAX_LOG_BYTES + 1).read_to_end(&mut bytes))
+            .with_context(|| format!("reading {}", self.path.display()))?;
+        if bytes.len() as u64 > MAX_LOG_BYTES {
+            anyhow::bail!("{} is too large to be an install log", self.path.display());
+        }
         let last = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
         let whole = if serde_json::from_slice::<Entry>(&bytes[last..]).is_ok() {
             &bytes[..]
@@ -170,8 +242,63 @@ impl InstallLog {
         Ok(self.read()?.iter().any(|e| &e.step == step))
     }
 
+    /// The lock that keeps two PhoeCord processes from appending to, or rewriting, the log at
+    /// once (a rewrite from a stale read used to drop the other process's lines). Held by the
+    /// OS, so a crash frees it. Waits a few seconds for a holder, then fails.
+    fn lock(&self) -> Result<LogLock> {
+        if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
+        let file = self.path.with_extension("log.lock");
+        // The lock file's name is fixed (two processes must agree on it), so
+        // a link planted under that name is refused instead of followed.
+        if file
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            anyhow::bail!("{} is a link, not PhoeCord's lock", file.display());
+        }
+        for _ in 0..500 {
+            if let Some(f) = crate::apply_lock::open(&file)
+                .with_context(|| format!("locking {}", self.path.display()))?
+            {
+                return Ok(LogLock(f));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        anyhow::bail!(
+            "{} is being written by another PhoeCord",
+            self.path.display()
+        )
+    }
+
+    /// Changes the entries under the log's lock: `f` is given the entries as they are now and
+    /// says whether they changed (then they are written back whole). For a read-modify-write
+    /// that must not lose a line another process added meanwhile.
+    pub fn update(&self, f: impl FnOnce(&mut Vec<Entry>) -> Result<bool>) -> Result<()> {
+        let _lock = self.lock()?;
+        let mut entries = self.read()?;
+        if f(&mut entries)? {
+            self.rewrite_locked(&entries)?;
+        }
+        Ok(())
+    }
+
     /// Append `step` unless it is already logged. Returns whether a line was written.
     pub fn record(&self, step: Step) -> Result<bool> {
+        let _lock = self.lock()?;
+        // Recording an install step is what makes this PhoeCord's data
+        // folder; say so in the folder itself (see [`OWNER_MARKER`]).
+        if let Some(data) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            mark_owned(data)?;
+        }
+        if self
+            .path
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            anyhow::bail!("{} is a link, not the install log", self.path.display());
+        }
         if self.contains(&step)? {
             return Ok(false);
         }
@@ -181,7 +308,7 @@ impl InstallLog {
             .unwrap_or(0);
         // The last write was cut: what is whole is written again, or this line would join the rest.
         if self.ends_mid_line() {
-            self.rewrite(&self.read()?)?;
+            self.rewrite_locked(&self.read()?)?;
         }
         let line = serde_json::to_string(&Entry { ts, step })?;
         let mut f = std::fs::OpenOptions::new()
@@ -202,7 +329,14 @@ impl InstallLog {
     }
 
     /// Replace the log with `entries`, whole or not at all; an empty list deletes the file.
+    /// A caller that read the entries first and changed them wants [`Self::update`] instead:
+    /// this writes exactly `entries`, whatever another process added since that read.
     pub fn rewrite(&self, entries: &[Entry]) -> Result<()> {
+        let _lock = self.lock()?;
+        self.rewrite_locked(entries)
+    }
+
+    fn rewrite_locked(&self, entries: &[Entry]) -> Result<()> {
         if entries.is_empty() {
             return match std::fs::remove_file(&self.path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -217,6 +351,16 @@ impl InstallLog {
         phoecord_core::atomic::write(&self.path, text.as_bytes())
             .with_context(|| format!("writing {}", self.path.display()))?;
         Ok(())
+    }
+}
+
+/// Held until dropped; on Unix the `flock` is let go explicitly, as in [`crate::apply_lock`].
+struct LogLock(#[cfg_attr(not(windows), allow(dead_code))] std::fs::File);
+
+#[cfg(unix)]
+impl Drop for LogLock {
+    fn drop(&mut self) {
+        crate::apply_lock::unlock(&self.0);
     }
 }
 
@@ -239,6 +383,11 @@ pub(crate) fn create_dir_logged(log: &InstallLog, dir: &Path) -> Result<()> {
         log.record(Step::Dir {
             path: p.to_path_buf(),
         })?;
+    }
+    // The folder the log lives in is PhoeCord's data folder, even when this
+    // run created nothing in it (an older install, before the marker).
+    if let Some(data) = log.path().parent().filter(|d| d.is_dir()) {
+        mark_owned(data)?;
     }
     Ok(())
 }

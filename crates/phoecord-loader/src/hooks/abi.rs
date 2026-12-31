@@ -12,6 +12,9 @@ pub trait Memory {
     fn read(&self, addr: usize, buf: &mut [u8]) -> bool;
 
     fn word(&self, addr: usize) -> Option<usize> {
+        // A word that wraps past the top of the address space is not read at
+        // all, whatever the reader would do with the wrapped range.
+        addr.checked_add(8)?;
         let mut b = [0u8; 8];
         self.read(addr, &mut b)
             .then(|| u64::from_le_bytes(b) as usize)
@@ -26,7 +29,10 @@ mod tests {
 
     impl Memory for Bytes {
         fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
-            match self.0.get(addr..addr + buf.len()) {
+            match addr
+                .checked_add(buf.len())
+                .and_then(|end| self.0.get(addr..end))
+            {
                 Some(bytes) => {
                     buf.copy_from_slice(bytes);
                     true

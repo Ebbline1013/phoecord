@@ -374,6 +374,7 @@ fn compared_case(steps: &[Step], tab: usize) -> Option<usize> {
                 rt,
                 nonzero,
                 target,
+                ..
             } if rt == number => ((tab != 0) == nonzero).then_some(target),
             Insn::B { target } => Some(target),
             _ => return Some(step.at),

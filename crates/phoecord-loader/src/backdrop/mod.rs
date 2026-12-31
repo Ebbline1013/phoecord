@@ -51,7 +51,10 @@ use settings::{Choice, Effect, Settings};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
-/// Whether this system can draw behind the client.
+/// Whether this system can draw behind the client. On Windows that needs [`clear`], whose
+/// frame drawing is located on x86-64 only: a Windows ARM64 build has no way to make the
+/// frame transparent, so the picture would sit under opaque white and the thinned panels
+/// would show that instead. It is not supported there, however well the layer itself draws.
 pub fn supported() -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -59,7 +62,7 @@ pub fn supported() -> bool {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        cfg!(windows)
+        cfg!(all(windows, target_arch = "x86_64"))
     }
 }
 

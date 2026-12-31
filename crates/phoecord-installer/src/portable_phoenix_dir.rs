@@ -96,14 +96,28 @@ fn remove_both(dir: &Path, marker: &Path) -> Result<bool> {
 /// names exactly `real` on this PC (any other marker deletes nothing but itself) and the folder
 /// holds only what a portable client makes. `Ok(true)` when a folder was removed.
 pub fn cleanup_leftover(portable: bool, real: &Path, data: &Path) -> Result<bool> {
-    cleanup_leftover_on(this_pc().as_deref(), portable, real, data)
+    // A Phoenix still running may be the crashed session's own client, still writing its
+    // caches and logs there: only when none runs is the folder a leftover. Listing the
+    // processes costs a moment, so it is asked only when there is a marker to act on.
+    let running = portable && marker_path(data).exists() && crate::update::discord_running();
+    cleanup_leftover_on(this_pc().as_deref(), portable, real, data, running)
 }
 
-fn cleanup_leftover_on(pc: Option<&str>, portable: bool, real: &Path, data: &Path) -> Result<bool> {
+fn cleanup_leftover_on(
+    pc: Option<&str>,
+    portable: bool,
+    real: &Path,
+    data: &Path,
+    phoenix_running: bool,
+) -> Result<bool> {
     let marker = marker_path(data);
-    if !portable || !marker.exists() {
+    if !portable || !marker.exists() || phoenix_running {
         return Ok(false);
     }
+    // Another portable session holds the guard: its folder and marker are not a leftover.
+    let Some(_lock) = lock(data) else {
+        return Ok(false);
+    };
     if std::fs::read_to_string(&marker).is_ok_and(|t| marks(&t, real, pc)) {
         return remove_both(real, &marker);
     }
@@ -116,6 +130,18 @@ fn cleanup_leftover_on(pc: Option<&str>, portable: bool, real: &Path, data: &Pat
 pub struct Guard {
     dir: PathBuf,
     marker: PathBuf,
+    /// Held for the session, so a second portable launch neither cleans this session's
+    /// folder up as a leftover nor ends by deleting it under this session's client.
+    _lock: std::fs::File,
+}
+
+/// The guard's lock in `data`, taken without waiting; `None` when another session holds it
+/// (or it cannot be made: then nothing is guarded, which is the safe side).
+fn lock(data: &Path) -> Option<std::fs::File> {
+    std::fs::create_dir_all(data).ok()?;
+    crate::apply_lock::open(&data.join("phoenix-appdata.lock"))
+        .ok()
+        .flatten()
 }
 
 impl Guard {
@@ -131,11 +157,40 @@ impl Guard {
         real: &Path,
         data: &Path,
     ) -> Result<Option<Guard>> {
-        if !portable || real.exists() {
+        Guard::begin_running(pc, portable, real, data, None)
+    }
+
+    /// `running`: whether a Phoenix runs, asked only when a leftover marker is there
+    /// (`None` asks the machine then).
+    fn begin_running(
+        pc: Option<&str>,
+        portable: bool,
+        real: &Path,
+        data: &Path,
+        running: Option<bool>,
+    ) -> Result<Option<Guard>> {
+        if !portable {
             return Ok(None);
         }
+        // What a crashed session left goes first, under the same lock this session then
+        // holds: the wiring is here, at the one call every portable launch makes, so a
+        // leftover is cleaned even when the caller never asks for it separately.
+        let Some(held) = lock(data) else {
+            return Ok(None);
+        };
         let marker = marker_path(data);
-        std::fs::create_dir_all(data).ok();
+        if marker.exists() {
+            let running = running.unwrap_or_else(crate::update::discord_running);
+            if !running && std::fs::read_to_string(&marker).is_ok_and(|t| marks(&t, real, pc)) {
+                remove_both(real, &marker)?;
+            } else if !running {
+                // Another PC's marker, or a damaged one: only the marker goes.
+                std::fs::remove_file(&marker).ok();
+            }
+        }
+        if real.exists() {
+            return Ok(None);
+        }
         std::fs::write(
             &marker,
             format!("{}\n{}\n", real.display(), pc.unwrap_or_default()),
@@ -144,6 +199,7 @@ impl Guard {
         Ok(Some(Guard {
             dir: real.to_path_buf(),
             marker,
+            _lock: held,
         }))
     }
 
@@ -152,6 +208,13 @@ impl Guard {
     /// failure the marker stays, so the next portable launch tries again.
     pub fn end(self) -> Result<bool> {
         remove_both(&self.dir, &self.marker)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Guard {
+    fn drop(&mut self) {
+        crate::apply_lock::unlock(&self._lock);
     }
 }
 
@@ -207,7 +270,7 @@ mod tests {
             format!("{}\nDESKTOP-1\n", real.display()),
         )
         .unwrap();
-        assert!(!cleanup_leftover_on(PC, false, &real, &data).unwrap());
+        assert!(!cleanup_leftover_on(PC, false, &real, &data, false).unwrap());
         assert!(real.exists());
         let _ = fs::remove_dir_all(&t);
     }
@@ -219,10 +282,10 @@ mod tests {
         let _ = Guard::begin_on(PC, true, &real, &data).unwrap().unwrap();
         fs::create_dir_all(real.join("logs")).unwrap();
         // The launcher died: no `end`.
-        assert!(cleanup_leftover_on(PC, true, &real, &data).unwrap());
+        assert!(cleanup_leftover_on(PC, true, &real, &data, false).unwrap());
         assert!(!real.exists());
         assert!(!marker_path(&data).exists());
-        assert!(!cleanup_leftover_on(PC, true, &real, &data).unwrap());
+        assert!(!cleanup_leftover_on(PC, true, &real, &data, false).unwrap());
         let _ = fs::remove_dir_all(&t);
     }
 
@@ -239,11 +302,11 @@ mod tests {
             format!("{}\nDESKTOP-1\n", elsewhere.display()),
         )
         .unwrap();
-        assert!(!cleanup_leftover_on(PC, true, &real, &data).unwrap());
+        assert!(!cleanup_leftover_on(PC, true, &real, &data, false).unwrap());
         assert!(elsewhere.exists() && real.exists());
         assert!(!marker_path(&data).exists());
         fs::write(marker_path(&data), "").unwrap();
-        assert!(!cleanup_leftover_on(PC, true, &real, &data).unwrap());
+        assert!(!cleanup_leftover_on(PC, true, &real, &data, false).unwrap());
         assert!(real.exists());
         let _ = fs::remove_dir_all(&t);
     }
@@ -266,7 +329,7 @@ mod tests {
             let _ = Guard::begin_on(PC, true, &real, &data).unwrap().unwrap();
             fs::create_dir_all(real.join("logs")).unwrap();
             fs::create_dir_all(real.join(real_thing)).unwrap();
-            assert!(!cleanup_leftover_on(PC, true, &real, &data).unwrap());
+            assert!(!cleanup_leftover_on(PC, true, &real, &data, false).unwrap());
             assert!(real.join(real_thing).exists() && real.join("logs").exists());
             assert!(!marker_path(&data).exists());
             let _ = fs::remove_dir_all(&t);
@@ -299,10 +362,56 @@ mod tests {
             ("", None),
         ] {
             fs::write(marker_path(&data), format!("{}\n{written}", real.display())).unwrap();
-            assert!(!cleanup_leftover_on(here, true, &real, &data).unwrap());
+            assert!(!cleanup_leftover_on(here, true, &real, &data, false).unwrap());
             assert!(real.join("cache").exists());
             assert!(!marker_path(&data).exists());
         }
+        let _ = fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn begin_cleans_a_leftover_and_a_second_session_does_not() {
+        let t = temp("begin-clean");
+        let (real, data) = (t.join("DiscordPhoenix"), t.join("data"));
+        // A crashed session: marker and folder, no guard held.
+        fs::create_dir_all(real.join("cache")).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        fs::write(
+            marker_path(&data),
+            format!("{}\nDESKTOP-1\n", real.display()),
+        )
+        .unwrap();
+        let g = Guard::begin_running(PC, true, &real, &data, Some(false))
+            .unwrap()
+            .unwrap();
+        assert!(!real.exists(), "the leftover went at begin");
+        // While this session holds the guard, another launch gets none and the
+        // marker stays this session's.
+        assert!(
+            Guard::begin_running(PC, true, &real, &data, Some(false))
+                .unwrap()
+                .is_none()
+        );
+        assert!(marker_path(&data).exists());
+        fs::create_dir_all(real.join("logs")).unwrap();
+        assert!(g.end().unwrap());
+        assert!(!real.exists());
+        let _ = fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn a_leftover_is_kept_while_a_phoenix_runs() {
+        let t = temp("running");
+        let (real, data) = (t.join("DiscordPhoenix"), t.join("data"));
+        fs::create_dir_all(real.join("cache")).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        fs::write(
+            marker_path(&data),
+            format!("{}\nDESKTOP-1\n", real.display()),
+        )
+        .unwrap();
+        assert!(!cleanup_leftover_on(PC, true, &real, &data, true).unwrap());
+        assert!(real.join("cache").exists() && marker_path(&data).exists());
         let _ = fs::remove_dir_all(&t);
     }
 }

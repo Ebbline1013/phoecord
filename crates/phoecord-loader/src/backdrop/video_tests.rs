@@ -62,3 +62,11 @@ fn a_missing_file_and_no_video_are_refused_with_a_reason() {
     let why = Video::open(file.path()).err().unwrap();
     assert!(!why.is_empty(), "{why}");
 }
+
+/// The cap that ends a decode whose frames' times never move on.
+#[test]
+fn one_shown_frame_may_not_be_read_for_ever() {
+    assert!(!over_read_limit(1));
+    assert!(!over_read_limit(READS));
+    assert!(over_read_limit(READS + 1));
+}

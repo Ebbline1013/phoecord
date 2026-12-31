@@ -9,7 +9,7 @@ export const CLI: { id: string; title: T; rows: [use: string, key: string][] }[]
     ["setup", "cmd-setup"], ["launch", "cmd-launch"], ["uninstall", "cmd-uninstall"],
     ["upgrade", "cmd-upgrade"], ["autostart discord on|off", "cmd-autostart-discord"], ["shortcuts discord on|off", "cmd-shortcuts-discord"],
     ["profiles", "cmd-profiles"], ["profiles add <name>", "cmd-profiles-add"], ["profiles remove <name>", "cmd-profiles-remove"],
-    ["paths", "cmd-paths"], ["phoenix install", "cmd-phoenix-install"], ["log", "cmd-log"],
+    ["paths", "cmd-paths"], ["stop", "cmd-stop"], ["phoenix install", "cmd-phoenix-install"], ["log", "cmd-log"],
   ] },
   { id: "cli-themes", title: ["Themes", "Темы", "Temalar"], rows: [
     ["theme install <url>", "cmd-theme-install"], ["theme import <css>", "cmd-theme-import"], ["theme quick-css on|off|path", "cmd-theme-quick-css"],
@@ -25,10 +25,10 @@ export const CLI: { id: string; title: T; rows: [use: string, key: string][] }[]
 export const OPTIONS: [use: string, key: string][] = [
   ["--lang <language>", "cli-arg-lang"],
   ["launch --channel <discord>", "cli-arg-channel"], ["launch --release <stable|canary>", "cli-arg-release"], ["launch --build <build>", "cli-arg-build"],
-  ["launch --gate-only", "cli-arg-gate-only"],
+  ["launch --gate-only", "cli-arg-gate-only"], ["launch --full", "cli-arg-full"],
   ["launch --profile <name>", "cli-arg-profile"], ["profiles add <name>", "cli-arg-profiles-add-name"], ["profiles remove <name>", "cli-arg-profiles-remove-name"], ["profiles remove <name> --yes", "cli-arg-profiles-remove-yes"],
-  ["setup --channel <discord>", "cli-arg-setup-channel"], ["setup --accept-terms", "cli-arg-accept-terms"], ["setup --no-discord-autostart", "cli-arg-setup-no-discord-autostart"], ["setup --loader", "cli-arg-setup-loader"],
-  ["autostart discord on --channel <discord>", "cli-arg-autostart-discord-channel"], ["phoenix install --release <release>", "cli-arg-phoenix-install-release"], ["phoenix install --accept-terms", "cli-arg-phoenix-install-accept_terms"],
+  ["setup --accept-terms", "cli-arg-accept-terms"], ["setup --no-discord-autostart", "cli-arg-setup-no-discord-autostart"],
+  ["phoenix install --release <release>", "cli-arg-phoenix-install-release"], ["phoenix install --accept-terms", "cli-arg-phoenix-install-accept_terms"],
   ["log -n <number>", "cli-arg-log-n"],
   ["theme install --yes", "cli-arg-theme-install-yes"], ["theme install --apply", "cli-arg-theme-install-apply"],
   ["theme import --out <file>", "cli-arg-theme-import-out"], ["theme import --name <name>", "cli-arg-theme-import-name"],
@@ -42,18 +42,8 @@ export const NOT_SHOWN = ["cmd-about", "cmd-dev", "cmd-signatures", "cmd-theme",
   "cli-arg-theme-install-url", "cli-arg-theme-icons-install-from", "cli-arg-theme-icons-use-id", "cli-arg-theme-icons-remove-id", "cli-arg-theme-elements-action", "cli-arg-autostart-discord-state", "cli-arg-shortcuts-discord-state",
   // For PhoeCord's own developers.
   "cli-arg-check-signatures", "cli-arg-check-no-addresses",
-  // Removed with the plugin system, the proxy, Electron and Android. Their texts still stand in
-  // main.ftl until those keys are pruned there; listing them keeps the command test honest either way.
-  "cmd-run", "cmd-stop", "cmd-safe-mode", "cmd-trust", "cmd-untrust", "cmd-selftest",
-  "cmd-plugins", "cmd-enable", "cmd-disable", "cmd-toggle", "cmd-plugins-export", "cmd-plugins-import", "cmd-import-vencord",
-  "cmd-catalog", "cmd-install", "cmd-update", "cmd-remove", "cmd-source", "cmd-source-add", "cmd-source-list", "cmd-source-remove",
-  "cmd-dev-console", "cmd-dev-watch", "cmd-dev-record-fixtures", "cmd-dev-phone", "cmd-dev-inspect-pe",
-  "cli-arg-safe", "cli-arg-full", "cli-arg-transport", "cli-arg-import-path", "cli-arg-install-yes", "cli-arg-yes", "cli-arg-update-yes",
-  "cli-arg-install-source", "cli-arg-source-add-name", "cli-arg-dev-console-filter", "cli-arg-dev-console-plugin",
-  "cli-arg-dev-watch-once", "cli-arg-dev-phone-address", "cli-arg-dev-phone-port",
-  "cli-arg-install-target", "cli-arg-update-id", "cli-arg-remove-id", "cli-arg-source-add-link", "cli-arg-source-remove-which",
-  "cli-arg-dev-watch-source", "cli-arg-dev-watch-plugins_dir", "cli-arg-dev-inspect-pe-file", "cli-arg-dev-inspect-pe-functions",
-  "cli-arg-dev-record-fixtures-out", "cli-arg-dev-record-fixtures-channel", "cli-arg-dev-record-fixtures-command",
+  // The generic --yes text; `profiles remove --yes` stands in its own row above.
+  "cli-arg-yes",
 ];
 
 const HEAD: Record<Lang, [string, string]> = { en: ["Command", "What it does"], ru: ["Команда", "Что делает"], tr: ["Komut", "Ne yapar"] };

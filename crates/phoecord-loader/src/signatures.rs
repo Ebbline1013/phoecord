@@ -27,7 +27,74 @@ use std::{
 /// flow on every build, so a table may leave them out.
 pub const STRUCTURAL: &[&str] = &["rust_alloc", "rust_dealloc", "frame_schedule", "app_notify"];
 
+/// Every signature name the loader asks for. A table entry under any other
+/// name is refused: it would never be looked up, and counting it would
+/// make a hot-fix look complete while the used names are missing.
+pub const USED: &[&str] = &[
+    "app_notify",
+    "app_render",
+    "dismiss_build",
+    "dismiss_register",
+    "element_click",
+    "element_div",
+    "element_group",
+    "element_id",
+    "element_image",
+    "element_image_into_any",
+    "element_image_source",
+    "element_input_bar",
+    "element_input_into_any",
+    "element_input_new",
+    "element_input_read",
+    "element_input_value",
+    "element_into_any",
+    "element_layout",
+    "element_push_child",
+    "element_style",
+    "element_style_default",
+    "element_text",
+    "frame_schedule",
+    "rust_alloc",
+    "rust_dealloc",
+    "settings_header",
+    "settings_sidebar_clone_context",
+    "settings_sidebar_clone_weak",
+    "settings_sidebar_list",
+    "settings_sidebar_push",
+    "settings_sidebar_row",
+    "settings_sidebar_row_vtable",
+    "settings_title",
+];
+
 pub const BUILTIN: &str = include_str!("../../../signatures/phoenix.toml");
+
+/// The largest signature file read. The compiled-in tables are some 20 KB; a hot-fix far
+/// past this is not held whole and is reported like one that does not parse.
+const MAX_FILE_BYTES: u64 = 1 << 20;
+/// The most `*.toml` files read from the folder, in name order.
+const MAX_FILES: usize = 256;
+/// The most builds one file may name, and the longest build key.
+const MAX_BUILDS: usize = 256;
+const MAX_BUILD_KEY: usize = 128;
+/// The longest AOB pattern, in bytes of pattern and in characters of text: a real one is
+/// a few dozen bytes. A longer one is refused before it is scanned for.
+const MAX_PATTERN_BYTES: usize = 1024;
+const MAX_PATTERN_TEXT: usize = 4096;
+/// The furthest a `rip` operand may sit into its pattern.
+const MAX_RIP: usize = 8192;
+
+/// `path`'s text, at most [`MAX_FILE_BYTES`] of it; over that, an error rather than the
+/// whole file held in memory.
+fn read_capped_text(path: &Path) -> io::Result<String> {
+    let bytes = crate::search::read_up_to(path, MAX_FILE_BYTES)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("larger than {} MiB", MAX_FILE_BYTES >> 20),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
 
 /// Where the loader reads signatures: `%LOCALAPPDATA%\PhoeCord\signatures`, given the value of
 /// `LOCALAPPDATA`. The installer writes hot-fixes to the same place (2.2.10).
@@ -49,6 +116,7 @@ fn toml_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
         .filter(|p| !stale_data(p))
         .collect();
     paths.sort();
+    paths.truncate(MAX_FILES);
     Ok(paths)
 }
 
@@ -97,7 +165,17 @@ fn folder_hash_as(dir: &Path, phoecord: &str, source: &str) -> io::Result<String
         let name = p
             .file_name()
             .map_or_else(Vec::new, |n| n.to_string_lossy().as_bytes().to_vec());
-        let body = fs::read(&p)?;
+        // Read only up to the size the loader would read: past that the file
+        // counts by its length and its first bytes, so hashing a huge file neither
+        // holds it whole nor reads it all, and any change the loader could see (the
+        // file becoming readable, or its readable part changing) still changes this.
+        let mut body = Vec::new();
+        {
+            use io::Read;
+            std::fs::File::open(&p)?
+                .take(MAX_FILE_BYTES + 1)
+                .read_to_end(&mut body)?;
+        }
         h.update((name.len() as u64).to_le_bytes());
         h.update(&name);
         h.update((body.len() as u64).to_le_bytes());
@@ -175,18 +253,28 @@ impl Signature {
         let mut it = self.pattern.find_all(text);
         let at = it.next().ok_or(ResolveError::NotFound)?;
         if it.next().is_some() {
-            return Err(ResolveError::Ambiguous(2 + it.count()));
+            // Two matches are already ambiguous; counting the rest would scan the
+            // whole of `.text` again for a number nothing acts on.
+            return Err(ResolveError::Ambiguous(2));
         }
-        let rva = i64::from(text_rva) + at as i64;
+        let at_i64 = i64::try_from(at).map_err(|_| ResolveError::BadRip)?;
+        let rva = i64::from(text_rva)
+            .checked_add(at_i64)
+            .ok_or(ResolveError::BadRip)?;
         let target = match self.rip {
             None => rva,
             Some(n) => {
                 let op = at.checked_add(n).ok_or(ResolveError::BadRip)?;
+                let end = op.checked_add(4).ok_or(ResolveError::BadRip)?;
                 let disp = text
-                    .get(op..op + 4)
+                    .get(op..end)
                     .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                     .ok_or(ResolveError::BadRip)?;
-                rva + n as i64 + 4 + i64::from(disp)
+                let n_i64 = i64::try_from(n).map_err(|_| ResolveError::BadRip)?;
+                rva.checked_add(n_i64)
+                    .and_then(|v| v.checked_add(4))
+                    .and_then(|v| v.checked_add(i64::from(disp)))
+                    .ok_or(ResolveError::BadRip)?
             }
         };
         u32::try_from(target).map_err(|_| ResolveError::BadRip)
@@ -203,15 +291,47 @@ impl SignatureSet {
     pub fn parse(toml_text: &str) -> Result<SignatureSet, SignatureError> {
         let raw: RawFile =
             toml::from_str(toml_text).map_err(|e| SignatureError::Toml(e.to_string()))?;
+        if raw.build.len() > MAX_BUILDS {
+            return Err(SignatureError::Toml(format!(
+                "more than {MAX_BUILDS} builds in one file"
+            )));
+        }
         let mut set = SignatureSet::default();
         for (build, entries) in raw.build {
+            if build.len() > MAX_BUILD_KEY || entries.len() > USED.len() {
+                return Err(SignatureError::Toml(format!(
+                    "build {build:?} names {} signatures",
+                    entries.len()
+                )));
+            }
             let mut sigs = Vec::with_capacity(entries.len());
             for (name, e) in entries {
+                if !USED.contains(&name.as_str()) {
+                    return Err(SignatureError::Aob {
+                        build: build.clone(),
+                        name: name.clone(),
+                        error: "not a signature name this loader uses".to_owned(),
+                    });
+                }
+                if e.aob.len() > MAX_PATTERN_TEXT || e.rip.is_some_and(|rip| rip > MAX_RIP) {
+                    return Err(SignatureError::Aob {
+                        build: build.clone(),
+                        name: name.clone(),
+                        error: "pattern or rip offset longer than any real signature".to_owned(),
+                    });
+                }
                 let pattern = Pattern::parse(&e.aob).map_err(|err| SignatureError::Aob {
                     build: build.clone(),
                     name: name.clone(),
                     error: err.to_string(),
                 })?;
+                if pattern.len() > MAX_PATTERN_BYTES {
+                    return Err(SignatureError::Aob {
+                        build: build.clone(),
+                        name: name.clone(),
+                        error: "pattern longer than any real signature".to_owned(),
+                    });
+                }
                 sigs.push(Signature {
                     name,
                     pattern,
@@ -232,7 +352,7 @@ impl SignatureSet {
             let label = p
                 .file_name()
                 .map_or_else(String::new, |n| n.to_string_lossy().into());
-            match fs::read_to_string(&p)
+            match read_capped_text(&p)
                 .map_err(SignatureError::Io)
                 .and_then(|t| SignatureSet::parse(&t))
             {
@@ -280,7 +400,7 @@ impl SignatureSet {
         };
         let mut out = Vec::new();
         for path in files {
-            let Ok(set) = fs::read_to_string(&path)
+            let Ok(set) = read_capped_text(&path)
                 .map_err(SignatureError::Io)
                 .and_then(|t| SignatureSet::parse(&t))
             else {
@@ -290,15 +410,21 @@ impl SignatureSet {
                 .file_name()
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             for (build, sigs) in &set.builds {
-                if let Some(built_in) = builtin.builds.get(build)
-                    && sigs.len() < built_in.len()
-                {
-                    out.push(format!(
-                        "hot-fix table {file} for {build} has {} entries, the built-in had {}; \
-                         the built-in entries it leaves out stay off",
-                        sigs.len(),
-                        built_in.len()
-                    ));
+                if let Some(built_in) = builtin.builds.get(build) {
+                    let have: std::collections::BTreeSet<&str> =
+                        sigs.iter().map(|s| s.name.as_str()).collect();
+                    let left_out: Vec<&str> = built_in
+                        .iter()
+                        .map(|s| s.name.as_str())
+                        .filter(|name| !have.contains(name))
+                        .collect();
+                    if !left_out.is_empty() {
+                        out.push(format!(
+                            "hot-fix table {file} for {build} leaves out {}; \
+                             those features stay off",
+                            left_out.join(", ")
+                        ));
+                    }
                 }
             }
         }
@@ -322,16 +448,12 @@ impl SignatureSet {
         let own = self.builds.iter().find(|(k, _)| {
             k.as_str() == version || k.split_once('+').is_some_and(|(v, _)| v == version)
         })?;
-        let fullest = self.builds.values().max_by_key(|s| s.len())?;
         let have: std::collections::BTreeSet<&str> =
             own.1.iter().map(|s| s.name.as_str()).collect();
         Some(
-            fullest
-                .iter()
-                .filter(|s| {
-                    !have.contains(s.name.as_str()) && !STRUCTURAL.contains(&s.name.as_str())
-                })
-                .map(|s| s.name.clone())
+            USED.iter()
+                .filter(|name| !have.contains(**name) && !STRUCTURAL.contains(name))
+                .map(|name| (*name).to_owned())
                 .collect(),
         )
     }
@@ -377,14 +499,14 @@ mod tests {
 
     const TOML: &str = r#"
         [build."1.0.0.1"]
-        plain = { aob = "55 8B EC" }
-        via_rip = { aob = "48 8D 0D ?? ?? ?? ?? E8", rip = 3 }
+        element_div = { aob = "55 8B EC" }
+        element_text = { aob = "48 8D 0D ?? ?? ?? ?? E8", rip = 3 }
 
         [build."1.0.0.2"]
-        plain = { aob = "55 8B EC" }
+        element_div = { aob = "55 8B EC" }
 
         [build."1.0.0.2+deadbeef"]
-        plain = { aob = "CC CC CC" }
+        element_div = { aob = "CC CC CC" }
     "#;
 
     #[test]
@@ -411,10 +533,20 @@ mod tests {
 
     #[test]
     fn rejects_bad_input() {
-        assert!(SignatureSet::parse("[build.\"1\"]\nx = { aob = \"ZZ\" }").is_err());
-        assert!(SignatureSet::parse("[build.\"1\"]\nx = { aob = \"?? ??\" }").is_err());
-        assert!(SignatureSet::parse("[build.\"1\"]\nx = { aob = \"55\", typo = 1 }").is_err());
+        assert!(SignatureSet::parse("[build.\"1\"]\nelement_div = { aob = \"ZZ\" }").is_err());
+        assert!(SignatureSet::parse("[build.\"1\"]\nelement_div = { aob = \"?? ??\" }").is_err());
+        assert!(
+            SignatureSet::parse("[build.\"1\"]\nelement_div = { aob = \"55\", typo = 1 }").is_err()
+        );
         assert!(SignatureSet::parse("not toml [").is_err());
+        // Past the caps a real table never reaches: refused, not scanned for.
+        let long = format!(
+            "[build.\"1\"]\nelement_div = {{ aob = \"{}\" }}",
+            "55 ".repeat(MAX_PATTERN_BYTES + 1)
+        );
+        assert!(SignatureSet::parse(&long).is_err());
+        let rip = "[build.\"1\"]\nelement_div = { aob = \"55\", rip = 99999 }";
+        assert!(SignatureSet::parse(rip).is_err());
     }
 
     #[test]
@@ -429,9 +561,9 @@ mod tests {
         text[0x20..0x23].copy_from_slice(&[0x55, 0x8B, 0xEC]);
         let r = resolve_all(sigs, &text, 0x1000);
         let get = |n: &str| r.iter().find(|(k, _)| *k == n).unwrap().1.as_ref().copied();
-        assert_eq!(get("plain"), Ok(0x1020));
+        assert_eq!(get("element_div"), Ok(0x1020));
         // match at 4, operand at 7, instruction end at 11, target = 11 + 0x10.
-        assert_eq!(get("via_rip"), Ok(0x1000 + 11 + 0x10));
+        assert_eq!(get("element_text"), Ok(0x1000 + 11 + 0x10));
     }
 
     #[test]
@@ -479,8 +611,8 @@ mod tests {
     #[test]
     fn same_signature_finds_function_in_two_builds() {
         let set = SignatureSet::parse(
-            "[build.\"1\"]\nf = { aob = \"48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B D8\", rip = 3 }\n\
-             [build.\"2\"]\nf = { aob = \"48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B D8\", rip = 3 }",
+            "[build.\"1\"]\nelement_div = { aob = \"48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B D8\", rip = 3 }\n\
+             [build.\"2\"]\nelement_div = { aob = \"48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B D8\", rip = 3 }",
         )
         .unwrap();
         let func = [0x55u8, 0x48, 0x89, 0xE5, 0x5D, 0xC3];
@@ -583,23 +715,13 @@ mod tests {
         std::fs::write(
             dir.path().join("hotfix.toml"),
             "[build.\"0.1.0.2208\"]\nelement_div = { aob = \"55 8B EC\" }\n\
-             [build.\"9.9.9.9\"]\nx = { aob = \"55\" }\n",
+             [build.\"9.9.9.9\"]\nelement_div = { aob = \"55\" }\n",
         )
         .unwrap();
-        let built_in = SignatureSet::parse(BUILTIN)
-            .unwrap()
-            .builds
-            .get("0.1.0.2208")
-            .map(Vec::len)
-            .unwrap();
         let warnings = SignatureSet::shrinking_hot_fixes(dir.path());
-        assert_eq!(
-            warnings,
-            [format!(
-                "hot-fix table hotfix.toml for 0.1.0.2208 has 1 entries, the built-in had \
-                 {built_in}; the built-in entries it leaves out stay off"
-            )]
-        );
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("leaves out"), "{}", warnings[0]);
+        assert!(warnings[0].contains("element_text"), "{}", warnings[0]);
         assert!(SignatureSet::shrinking_hot_fixes(&dir.path().join("absent")).is_empty());
     }
 }

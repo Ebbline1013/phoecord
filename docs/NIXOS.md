@@ -46,6 +46,5 @@ PhoeCord in `/nix/store` never replaces itself: like a command line archive or a
 
 ## Not in this package
 
-- `.js` plugins: the engine that runs them is not built (it needs the `wasm32-wasip2` target). WASM and built-in plugins are not affected.
-- The window's Android page: `libpcl.so` needs the Android NDK.
 - aarch64: Discord has no stable Phoenix for it, and the loader is x86_64 only.
+- Anything but Discord Phoenix: PhoeCord is themes, Quick CSS and its settings pages inside Phoenix; there is no Electron, Android or iPhone version, and nothing sits in Discord's traffic.

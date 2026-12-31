@@ -357,11 +357,13 @@ impl Fetch for LaunchFetch {
         if limit >= ASSET_LIMIT {
             return http_download(url, limit);
         }
-        // What is left of the budget, but never so little that a request cannot start: where
-        // GitHub used it all up, the site still has to answer.
-        let timeout = Self::LOOKUP
-            .saturating_sub(self.started.elapsed())
-            .max(std::time::Duration::from_secs(3));
+        // What is left of the one budget, shared by every lookup of the check: a fresh
+        // minimum per request let a slow GitHub, then a slow site, then a slow mirror
+        // each take seconds of their own, and the check held on far past the budget.
+        let timeout = Self::LOOKUP.saturating_sub(self.started.elapsed());
+        if timeout.is_zero() {
+            bail!("the update check used its whole budget before {url}");
+        }
         http_get(url, limit, timeout)
     }
 }
@@ -373,15 +375,201 @@ pub(crate) fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> R
 /// How long a server has to take the connection, and then to begin its answer.
 const CONNECT: std::time::Duration = std::time::Duration::from_secs(15);
 const ANSWER: std::time::Duration = std::time::Duration::from_secs(30);
+/// Redirects followed by hand, each hop checked against [`update_url_allowed`]: ureq's own
+/// following would go wherever a `Location` says, including at this computer or the LAN.
+const MAX_REDIRECTS: u32 = 5;
+
+/// Whether `PHOECORD_UPDATE_URL` names a mirror of the user's own: only then may an update
+/// request go to plain `http://` on this computer. Without it, loopback is refused like any
+/// other address that is not GitHub or PhoeCord's site.
+fn env_mirror() -> bool {
+    std::env::var_os("PHOECORD_UPDATE_URL").is_some()
+}
+
+/// The parts of an `http(s)://` URL the allowlist decides on. `None`: not a URL this code
+/// will fetch at all (no scheme, userinfo, a fragment, controls, a bad port, ...).
+struct UrlParts {
+    scheme: String,
+    authority: String,
+    host: String,
+    port: Option<u16>,
+    path: String,
+}
+
+fn parse_url(url: &str) -> Option<UrlParts> {
+    if url.is_empty()
+        || url.len() > 8192
+        || url
+            .bytes()
+            .any(|b| b <= b' ' || b == 0x7f || b == b'\\' || b == b'#')
+    {
+        return None;
+    }
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "https" && scheme != "http" {
+        return None;
+    }
+    let (authority, path) = match rest.find(['/', '?']) {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    // The host exactly, with an optional numeric port: `127.0.0.1.evil.test`,
+    // `[::1]evil.test` and `localhost.evil.test` are other people's servers.
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(rest) => match rest.split_once(']') {
+            Some((host, "")) => (host, None),
+            Some((host, after)) => (host, Some(after.strip_prefix(':')?)),
+            None => return None,
+        },
+        None => match authority.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        },
+    };
+    let port = match port {
+        Some(p) => {
+            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            Some(p.parse::<u16>().ok().filter(|p| *p != 0)?)
+        }
+        None => None,
+    };
+    if host.is_empty() || host.ends_with('.') || host.contains("..") {
+        return None;
+    }
+    Some(UrlParts {
+        scheme,
+        authority: authority.to_string(),
+        host: host.to_ascii_lowercase(),
+        port,
+        path: path.to_string(),
+    })
+}
+
+/// Hosts an update may come from: GitHub (the API, the release pages, and the
+/// `*.githubusercontent.com` hosts its download redirects land on) and PhoeCord's own site.
+/// Nothing else, and no IP literal at all: a release list or a redirect naming a private,
+/// loopback or link-local address (or any other server) is refused before a connection.
+fn host_allowed(host: &str) -> bool {
+    ["github.com", "githubusercontent.com", "phoecord.dev"]
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+/// Whether an update request may go to `url`. `allow_loopback` is [`env_mirror`]: the user's
+/// own local mirror over plain http, and only to this computer exactly
+/// ([`is_loopback_http`]).
+fn update_url_allowed(url: &str, allow_loopback: bool) -> bool {
+    let Some(parts) = parse_url(url) else {
+        return false;
+    };
+    match parts.scheme.as_str() {
+        "https" => host_allowed(&parts.host) && parts.port.is_none_or(|p| p == 443),
+        "http" => allow_loopback && is_loopback_http(url),
+        _ => false,
+    }
+}
+
+/// Whether a resolved address may be connected to. An allowlisted name that resolves to a
+/// private, loopback or link-local address (a hostile or broken DNS answer) is refused at
+/// the resolver, before any connection; the local mirror may resolve to loopback only.
+fn ip_allowed(ip: std::net::IpAddr, allow_loopback: bool) -> bool {
+    use std::net::IpAddr;
+    if ip.is_loopback() {
+        return allow_loopback;
+    }
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            !(v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                // 100.64.0.0/10, shared address space (carrier-grade NAT).
+                || (o[0] == 100 && (64..128).contains(&o[1]))
+                // 192.0.0.0/24 and 198.18.0.0/15, special-purpose ranges.
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+                || o[0] == 0
+                || o[0] >= 240)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return ip_allowed(IpAddr::V4(v4), allow_loopback);
+            }
+            let s = v6.segments();
+            !(v6.is_unspecified()
+                || v6.is_multicast()
+                // fc00::/7 unique local, fe80::/10 link local, 2001:db8::/32 documentation.
+                || s[0] & 0xfe00 == 0xfc00
+                || s[0] & 0xffc0 == 0xfe80
+                || (s[0] == 0x2001 && s[1] == 0x0db8))
+        }
+    }
+}
+
+/// ureq's resolver with [`ip_allowed`] over its answers. This is ureq's unversioned API
+/// (no semver promise); it is the only place a DNS answer can be refused before connecting.
+#[derive(Debug)]
+struct GuardedResolver {
+    allow_loopback: bool,
+}
+
+impl ureq::unversioned::resolver::Resolver for GuardedResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let addrs = ureq::unversioned::resolver::DefaultResolver::default()
+            .resolve(uri, config, timeout)?;
+        let mut kept = self.empty();
+        for addr in addrs.iter() {
+            if ip_allowed(addr.ip(), self.allow_loopback) {
+                kept.push(*addr);
+            }
+        }
+        if kept.is_empty() {
+            return Err(ureq::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "the update host resolves to a private or local address",
+            )));
+        }
+        Ok(kept)
+    }
+}
+
+/// An agent for update requests: no proxy from the environment (it would resolve and
+/// connect in our place, past every check here), no redirect following of its own, and
+/// HTTP error statuses handed back so a 416 can be told from a failure.
+fn update_agent(loopback: bool, config: ureq::config::Config) -> ureq::Agent {
+    ureq::Agent::with_parts(
+        config,
+        ureq::unversioned::transport::DefaultConnector::default(),
+        GuardedResolver {
+            allow_loopback: loopback,
+        },
+    )
+}
 
 fn small_agent(url: &str, timeout: std::time::Duration) -> Result<ureq::Agent> {
-    let local = is_loopback_http(url);
-    if !local && !url.starts_with("https://") {
-        bail!("not an https:// link: {url}");
+    let loopback = is_loopback_http(url);
+    if !update_url_allowed(url, env_mirror()) {
+        bail!("not an update link PhoeCord will fetch: {url}");
     }
-    let agent = ureq::Agent::config_builder()
-        .https_only(!local)
-        .max_redirects(if local { 0 } else { 5 })
+    let config = ureq::Agent::config_builder()
+        .https_only(!loopback)
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .proxy(None)
         .timeout_global(Some(timeout))
         // A blocked GitHub does not answer at all: found out soon, not after all of `timeout`.
         .timeout_resolve(Some(timeout.min(CONNECT)))
@@ -389,7 +577,113 @@ fn small_agent(url: &str, timeout: std::time::Duration) -> Result<ureq::Agent> {
         .timeout_recv_response(Some(timeout.min(ANSWER)))
         .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
         .build();
-    Ok(agent.into())
+    Ok(update_agent(loopback, config))
+}
+
+/// Where a redirect's `Location` goes from `current`: absolute, scheme-relative,
+/// root-relative or relative to the current folder. `None`: not a place to follow to.
+fn resolve_redirect(current: &str, location: &str) -> Option<String> {
+    if location.is_empty()
+        || location
+            .bytes()
+            .any(|b| b <= b' ' || b == 0x7f || b == b'\\' || b == b'#')
+    {
+        return None;
+    }
+    let lower = location.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return Some(location.to_string());
+    }
+    // Anything else with a scheme (`javascript:`, `file:`, ...) is not a relative
+    // reference to fold into the current folder.
+    if location
+        .split(['/', '?'])
+        .next()
+        .is_some_and(|first| first.contains(':'))
+    {
+        return None;
+    }
+    let parts = parse_url(current)?;
+    if let Some(rest) = location.strip_prefix("//") {
+        return Some(format!("{}://{rest}", parts.scheme));
+    }
+    if location.starts_with('/') {
+        return Some(format!("{}://{}{location}", parts.scheme, parts.authority));
+    }
+    // Relative to the folder of the current path, `.` and `..` folded without ever
+    // climbing past the root.
+    let path = parts.path.split('?').next().unwrap_or("/");
+    let mut segs: Vec<&str> = path
+        .rsplit_once('/')
+        .map(|(dir, _)| dir.split('/').filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    let (rel, query) = match location.split_once('?') {
+        Some((r, q)) => (r, Some(q)),
+        None => (location, None),
+    };
+    for seg in rel.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                segs.pop();
+            }
+            s => segs.push(s),
+        }
+    }
+    let mut out = format!("{}://{}/{}", parts.scheme, parts.authority, segs.join("/"));
+    if let Some(q) = query {
+        out.push('?');
+        out.push_str(q);
+    }
+    Some(out)
+}
+
+/// One GET (or HEAD) of `url`, following redirects by hand: every hop, the first URL
+/// included, must pass [`update_url_allowed`] before it is asked for. `range_from` asks
+/// for the bytes from there on, on every hop.
+fn send_following(
+    agent: &ureq::Agent,
+    head: bool,
+    url: &str,
+    accept: &str,
+    range_from: Option<u64>,
+    allow_loopback: bool,
+) -> Result<ureq::http::Response<ureq::Body>, String> {
+    let mut current = url.to_string();
+    let mut head = head;
+    for hop in 0..=MAX_REDIRECTS {
+        if !update_url_allowed(&current, allow_loopback) {
+            return Err(format!("not an update link PhoeCord will fetch: {current}"));
+        }
+        let mut req = if head {
+            agent.head(&current)
+        } else {
+            agent.get(&current)
+        }
+        .header("Accept", accept);
+        if let Some(from) = range_from.filter(|f| *f > 0) {
+            req = req.header("Range", format!("bytes={from}-"));
+        }
+        let resp = req.call().map_err(|e| describe(&e))?;
+        let status = resp.status().as_u16();
+        if ![301, 302, 303, 307, 308].contains(&status) {
+            return Ok(resp);
+        }
+        if hop == MAX_REDIRECTS {
+            return Err(format!("too many redirects from {url}"));
+        }
+        let location = resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| format!("http status: {status}"))?;
+        current = resolve_redirect(&current, location)
+            .ok_or_else(|| format!("a redirect PhoeCord will not follow: {location}"))?;
+        if status == 303 {
+            head = false;
+        }
+    }
+    Err(format!("too many redirects from {url}"))
 }
 
 /// [`http_get`] that tells how many bytes are there, and of how many if the server says.
@@ -400,35 +694,47 @@ pub(crate) fn http_get_told(
     told: &dyn Fn(u64, Option<u64>),
 ) -> Result<Vec<u8>> {
     use std::io::Read as _;
-    let resp = small_agent(url, timeout)?
-        .get(url)
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| anyhow!("{url}: {}", describe(&e)))?;
+    let resp = send_following(
+        &small_agent(url, timeout)?,
+        false,
+        url,
+        "application/vnd.github+json",
+        None,
+        env_mirror(),
+    )
+    .map_err(|e| anyhow!("{url}: {e}"))?;
+    if resp.status().as_u16() != 200 {
+        bail!("{url}: http status: {}", resp.status().as_u16());
+    }
     let total = resp.body().content_length();
-    let mut from = resp.into_body().into_with_config().limit(limit).reader();
+    if total.is_some_and(|t| t > limit) {
+        bail!(
+            "{url}: {} bytes, over the {limit} byte limit",
+            total.unwrap()
+        );
+    }
+    // One byte past the limit is read too, so a body over it is refused rather than
+    // silently cut to a prefix that then fails to parse (or worse, parses).
+    let mut from = resp
+        .into_body()
+        .into_with_config()
+        .limit(limit.saturating_add(1))
+        .reader();
     let (mut bytes, mut buf) = (Vec::new(), vec![0; 32 << 10]);
     loop {
         match from.read(&mut buf) {
-            Ok(0) => return Ok(bytes),
+            Ok(0) => {
+                if bytes.len() as u64 > limit {
+                    bail!("{url}: over the {limit} byte limit");
+                }
+                return Ok(bytes);
+            }
             Ok(n) => bytes.extend_from_slice(&buf[..n]),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(anyhow!("{url}: {e}")),
         }
         told(bytes.len() as u64, total);
     }
-}
-
-/// How big the file at `url` is, without fetching it.
-pub(crate) fn http_size(url: &str, timeout: std::time::Duration) -> Result<u64> {
-    let resp = small_agent(url, timeout)?
-        .head(url)
-        .call()
-        .map_err(|e| anyhow!("{url}: {}", describe(&e)))?;
-    resp.headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok()?.parse().ok())
-        .with_context(|| format!("{url}: the server does not say how big it is"))
 }
 
 /// No byte for this long fails a big download (it is then tried once more, from where it was).
@@ -457,7 +763,28 @@ pub(crate) fn describe(e: &ureq::Error) -> String {
 /// their own short limits, then the body may take as long as bytes keep coming (no byte for
 /// [`STALL`] fails it), with one more try that continues from the bytes already received.
 fn http_download(url: &str, limit: u64) -> Result<Vec<u8>> {
-    http_download_with(url, limit, STALL, std::time::Duration::from_secs(2))
+    http_download_with(
+        url,
+        limit,
+        STALL,
+        std::time::Duration::from_secs(2),
+        env_mirror(),
+    )
+}
+
+/// `Content-Range: bytes <start>-<end>/<total>` (or `bytes */<total>` on a 416): the start
+/// and the whole body's size, either of which the server may leave unsaid (`*`).
+fn content_range(value: &str) -> (Option<u64>, Option<u64>) {
+    let Some(rest) = value.trim().strip_prefix("bytes ") else {
+        return (None, None);
+    };
+    let Some((range, total)) = rest.split_once('/') else {
+        return (None, None);
+    };
+    let start = range
+        .split_once('-')
+        .and_then(|(s, _)| s.trim().parse().ok());
+    (start, total.trim().parse().ok())
 }
 
 fn http_download_with(
@@ -465,36 +792,85 @@ fn http_download_with(
     limit: u64,
     stall: std::time::Duration,
     pause: std::time::Duration,
+    allow_loopback: bool,
 ) -> Result<Vec<u8>> {
     use phoecord_core::stall::{self, Opened};
-    let local = is_loopback_http(url);
-    if !local && !url.starts_with("https://") {
-        bail!("not an https:// link: {url}");
+    if !update_url_allowed(url, allow_loopback) {
+        bail!("not an update link PhoeCord will fetch: {url}");
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(!local)
-        .max_redirects(if local { 0 } else { 5 })
+    let loopback = is_loopback_http(url);
+    let config = ureq::Agent::config_builder()
+        .https_only(!loopback)
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .proxy(None)
         .timeout_resolve(Some(std::time::Duration::from_secs(10)))
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
         .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
         // Only so a connection left behind by a stall ends some day.
         .timeout_global(Some(std::time::Duration::from_secs(2 * 60 * 60)))
         .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
+        .build();
+    let agent = update_agent(loopback, config);
     let mut bytes = Vec::new();
     stall::download(
         |from| {
-            let mut req = agent.get(url).header("Accept", "application/octet-stream");
-            if from > 0 {
-                req = req.header("Range", format!("bytes={from}-"));
+            let resp = send_following(
+                &agent,
+                false,
+                url,
+                "application/octet-stream",
+                Some(from),
+                allow_loopback,
+            )?;
+            let status = resp.status().as_u16();
+            let (range_start, range_total) = resp
+                .headers()
+                .get("content-range")
+                .and_then(|v| v.to_str().ok())
+                .map(content_range)
+                .unwrap_or_default();
+            // Asked to continue past the end: what is already held is the whole body,
+            // which `stall` checks against the total the server named, if it named one.
+            if status == 416 && from > 0 {
+                let mut opened = Opened::body(Box::new(std::io::empty()), true);
+                opened.total = range_total;
+                opened.already_complete = true;
+                return Ok(opened);
             }
-            let resp = req.call().map_err(|e| describe(&e))?;
-            let resumed = resp.status().as_u16() == 206;
-            Ok(Opened {
-                reader: Box::new(resp.into_body().into_with_config().limit(limit).reader()),
+            if status != 200 && status != 206 {
+                return Err(format!("http status: {status}"));
+            }
+            let resumed = status == 206;
+            if resumed && range_start.is_some_and(|s| s != from) {
+                return Err(format!(
+                    "the server continued at byte {}, not {from}",
+                    range_start.unwrap()
+                ));
+            }
+            // The whole body's size: `Content-Range`'s total, else `Content-Length`
+            // (of the rest, when resumed; of the whole body, when not).
+            let length = resp.body().content_length();
+            let total = range_total
+                .or_else(|| length.map(|n| if resumed { from.saturating_add(n) } else { n }));
+            // One byte past what may be taken, so a longer body is seen to be longer
+            // instead of being cut to a prefix that looks whole.
+            let read_limit = if resumed {
+                limit.saturating_sub(from).saturating_add(1)
+            } else {
+                limit.saturating_add(1)
+            };
+            let mut opened = Opened::body(
+                Box::new(
+                    resp.into_body()
+                        .into_with_config()
+                        .limit(read_limit)
+                        .reader(),
+                ),
                 resumed,
-            })
+            );
+            opened.total = total;
+            Ok(opened)
         },
         limit,
         stall,
@@ -509,16 +885,16 @@ fn http_download_with(
     Ok(bytes)
 }
 
+/// Plain http to this computer exactly: the host is `127.0.0.1`, `[::1]` or `localhost`
+/// as the whole host, with an optional port in range. `127.0.0.1.evil.test`,
+/// `[::1]evil.test`, `localhost.evil.test`, `127.1` and `0x7f000001` are not this
+/// computer, whatever a resolver might make of them.
 fn is_loopback_http(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("http://") else {
+    let Some(parts) = parse_url(url) else {
         return false;
     };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    !host.contains('@')
-        && (host.starts_with("127.0.0.1")
-            || host.starts_with("[::1]")
-            || host == "localhost"
-            || host.starts_with("localhost:"))
+    parts.scheme == "http"
+        && (parts.host == "127.0.0.1" || parts.host == "::1" || parts.host == "localhost")
 }
 
 /// What [`Updater`] remembers between runs (`<data>/updates/state.json`).
@@ -561,6 +937,226 @@ pub struct Pending {
 
 /// How often one downloaded update is tried before it waits for `phoecord upgrade`.
 pub const MAX_ATTEMPTS: u32 = 2;
+
+/// An unguessable name piece for staging files and folders: two fresh `RandomState`
+/// keys (seeded by the OS per instance) hashed with a counter, the process and the
+/// clock, so a name another local process could plant a link at cannot be predicted.
+/// A predictable staging name is a link waiting to be followed.
+fn random_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher as _, Hasher as _};
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut out = String::with_capacity(32);
+    for _ in 0..2 {
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(n);
+        h.write_u32(std::process::id());
+        h.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default(),
+        );
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
+}
+
+/// Whether `name` is one of [`execute`]'s private staging folders (`.apply-<token>`),
+/// the only folders the sweep removes.
+fn is_staging_dir(name: &str) -> bool {
+    name.strip_prefix(".apply-")
+        .is_some_and(|t| t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Writes `bytes` to `dir/name` whole or not at all: staged under a random name created
+/// exclusively (`create_new`, owner-only on Unix), then renamed over `name`. A link
+/// planted at `name` is removed first, so the rename replaces the link itself and never
+/// writes through it to wherever it pointed.
+fn write_random_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    use std::io::Write as _;
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let dest = dir.join(name);
+    for _ in 0..64 {
+        let tmp = dir.join(format!(".tmp-{}", random_token()));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
+        }
+        let mut file = match opts.open(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("writing {}", tmp.display())),
+        };
+        let written = file
+            .write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(anyhow::Error::from)
+            .and_then(|()| {
+                drop(file);
+                if std::fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
+                    std::fs::remove_file(&dest)?;
+                }
+                crate::discord_build::rename_held(&tmp, &dest).map_err(anyhow::Error::from)
+            });
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        return written.with_context(|| format!("writing {}", dest.display()));
+    }
+    bail!("cannot stage a file in {}", dir.display())
+}
+
+/// A whole small file, at most `limit` bytes; `None` when it is missing, not a regular
+/// file (a fifo would hang the open, a device would not end) or over the limit.
+fn read_limited(path: &Path, limit: u64) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= limit).then_some(bytes)
+}
+
+/// [`verify_sums`] with this build's key set: `key`, and the second release key too when
+/// `key` is the compiled-in one.
+fn verify_sums_with_keys(
+    key: &str,
+    sums: &[u8],
+    sig: &[u8],
+    version: &Version,
+) -> Result<(), Refused> {
+    let first = minisign_verify::PublicKey::decode(key).map_err(|_| Refused::NoKey)?;
+    match verify_sums(&first, sums, sig, version) {
+        Err(Refused::BadSignature) if key == UPDATE_KEY => {
+            let second =
+                minisign_verify::PublicKey::decode(UPDATE_KEY_2).map_err(|_| Refused::NoKey)?;
+            verify_sums(&second, sums, sig, version)
+        }
+        other => other,
+    }
+}
+
+/// The version a pending record names, when it is written the one way a download writes
+/// it: plain `x.y.z`, no prerelease or build part, no leading zeros or `v`.
+fn pending_version(p: &Pending) -> Option<Version> {
+    let v = Version::parse(&p.version).ok()?;
+    (v.pre.is_empty() && v.build.is_empty() && v.to_string() == p.version).then_some(v)
+}
+
+fn sha256_written(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Whether a pending record is one a download could have written for this install:
+/// the file is exactly [`asset_name`] of its version for this kind and processor, the
+/// version and hash are written canonically, and nothing in it is oversized or carries
+/// controls. `state.json` is a plain file in the data folder; a record edited by hand
+/// (or by another program) must not name a file to run or to delete, so anything else
+/// is neither run nor removed, only refused and, on the next check, downloaded afresh.
+fn pending_is_valid(p: &Pending, kind: &Kind, arch: &str) -> bool {
+    let Some(version) = pending_version(p) else {
+        return false;
+    };
+    asset_name(kind, &version, arch).is_some_and(|name| name == p.file)
+        && sha256_written(&p.sha256)
+        && (p.from.is_empty()
+            || Version::parse(&p.from)
+                .is_ok_and(|v| v.pre.is_empty() && v.build.is_empty() && v.to_string() == p.from))
+        && p.page.len() <= 2048
+        && !p.page.bytes().any(|b| b <= b' ' || b == 0x7f)
+}
+
+/// [`pending_is_valid`] without knowing the install kind ([`execute`] is handed actions,
+/// not the updater): the file must be the asset name of its version for some kind and
+/// processor this build could be.
+fn pending_is_canonical(p: &Pending) -> bool {
+    let kinds = [
+        Kind::Nsis,
+        Kind::MacApp {
+            app: PathBuf::new(),
+        },
+        Kind::Deb,
+        Kind::Rpm,
+        Kind::AppImage {
+            file: PathBuf::new(),
+        },
+    ];
+    kinds.iter().any(|k| {
+        ["x86_64", "aarch64"]
+            .iter()
+            .any(|a| pending_is_valid(p, k, a))
+    })
+}
+
+/// The signed checksum list kept beside a download, checked again just before it is
+/// applied: the signature must still verify, its trusted comment must name the pending
+/// version, and its line for the pending file must be the pending hash. A download from
+/// a build that kept no list (or a list since edited, swapped or removed) is refused
+/// here and downloaded again by the next check, never applied on `state.json`'s word.
+fn saved_sums_ok(dir: &Path, key: &str, p: &Pending) -> bool {
+    let Some(version) = pending_version(p) else {
+        return false;
+    };
+    let (Some(sums), Some(sig)) = (
+        read_limited(&dir.join(SUMS), SUMS_LIMIT),
+        read_limited(&dir.join(SUMS_SIG), SIG_LIMIT),
+    ) else {
+        return false;
+    };
+    verify_sums_with_keys(key, &sums, &sig, &version).is_ok()
+        && parse_sums(&String::from_utf8_lossy(&sums))
+            .get(&p.file)
+            .is_some_and(|hash| hash == &p.sha256)
+}
+
+/// The SHA-256 of a file, streamed (the installer is hundreds of MB).
+fn hash_file(path: &Path) -> Option<String> {
+    use sha2::Digest as _;
+    use std::io::Read as _;
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut hash = sha2::Sha256::new();
+    let mut buf = vec![0u8; 64 << 10];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hash.update(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    Some(crate::system::hex_of(&hash.finalize()))
+}
+
+/// The state file's lock, held while one updater merges and writes it: the same OS
+/// lock as the apply lock, on its own file, waited for briefly (a save is short).
+/// Giving up is an error rather than a write that races another updater's.
+fn state_lock(dir: &Path) -> Result<std::fs::File> {
+    let start = std::time::Instant::now();
+    loop {
+        match apply_lock::open(&dir.join("state.lock"))? {
+            Some(file) => return Ok(file),
+            None if start.elapsed() < std::time::Duration::from_secs(5) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            None => bail!("another PhoeCord process is writing the update state"),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Applied {
@@ -684,10 +1280,30 @@ impl<'a> Updater<'a> {
     fn save(&self, s: &State) -> Result<()> {
         std::fs::create_dir_all(&self.dir)
             .with_context(|| format!("creating {}", self.dir.display()))?;
-        let tmp = self.dir.join(format!("{STATE_FILE}.tmp"));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(s)?)?;
-        std::fs::rename(&tmp, self.dir.join(STATE_FILE))?;
-        Ok(())
+        // One updater writes the state at a time: two starts saving together each
+        // merged against the file the other was about to replace, and one write
+        // silently undid the other (a counted try, a recorded error). The lock is the
+        // OS's, like the apply lock, so a crash leaves nobody locked out. (The loader
+        // still writes its toast marks without it; the merge below keeps those.)
+        let _guard = state_lock(&self.dir)?;
+        // The loader writes `ready_toast` (and an applied update's `toast_shown`) into
+        // the same file while a check here holds an older copy: saving that copy whole
+        // used to erase what the loader had just recorded, and the toast came again.
+        let mut s = s.clone();
+        let now = self.state();
+        if s.ready_toast.is_none() {
+            s.ready_toast = now.ready_toast;
+        }
+        if let (Some(a), Some(b)) = (&mut s.applied, &now.applied)
+            && a.to == b.to
+            && b.toast_shown
+        {
+            a.toast_shown = true;
+        }
+        // Whole or not at all, staged under a random name created exclusively: two
+        // processes saving at once staged into one fixed `.tmp` and renamed each
+        // other's half, and a link planted at `state.json` was written through.
+        write_random_atomic(&self.dir, STATE_FILE, &serde_json::to_vec_pretty(&s)?)
     }
 
     /// Look for a newer release and download it. `now` is Unix seconds; `force` ignores
@@ -699,17 +1315,25 @@ impl<'a> Updater<'a> {
         let mut s = self.state();
         if !force && s.last_check.is_some_and(|t| !check_is_old(t, now)) {
             return Ok(match s.pending {
-                Some(p) if self.is_newer(&p.version) => Checked::Ready(p),
+                Some(p)
+                    if self.is_newer(&p.version)
+                        && pending_is_valid(&p, &self.kind, &self.arch) =>
+                {
+                    Checked::Ready(p)
+                }
                 _ => Checked::NotDue,
             });
+        }
+        if force
+            && let Some(p) = &mut s.pending
+            && pending_is_valid(p, &self.kind, &self.arch)
+        {
+            // Asked for by hand: a download that failed to install gets its tries back.
+            p.attempts = 0;
         }
         // Recorded before the request, so a failing network is not asked again on every start.
         s.last_check = Some(now);
         self.save(&s)?;
-        if force && let Some(p) = &mut s.pending {
-            // Asked for by hand: a download that failed to install gets its tries back.
-            p.attempts = 0;
-        }
         let r = self.check_now(&mut s);
         s.error = match &r {
             Err(e) => Some(format!("{e:#}")),
@@ -760,11 +1384,7 @@ impl<'a> Updater<'a> {
     }
 
     fn check_github(&self, s: &mut State) -> Result<Checked> {
-        let releases = match self
-            .fetch
-            .get(&self.url, LIST_LIMIT)
-            .and_then(|list| parse_releases(&list))
-        {
+        let releases = match self.release_list() {
             Ok(r) => r,
             Err(api) => match &self.site {
                 Some(site) => vec![
@@ -775,6 +1395,35 @@ impl<'a> Updater<'a> {
             },
         };
         self.take(s, &releases)
+    }
+
+    /// The release list, page by page: one page of 20 that is all drafts and
+    /// prereleases used to hide the newest stable release behind it, and the check
+    /// said "up to date". Pages are followed while a full page brought no release
+    /// newer than this build, up to a bound; a list that is not GitHub's paging
+    /// (a local mirror's file) is read once, as before.
+    fn release_list(&self) -> Result<Vec<Release>> {
+        const PER_PAGE: usize = 20;
+        const PAGES: u32 = 5;
+        let mut releases = Vec::new();
+        for page in 1..=PAGES {
+            let url = if page == 1 {
+                self.url.clone()
+            } else if self.url.contains('?') {
+                format!("{}&page={page}", self.url)
+            } else {
+                format!("{}?page={page}", self.url)
+            };
+            let list = self.fetch.get(&url, LIST_LIMIT)?;
+            let raw = serde_json::from_slice::<Vec<serde_json::Value>>(&list)
+                .map(|v| v.len())
+                .unwrap_or(0);
+            releases.extend(parse_releases(&list)?);
+            if raw < PER_PAGE || newest_after(&releases, &self.current).is_some() {
+                break;
+            }
+        }
+        Ok(releases)
     }
 
     /// Downloads and checks the newest of `releases`, if this build is older.
@@ -791,9 +1440,13 @@ impl<'a> Updater<'a> {
         };
         if let Some(p) = &s.pending
             && p.version == version
+            && pending_is_valid(p, &self.kind, &self.arch)
             // One that failed to install is not downloaded again on its own, whatever became of
-            // its file: only a newer release replaces it.
-            && (p.attempts >= MAX_ATTEMPTS || self.file_ok(p))
+            // its file: only a newer release replaces it. One that may still install is
+            // kept only while its saved signed list and its file still check out; a
+            // record that fails either is downloaded afresh, never applied as it stands.
+            && (p.attempts >= MAX_ATTEMPTS
+                || (saved_sums_ok(&self.dir, &self.key, p) && self.file_ok(p)))
         {
             return Ok(Checked::Ready(p.clone()));
         }
@@ -816,33 +1469,33 @@ impl<'a> Updater<'a> {
             .iter()
             .find(|a| a.name == SUMS_SIG)
             .ok_or(Refused::NoSignature)?;
-        let key = minisign_verify::PublicKey::decode(&self.key).map_err(|_| Refused::NoKey)?;
         let sums = self.fetch.get(&sums.url, SUMS_LIMIT)?;
         let sig = self.fetch.get(&sig.url, SIG_LIMIT)?;
-        match verify_sums(&key, &sums, &sig, &rel.version) {
-            // The build's own key set: the second release key is accepted too.
-            Err(Refused::BadSignature) if self.key == UPDATE_KEY => {
-                let second =
-                    minisign_verify::PublicKey::decode(UPDATE_KEY_2).map_err(|_| Refused::NoKey)?;
-                verify_sums(&second, &sums, &sig, &rel.version)?;
-            }
-            other => other?,
-        }
-        let sums = String::from_utf8_lossy(&sums).into_owned();
-        let expected = parse_sums(&sums)
+        verify_sums_with_keys(&self.key, &sums, &sig, &rel.version)?;
+        let expected = parse_sums(&String::from_utf8_lossy(&sums))
             .remove(&name)
             .ok_or_else(|| Refused::NotListed(name.clone()))?;
         let bytes = self.fetch.get(&asset.url, ASSET_LIMIT)?;
         if sha256_hex(&bytes) != expected {
             return Err(Refused::Mismatch(name).into());
         }
-        // An older download is replaced by this one.
-        if let Some(old) = s.pending.take() {
+        // The new download is in place before the older one goes: a write that fails
+        // must not leave the state pointing at a file that was just deleted. The signed
+        // list and its signature are kept beside it, so applying it later re-checks
+        // them instead of trusting `state.json` ([`saved_sums_ok`]). All three are
+        // staged under random names created exclusively: the old fixed `.part-<pid>`
+        // name could be a link planted at whatever it pointed to.
+        write_random_atomic(&self.dir, &name, &bytes)?;
+        write_random_atomic(&self.dir, SUMS, &sums)?;
+        write_random_atomic(&self.dir, SUMS_SIG, &sig)?;
+        if let Some(old) = s.pending.take()
+            && old.file != name
+            // Only a record a download could have written names a file to delete:
+            // an edited record must not turn the next check into deleting that path.
+            && pending_is_valid(&old, &self.kind, &self.arch)
+        {
             let _ = std::fs::remove_file(self.dir.join(&old.file));
         }
-        let tmp = self.dir.join(format!("{name}.part"));
-        std::fs::write(&tmp, &bytes).with_context(|| format!("writing {}", tmp.display()))?;
-        crate::discord_build::rename_held(&tmp, &self.dir.join(&name))?;
         let p = Pending {
             version,
             from: self.current.to_string(),
@@ -894,11 +1547,24 @@ impl<'a> Updater<'a> {
     }
 
     fn file_ok(&self, p: &Pending) -> bool {
-        std::fs::read(self.dir.join(&p.file)).is_ok_and(|b| sha256_hex(&b) == p.sha256)
+        hash_file(&self.dir.join(&p.file)).is_some_and(|hash| hash == p.sha256)
     }
 
-    /// The downloaded installer to apply now, hashed again; a file that changed on disk is
-    /// deleted and forgotten.
+    /// Keep `why` as the state's error, once: the same refusal at every start must not
+    /// rewrite the state (or re-show itself) each time.
+    fn note_error(&self, s: &mut State, why: String) -> Result<()> {
+        if s.error.as_deref() != Some(why.as_str()) {
+            s.error = Some(why);
+            self.save(s)?;
+        }
+        Ok(())
+    }
+
+    /// The downloaded installer to apply now: its record must be one a download could
+    /// have written, its saved signed list must still verify for its version and name
+    /// its hash, and the file is hashed again. A record that fails the first two is
+    /// refused and left exactly as it is (nothing run, nothing deleted; the next check
+    /// downloads afresh); a file that changed on disk is deleted and forgotten.
     pub fn ready(&self) -> Result<Option<(Pending, PathBuf)>> {
         if self.skip_portable() {
             return Ok(None);
@@ -909,6 +1575,30 @@ impl<'a> Updater<'a> {
         };
         if !self.is_newer(&p.version) || p.attempts >= MAX_ATTEMPTS {
             return Ok(None); // settled by [`Self::settle`], or waiting for `phoecord upgrade`
+        }
+        if !pending_is_valid(&p, &self.kind, &self.arch) {
+            self.note_error(
+                &mut s,
+                concat!(
+                    "the waiting update's record is not one PhoeCord wrote; ",
+                    "run `phoecord upgrade` to download it again"
+                )
+                .into(),
+            )?;
+            return Ok(None);
+        }
+        if !saved_sums_ok(&self.dir, &self.key, &p) {
+            self.note_error(
+                &mut s,
+                format!(
+                    concat!(
+                        "the waiting update's {} does not verify for {}; ",
+                        "run `phoecord upgrade` to download it again"
+                    ),
+                    SUMS_SIG, p.version
+                ),
+            )?;
+            return Ok(None);
         }
         if self.file_ok(&p) {
             let path = self.dir.join(&p.file);
@@ -925,6 +1615,15 @@ impl<'a> Updater<'a> {
     /// remember it as applied and remove the installer. Returns an applied update not yet shown.
     pub fn settle(&self) -> Result<Option<Applied>> {
         let mut s = self.state();
+        // A record no download wrote settles nothing and sweeps nothing: its file
+        // field must not name a path to delete, and the sweep must not take the
+        // installers around it either while the record is in doubt.
+        if s.pending
+            .as_ref()
+            .is_some_and(|p| !pending_is_valid(p, &self.kind, &self.arch))
+        {
+            return Ok(s.applied.filter(|a| !a.shown));
+        }
         if let Some(p) = s.pending.clone()
             && !self.is_newer(&p.version)
         {
@@ -948,15 +1647,21 @@ impl<'a> Updater<'a> {
 
     /// Deletes the installers an earlier update left in `<data>/updates/` (`PhoeCord_*` setups,
     /// disk images, packages and their `.part` files), except `keep`, the download still waiting
-    /// to be applied. `state.json` and the relaunch file stay. Best effort.
+    /// to be applied, and the private staging folders an apply left behind (a setup that
+    /// was spawned from one keeps it until it is done; once no apply holds the lock,
+    /// what is left is a leftover). `state.json`, the signed list and the relaunch file
+    /// stay. Best effort.
     pub fn sweep(&self, keep: Option<&str>) {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return;
         };
+        let applying = ApplyLock::is_held(&self.dir);
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with("PhoeCord_") && Some(name.as_str()) != keep && e.path().is_file() {
                 let _ = std::fs::remove_file(e.path());
+            } else if !applying && is_staging_dir(&name) && e.path().is_dir() {
+                let _ = std::fs::remove_dir_all(e.path());
             }
         }
     }
@@ -968,17 +1673,25 @@ impl<'a> Updater<'a> {
             .inspect_err(|e| tracing::warn!("cannot lock the update: {e}"))
             .ok()
             .flatten()?;
-        (self.state().pending.as_ref() == Some(p)).then_some(lock)
+        // Decided again inside the lock, all of it: what `ready` saw may have been
+        // installed, replaced or used up its tries while this process waited.
+        let now = self.state();
+        (now.pending.as_ref() == Some(p)
+            && pending_is_valid(p, &self.kind, &self.arch)
+            && self.is_newer(&p.version)
+            && p.attempts < MAX_ATTEMPTS
+            && saved_sums_ok(&self.dir, &self.key, p)
+            && self.file_ok(p))
+        .then_some(lock)
     }
 
     /// Whether another process is installing a newer PhoeCord than this one right now. The new
     /// build, started by the setup while it still runs, is not newer than itself: `false`.
     pub fn being_applied(&self) -> bool {
         !self.portable
-            && self
-                .state()
-                .pending
-                .is_some_and(|p| self.is_newer(&p.version))
+            && self.state().pending.is_some_and(|p| {
+                self.is_newer(&p.version) && pending_is_valid(&p, &self.kind, &self.arch)
+            })
             && ApplyLock::is_held(&self.dir)
     }
 
@@ -990,8 +1703,14 @@ impl<'a> Updater<'a> {
     /// Count one try to install the pending update; call it right before [`execute`].
     pub fn begin_apply(&self) -> Result<()> {
         let mut s = self.state();
-        if let Some(p) = &mut s.pending {
-            p.attempts += 1;
+        if let Some(p) = &mut s.pending
+            && pending_is_valid(p, &self.kind, &self.arch)
+            && self.is_newer(&p.version)
+            && p.attempts < MAX_ATTEMPTS
+        {
+            // Saturating and capped, whatever a record held: a count that wrapped
+            // would hand a failing (or edited) download its tries back forever.
+            p.attempts = p.attempts.saturating_add(1).min(MAX_ATTEMPTS);
             if p.attempts >= MAX_ATTEMPTS {
                 s.error = Some(format!(
                     "PhoeCord {} did not install after {} tries; run `phoecord upgrade` to try again, or install it by hand",
@@ -1071,6 +1790,19 @@ pub fn nsis_install_dir(window: &Path) -> Option<String> {
 
 /// How to install `file` from `who`. `window` is the installer window binary. `None`: this
 /// install cannot be updated from here, the window does it.
+/// A system tool by absolute path, never by `PATH` lookup: what runs as root through
+/// `pkexec`, or mounts a disk image, must not be whatever a writable `PATH` entry
+/// holds. The first candidate that is there wins (NixOS keeps its setuid `pkexec`
+/// wrapper apart); when none is, the usual place is named and the run fails there
+/// rather than falling back to a search.
+fn system_tool(candidates: &[&str], usual: &str) -> PathBuf {
+    candidates
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from(usual))
+}
+
 pub fn plan(kind: &Kind, file: &Path, who: Who, window: &Path) -> Option<Vec<Action>> {
     // NSIS `/D=` must be the last argument and is not quoted ([`add_args`]). It pins the setup to the folder
     // of the running install: without it the setup takes the folder from the registry, and a
@@ -1101,19 +1833,42 @@ pub fn plan(kind: &Kind, file: &Path, who: Who, window: &Path) -> Option<Vec<Act
         ],
         (Kind::Deb | Kind::Rpm, Who::Window) => {
             let file = file.display().to_string();
+            // `--` before the package: a file name must never be read as an option by
+            // the tool that runs as root, whatever the download was called.
             let args = if *kind == Kind::Deb {
-                vec!["dpkg".to_string(), "-i".into(), file]
+                let dpkg = system_tool(
+                    &["/usr/bin/dpkg", "/bin/dpkg", "/usr/sbin/dpkg", "/sbin/dpkg"],
+                    "/usr/bin/dpkg",
+                );
+                vec![dpkg.display().to_string(), "-i".into(), "--".into(), file]
             } else {
                 // Releases before 1.6.12 have no OpenPGP signature, and rpm 6 refuses such a
                 // package by default. The file was checked against the signed `SHA256SUMS` just
                 // before this; rpm still checks the package's own digests.
-                ["rpm", "-U", "--replacepkgs", "--nosignature", &file]
-                    .map(String::from)
-                    .to_vec()
+                let rpm = system_tool(
+                    &["/usr/bin/rpm", "/bin/rpm", "/usr/sbin/rpm", "/sbin/rpm"],
+                    "/usr/bin/rpm",
+                );
+                vec![
+                    rpm.display().to_string(),
+                    "-U".into(),
+                    "--replacepkgs".into(),
+                    "--nosignature".into(),
+                    "--".into(),
+                    file,
+                ]
             };
             vec![
                 Action::Run {
-                    program: PathBuf::from("pkexec"),
+                    program: system_tool(
+                        &[
+                            "/run/wrappers/bin/pkexec",
+                            "/usr/bin/pkexec",
+                            "/bin/pkexec",
+                            "/usr/local/bin/pkexec",
+                        ],
+                        "/usr/bin/pkexec",
+                    ),
                     args,
                 },
                 Action::Relaunch {
@@ -1157,15 +1912,252 @@ fn add_args(cmd: &mut Command, args: &[String]) {
     }
 }
 
-/// Carry out [`plan`]'s actions, holding `lock` ([`Updater::lock`]); a spawned setup keeps it
-/// until it is done. Returns `true` when the caller must exit now (a spawned installer or a
-/// relaunched window takes over).
-pub fn execute(actions: &[Action], lock: ApplyLock) -> Result<bool> {
-    let mut exit = false;
-    let mut lock = Some(lock);
+/// Drops the loader-injection variables from a child: nothing an update starts (a setup,
+/// `pkexec`, a macOS tool, the new window) may load a library named by the environment
+/// this process happened to inherit.
+fn scrub_env(cmd: &mut Command) -> &mut Command {
+    for name in [
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "LD_AUDIT",
+        "DYLD_INSERT_LIBRARIES",
+        "DYLD_LIBRARY_PATH",
+        "DYLD_FRAMEWORK_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "DYLD_FALLBACK_FRAMEWORK_PATH",
+    ] {
+        cmd.env_remove(name);
+    }
+    cmd
+}
+
+/// The downloaded file a plan applies: the spawned setup, the disk image, the new
+/// AppImage, or the package named to `pkexec` (the argument with the update state
+/// beside it).
+fn payload_of(actions: &[Action]) -> Option<PathBuf> {
     for a in actions {
         match a {
+            Action::Spawn { program, .. } => return Some(program.clone()),
+            Action::ReplaceApp { dmg, .. } => return Some(dmg.clone()),
+            Action::ReplaceFile { new, .. } => return Some(new.clone()),
+            Action::Run { args, .. } => {
+                for arg in args {
+                    let path = PathBuf::from(arg);
+                    if path.parent().is_some_and(|d| d.join(STATE_FILE).is_file()) {
+                        return Some(path);
+                    }
+                }
+            }
+            Action::Relaunch { .. } => {}
+        }
+    }
+    None
+}
+
+/// A private copy of the download, made by [`stage_payload`]: removed when dropped,
+/// unless a spawned setup is still running from it (`keep`), in which case the next
+/// start's sweep takes it once no apply holds the lock.
+struct Staged {
+    dir: PathBuf,
+    sha256: String,
+    keep: bool,
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if !self.keep {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+/// Checks the plan's download once more, immediately before it is applied, and copies
+/// it into a private folder of its own to be applied from there. Between [`Updater::ready`]
+/// hashing the file in `<data>/updates/` and the OS installer opening it, anything with
+/// write access to that folder could have swapped it; the record, the saved signed
+/// list and the hash are therefore all decided again here, the copy is hashed after
+/// copying, and the folder it sits in is random-named, created exclusively and
+/// owner-only on Unix, so the file the installer opens is the file that was checked.
+/// Every action that named the download is pointed at the copy: the Windows setup,
+/// `pkexec` with the package, the macOS disk image and the new AppImage alike.
+fn stage_payload(actions: &[Action], key: &str) -> Result<(Vec<Action>, Staged)> {
+    let payload = payload_of(actions)
+        .context("this update plan names no downloaded file; refusing to apply it")?;
+    let dir = payload
+        .parent()
+        .context("the downloaded update has no folder; refusing to apply it")?;
+    let dir = if dir.is_absolute() {
+        dir.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .context("finding the current folder")?
+            .join(dir)
+    };
+    let state: State = read_limited(&dir.join(STATE_FILE), 1 << 20)
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .context("the update state cannot be read; refusing to apply the download")?;
+    let pending = state
+        .pending
+        .context("no update is waiting in the state; refusing to apply the download")?;
+    if !pending_is_canonical(&pending)
+        || payload
+            .file_name()
+            .is_none_or(|n| n != pending.file.as_str())
+    {
+        bail!("the waiting update's record is not one PhoeCord wrote; refusing to apply it");
+    }
+    if !saved_sums_ok(&dir, key, &pending) {
+        bail!(
+            "the waiting update's {SUMS_SIG} does not verify for {}; refusing to apply it",
+            pending.version
+        );
+    }
+    if hash_file(&payload).is_none_or(|hash| hash != pending.sha256) {
+        bail!("{}", Refused::Mismatch(pending.file.clone()));
+    }
+    // The private folder, beside the download (same filesystem, the user's own data
+    // folder): random name, created exclusively, owner-only where modes exist.
+    let mut staging = None;
+    for _ in 0..64 {
+        let candidate = dir.join(format!(".apply-{}", random_token()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            builder.mode(0o700);
+        }
+        match builder.create(&candidate) {
+            Ok(()) => {
+                staging = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(e).with_context(|| format!("creating {}", candidate.display()));
+            }
+        }
+    }
+    let staging = staging.context("cannot make a private folder for the update")?;
+    let staged = Staged {
+        dir: staging,
+        sha256: pending.sha256.clone(),
+        keep: false,
+    };
+    let copy = staged.dir.join(&pending.file);
+    let copied = (|| -> Result<()> {
+        let mut from = std::fs::File::open(&payload)
+            .with_context(|| format!("reading {}", payload.display()))?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o700);
+        }
+        let mut to = opts
+            .open(&copy)
+            .with_context(|| format!("writing {}", copy.display()))?;
+        std::io::copy(&mut from, &mut to).with_context(|| format!("writing {}", copy.display()))?;
+        to.sync_all()
+            .with_context(|| format!("writing {}", copy.display()))?;
+        drop(to);
+        Ok(())
+    })();
+    copied?;
+    // The copy, hashed as it now stands: a source swapped mid-copy is caught here,
+    // and after this the private folder is what keeps the checked bytes checked.
+    if hash_file(&copy).is_none_or(|hash| hash != pending.sha256) {
+        bail!("{}", Refused::Mismatch(pending.file.clone()));
+    }
+    let payload_text = payload.display().to_string();
+    let copy_text = copy.display().to_string();
+    let actions = actions
+        .iter()
+        .map(|a| match a {
+            Action::Spawn { program, args } => Action::Spawn {
+                program: if *program == payload {
+                    copy.clone()
+                } else {
+                    program.clone()
+                },
+                args: args.clone(),
+            },
+            Action::Run { program, args } => Action::Run {
+                program: if *program == payload {
+                    copy.clone()
+                } else {
+                    program.clone()
+                },
+                args: args
+                    .iter()
+                    .map(|arg| {
+                        if *arg == payload_text {
+                            copy_text.clone()
+                        } else {
+                            arg.clone()
+                        }
+                    })
+                    .collect(),
+            },
+            Action::ReplaceApp { dmg, app } => Action::ReplaceApp {
+                dmg: if *dmg == payload {
+                    copy.clone()
+                } else {
+                    dmg.clone()
+                },
+                app: app.clone(),
+            },
+            Action::ReplaceFile { new, file } => Action::ReplaceFile {
+                new: if *new == payload {
+                    copy.clone()
+                } else {
+                    new.clone()
+                },
+                file: file.clone(),
+            },
+            Action::Relaunch { program } => Action::Relaunch {
+                program: program.clone(),
+            },
+        })
+        .collect();
+    Ok((actions, staged))
+}
+
+/// Whether `program` names a file rather than something to search `PATH` for.
+fn names_a_file(program: &Path) -> bool {
+    program.parent().is_some_and(|d| !d.as_os_str().is_empty())
+}
+
+/// Carry out [`plan`]'s actions, holding `lock` ([`Updater::lock`]); a spawned setup keeps it
+/// until it is done. The download is re-checked and copied to a private folder first
+/// ([`stage_payload`]) and applied from there. Returns `true` when the caller must exit
+/// now (a spawned installer or a relaunched window takes over).
+pub fn execute(actions: &[Action], lock: ApplyLock) -> Result<bool> {
+    let (actions, mut staged) = stage_payload(actions, UPDATE_KEY)?;
+    // Decided before anything runs: a plan naming a bare program would search `PATH`
+    // for it, and finding that out halfway (after the AppImage was replaced, say)
+    // would leave the update half applied.
+    for a in &actions {
+        let program = match a {
+            Action::Spawn { program, .. }
+            | Action::Run { program, .. }
+            | Action::Relaunch { program } => Some(program),
+            Action::ReplaceApp { .. } | Action::ReplaceFile { .. } => None,
+        };
+        if let Some(program) = program
+            && !names_a_file(program)
+        {
+            bail!("refusing to run {} from a PATH search", program.display());
+        }
+    }
+    let mut exit = false;
+    let mut lock = Some(lock);
+    for a in &actions {
+        match a {
             Action::Spawn { program, args } => {
+                if !names_a_file(program) {
+                    bail!("refusing to start {} from a PATH search", program.display());
+                }
                 // The setup must not inherit the "this is the copy without a window" mark of a
                 // `phoecord launch` that started it: what it starts has to decide for itself
                 // (`phoecord-cli`'s `detach`).
@@ -1175,15 +2167,21 @@ pub fn execute(actions: &[Action], lock: ApplyLock) -> Result<bool> {
                 if let Some(lock) = lock.take() {
                     setup.stdin(lock.into_stdin());
                 }
-                setup
+                scrub_env(&mut setup)
                     .env_remove("PHOECORD_DETACHED")
                     .spawn()
                     .with_context(|| format!("starting {}", program.display()))?;
+                // The setup runs on from the private copy; the next start sweeps it.
+                staged.keep = true;
                 exit = true;
             }
             Action::Run { program, args } => {
-                let st = Command::new(program)
-                    .args(args)
+                if !names_a_file(program) {
+                    bail!("refusing to run {} from a PATH search", program.display());
+                }
+                let mut cmd = Command::new(program);
+                cmd.args(args);
+                let st = scrub_env(&mut cmd)
                     .status()
                     .with_context(|| format!("starting {}", program.display()))?;
                 if !st.success() {
@@ -1191,10 +2189,14 @@ pub fn execute(actions: &[Action], lock: ApplyLock) -> Result<bool> {
                 }
             }
             Action::ReplaceApp { dmg, app } => replace_app(dmg, app)?,
-            Action::ReplaceFile { new, file } => replace_file(new, file)?,
+            Action::ReplaceFile { new, file } => replace_file(new, file, Some(&staged.sha256))?,
             Action::Relaunch { program } => {
+                if !names_a_file(program) {
+                    bail!("refusing to start {} from a PATH search", program.display());
+                }
                 lock = None;
-                Command::new(program)
+                let mut cmd = Command::new(program);
+                scrub_env(&mut cmd)
                     .spawn()
                     .with_context(|| format!("starting {}", program.display()))?;
                 exit = true;
@@ -1205,36 +2207,134 @@ pub fn execute(actions: &[Action], lock: ApplyLock) -> Result<bool> {
     Ok(exit)
 }
 
-/// Copy `new` beside `file` as an executable and rename it over `file`: a running AppImage keeps
-/// its old file, and a copy cut short leaves `file` as it was.
-fn replace_file(new: &Path, file: &Path) -> Result<()> {
-    let mut name = file.file_name().context("the file has no name")?.to_owned();
-    name.push(".new");
-    let beside = file.with_file_name(name);
-    std::fs::copy(new, &beside).with_context(|| format!("writing {}", beside.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&beside, std::fs::Permissions::from_mode(0o755))?;
+/// Starts the downloaded setup at `setup` for [`crate::warm`] (`/S /WARMCLIENT`: it
+/// unpacks its `phoecord.exe`, searches the client ahead of its first start and
+/// installs nothing), from a private copy exactly as [`execute`] applies one:
+/// [`stage_payload`] decides the record, the signed list and the hash again and
+/// copies the setup into a random-named folder of its own, so a file swapped into
+/// `<data>/updates/` after [`Updater::ready`] hashed it is never the file that
+/// runs. The copy is kept for the setup that runs from it; the next start's sweep
+/// ([`Updater::sweep`]) takes what is left. Not waited for, at idle priority, with
+/// nothing of this process's window state or preload environment handed on.
+pub(crate) fn spawn_warm_setup(setup: &Path) -> Result<()> {
+    let actions = [Action::Spawn {
+        program: setup.to_path_buf(),
+        args: vec![NSIS_SILENT.to_string(), NSIS_WARM.to_string()],
+    }];
+    let (actions, mut staged) = stage_payload(&actions, UPDATE_KEY)?;
+    let Some(Action::Spawn { program, args }) = actions.into_iter().next() else {
+        bail!("the staged warm setup is not a setup to start");
+    };
+    if !names_a_file(&program) {
+        bail!("refusing to start {} from a PATH search", program.display());
     }
-    std::fs::rename(&beside, file)
-        .with_context(|| format!("putting the new {} in place", file.display()))
+    let mut cmd = Command::new(&program);
+    add_args(&mut cmd, &args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// What it starts gets the same priority.
+        const IDLE_PRIORITY_CLASS: u32 = 0x40;
+        cmd.creation_flags(IDLE_PRIORITY_CLASS);
+    }
+    scrub_env(&mut cmd)
+        .env_remove("PHOECORD_DETACHED")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .with_context(|| format!("starting {}", program.display()))?;
+    // The setup runs on from the private copy; the next start sweeps it.
+    staged.keep = true;
+    Ok(())
+}
+
+/// Copy `new` beside `file` as an executable and rename it over `file`: a running AppImage keeps
+/// its old file, and a copy cut short leaves `file` as it was. The staging name beside
+/// `file` is random and created exclusively (the old fixed `.new` could be a link
+/// planted at another file, written through and then renamed over the AppImage), and
+/// the copy is hashed against `expected` before it takes `file`'s place.
+fn replace_file(new: &Path, file: &Path, expected: Option<&str>) -> Result<()> {
+    let name = file.file_name().context("the file has no name")?;
+    let beside = file.with_file_name(format!(
+        ".{}.new-{}",
+        name.to_string_lossy(),
+        random_token()
+    ));
+    let copied = (|| -> Result<()> {
+        let mut from =
+            std::fs::File::open(new).with_context(|| format!("reading {}", new.display()))?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
+        }
+        let mut to = opts
+            .open(&beside)
+            .with_context(|| format!("writing {}", beside.display()))?;
+        std::io::copy(&mut from, &mut to)
+            .with_context(|| format!("writing {}", beside.display()))?;
+        to.sync_all()
+            .with_context(|| format!("writing {}", beside.display()))?;
+        drop(to);
+        if let Some(expected) = expected
+            && hash_file(&beside).is_none_or(|hash| hash != expected)
+        {
+            bail!("the copied update does not match its signed hash");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&beside, std::fs::Permissions::from_mode(0o755))?;
+        }
+        crate::discord_build::rename_held(&beside, file)
+            .with_context(|| format!("putting the new {} in place", file.display()))
+    })();
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    copied
 }
 
 /// macOS: mount `dmg` read-only, copy its `.app` next to `app`, swap the two, unmount.
+/// The tools are the system's own by absolute path, and every staging name is random:
+/// a predictable mount point or `.new` bundle could be planted beforehand (a link to
+/// somewhere else) and then mounted over, copied through or deleted.
 fn replace_app(dmg: &Path, app: &Path) -> Result<()> {
     let parent = app.parent().context("the app has no parent folder")?;
     let name = app.file_name().context("the app has no name")?;
-    let mount = std::env::temp_dir().join(format!("phoecord-update-{}", std::process::id()));
-    std::fs::create_dir_all(&mount)?;
+    let token = random_token();
+    let mount = std::env::temp_dir().join(format!("phoecord-update-{token}"));
+    let new = parent.join(format!("{}.new-{token}", name.to_string_lossy()));
+    let old = parent.join(format!("{}.old-{token}", name.to_string_lossy()));
+    for staging in [&mount, &new, &old] {
+        if std::fs::symlink_metadata(staging).is_ok() {
+            bail!("{} is already there; refusing to use it", staging.display());
+        }
+    }
     let ok = |c: &mut Command| -> Result<()> {
-        let st = c.status().context("running a macOS tool")?;
+        let st = scrub_env(c).status().context("running a macOS tool")?;
         if !st.success() {
             bail!("{c:?} failed: {st}");
         }
         Ok(())
     };
-    ok(Command::new("hdiutil")
+    let cleanup = |mount: &Path, new: &Path| {
+        let _ = std::fs::remove_dir_all(new);
+        let _ = std::fs::remove_dir(mount);
+    };
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder
+        .create(&mount)
+        .with_context(|| format!("creating {}", mount.display()))?;
+    if let Err(e) = ok(Command::new("/usr/bin/hdiutil")
         .args([
             "attach",
             "-nobrowse",
@@ -1243,21 +2343,36 @@ fn replace_app(dmg: &Path, app: &Path) -> Result<()> {
             "-mountpoint",
         ])
         .arg(&mount)
-        .arg(dmg))?;
-    let new = parent.join(format!("{}.new", name.to_string_lossy()));
-    let old = parent.join(format!("{}.old", name.to_string_lossy()));
-    let _ = std::fs::remove_dir_all(&new);
-    let _ = std::fs::remove_dir_all(&old);
-    let copied = ok(Command::new("ditto").arg(mount.join(name)).arg(&new));
-    let _ = Command::new("hdiutil")
+        .arg(dmg))
+    {
+        cleanup(&mount, &new);
+        return Err(e);
+    }
+    let copied = ok(Command::new("/usr/bin/ditto")
+        .arg(mount.join(name))
+        .arg(&new));
+    // Detached whatever the copy did, and a detach that fails is retried once: a
+    // mount left behind keeps the disk image busy and the folder undeletable.
+    let detached = ok(Command::new("/usr/bin/hdiutil")
         .args(["detach", "-quiet"])
-        .arg(&mount)
-        .status();
+        .arg(&mount))
+    .or_else(|_| {
+        ok(Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-force", "-quiet"])
+            .arg(&mount))
+    });
+    if let Err(e) = copied.and(detached) {
+        cleanup(&mount, &new);
+        return Err(e);
+    }
     let _ = std::fs::remove_dir(&mount);
-    copied?;
-    std::fs::rename(app, &old).with_context(|| format!("moving {} aside", app.display()))?;
+    if let Err(e) = std::fs::rename(app, &old) {
+        let _ = std::fs::remove_dir_all(&new);
+        return Err(e).with_context(|| format!("moving {} aside", app.display()));
+    }
     if let Err(e) = std::fs::rename(&new, app) {
         let _ = std::fs::rename(&old, app);
+        let _ = std::fs::remove_dir_all(&new);
         return Err(e).with_context(|| format!("putting the new {} in place", app.display()));
     }
     let _ = std::fs::remove_dir_all(&old);
@@ -1301,11 +2416,11 @@ pub const RECHECK_EVERY: u64 = CHECK_EVERY;
 /// and a newer release may be out), and the last check at least [`CHECK_EVERY`] ago or
 /// never. `now` and `State::last_check` are Unix seconds.
 pub fn launch_check_due(auto: bool, state: &State, now: u64) -> bool {
-    auto && state
-        .pending
-        .as_ref()
-        .is_none_or(|p| p.attempts >= MAX_ATTEMPTS)
-        && state.last_check.is_none_or(|t| check_is_old(t, now))
+    auto && state.pending.as_ref().is_none_or(|p| {
+        // A record no download wrote is not a download waiting: looking again is
+        // what replaces it with a verified one.
+        p.attempts >= MAX_ATTEMPTS || !pending_is_canonical(p)
+    }) && state.last_check.is_none_or(|t| check_is_old(t, now))
 }
 
 /// Whether the check at `last` is [`CHECK_EVERY`] away from `now`, in either direction: a check
@@ -1331,23 +2446,198 @@ pub struct Relaunch {
     pub at: u64,
 }
 
-/// Keep how to start the client again after the setup ([`NSIS_RUN_CLIENT`]).
+/// A value with nothing in it a command line or environment should not carry.
+fn plain_value(v: &str, max: usize) -> bool {
+    !v.is_empty() && v.len() <= max && !v.bytes().any(|b| b <= 0x1f || b == 0x7f)
+}
+
+/// `--build` / `PHOECORD_BUILD`: `latest`, `installed`, or a version kept beside the
+/// install, never a path.
+fn build_value_ok(v: &str) -> bool {
+    v == "latest"
+        || v == "installed"
+        || (plain_value(v, 64)
+            && v.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+            && v.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+            && !v.contains(".."))
+}
+
+/// A folder or file a launch option names: a plain path, not another option in
+/// disguise.
+fn path_value_ok(v: &str) -> bool {
+    plain_value(v, 4096) && !v.starts_with('-')
+}
+
+/// Whether a relaunch record is one a launch could have kept, checked before the new
+/// build starts anything from it. `relaunch.json` is a plain file in the data folder,
+/// and what it names is started with the user's rights after an update: the first
+/// argument must be `launch` itself (not another command with `launch` somewhere in
+/// it), every option must be one `phoecord launch` really takes, with a value of the
+/// shape that option takes, and the environment may carry only the two variables
+/// that pick the client and its build. `LD_PRELOAD`, `DYLD_*`,
+/// `PHOECORD_UPDATE_URL` and everything else an edited file might smuggle in is
+/// refused, as is a record dated in the future (a wrong clock would keep it fresh)
+/// or older than [`RELAUNCH_MAX_AGE`].
+/// Records a single-use option, `false` when it was already there.
+fn mark(seen: &mut Vec<String>, name: &str) -> bool {
+    if seen.iter().any(|s| s == name) {
+        false
+    } else {
+        seen.push(name.to_string());
+        true
+    }
+}
+
+pub fn relaunch_is_valid(r: &Relaunch, now: u64) -> bool {
+    if r.at > now || now - r.at > RELAUNCH_MAX_AGE {
+        return false;
+    }
+    if r.args.is_empty() || r.args.len() > 64 || r.args[0] != "launch" {
+        return false;
+    }
+    if !r.args.iter().all(|a| plain_value(a, 4096)) {
+        return false;
+    }
+    let mut seen: Vec<String> = Vec::new();
+    let mut injects = 0;
+    let mut i = 1;
+    while i < r.args.len() {
+        let arg = &r.args[i];
+        let (name, inline) = match arg.split_once('=') {
+            Some((n, v)) if n.starts_with("--") => (n, Some(v)),
+            _ => (arg.as_str(), None),
+        };
+        // One value, from `=value` or the next argument; never another option.
+        let value = |i: &mut usize| -> Option<&str> {
+            if let Some(v) = inline {
+                return Some(v);
+            }
+            *i += 1;
+            r.args.get(*i).map(String::as_str)
+        };
+        let ok = match name {
+            "--gate-only" | "--full" | "--dry-run" | "--minimized" => {
+                inline.is_none() && mark(&mut seen, name)
+            }
+            "--channel" => mark(&mut seen, name) && value(&mut i) == Some("phoenix"),
+            "--release" => {
+                mark(&mut seen, name) && matches!(value(&mut i), Some("stable" | "canary"))
+            }
+            "--build" => mark(&mut seen, name) && value(&mut i).is_some_and(build_value_ok),
+            "--lang" => {
+                mark(&mut seen, name)
+                    && value(&mut i).is_some_and(|v| {
+                        plain_value(v, 35)
+                            && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    })
+            }
+            "--profile" => {
+                mark(&mut seen, name)
+                    && value(&mut i).is_some_and(|v| {
+                        plain_value(v, 128)
+                            && !v.contains(['/', '\\'])
+                            && v != "."
+                            && v != ".."
+                            && !v.starts_with(['-', '.'])
+                    })
+            }
+            "--client" => mark(&mut seen, name) && value(&mut i).is_some_and(path_value_ok),
+            "--also-inject" => {
+                injects += 1;
+                injects <= 16
+                    && value(&mut i).is_some_and(|v| {
+                        path_value_ok(v)
+                            && Path::new(v).extension().is_some_and(|e| {
+                                e.eq_ignore_ascii_case("dll")
+                                    || e.eq_ignore_ascii_case("dylib")
+                                    || e.eq_ignore_ascii_case("so")
+                            })
+                    })
+            }
+            // `--after-exit` included: it was waited for before the update, and a
+            // kept one would wait on a process number that may be another program's.
+            _ => false,
+        };
+        if !ok {
+            return false;
+        }
+        i += 1;
+    }
+    let has = |name: &str| seen.iter().any(|s| s == name);
+    if (has("--gate-only") && has("--full")) || (has("--profile") && has("--client")) {
+        return false;
+    }
+    if r.env.len() > 2 {
+        return false;
+    }
+    let mut env_seen: Vec<&str> = Vec::new();
+    r.env.iter().all(|(name, value)| {
+        if env_seen.contains(&name.as_str()) {
+            return false;
+        }
+        env_seen.push(name);
+        match name.as_str() {
+            "PHOECORD_BUILD" => build_value_ok(value),
+            "PHOECORD_CLIENT" => path_value_ok(value),
+            _ => false,
+        }
+    })
+}
+
+/// Keep how to start the client again after the setup ([`NSIS_RUN_CLIENT`]). A launch
+/// whose arguments or environment [`relaunch_is_valid`] would refuse is not kept, and
+/// the update is not taken up at that launch either: the client starts with this
+/// build instead of handing over to a setup that could not start it again.
 pub fn save_relaunch(data_dir: &Path, r: &Relaunch) -> Result<()> {
     let dir = data_dir.join(DIR);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let file = dir.join(RELAUNCH_FILE);
-    phoecord_core::atomic::write(&file, &serde_json::to_vec_pretty(r)?)
-        .with_context(|| format!("writing {}", file.display()))
+    let mut r = r.clone();
+    // `--after-exit <pid>` was already waited for before the update was taken up;
+    // keeping it would wait on that number again after the setup, by when it may
+    // belong to a different process entirely.
+    let mut args = Vec::with_capacity(r.args.len());
+    let mut it = r.args.into_iter();
+    while let Some(a) = it.next() {
+        if a == "--after-exit" {
+            it.next();
+        } else if !a.starts_with("--after-exit=") {
+            args.push(a);
+        }
+    }
+    r.args = args;
+    // What picked the client and its build comes back with the launch: the caller
+    // passes the folder, and the build (`PHOECORD_BUILD`, a restart's choice) is
+    // taken from this process when the caller did not name it.
+    for key in ["PHOECORD_BUILD", "PHOECORD_CLIENT"] {
+        if !r.env.iter().any(|(n, _)| n == key)
+            && let Ok(v) = std::env::var(key)
+        {
+            r.env.push((key.to_string(), v));
+        }
+    }
+    if !relaunch_is_valid(&r, r.at) {
+        bail!("this launch's arguments cannot be kept for after the update");
+    }
+    write_random_atomic(&dir, RELAUNCH_FILE, &serde_json::to_vec_pretty(&r)?)
 }
 
-/// The launch to start again, read once (the file is removed): `None` when there is none, it
-/// cannot be read, or it is older than [`RELAUNCH_MAX_AGE`] at `now`.
+/// The launch to start again, read once: `None` when there is none, it cannot be
+/// read, it is not one [`relaunch_is_valid`] accepts, or it is older than
+/// [`RELAUNCH_MAX_AGE`] at `now`. The file is claimed by renaming it to a random
+/// name first, so two `resume-launch` starts cannot both read and follow it.
 pub fn take_relaunch(data_dir: &Path, now: u64) -> Option<Relaunch> {
-    let file = data_dir.join(DIR).join(RELAUNCH_FILE);
-    let bytes = std::fs::read(&file).ok()?;
-    let _ = std::fs::remove_file(&file);
-    let r: Relaunch = serde_json::from_slice(&bytes).ok()?;
-    (now.saturating_sub(r.at) <= RELAUNCH_MAX_AGE).then_some(r)
+    let dir = data_dir.join(DIR);
+    let claimed = dir.join(format!(".relaunch-{}", random_token()));
+    if std::fs::symlink_metadata(&claimed).is_ok()
+        || std::fs::rename(dir.join(RELAUNCH_FILE), &claimed).is_err()
+    {
+        return None;
+    }
+    let bytes = read_limited(&claimed, 64 << 10);
+    let _ = std::fs::remove_file(&claimed);
+    let r: Relaunch = serde_json::from_slice(&bytes?).ok()?;
+    relaunch_is_valid(&r, now).then_some(r)
 }
 
 /// Why `phoecord launch` does not install the downloaded update before it starts the client.
@@ -1401,19 +2691,43 @@ pub fn discord_in(listing: &str) -> bool {
     })
 }
 
+/// `tasklist.exe` in the Windows folder, by absolute path: a `tasklist` found through
+/// `PATH` (the current folder first, on Windows) could answer whatever keeps an
+/// update from applying, or the opposite.
+fn tasklist_path() -> PathBuf {
+    for key in ["SystemRoot", "WINDIR"] {
+        if let Some(root) = std::env::var_os(key) {
+            let root = PathBuf::from(root);
+            let candidate = root.join("System32").join("tasklist.exe");
+            if root.is_absolute()
+                && !root
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir)
+                && candidate.is_file()
+            {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from(r"C:\Windows\System32\tasklist.exe")
+}
+
 /// Whether a Discord client runs on this computer now. A listing that fails says yes: when in
 /// doubt, nothing is installed under a client.
 pub fn discord_running() -> bool {
-    let out = if cfg!(windows) {
-        crate::process::command("tasklist")
-            .args(["/FO", "CSV", "/NH"])
-            .output()
+    let mut cmd = if cfg!(windows) {
+        let mut cmd = crate::process::command(tasklist_path());
+        cmd.args(["/FO", "CSV", "/NH"]);
+        cmd
     } else {
-        crate::process::command("ps")
-            .args(["-A", "-o", "comm="])
-            .output()
+        let mut cmd = crate::process::command(system_tool(
+            &["/bin/ps", "/usr/bin/ps", "/run/current-system/sw/bin/ps"],
+            "/bin/ps",
+        ));
+        cmd.args(["-A", "-o", "comm="]);
+        cmd
     };
-    match out {
+    match scrub_env(&mut cmd).output() {
         Ok(o) if o.status.success() => discord_in(&String::from_utf8_lossy(&o.stdout)),
         _ => true,
     }
@@ -1499,6 +2813,7 @@ mod tests {
             1 << 20,
             std::time::Duration::from_millis(900),
             std::time::Duration::ZERO,
+            true,
         )
         .unwrap();
         assert_eq!(got, body);
@@ -1519,6 +2834,7 @@ mod tests {
             1 << 20,
             std::time::Duration::from_millis(400),
             std::time::Duration::ZERO,
+            true,
         )
         .unwrap();
         assert_eq!(got, body);
@@ -1538,6 +2854,7 @@ mod tests {
             1 << 20,
             std::time::Duration::from_millis(300),
             std::time::Duration::ZERO,
+            true,
         )
         .unwrap_err();
         let text = format!("{e:#}");
@@ -2104,7 +3421,7 @@ mod tests {
         let (new, file) = (t.path().join("new"), t.path().join("P.AppImage"));
         std::fs::write(&new, b"new").unwrap();
         std::fs::write(&file, b"old").unwrap();
-        replace_file(&new, &file).unwrap();
+        replace_file(&new, &file, Some(&sha256_hex(b"new"))).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"new");
         assert!(!t.path().join("P.AppImage.new").exists());
     }
@@ -2269,8 +3586,8 @@ mod tests {
             pending: pending.then(|| Pending {
                 version: "1.0.0".into(),
                 from: "0.9.0".into(),
-                file: "x".into(),
-                sha256: "00".into(),
+                file: "PhoeCord_1.0.0_x64-setup.exe".into(),
+                sha256: "0".repeat(64),
                 page: "p".into(),
                 attempts: 0,
             }),
@@ -2579,20 +3896,30 @@ mod tests {
         assert!(matches!(m[0], Action::ReplaceApp { .. }));
         assert!(matches!(m[1], Action::Relaunch { .. }));
 
+        // System tools by absolute path, `--` before the package: never a `PATH`
+        // lookup, never the file name read as an option by the tool running as root.
         let d = plan(&Kind::Deb, file, Who::Window, win).unwrap();
-        assert_eq!(
-            d[0],
-            Action::Run {
-                program: "pkexec".into(),
-                args: vec!["dpkg".into(), "-i".into(), file.display().to_string()]
-            }
-        );
+        let Action::Run {
+            program,
+            args: run_args,
+        } = &d[0]
+        else {
+            panic!("{:?}", d[0])
+        };
+        assert!(program.is_absolute(), "{program:?}");
+        assert!(program.ends_with("pkexec"), "{program:?}");
+        assert!(Path::new(&run_args[0]).is_absolute(), "{run_args:?}");
+        assert!(run_args[0].ends_with("dpkg"), "{run_args:?}");
+        assert_eq!(run_args[1..], ["-i", "--", &file.display().to_string()]);
         let r = plan(&Kind::Rpm, file, Who::Window, win).unwrap();
         let file_arg = file.display().to_string();
         assert!(matches!(
             &r[0],
-            Action::Run { args, .. }
-                if *args == ["rpm", "-U", "--replacepkgs", "--nosignature", &file_arg]
+            Action::Run { program, args }
+                if program.is_absolute()
+                    && Path::new(&args[0]).is_absolute()
+                    && args[0].ends_with("rpm")
+                    && args[1..] == ["-U", "--replacepkgs", "--nosignature", "--", &file_arg]
         ));
         assert_eq!(plan(&Kind::Portable, file, Who::Window, win), None);
 
@@ -2748,7 +4075,359 @@ mod tests {
             );
         }
         assert!(is_loopback_http("http://127.0.0.1:8080/x"));
+        assert!(is_loopback_http("http://[::1]:8080/x"));
+        assert!(is_loopback_http("http://localhost/x"));
         assert!(!is_loopback_http("http://127.0.0.1@evil.test/"));
+        assert!(!is_loopback_http("http://127.0.0.1.evil.test/x"));
+        assert!(!is_loopback_http("http://[::1]evil.test/x"));
+        assert!(!is_loopback_http("http://localhost.evil.test/x"));
+        assert!(!is_loopback_http("http://127.0.0.1:evil/x"));
         assert!(!is_loopback_http("http://example.test/"));
+    }
+
+    /// Edits the waiting record in `state.json` the way another program (or a hand)
+    /// could, leaving everything else as the download left it.
+    fn tamper_pending(t: &Path, edit: impl Fn(&mut serde_json::Value)) {
+        let file = t.join(DIR).join(STATE_FILE);
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        edit(&mut v["pending"]);
+        std::fs::write(&file, serde_json::to_vec(&v).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn an_edited_pending_record_is_neither_run_nor_deleted() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        u.check(1, false).unwrap();
+        assert!(u.ready().unwrap().is_some());
+        // The record now names a file outside the updates folder.
+        let victim = t.path().join("victim.txt");
+        std::fs::write(&victim, b"mine").unwrap();
+        tamper_pending(t.path(), |p| p["file"] = "../victim.txt".into());
+        assert!(u.ready().unwrap().is_none(), "not applied");
+        assert_eq!(std::fs::read(&victim).unwrap(), b"mine", "not deleted");
+        assert!(u.state().pending.is_some(), "left as it stands");
+        // Settling and sweeping around it delete nothing either.
+        let old = t.path().join(DIR).join("PhoeCord_0.4.0_x64-setup.exe");
+        std::fs::write(&old, b"old").unwrap();
+        u.settle().unwrap();
+        assert!(old.exists(), "no sweep while the record is in doubt");
+        assert_eq!(std::fs::read(&victim).unwrap(), b"mine");
+        // The next check downloads afresh and the verified record is back.
+        assert!(matches!(u.check(2, true).unwrap(), Checked::Ready(_)));
+        assert!(u.ready().unwrap().is_some());
+        assert_eq!(std::fs::read(&victim).unwrap(), b"mine");
+
+        // Each field is held to the shape a download writes.
+        let good = u.state().pending.unwrap();
+        assert!(pending_is_valid(&good, &Kind::Nsis, "x86_64"));
+        for edit in [
+            |p: &mut Pending| p.file = "PhoeCord_0.6.0_amd64.deb".into(),
+            |p: &mut Pending| p.file = "setup.exe".into(),
+            |p: &mut Pending| p.version = "v0.6.0".into(),
+            |p: &mut Pending| p.version = "0.6.0-rc.1".into(),
+            |p: &mut Pending| p.sha256 = p.sha256.to_uppercase(),
+            |p: &mut Pending| p.sha256 = "00".into(),
+        ] {
+            let mut p = good.clone();
+            edit(&mut p);
+            assert!(!pending_is_valid(&p, &Kind::Nsis, "x86_64"), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn a_download_without_its_saved_signature_is_refused_and_fetched_again() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        u.check(1, false).unwrap();
+        let dir = t.path().join(DIR);
+        // The signed list was kept beside the download, for applying time.
+        assert!(dir.join(SUMS).is_file() && dir.join(SUMS_SIG).is_file());
+        assert!(u.ready().unwrap().is_some());
+        // A download from before the list was kept (or one whose list was removed or
+        // edited) is not applied on the state's word, and nothing is deleted.
+        std::fs::remove_file(dir.join(SUMS_SIG)).unwrap();
+        assert!(u.ready().unwrap().is_none());
+        assert!(u.state().pending.is_some());
+        assert!(dir.join("PhoeCord_0.6.0_x64-setup.exe").exists());
+        assert!(u.state().error.unwrap().contains("phoecord upgrade"));
+        // Asked again, it is downloaded again rather than trusted.
+        let asked = f.asked.borrow().len();
+        assert!(matches!(u.check(2, true).unwrap(), Checked::Ready(_)));
+        assert!(f.asked.borrow().len() > asked, "fetched again");
+        assert!(u.ready().unwrap().is_some());
+        // An edited list fails the same way.
+        let sums = std::fs::read_to_string(dir.join(SUMS)).unwrap();
+        std::fs::write(dir.join(SUMS), sums.replace("PhoeCord", "PhoeCordX")).unwrap();
+        assert!(u.ready().unwrap().is_none());
+    }
+
+    #[test]
+    fn applying_stages_a_private_copy_and_refuses_a_swapped_file() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        u.check(1, false).unwrap();
+        let (_, file) = u.ready().unwrap().unwrap();
+        let actions = plan(&Kind::Nsis, &file, Who::Window, Path::new("/app/window")).unwrap();
+        let (staged_actions, staged) = stage_payload(&actions, &owner().public()).unwrap();
+        let Action::Spawn { program, .. } = &staged_actions[0] else {
+            panic!("{:?}", staged_actions[0])
+        };
+        // The setup that runs is the private copy, not the file in the updates folder.
+        assert_ne!(program, &file);
+        assert_eq!(std::fs::read(program).unwrap(), b"setup");
+        let staging = program.parent().unwrap().to_path_buf();
+        assert!(is_staging_dir(
+            staging.file_name().unwrap().to_str().unwrap()
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&staging).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "owner-only staging folder");
+        }
+        drop(staged);
+        assert!(!staging.exists(), "staging folder removed with the guard");
+        // Swapped after `ready` hashed it: staging decides again and refuses.
+        std::fs::write(&file, b"evil").unwrap();
+        assert!(stage_payload(&actions, &owner().public()).is_err());
+        // And without the saved signature, `execute` itself refuses before anything runs.
+        std::fs::write(&file, b"setup").unwrap();
+        std::fs::remove_file(t.path().join(DIR).join(SUMS_SIG)).unwrap();
+        let lock = ApplyLock::take(&u.dir).unwrap().unwrap();
+        assert!(execute(&actions, lock).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"setup", "left untouched");
+    }
+
+    #[test]
+    fn warming_stages_the_setup_like_an_apply_and_refuses_an_unverified_one() {
+        // `spawn_warm_setup` goes through `stage_payload`, so a setup that is
+        // not the verified download `ready` gave (no state, no signed list
+        // beside it) is refused before anything is started, and no private
+        // copy is left behind for it.
+        let t = tempfile::tempdir().unwrap();
+        let setup = t.path().join("PhoeCord_0.6.0_x64-setup.exe");
+        std::fs::write(&setup, b"setup").unwrap();
+        assert!(spawn_warm_setup(&setup).is_err());
+        let left: Vec<_> = std::fs::read_dir(t.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, ["PhoeCord_0.6.0_x64-setup.exe"]);
+    }
+
+    #[test]
+    fn tries_never_wrap_back_to_fresh() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        u.check(1, false).unwrap();
+        tamper_pending(t.path(), |p| p["attempts"] = u32::MAX.into());
+        u.begin_apply().unwrap();
+        assert_eq!(u.state().pending.unwrap().attempts, u32::MAX);
+        assert!(u.ready().unwrap().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_link_at_a_download_name_is_not_written_through() {
+        let t = tempfile::tempdir().unwrap();
+        let victim = t.path().join("victim.txt");
+        std::fs::write(&victim, b"mine").unwrap();
+        std::os::unix::fs::symlink(&victim, t.path().join(SUMS)).unwrap();
+        write_random_atomic(t.path(), SUMS, b"signed list").unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"mine");
+        assert_eq!(std::fs::read(t.path().join(SUMS)).unwrap(), b"signed list");
+        assert!(!t.path().join(SUMS).is_symlink());
+    }
+
+    #[test]
+    fn an_edited_relaunch_is_not_followed() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join(DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |r: &Relaunch| {
+            std::fs::write(dir.join(RELAUNCH_FILE), serde_json::to_vec(r).unwrap()).unwrap();
+        };
+        let good = Relaunch {
+            args: vec![
+                "launch".into(),
+                "--channel".into(),
+                "phoenix".into(),
+                "--minimized".into(),
+            ],
+            env: vec![
+                ("PHOECORD_BUILD".into(), "installed".into()),
+                ("PHOECORD_CLIENT".into(), "C:\\p".into()),
+            ],
+            at: 100,
+        };
+        write(&good);
+        assert_eq!(take_relaunch(t.path(), 160), Some(good.clone()));
+        for edit in [
+            // Another command, with `launch` only somewhere inside it.
+            |r: &mut Relaunch| r.args = vec!["upgrade".into(), "launch".into()],
+            |r: &mut Relaunch| r.args.insert(0, "--lang".into()),
+            |r: &mut Relaunch| r.args.push("--after-exit".into()),
+            |r: &mut Relaunch| r.args.push("--unknown".into()),
+            |r: &mut Relaunch| r.args.push("positional".into()),
+            |r: &mut Relaunch| r.args.push("--channel=stable".into()),
+            |r: &mut Relaunch| r.args = vec!["launch".into(), "--build".into(), "../evil".into()],
+            |r: &mut Relaunch| r.env.push(("LD_PRELOAD".into(), "/tmp/evil.so".into())),
+            |r: &mut Relaunch| {
+                r.env
+                    .push(("PHOECORD_UPDATE_URL".into(), "http://127.0.0.1:9/".into()))
+            },
+            |r: &mut Relaunch| r.env.push(("DYLD_INSERT_LIBRARIES".into(), "x".into())),
+            // From the future: a wrong clock must not keep it fresh.
+            |r: &mut Relaunch| r.at = 10_000,
+        ] {
+            let mut r = good.clone();
+            edit(&mut r);
+            write(&r);
+            assert_eq!(take_relaunch(t.path(), 160), None, "{r:?}");
+            assert!(!dir.join(RELAUNCH_FILE).exists(), "claimed and removed");
+        }
+        // Saving refuses the same shapes, so an update is not taken up for a launch
+        // that could not be started again.
+        let mut bad = good.clone();
+        bad.env.push(("LD_PRELOAD".into(), "/tmp/evil.so".into()));
+        assert!(save_relaunch(t.path(), &bad).is_err());
+    }
+
+    #[test]
+    fn update_links_are_github_or_phoecord_and_nothing_local() {
+        for url in [
+            "https://api.github.com/repos/nanda070/phoecord/releases?per_page=20",
+            "https://github.com/nanda070/phoecord/releases/download/v1/x.exe",
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1/x",
+            "https://objects.githubusercontent.com/x",
+            "https://phoecord.dev/releases/download/v1/x.exe",
+        ] {
+            assert!(update_url_allowed(url, false), "{url}");
+        }
+        for url in [
+            "https://evil.test/x",
+            "https://github.com.evil.test/x",
+            "https://evilgithub.com/x",
+            "https://githubusercontent.com.evil.test/x",
+            "https://127.0.0.1/x",
+            "https://192.168.1.1/x",
+            "https://10.0.0.1/x",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[::1]/x",
+            "https://[fe80::1]/x",
+            "https://2130706433/x",
+            "https://0x7f000001/x",
+            "https://github.com:8443/x",
+            "https://user@github.com/x",
+            "http://github.com/x",
+            "http://127.0.0.1:8080/x",
+            "https://github.com./x",
+        ] {
+            assert!(!update_url_allowed(url, false), "{url}");
+        }
+        // Loopback plain http only for the user's own mirror, and only exactly.
+        assert!(update_url_allowed("http://127.0.0.1:8080/x", true));
+        assert!(update_url_allowed("http://[::1]:8080/x", true));
+        assert!(update_url_allowed("http://localhost/x", true));
+        assert!(!update_url_allowed("http://127.0.0.1.evil.test/x", true));
+        assert!(!update_url_allowed("http://192.168.1.1/x", true));
+        assert!(!update_url_allowed("https://evil.test/x", true));
+        // A name resolving inward is refused at the resolver.
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.0.1",
+            "169.254.1.1",
+            "100.64.0.1",
+            "::1",
+            "fe80::1",
+            "fd00::1",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(!ip_allowed(ip.parse().unwrap(), false), "{ip}");
+        }
+        assert!(ip_allowed("140.82.112.3".parse().unwrap(), false));
+        assert!(ip_allowed("127.0.0.1".parse().unwrap(), true));
+        assert!(!ip_allowed("192.168.0.1".parse().unwrap(), true));
+        // Redirects resolve, then face the same allowlist.
+        let from = "https://github.com/o/r/releases/download/v1/x.exe";
+        assert_eq!(
+            resolve_redirect(from, "https://release-assets.githubusercontent.com/x").as_deref(),
+            Some("https://release-assets.githubusercontent.com/x")
+        );
+        assert_eq!(
+            resolve_redirect(from, "/o/r/releases/download/v1/y.exe").as_deref(),
+            Some("https://github.com/o/r/releases/download/v1/y.exe")
+        );
+        assert_eq!(
+            resolve_redirect(from, "//evil.test/x").as_deref(),
+            Some("https://evil.test/x")
+        );
+        assert!(!update_url_allowed(
+            &resolve_redirect(from, "//evil.test/x").unwrap(),
+            false
+        ));
+        assert_eq!(resolve_redirect(from, "javascript:alert(1)"), None);
+    }
+
+    #[test]
+    fn a_range_past_the_end_means_the_body_is_already_whole() {
+        use std::io::{Read as _, Write as _};
+        let body: Vec<u8> = (0..50_000u32).map(|i| (i % 251) as u8).collect();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.zip", listener.local_addr().unwrap());
+        let served = body.clone();
+        std::thread::spawn(move || {
+            let mut n = 0;
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                n += 1;
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let Ok(k) = stream.read(&mut buf) else { break };
+                    if k == 0 {
+                        break;
+                    }
+                    head.extend_from_slice(&buf[..k]);
+                }
+                if n == 1 {
+                    // The whole body under a longer promised length, then silence:
+                    // the stall retry asks from where it stopped, past the real end.
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        served.len() + 1000
+                    );
+                    let _ = stream.write_all(&served);
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                } else {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 416 Range Not Satisfiable\r\n\
+                         Content-Range: bytes */{}\r\nContent-Length: 0\r\n\
+                         Connection: close\r\n\r\n",
+                        served.len()
+                    );
+                }
+            }
+        });
+        let got = http_download_with(
+            &url,
+            1 << 20,
+            std::time::Duration::from_millis(400),
+            std::time::Duration::ZERO,
+            true,
+        )
+        .unwrap();
+        assert_eq!(got, body);
     }
 }

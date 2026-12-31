@@ -524,6 +524,7 @@ mod arm64 {
                 rt,
                 nonzero,
                 target,
+                ..
             }) if nonzero == want => Some((rt, target)),
             _ => None,
         };

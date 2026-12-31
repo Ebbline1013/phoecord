@@ -1,12 +1,25 @@
 version: 2
 updates:
+  # Grouped by how big the jump is, never one PR with everything: a bad or malicious
+  # release then sits in a small, readable diff. The cooldown lets a fresh release be
+  # yanked or reported before it is proposed here.
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
     groups:
-      cargo:
+      cargo-patch:
         patterns: ["*"]
+        update-types: ["patch"]
+      cargo-minor:
+        patterns: ["*"]
+        update-types: ["minor"]
+      cargo-major:
+        patterns: ["*"]
+        update-types: ["major"]
     ignore:
       # egui-phosphor 0.12+ pulls egui 0.36, which needs rustc 1.95; our MSRV is 1.88.
       # Lift this when the MSRV is raised (owner's call, 2026-11-30).
@@ -16,3 +29,26 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
+  # The site's npm dependencies. (No pip or docker entry: there is no requirements file
+  # or Dockerfile for Dependabot to read. The one pip package, brotli in
+  # discord-watch.yml, is pinned with its hash there; the Fedora test image is a tag in
+  # .github/actions/pack/action.yml.)
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      npm-patch:
+        patterns: ["*"]
+        update-types: ["patch"]
+      npm-minor:
+        patterns: ["*"]
+        update-types: ["minor"]
+      npm-major:
+        patterns: ["*"]
+        update-types: ["major"]

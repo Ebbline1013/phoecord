@@ -1,5 +1,14 @@
 # Bypass: live test on a normal network before a release
 
+> **Historical record — the feature described here has been removed.**
+> PhoeCord no longer ships a plugin system, a traffic proxy, Electron or
+> Android support, or the bypass/Flow service. This document is kept only as
+> history of that removed work: do not follow its steps, settings or file
+> paths on a current build. What remains is themes and Quick CSS, PhoeCord's
+> settings pages, localization, Phoenix fetch/update/launch and the
+> installer — see [`ARCHITECTURE.md`](ARCHITECTURE.md) and
+> [`RUNBOOK.md`](RUNBOOK.md).
+
 A part of [`BYPASS.md`](BYPASS.md) (experimental). On a network that does not block Discord the ladder settles on `direct`, so parts C and D make it take the other steps by hand. This shows that nothing breaks and that everything is put back. It does not show that a block is passed: that is what [`BYPASS-TESTERS.md`](BYPASS-TESTERS.md) is for.
 
 Windows 11, Discord Phoenix, about 40 minutes. Not run yet.

@@ -7,12 +7,20 @@
 //! `file` and `preview`. Only the type `video` is offered: scene and web wallpapers are drawn by
 //! Wallpaper Engine itself.
 
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 /// Wallpaper Engine's app on Steam.
 const APP: &str = "431960";
 /// The largest `project.json` or `libraryfolders.vdf` read.
 const MAX_TEXT: u64 = 1024 * 1024;
+/// The most libraries one `libraryfolders.vdf` may name, and items one scan looks at and
+/// keeps: a workshop folder of any size is not walked to its end for the page's list.
+const MAX_LIBRARIES: usize = 64;
+const MAX_ITEMS: usize = 8192;
+const MAX_KEPT: usize = 2048;
+/// The longest title kept, in characters.
+const MAX_TITLE: usize = 200;
 
 /// A video wallpaper.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +55,10 @@ fn quoted(line: &str) -> Vec<String> {
                 '\\' => text.extend(chars.next()),
                 c => text.push(c),
             }
+            // A path longer than any this reads is not kept whole.
+            if text.len() > 4096 {
+                break;
+            }
         }
         out.push(text);
     }
@@ -65,9 +77,18 @@ pub fn library_folders(vdf: &str) -> Vec<PathBuf> {
         let numbered = !key.is_empty()
             && key.bytes().all(|b| b.is_ascii_digit())
             && value.contains(['/', '\\']);
+        // A library on another computer is not looked in: reading it would sign in to
+        // that computer, and the file naming it is Steam's, not the user's pick.
+        if crate::theme::is_network_path(value)
+            || value.contains("://")
+            || !super::settings::is_local_path(Path::new(value))
+        {
+            continue;
+        }
         let path = PathBuf::from(value);
         if (key.eq_ignore_ascii_case("path") || numbered)
             && !value.is_empty()
+            && out.len() < MAX_LIBRARIES
             && !out.contains(&path)
         {
             out.push(path);
@@ -79,7 +100,7 @@ pub fn library_folders(vdf: &str) -> Vec<PathBuf> {
 /// A file `project.json` names, when it stays inside the wallpaper's folder.
 fn inside(folder: &Path, name: &str) -> Option<PathBuf> {
     // A `\` is a folder on Windows only: refused everywhere, so a name means the same on any OS.
-    if name.contains('\\') {
+    if name.contains('\\') || name.contains(':') {
         return None;
     }
     let name = Path::new(name);
@@ -100,9 +121,21 @@ pub fn video_of(folder: &Path, json: &str) -> Option<Wallpaper> {
         return None;
     }
     let id = folder.file_name()?.to_string_lossy().into_owned();
-    let title = text("title").map(str::trim).filter(|t| !t.is_empty());
+    if id.len() > 64 {
+        return None;
+    }
+    let title = text("title")
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(|t| {
+            t.chars()
+                .filter(|c| !c.is_control())
+                .take(MAX_TITLE)
+                .collect::<String>()
+        })
+        .filter(|t| !t.trim().is_empty());
     Some(Wallpaper {
-        title: title.map_or_else(|| id.clone(), str::to_string),
+        title: title.unwrap_or_else(|| id.clone()),
         video,
         preview: text("preview").and_then(|name| inside(folder, name)),
         preview_url: None,
@@ -111,26 +144,36 @@ pub fn video_of(folder: &Path, json: &str) -> Option<Wallpaper> {
 }
 
 fn read(path: &Path) -> Option<String> {
-    let len = std::fs::metadata(path).ok()?.len();
-    (len <= MAX_TEXT)
-        .then(|| std::fs::read(path).ok())
-        .flatten()
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    // The cap is on the read itself (`take(MAX_TEXT + 1)`), not on a size checked before
+    // it: a file that grows or is swapped between the two is still refused.
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_TEXT + 1).read_to_end(&mut bytes))
+        .ok()?;
+    (bytes.len() as u64 <= MAX_TEXT).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// The video wallpapers of every library of the Steam in `steam`.
 pub fn scan(steam: &Path) -> Vec<Wallpaper> {
+    if !super::settings::is_local_path(steam) {
+        return Vec::new();
+    }
     let mut libraries = vec![steam.to_path_buf()];
     if let Some(vdf) = read(&steam.join("steamapps").join("libraryfolders.vdf")) {
         libraries.extend(library_folders(&vdf));
     }
     let mut out: Vec<Wallpaper> = Vec::new();
+    let mut seen = 0usize;
     for library in libraries {
         let items = library.join("steamapps/workshop/content").join(APP);
         let Ok(items) = std::fs::read_dir(items) else {
             continue;
         };
         for item in items.flatten() {
+            seen += 1;
+            if seen > MAX_ITEMS || out.len() >= MAX_KEPT {
+                break;
+            }
             let folder = item.path();
             let found = read(&folder.join("project.json")).and_then(|j| video_of(&folder, &j));
             let Some(mut found) = found.filter(|w| w.video.is_file()) else {
@@ -183,7 +226,8 @@ fn steam_folder() -> Option<PathBuf> {
         }
         let len = text.iter().position(|&c| c == 0).unwrap_or(text.len());
         let path = PathBuf::from(String::from_utf16_lossy(&text[..len]));
-        path.is_dir().then_some(path)
+        // Not another computer's: `is_dir` there would sign in to it.
+        (super::settings::is_local_path(&path) && path.is_dir()).then_some(path)
     })
 }
 
@@ -207,34 +251,69 @@ mod previews {
     //! client's image element reads no files.
 
     use std::collections::HashMap;
-    use std::io::Cursor;
+    use std::io::{Cursor, Read};
     use std::path::{Path, PathBuf};
-    use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
+    use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
+    use std::time::SystemTime;
 
     /// The size a preview is shrunk to.
     pub const SIDE: u32 = 240;
     /// The largest preview file read.
     const MAX_FILE: u64 = 16 * 1024 * 1024;
+    /// The most previews kept made, and served by name.
+    const MAX_CACHED: usize = 512;
+    const MAX_SERVED: usize = 4096;
 
     static FILES: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Mutex::default);
     static SERVED: OnceLock<Option<String>> = OnceLock::new();
+    /// Previews already made, by the file they were made from, its size and when it last
+    /// changed: the page asks again every time it is drawn, and decoding and shrinking
+    /// the same picture each time is the work this saves.
+    static CACHE: LazyLock<Mutex<HashMap<PathBuf, (u64, Option<SystemTime>, Arc<Vec<u8>>)>>> =
+        LazyLock::new(Mutex::default);
 
     /// The PNG of the picture at `path`, no larger than [`SIDE`].
     pub fn small(path: &Path) -> Option<Vec<u8>> {
-        if std::fs::metadata(path).ok()?.len() > MAX_FILE {
+        let meta = std::fs::metadata(path).ok()?;
+        if !meta.is_file() || meta.len() > MAX_FILE {
             return None;
         }
-        let mut reader = image::ImageReader::open(path)
-            .ok()?
+        let stamp = (meta.len(), meta.modified().ok());
+        if let Some((len, modified, png)) = CACHE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(path)
+            && (*len, *modified) == stamp
+        {
+            return Some((**png).clone());
+        }
+        // The cap is on the read itself, not on the size above: a preview swapped or
+        // grown between the two is still refused, and never held whole first.
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(MAX_FILE + 1).read_to_end(&mut bytes))
+            .ok()?;
+        if bytes.len() as u64 > MAX_FILE {
+            return None;
+        }
+        let mut reader = image::ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
             .ok()?;
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(128 * 1024 * 1024);
+        limits.max_image_width = Some(16384);
+        limits.max_image_height = Some(16384);
         reader.limits(limits);
         let picture = reader.decode().ok()?.thumbnail(SIDE, SIDE).to_rgba8();
         let mut png = Cursor::new(Vec::new());
         picture.write_to(&mut png, image::ImageFormat::Png).ok()?;
-        Some(png.into_inner())
+        let png = Arc::new(png.into_inner());
+        let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+        if cache.len() >= MAX_CACHED && !cache.contains_key(path) {
+            cache.clear();
+        }
+        cache.insert(path.to_path_buf(), (stamp.0, stamp.1, png.clone()));
+        Some((*png).clone())
     }
 
     /// Where the client loads the preview at `path` of the item `id`.
@@ -254,10 +333,11 @@ mod previews {
             })
             .as_ref()?;
         let name = format!("we{id}.png");
-        FILES
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(name.clone(), path.to_path_buf());
+        let mut files = FILES.lock().unwrap_or_else(PoisonError::into_inner);
+        if files.len() >= MAX_SERVED && !files.contains_key(&name) {
+            return None;
+        }
+        files.insert(name.clone(), path.to_path_buf());
         Some(format!("{base}{name}"))
     }
 }
@@ -288,6 +368,10 @@ mod tests {
         let old = "\"LibraryFolders\"\n{\n\t\"TimeNextStatsReport\"\t\"1600000000\"\n\t\"1\"\t\"E:\\\\Games\"\n}\n";
         assert_eq!(library_folders(old), [PathBuf::from(r"E:\Games")]);
         assert!(library_folders("not a file { \"").is_empty());
+        // A library on another computer is never looked in.
+        let unc = "\"path\" \"\\\\\\\\server\\\\share\\\\Steam\"\n\"1\" \"//server/share/Games\"\n\
+            \"path\" \"D:\\\\SteamLibrary\"\n";
+        assert_eq!(library_folders(unc), [PathBuf::from(r"D:\SteamLibrary")]);
     }
 
     #[test]
@@ -300,6 +384,11 @@ mod tests {
         assert_eq!(found.preview, Some(folder.join("preview.gif")));
         let bare = of(r#"{"type":"video","file":"a.webm"}"#).unwrap();
         assert_eq!((bare.title.as_str(), bare.preview), ("123", None));
+        let long = format!(
+            "{{\"type\":\"video\",\"title\":\"{}\",\"file\":\"a.mp4\"}}",
+            "x".repeat(500)
+        );
+        assert_eq!(of(&long).unwrap().title.chars().count(), MAX_TITLE);
         for no in [
             r#"{"type":"scene","file":"scene.json"}"#,
             r#"{"type":"web","file":"index.html"}"#,

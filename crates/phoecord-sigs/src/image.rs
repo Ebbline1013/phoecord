@@ -127,6 +127,23 @@ fn search_threads() -> usize {
     crate::threads().min(8)
 }
 
+/// Every offset in `haystack` where `finder`'s needle matches, overlapping
+/// matches included. `find_iter` skips past each match, which hides a second
+/// one beginning inside it and makes an ambiguous anchor look unique, so the
+/// search advances one byte at a time instead (as in [`Pattern::find_in`]).
+fn find_overlapping(finder: &memmem::Finder<'_>, haystack: &[u8]) -> Vec<usize> {
+    let mut hits = Vec::new();
+    let mut from = 0;
+    while from <= haystack.len() {
+        let Some(at) = finder.find(&haystack[from..]) else {
+            break;
+        };
+        hits.push(from + at);
+        from += at + 1;
+    }
+    hits
+}
+
 /// [`Image::find_data`]'s results by needle. Locators share anchor strings,
 /// so a cold start would otherwise scan the whole image for one several times.
 #[derive(Default)]
@@ -327,9 +344,41 @@ impl Image<'_> {
 
     /// [`Image::find_bytes`], lazily in address order, so a caller can stop at
     /// the first hit it accepts instead of scanning (and faulting in) the rest.
+    /// Overlapping hits are all reported, as in [`Image::find_bytes`]: a search
+    /// that steps over a match beginning inside another would make an ambiguous
+    /// anchor look unique.
     pub fn find_bytes_iter<'a>(&'a self, needle: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
-        self.segments.iter().flat_map(move |segment| {
-            memmem::find_iter(&segment.bytes, needle).map(move |offset| segment.addr + offset)
+        let finder = memmem::Finder::new(needle);
+        let mut segments = self.segments.iter();
+        let mut current: Option<(&Segment<'_>, usize)> = None;
+        std::iter::from_fn(move || {
+            loop {
+                let (segment, from) = match current {
+                    Some(current) => current,
+                    None => {
+                        let segment = segments.next()?;
+                        current = Some((segment, 0));
+                        (segment, 0)
+                    }
+                };
+                if needle.is_empty() {
+                    // Every position, the end included, as `find_iter` reports it.
+                    if from > segment.bytes.len() {
+                        current = None;
+                        continue;
+                    }
+                    current = Some((segment, from + 1));
+                    return Some(segment.addr + from);
+                }
+                match finder.find(segment.bytes.get(from..).unwrap_or_default()) {
+                    Some(at) => {
+                        let hit = from + at;
+                        current = Some((segment, hit + 1));
+                        return Some(segment.addr + hit);
+                    }
+                    None => current = None,
+                }
+            }
         })
     }
 
@@ -338,10 +387,9 @@ impl Image<'_> {
     pub fn pointers_to(&self, target: usize) -> Vec<usize> {
         let width = self.pointer_width;
         let needle = &target.to_le_bytes()[..width];
-        // A search steps over a match that begins inside another one, the table does not.
-        let overlaps = (1..width).any(|by| needle[by..] == needle[..width - by]);
-        if !overlaps
-            && self.in_segments(target)
+        // The table and the search below both report a slot whose bytes overlap
+        // another match, so either answers the same.
+        if self.in_segments(target)
             && let Some(found) = self.data_hits.pointers.get_or_init(|| self.pointers())
         {
             return found.to(target);
@@ -458,19 +506,19 @@ impl Image<'_> {
         }
         let finder = memmem::Finder::new(needle);
         let mut out = Vec::new();
-        // Past the last match, as one search over the whole segment goes on from there.
-        let mut next = (0, 0);
         for block in hold {
             let segment = &self.segments[block.segment];
-            let from = match next {
-                (at, next) if at == block.segment => block.start.max(next),
-                _ => block.start,
-            };
+            // A hit belongs to the block it starts in, overlapping hits included:
+            // the next block reports the ones starting in it, so none is missed
+            // or counted twice.
             let to = (block.end + needle.len() - 1).min(segment.bytes.len());
-            for at in finder.find_iter(segment.bytes.get(from..to).unwrap_or_default()) {
-                out.push(segment.addr + from + at);
-                next = (block.segment, from + at + needle.len());
-            }
+            let hay = segment.bytes.get(block.start..to).unwrap_or_default();
+            out.extend(
+                find_overlapping(&finder, hay)
+                    .into_iter()
+                    .filter(|&at| block.start + at < block.end)
+                    .map(|at| segment.addr + block.start + at),
+            );
         }
         out
     }
@@ -514,9 +562,9 @@ impl Image<'_> {
 
     /// [`Image::find_in`] with the kept segments cut into `piece`-byte pieces
     /// that up to [`search_threads`] threads, one per `piece` bytes kept, take
-    /// in turn. A piece's own matches are the serial scan's unless a match from
-    /// the piece before runs into it, and then that piece is scanned again from
-    /// the match's end, so the result never depends on thread timing.
+    /// in turn. A match belongs to the piece it starts in, overlapping matches
+    /// included, so the pieces' results join into the serial scan's and never
+    /// depend on thread timing.
     fn find_in_pieces(
         &self,
         needle: &[u8],
@@ -542,15 +590,20 @@ impl Image<'_> {
                 let len = segment.bytes.len();
                 (0..len)
                     .step_by(piece.max(1))
-                    .map(move |start| (index, start, start.saturating_add(piece).min(len)))
+                    .map(move |start| (index, start, start.saturating_add(piece.max(1)).min(len)))
             })
             .collect::<Vec<_>>();
-        // Every match starting in `from..end` of the piece's segment.
-        let scan = |&(index, _, end): &(usize, usize, usize), from: usize| -> Vec<usize> {
+        // Every match starting in `start..end` of the piece's segment, reading
+        // far enough past `end` to finish one that starts at its last byte.
+        let scan = |&(index, start, end): &(usize, usize, usize)| -> Vec<usize> {
             let bytes: &[u8] = &segments[index].bytes;
             let to = (end + needle.len() - 1).min(bytes.len());
-            bytes.get(from..to).map_or_else(Vec::new, |hay| {
-                finder.find_iter(hay).map(|at| from + at).collect()
+            bytes.get(start..to).map_or_else(Vec::new, |hay| {
+                find_overlapping(finder, hay)
+                    .into_iter()
+                    .map(|at| start + at)
+                    .filter(|&hit| hit < end)
+                    .collect()
             })
         };
         let found = pieces
@@ -564,7 +617,7 @@ impl Image<'_> {
                 let Some(piece) = pieces.get(at) else {
                     break;
                 };
-                drop(found[at].set(scan(piece, piece.1)));
+                drop(found[at].set(scan(piece)));
             }
         };
         let kept = segments
@@ -580,24 +633,17 @@ impl Image<'_> {
         });
 
         let mut out = Vec::new();
-        let mut next = 0;
         for (piece, found) in pieces.iter().zip(&found) {
-            let &(index, start, _) = piece;
-            if start == 0 {
-                next = 0;
-            }
+            let &(index, _, _) = piece;
             let rescanned;
             let hits = match found.get() {
-                Some(hits) if hits.first().is_none_or(|&hit| hit >= next) => hits,
-                // Also a piece whose helper panicked.
-                _ => {
-                    rescanned = scan(piece, start.max(next));
+                Some(hits) => hits,
+                // A piece whose helper panicked.
+                None => {
+                    rescanned = scan(piece);
                     &rescanned
                 }
             };
-            if let Some(&last) = hits.last() {
-                next = last + needle.len();
-            }
             out.extend(hits.iter().map(|hit| segments[index].addr + hit));
         }
         out
@@ -1178,6 +1224,88 @@ fn last_at_or_below(
 mod tests {
     use super::*;
 
+    /// Every offset `needle` matches at in `bytes`, overlapping ones included:
+    /// what a search must report for a uniqueness check to mean anything.
+    fn overlapping(bytes: &[u8], needle: &[u8]) -> Vec<usize> {
+        bytes
+            .windows(needle.len())
+            .enumerate()
+            .filter(|&(_, window)| window == needle)
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    #[test]
+    fn overlapping_matches_are_all_reported() {
+        let image = Image {
+            path: String::new(),
+            format: Format::Pe,
+            build_id: None,
+            segments: vec![
+                Segment {
+                    addr: 0x1000,
+                    bytes: Cow::Owned(b"aaaa".to_vec()),
+                    executable: false,
+                    writable: false,
+                },
+                Segment {
+                    addr: 0x2000,
+                    bytes: Cow::Owned(b"ababab".to_vec()),
+                    executable: true,
+                    writable: false,
+                },
+            ],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        assert_eq!(image.find_bytes(b"aa"), [0x1000, 0x1001, 0x1002]);
+        assert_eq!(
+            image.find_bytes_iter(b"aa").collect::<Vec<_>>(),
+            [0x1000, 0x1001, 0x1002]
+        );
+        assert_eq!(image.find_data(b"abab"), [0x2000, 0x2002]);
+        assert_eq!(
+            image.find_bytes_iter(b"abab").collect::<Vec<_>>(),
+            [0x2000, 0x2002]
+        );
+    }
+
+    #[test]
+    fn find_data_reports_overlapping_matches_across_blocks() {
+        // Past the first few needles `find_data` reads blocks, not the whole
+        // segment; a self-overlapping needle starting at a block's last bytes
+        // must still be reported once, with its overlapping neighbours.
+        let image = Image {
+            path: String::new(),
+            format: Format::Pe,
+            build_id: None,
+            segments: vec![Segment {
+                addr: 0x1000,
+                bytes: Cow::Owned(vec![b'a'; 0x2_0000]),
+                executable: false,
+                writable: false,
+            }],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        for needle in [&b"zzzz1"[..], b"zzzz2", b"zzzz3", b"zzzz4"] {
+            assert!(image.find_data(needle).is_empty());
+        }
+        let hits = image.find_data(b"aaaa");
+        assert_eq!(hits.len(), 0x2_0000 - 3);
+        assert_eq!(hits.first(), Some(&0x1000));
+        assert_eq!(hits.last(), Some(&(0x1000 + 0x2_0000 - 4)));
+        assert!(hits.windows(2).all(|pair| pair[1] == pair[0] + 1));
+    }
+
     #[test]
     fn find_in_matches_serial_for_sparse_boundary_and_dense_results() {
         const LEN: usize = 16 << 20;
@@ -1188,7 +1316,8 @@ mod tests {
             bytes[1..4].copy_from_slice(needle);
             bytes[LEN / 2 - 1..LEN / 2 + run].fill(b'a');
             bytes[LEN - 3..].copy_from_slice(needle);
-            let expected = memmem::find_iter(&bytes, needle)
+            let expected = overlapping(&bytes, needle)
+                .into_iter()
                 .map(|offset| BASE + offset)
                 .collect::<Vec<_>>();
             let image = Image {
@@ -1252,7 +1381,9 @@ mod tests {
                 .segments
                 .iter()
                 .flat_map(|segment| {
-                    memmem::find_iter(&segment.bytes, needle).map(|at| segment.addr + at)
+                    overlapping(&segment.bytes, needle)
+                        .into_iter()
+                        .map(|at| segment.addr + at)
                 })
                 .collect::<Vec<_>>();
             for piece in [1, 2, 3, 5, 7, 19, 64, 1000, usize::MAX] {

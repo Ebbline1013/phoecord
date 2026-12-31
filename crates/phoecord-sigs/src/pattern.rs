@@ -101,17 +101,25 @@ impl Pattern {
             .copied()
             .collect::<Vec<u8>>();
 
-        memmem::find_iter(haystack, &anchor)
-            .filter_map(|found| {
-                let start = found.checked_sub(anchor_start)?;
-                let window = haystack.get(start..start + tokens.len())?;
-                let hit = tokens
+        // `find_iter` skips past each anchor hit, which would hide a second
+        // match overlapping the first and make an ambiguous signature look
+        // unique. Advance one byte at a time instead.
+        let finder = memmem::Finder::new(&anchor);
+        let mut hits = Vec::new();
+        let mut from = 0;
+        while let Some(found) = finder.find(&haystack[from..]).map(|at| at + from) {
+            if let Some(start) = found.checked_sub(anchor_start)
+                && let Some(window) = haystack.get(start..start + tokens.len())
+                && tokens
                     .iter()
                     .zip(window)
-                    .all(|(token, byte)| token.is_none_or(|want| want == *byte));
-                hit.then_some(start)
-            })
-            .collect()
+                    .all(|(token, byte)| token.is_none_or(|want| want == *byte))
+            {
+                hits.push(start);
+            }
+            from = found + 1;
+        }
+        hits
     }
 }
 
@@ -124,5 +132,29 @@ impl fmt::Display for Pattern {
 impl fmt::Debug for Pattern {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "Pattern({:?})", self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Pattern;
+
+    #[test]
+    fn overlapping_matches_are_all_reported() {
+        assert_eq!(Pattern::new("AA AA").find_in(&[0xAA, 0xAA, 0xAA]), [0, 1]);
+        assert_eq!(
+            Pattern::new("AA ?? AA").find_in(&[0xAA, 0xAA, 0xAA, 0xAA]),
+            [0, 1]
+        );
+        assert_eq!(
+            Pattern::new("?? AA AA").find_in(&[0xAA, 0xAA, 0xAA, 0xAA]),
+            [0, 1]
+        );
+    }
+
+    #[test]
+    fn a_match_ending_at_the_end_is_reported() {
+        assert_eq!(Pattern::new("BB AA").find_in(&[0xAA, 0xBB, 0xAA]), [1]);
+        assert!(Pattern::new("BB AA").find_in(&[0xBB]).is_empty());
     }
 }

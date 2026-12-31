@@ -11,7 +11,6 @@ LangString createDesktop ${LANG_ARABIC} "إنشاء اختصار على سطح �
 LangString dontUninstall ${LANG_ARABIC} "عدم إزالة التثبيت"
 LangString dontUninstallDowngrade ${LANG_ARABIC} "عدم إزالة التثبيت (لا يسمح برنامج التثبيت هذا بالرجوع إلى إصدار أقدم من دون إزالة التثبيت)"
 LangString failedToKillApp ${LANG_ARABIC} "تعذر إغلاق ${PRODUCTNAME}. أغلقه بنفسك ثم حاول مرة أخرى"
-LangString installingWebview2 ${LANG_ARABIC} "جارٍ تثبيت WebView2..."
 LangString newerVersionInstalled ${LANG_ARABIC} "يوجد إصدار أحدث من ${PRODUCTNAME} مثبّت بالفعل. لا يُنصح بتثبيت إصدار أقدم؛ وإن أردت ذلك فمن الأفضل إزالة تثبيت الإصدار الحالي أولًا. اختر العملية التي تريدها وانقر على «التالي» للمتابعة."
 LangString older ${LANG_ARABIC} "أقدم"
 LangString olderOrUnknownVersionInstalled ${LANG_ARABIC} "الإصدار $R4 من ${PRODUCTNAME} مثبّت على نظامك. يُنصح بإزالة تثبيته قبل التثبيت. اختر العملية التي تريدها وانقر على «التالي» للمتابعة."

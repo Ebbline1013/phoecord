@@ -34,6 +34,7 @@ pub mod soundshare;
 pub mod table;
 #[cfg(desktop_locators)]
 pub mod targets;
+pub mod validate;
 #[cfg(desktop_locators)]
 pub mod video_decode;
 #[cfg(desktop_locators)]

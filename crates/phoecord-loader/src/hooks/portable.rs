@@ -48,19 +48,29 @@ mod imp {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     /// Serialises read-modify-write of the file.
     static FILE_LOCK: Mutex<()> = Mutex::new(());
-    /// The `CREDENTIALW` blocks handed out, by address, so `CredFree` knows them.
-    static HANDED_OUT: Mutex<Option<HashMap<usize, Vec<u64>>>> = Mutex::new(None);
+    /// The `CREDENTIALW` blocks handed out, by address, so `CredFree` knows them, and
+    /// which frees are ours, already freed, or the real `CredFree`'s
+    /// ([`store::HandedOut`]: a second free of one of ours must reach neither, as the
+    /// real function never owned the block).
+    static HANDED_OUT: Mutex<HandedOut> = Mutex::new(HandedOut {
+        blocks: None,
+        freed: None,
+    });
+
+    struct HandedOut {
+        blocks: Option<HashMap<usize, Vec<u64>>>,
+        freed: Option<store::HandedOut>,
+    }
 
     /// Installs the hooks when this is a portable launch. Called from `DllMain`: no logging here,
     /// [`report`] says it later from the worker.
     pub fn early_install() {
-        let Some(root) = std::env::var_os(phoecord_core::portable::ENV_ROOT) else {
+        // Absolute from the start, so the store does not move with the folder the
+        // client happens to be in when a credential is asked for.
+        let Some(root) = store::root_from_env() else {
             return;
         };
-        if root.is_empty() {
-            return;
-        }
-        let _ = ROOT.set(PathBuf::from(root));
+        let _ = ROOT.set(root);
         let _ = std::panic::catch_unwind(install);
     }
 
@@ -337,9 +347,13 @@ mod imp {
     fn hand_out(c: &Credential) -> *mut CREDENTIALW {
         let buf = build(c);
         let ptr = buf.as_ptr() as usize;
-        HANDED_OUT
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        let mut handed = HANDED_OUT.lock().unwrap_or_else(PoisonError::into_inner);
+        handed
+            .freed
+            .get_or_insert_with(store::HandedOut::new)
+            .hand_out(ptr);
+        handed
+            .blocks
             .get_or_insert_with(HashMap::new)
             .insert(ptr, buf);
         ptr as *mut CREDENTIALW
@@ -471,13 +485,23 @@ mod imp {
     }
 
     unsafe extern "system" fn cred_free(buffer: *const c_void) {
-        let ours = HANDED_OUT
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_mut()
-            .and_then(|m| m.remove(&(buffer as usize)))
-            .is_some();
-        if !ours {
+        let freed = {
+            let mut handed = HANDED_OUT.lock().unwrap_or_else(PoisonError::into_inner);
+            let freed = handed
+                .freed
+                .get_or_insert_with(store::HandedOut::new)
+                .free(buffer as usize);
+            if freed == store::Freed::Ours {
+                // Dropping the block is the free; a second free of the same address is
+                // `Again` and drops nothing.
+                handed
+                    .blocks
+                    .as_mut()
+                    .and_then(|m| m.remove(&(buffer as usize)));
+            }
+            freed
+        };
+        if freed == store::Freed::Theirs {
             // SAFETY: the saved import has this signature; the buffer is the caller's own.
             unsafe {
                 let f: FreeFn = std::mem::transmute(ORIG_FREE.load(Ordering::SeqCst));

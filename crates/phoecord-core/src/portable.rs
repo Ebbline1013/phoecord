@@ -48,20 +48,146 @@ pub fn pc_var(name: &str) -> String {
 }
 
 /// A path in the form used to compare: `\` separators, no `\\?\`, no trailing separator, lower
-/// case (Windows paths do not differ by case).
+/// case (Windows paths do not differ by case), and `.` / `..` folded away, so
+/// `D:\Phoe\data\..\Opera` compares as what it names and not as inside `D:\Phoe`. The folding
+/// is lexical: a `..` past the drive (or past the start of a relative path) stays, so it can
+/// never make two different places compare equal.
+///
+/// The spellings Win32 itself folds are folded too (a verbatim `\\?\` path is exempt: there
+/// Windows takes the name as written): trailing dots and spaces come off each part, so
+/// `D:\Phoe.\x`, `D:\Phoe \x` and a part of `.. ` (a parent, once the space is off) compare
+/// as what they open, and an alternate-data-stream suffix (`data:stream`) names its file.
+/// An 8.3 short name (`PROGRA~1`) cannot be folded lexically; [`is_within`] resolves the
+/// part of the path that exists, which is where short names live.
 fn norm(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\");
-    let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
-    s.trim_end_matches('\\').to_lowercase()
+    // `\\?\UNC\server\share` is `\\server\share`; other verbatim paths lose the prefix.
+    let (s, verbatim) = match s.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.get(..4) {
+            Some(head) if head.eq_ignore_ascii_case(r"UNC\") => {
+                (format!(r"\\{}", &rest[4..]), true)
+            }
+            _ => (rest.to_string(), true),
+        },
+        None => (s, false),
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for (index, part) in s.split('\\').enumerate() {
+        // The drive (`D:`, and drive-relative `D:foo`) keeps its colon; any other colon
+        // starts a stream name.
+        let drive = index == 0
+            && part.len() >= 2
+            && part.as_bytes()[0].is_ascii_alphabetic()
+            && part.as_bytes()[1] == b':';
+        let part = if drive || verbatim {
+            part
+        } else {
+            part.split(':').next().unwrap_or(part)
+        };
+        // A part of only dots and spaces: one dot is `.`, two or more compare as `..`
+        // (`.. ` opens the parent once the space is off, and erring towards the parent
+        // can only make a path compare as further out, never as further in).
+        let part = if verbatim {
+            part
+        } else if part.chars().all(|c| c == '.' || c == ' ') {
+            match part.matches('.').count() {
+                0 => "",
+                1 => ".",
+                _ => "..",
+            }
+        } else {
+            part.trim_end_matches(['.', ' '])
+        };
+        match part {
+            "" | "." => {}
+            ".." => {
+                // The floor a `..` cannot fold past: the drive (`D:\..` is `D:\`), a UNC
+                // server and share, or the root. A relative path keeps its leading `..`.
+                let rooted =
+                    s.starts_with('\\') || parts.first().is_some_and(|first| first.ends_with(':'));
+                let floor = if s.starts_with("\\\\") {
+                    2
+                } else if rooted {
+                    1
+                } else {
+                    0
+                };
+                let foldable = parts
+                    .last()
+                    .is_some_and(|last| !last.ends_with(':') && *last != "..");
+                if foldable && parts.len() > floor {
+                    parts.pop();
+                } else if !rooted {
+                    parts.push(part);
+                }
+            }
+            _ => parts.push(part),
+        }
+    }
+    let mut out = parts.join("\\").to_lowercase();
+    if s.starts_with('\\') && !out.is_empty() {
+        out.insert(0, '\\');
+    }
+    out
 }
 
-/// Whether `path` is `dir` or lies inside it, compared as Windows does; never for an empty `dir`.
+/// Whether `path` is `dir` or lies inside it, compared as Windows does; never for an empty
+/// `dir`. The part of each path that exists is resolved first ([`resolved`]), so a junction
+/// or symbolic link inside `dir` pointing out of it does not make what it points to count
+/// as inside, and an 8.3 short name counts as the folder it names.
 pub fn is_within(path: &Path, dir: &Path) -> bool {
-    let (path, dir) = (norm(path), norm(dir));
-    !dir.is_empty()
-        && path
-            .strip_prefix(&dir)
+    if path.as_os_str().is_empty() || dir.as_os_str().is_empty() {
+        return false;
+    }
+    let (mut path_text, mut dir_text) = (resolved(path), resolved(dir));
+    // Resolving can make one side absolute (its existing part canonicalized) while the
+    // other stays relative (`./data/x` against a `data` that is not there yet). Put the
+    // relative side on the same footing, against the current folder, rather than
+    // comparing an absolute path with a relative one and always answering no.
+    let absolute = |text: &str| text.starts_with('\\') || text.as_bytes().get(1) == Some(&b':');
+    if absolute(&path_text) != absolute(&dir_text) {
+        if let Ok(cwd) = std::env::current_dir() {
+            if !absolute(&path_text) {
+                path_text = resolved(&cwd.join(path));
+            }
+            if !absolute(&dir_text) {
+                dir_text = resolved(&cwd.join(dir));
+            }
+        }
+    }
+    !dir_text.is_empty()
+        && path_text
+            .strip_prefix(&dir_text)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+}
+
+/// `p` in [`norm`]'s form, with the longest part of it that exists canonicalized: links and
+/// junctions in that part are followed and 8.3 names expanded, and the part that does not
+/// exist yet is folded on lexically after it. A path nothing of which exists, and a network
+/// or device path (`\\server\share`, `\\.\...`, which canonicalizing would probe over the
+/// network or hang on), compare lexically as before; so does a path canonicalizing fails
+/// on (no permission, a name too long), which keeps the old answer rather than none.
+fn resolved(p: &Path) -> String {
+    let text = p.to_string_lossy().replace('/', "\\");
+    let local = match text.strip_prefix(r"\\?\") {
+        // Verbatim local (`\\?\D:\...`) is fine to resolve; verbatim UNC is not.
+        Some(rest) => !rest
+            .get(..4)
+            .is_some_and(|h| h.eq_ignore_ascii_case(r"UNC\")),
+        None => !text.starts_with("\\\\") && !text.starts_with(r"\??\"),
+    };
+    if local {
+        for ancestor in p.ancestors() {
+            if ancestor.as_os_str().is_empty() {
+                continue;
+            }
+            if let Ok(real) = std::fs::canonicalize(ancestor) {
+                let rest = p.strip_prefix(ancestor).unwrap_or(p);
+                return norm(&real.join(rest));
+            }
+        }
+    }
+    norm(p)
 }
 
 /// A portable root.
@@ -76,15 +202,21 @@ impl Portable {
         Portable { root: root.into() }
     }
 
-    /// The portable root for the executable `exe`: the first of its folder and the one above it
-    /// that holds [`MARKER`] as a file.
+    /// The portable root for the executable `exe`: the first of its folder and the one above
+    /// it that holds [`MARKER`] as a file. The marker itself must be a plain file: a link
+    /// (symbolic link or junction) named `portable.txt` is not followed and does not count,
+    /// so a link planted beside the executable cannot switch a normal install into
+    /// portable mode, nor point the root's say-so at a file somewhere else.
     pub fn find(exe: &Path) -> Option<Portable> {
         let dir = exe.parent()?;
         [Some(dir), dir.parent()]
             .into_iter()
             .flatten()
             .filter(|d| !d.as_os_str().is_empty())
-            .find(|d| d.join(MARKER).is_file())
+            .find(|d| {
+                std::fs::symlink_metadata(d.join(MARKER))
+                    .is_ok_and(|meta| meta.file_type().is_file())
+            })
             .map(Portable::at)
     }
 
@@ -137,7 +269,11 @@ impl Portable {
         self.root.join("phoenix")
     }
 
-    /// The folders the client needs to exist before it starts.
+    /// The folders the client needs to exist before it starts. Folders made here are the
+    /// owner's only (`0700` on Unix; portable mode itself is Windows, where this is a
+    /// plain create). A folder that is already there but resolves outside the root (a
+    /// junction or link planted at `data`, say) is refused rather than followed:
+    /// portable mode's whole point is that nothing is written outside the root.
     pub fn create_dirs(&self) -> std::io::Result<()> {
         for dir in [
             self.phoecord_data(),
@@ -145,7 +281,43 @@ impl Portable {
             self.roaming(),
             self.temp(),
         ] {
-            std::fs::create_dir_all(dir)?;
+            // Before making anything: the part that is already there must resolve inside
+            // the root, or creating the rest would write outside it first.
+            if let Ok(root) = std::fs::canonicalize(&self.root) {
+                let existing = dir
+                    .ancestors()
+                    .find(|a| !a.as_os_str().is_empty() && a.metadata().is_ok());
+                if let Some(real) = existing.and_then(|a| std::fs::canonicalize(a).ok()) {
+                    if !is_within(&real, &root) {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            format!(
+                                "{} resolves to {}, outside the portable root {}",
+                                dir.display(),
+                                real.display(),
+                                root.display()
+                            ),
+                        ));
+                    }
+                }
+            }
+            crate::atomic::create_dir_all_private(&dir)?;
+            if let (Ok(root), Ok(real)) = (
+                std::fs::canonicalize(&self.root),
+                std::fs::canonicalize(&dir),
+            ) {
+                if !is_within(&real, &root) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!(
+                            "{} resolves to {}, outside the portable root {}",
+                            dir.display(),
+                            real.display(),
+                            root.display()
+                        ),
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -154,8 +326,10 @@ impl Portable {
     /// `data` are what [`PHOECORD_CONFIG` / `PHOECORD_DATA`] resolved to (an explicit variable of
     /// the user's wins over the portable folders there, so the loader must see the same).
     /// `LIBDISCORD_*` come from the build's own start (`with_build_env` in the CLI).
-    pub fn child_env(&self, config: &Path, data: &Path) -> Vec<(String, String)> {
-        let text = |p: &Path| p.display().to_string();
+    pub fn child_env(&self, config: &Path, data: &Path) -> Vec<(String, OsString)> {
+        // `OsString`, not `String`: a folder name need not be UTF-8, and a lossy spelling
+        // would point the client at a folder that is not this one.
+        let text = |p: &Path| p.as_os_str().to_os_string();
         vec![
             ("PHOECORD_CONFIG".to_string(), text(config)),
             ("PHOECORD_DATA".to_string(), text(data)),
@@ -186,7 +360,7 @@ impl Portable {
     /// [`pc_var`]'s names. `get` reads this process's environment. A value handed to this process
     /// already wins (a launch started by a portable client: Ctrl+R, "Restart Discord"); a value
     /// inside the portable folder is not the PC's and is left out (the loader then asks Windows).
-    pub fn pc_env(&self, get: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    pub fn pc_env(&self, get: impl Fn(&str) -> Option<OsString>) -> Vec<(String, OsString)> {
         REDIRECTED
             .into_iter()
             .filter_map(|name| {
@@ -278,7 +452,8 @@ pub fn phoenix_local_app_data() -> Option<OsString> {
 pub fn local_app_data_of(portable: Option<&Portable>, env: Option<OsString>) -> Option<OsString> {
     match portable {
         Some(p) => Some(p.local().into_os_string()),
-        None => env,
+        // An empty variable is an unset one, not the current folder.
+        None => env.filter(|v| !v.is_empty()),
     }
 }
 
@@ -286,7 +461,7 @@ pub fn local_app_data_of(portable: Option<&Portable>, env: Option<OsString>) -> 
 pub fn roaming_app_data_of(portable: Option<&Portable>, env: Option<OsString>) -> Option<OsString> {
     match portable {
         Some(p) => Some(p.roaming().into_os_string()),
-        None => env,
+        None => env.filter(|v| !v.is_empty()),
     }
 }
 
@@ -297,7 +472,7 @@ pub fn phoenix_local_app_data_of(
 ) -> Option<OsString> {
     match portable {
         Some(p) => Some(p.phoenix_local().into_os_string()),
-        None => env,
+        None => env.filter(|v| !v.is_empty()),
     }
 }
 
@@ -358,6 +533,22 @@ mod tests {
         fs::remove_dir_all(&other).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_marker_does_not_count() {
+        let root = temp("link-marker");
+        let elsewhere = temp("link-marker-target");
+        fs::write(elsewhere.join(MARKER), "").unwrap();
+        std::os::unix::fs::symlink(elsewhere.join(MARKER), root.join(MARKER)).unwrap();
+        assert!(Portable::find(&root.join("phoecord.exe")).is_none());
+        // A dangling link is no marker either.
+        fs::remove_file(root.join(MARKER)).unwrap();
+        std::os::unix::fs::symlink("nowhere.txt", root.join(MARKER)).unwrap();
+        assert!(Portable::find(&root.join("phoecord.exe")).is_none());
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&elsewhere).unwrap();
+    }
+
     #[test]
     fn a_bare_exe_name_finds_nothing() {
         assert!(Portable::find(Path::new("phoecord.exe")).is_none());
@@ -410,10 +601,10 @@ mod tests {
                 pairs
                     .iter()
                     .find(|(k, _)| *k == n)
-                    .map(|(_, v)| v.to_string())
+                    .map(|(_, v)| OsString::from(v))
             }
         };
-        let pair = |n: &str, v: &str| (n.to_string(), v.to_string());
+        let pair = |n: &str, v: &str| (n.to_string(), OsString::from(v));
         assert_eq!(
             p.pc_env(env(&[
                 ("LOCALAPPDATA", r"C:\U\Local"),
@@ -437,6 +628,74 @@ mod tests {
             ])),
             [pair("PHOECORD_PC_LOCALAPPDATA", r"C:\U\Local")]
         );
+    }
+
+    #[test]
+    fn dot_dot_is_folded_before_comparing() {
+        let dir = Path::new(r"D:\Phoe");
+        assert!(is_within(Path::new(r"D:\Phoe\data\..\app\x.exe"), dir));
+        assert!(!is_within(
+            Path::new(r"D:\Phoe\data\..\..\Opera\opera.exe"),
+            dir
+        ));
+        assert!(!is_within(Path::new(r"D:\Phoe\..\Phoe2\x.exe"), dir));
+        assert!(is_within(Path::new(r"D:\.\Phoe\x.exe"), dir));
+        assert!(!is_within(Path::new(r"..\Phoe\x.exe"), Path::new("Phoe")));
+    }
+
+    #[test]
+    fn trailing_dots_spaces_and_streams_compare_as_what_they_open() {
+        let dir = Path::new(r"D:\Phoe");
+        assert!(is_within(Path::new(r"D:\Phoe.\data\x"), dir));
+        assert!(is_within(Path::new(r"D:\Phoe \data\x"), dir));
+        assert!(is_within(Path::new(r"D:\Phoe\data:stream"), dir));
+        // `.. ` is a parent once the space is off, so this leaves the root.
+        assert!(!is_within(Path::new(r"D:\Phoe\.. \Opera\opera.exe"), dir));
+        assert!(!is_within(Path::new(r"D:\Phoe2:stream\x"), dir));
+        // A verbatim path is taken as written: `Phoe.` there is another folder.
+        assert!(!is_within(Path::new(r"\\?\D:\Phoe.\data\x"), dir));
+        assert!(is_within(
+            Path::new(r"\\?\UNC\server\share\data\x"),
+            Path::new(r"\\server\share")
+        ));
+    }
+
+    #[test]
+    fn relative_paths_compare_on_the_same_footing() {
+        assert!(is_within(Path::new("./data/x"), Path::new("data")));
+        assert!(is_within(Path::new("data/x"), Path::new("./data")));
+        assert!(!is_within(Path::new("data/../other/x"), Path::new("data")));
+        assert!(!is_within(Path::new("x"), Path::new("")));
+        assert!(!is_within(Path::new(""), Path::new("data")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_inside_pointing_out_is_not_inside() {
+        let root = temp("within-link");
+        let outside = temp("within-outside");
+        fs::create_dir_all(root.join("data")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("data").join("escape")).unwrap();
+        std::os::unix::fs::symlink(root.join("data"), root.join("alias")).unwrap();
+        // Lexically inside, really outside; and the other way round for the alias.
+        assert!(!is_within(&root.join("data/escape/secret"), &root));
+        assert!(is_within(&root.join("alias/new-file"), &root));
+        assert!(is_within(&root.join("data/new-file"), &root));
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_dirs_refuses_a_folder_that_resolves_outside() {
+        let root = temp("create-escape");
+        let outside = temp("create-outside");
+        std::os::unix::fs::symlink(&outside, root.join("data")).unwrap();
+        let p = Portable::at(&root);
+        assert!(p.create_dirs().is_err());
+        assert!(!outside.join("phoecord").exists());
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
     }
 
     // The paths have drives and backslashes, which only Windows splits; portable mode is
@@ -468,14 +727,8 @@ mod tests {
     fn explicit_paths_are_passed_on_as_they_are() {
         let p = Portable::at("R");
         let env = p.child_env(Path::new("X/c.toml"), Path::new("X/d"));
-        assert!(env.contains(&(
-            "PHOECORD_CONFIG".into(),
-            Path::new("X/c.toml").display().to_string()
-        )));
-        assert!(env.contains(&(
-            "PHOECORD_DATA".into(),
-            Path::new("X/d").display().to_string()
-        )));
+        assert!(env.contains(&("PHOECORD_CONFIG".into(), OsString::from("X/c.toml"))));
+        assert!(env.contains(&("PHOECORD_DATA".into(), OsString::from("X/d"))));
     }
 
     #[test]

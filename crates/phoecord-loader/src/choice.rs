@@ -118,25 +118,46 @@ pub struct CheckCache {
 impl CheckCache {
     /// How many builds are kept, newest first.
     pub const MAX_BUILDS: usize = 8;
+    /// The most missing-entry lines one verdict keeps.
+    const MAX_MISSING: usize = 128;
+    /// The largest cache file read: eight verdicts are a few KB, so one far past this is
+    /// not held whole; it counts as broken and the check simply runs again.
+    const MAX_BYTES: u64 = 1 << 20;
 
     /// The cache at `path`; empty when there is none or it does not parse (a broken cache only
     /// costs one check, never a launch).
     pub fn load(path: &Path) -> CheckCache {
-        fs::read(path)
+        let mut cache: CheckCache = crate::search::read_up_to(path, Self::MAX_BYTES)
             .ok()
+            .filter(|b| b.len() as u64 <= Self::MAX_BYTES)
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        cache.builds.truncate(Self::MAX_BUILDS);
+        for verdict in &mut cache.builds {
+            verdict.missing.truncate(Self::MAX_MISSING);
+        }
+        cache
     }
 
-    /// Writes the cache in one rename, so a reader never sees half a file.
+    /// Writes the cache in one rename, so a reader never sees half a file. The temporary
+    /// file is a fresh name created exclusively, never the old fixed one a link could be
+    /// planted at, and a link at `path` is replaced as itself, not written through.
     pub fn save(&self, path: &Path) -> io::Result<()> {
+        use io::Write;
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
         let body = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
-        fs::write(&tmp, body)?;
-        fs::rename(&tmp, path)
+        let (tmp, mut file) = crate::search::create_temporary(path, false)?;
+        let written = file.write_all(&body).and_then(|()| file.sync_all());
+        drop(file);
+        match written {
+            Ok(()) => crate::search::rename_replacing(&tmp, path),
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                Err(e)
+            }
+        }
     }
 
     /// The verdict for this build with this signature folder, if one was recorded.
@@ -148,7 +169,8 @@ impl CheckCache {
 
     /// Records a verdict. It replaces whatever was kept for the same build, including a "failed"
     /// mark made with an older signature folder: a hot-fix lifts the mark this way.
-    pub fn record(&mut self, verdict: Verdict) {
+    pub fn record(&mut self, mut verdict: Verdict) {
+        verdict.missing.truncate(Self::MAX_MISSING);
         self.builds.retain(|v| v.text_hash != verdict.text_hash);
         self.builds.insert(0, verdict);
         self.builds.truncate(Self::MAX_BUILDS);
@@ -269,6 +291,9 @@ mod tests {
         c.save(&path).unwrap();
         assert_eq!(CheckCache::load(&path), c);
         fs::write(&path, b"{ not json").unwrap();
+        assert_eq!(CheckCache::load(&path), CheckCache::default());
+        // Far past the size a real cache reaches: not read whole, counts as broken.
+        fs::write(&path, vec![b' '; (CheckCache::MAX_BYTES + 1) as usize]).unwrap();
         assert_eq!(CheckCache::load(&path), CheckCache::default());
         fs::remove_dir_all(&dir).unwrap();
     }

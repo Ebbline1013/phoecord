@@ -107,13 +107,57 @@ pub fn copy_paths(data: &Path, app: &Path, exe: &Path) -> Option<(PathBuf, PathB
     Some((bundle, exe))
 }
 
-/// Whether the copy at `copy_dir` was made from exactly `stamp`.
-pub fn is_current(copy_dir: &Path, bundle: &Path, stamp: &Stamp) -> bool {
+/// Whether the copy at `copy_dir` was made from exactly `stamp` and is still whole: its
+/// executable is there, of the size the stamp recorded, and (on macOS) its signature still
+/// verifies. A stamp that matches a copy whose executable was deleted, truncated or whose
+/// `Info.plist` was changed after signing (which breaks the seal) used to be started as it
+/// was, and failed, or ran with whatever had been put in it.
+pub fn is_current(copy_dir: &Path, bundle: &Path, copy_exe: &Path, stamp: &Stamp) -> bool {
     bundle.is_dir()
+        && std::fs::metadata(copy_exe).is_ok_and(|m| m.is_file() && m.len() == stamp.exe_len)
+        && bundle.join("Contents/Info.plist").is_file()
         && std::fs::read_to_string(copy_dir.join(STAMP))
             .ok()
             .and_then(|t| Stamp::parse(&t))
             .is_some_and(|s| &s == stamp)
+        && signature_ok(bundle)
+}
+
+/// Whether `bundle`'s code signature verifies. Only macOS can ask; elsewhere the stamp and
+/// the executable's size are what there is.
+#[cfg(target_os = "macos")]
+fn signature_ok(bundle: &Path) -> bool {
+    Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict"])
+        .arg(bundle)
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn signature_ok(_bundle: &Path) -> bool {
+    true
+}
+
+/// The copy's lock, waited for: two launches at once used to copy over, delete and
+/// rename the same bundle under each other.
+fn copy_lock(copy_dir: &Path) -> Result<CopyLock> {
+    for _ in 0..18_000 {
+        if let Some(f) = crate::apply_lock::open(&copy_dir.join("copy.lock"))? {
+            return Ok(CopyLock(f));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    anyhow::bail!("another PhoeCord is making the macOS copy")
+}
+
+struct CopyLock(#[cfg_attr(not(windows), allow(dead_code))] std::fs::File);
+
+#[cfg(unix)]
+impl Drop for CopyLock {
+    fn drop(&mut self) {
+        crate::apply_lock::unlock(&self.0);
+    }
 }
 
 /// The re-signed copy of the Phoenix whose executable is `exe`, made (or remade) under `data` when
@@ -127,6 +171,7 @@ pub fn ensure(data: &Path, exe: &Path) -> Result<PathBuf> {
     let copy_dir = data.join(COPY_DIR);
     std::fs::create_dir_all(&copy_dir)
         .with_context(|| format!("creating {}", copy_dir.display()))?;
+    let _lock = copy_lock(&copy_dir)?;
     // A start killed while signing left PhoeCord's keychain on the search list.
     crate::mac_sign::unlist(&copy_dir);
     let identity = if crate::mac_sign::failed_lately(&copy_dir) {
@@ -146,7 +191,7 @@ pub fn ensure(data: &Path, exe: &Path) -> Result<PathBuf> {
     stamp.signer = identity
         .as_ref()
         .map_or_else(|| AD_HOC.to_string(), crate::mac_sign::Identity::bundle_id);
-    if is_current(&copy_dir, &bundle, &stamp) {
+    if is_current(&copy_dir, &bundle, &copy_exe, &stamp) {
         return Ok(copy_exe);
     }
     remove_unfinished(&copy_dir, std::time::SystemTime::now());
@@ -265,10 +310,28 @@ fn changed(m: &std::fs::Metadata) -> std::io::Result<std::time::SystemTime> {
 /// [`ensure`] signed it ([`sign_again`]), so macOS still knows it as the same app.
 #[cfg(target_os = "macos")]
 pub fn bake_run_env(bundle: &Path, vars: &[(String, String)]) -> Result<()> {
+    let _lock = bundle.parent().map(copy_lock).transpose()?;
     let plist = bundle.join("Contents/Info.plist");
-    if vars
-        .iter()
-        .all(|(k, v)| lsenv_value(&plist, k).as_deref() == Some(v.as_str()))
+    // A proxy an earlier launch baked in, that this launch does not carry (the transport
+    // changed, or went away): it must not stay, or a Cmd+R restart sends Phoenix to a
+    // proxy that is no longer there and it shows "No Access" again.
+    const PROXY_KEYS: [&str; 6] = [
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "no_proxy",
+    ];
+    let stale: Vec<&str> = PROXY_KEYS
+        .into_iter()
+        .filter(|k| !vars.iter().any(|(n, _)| n == k))
+        .filter(|k| lsenv_value(&plist, k).is_some())
+        .collect();
+    if stale.is_empty()
+        && vars
+            .iter()
+            .all(|(k, v)| lsenv_value(&plist, k).as_deref() == Some(v.as_str()))
     {
         return Ok(());
     }
@@ -277,6 +340,13 @@ pub fn bake_run_env(bundle: &Path, vars: &[(String, String)]) -> Result<()> {
         .args(["-insert", "LSEnvironment", "-dictionary"])
         .arg(&plist)
         .output();
+    for k in stale {
+        run(Command::new("/usr/bin/plutil")
+            .arg("-remove")
+            .arg(format!("LSEnvironment.{k}"))
+            .arg(&plist))
+        .with_context(|| format!("removing LSEnvironment.{k} from the copy"))?;
+    }
     for (k, v) in vars {
         run(Command::new("/usr/bin/plutil")
             .arg("-replace")
@@ -387,7 +457,9 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let copy_dir = t.path().join(COPY_DIR);
         let bundle = copy_dir.join("Discord.app");
-        std::fs::create_dir_all(&bundle).unwrap();
+        let copy_exe = bundle.join("Contents/MacOS/Discord");
+        std::fs::create_dir_all(copy_exe.parent().unwrap()).unwrap();
+        std::fs::write(bundle.join("Contents/Info.plist"), "<plist/>").unwrap();
         let s = Stamp {
             source: PathBuf::from("/a/Discord.app"),
             version: "2.0.1".into(),
@@ -395,14 +467,30 @@ mod tests {
             exe_modified: 20,
             signer: AD_HOC.into(),
         };
-        assert!(!is_current(&copy_dir, &bundle, &s));
+        assert!(!is_current(&copy_dir, &bundle, &copy_exe, &s));
         std::fs::write(copy_dir.join(STAMP), s.to_text()).unwrap();
-        assert!(is_current(&copy_dir, &bundle, &s));
+        assert!(
+            !is_current(&copy_dir, &bundle, &copy_exe, &s),
+            "no executable: not current, however the stamp reads"
+        );
+        std::fs::write(&copy_exe, vec![0u8; 9]).unwrap();
+        assert!(
+            !is_current(&copy_dir, &bundle, &copy_exe, &s),
+            "a truncated executable: made again"
+        );
+        std::fs::write(&copy_exe, vec![0u8; 10]).unwrap();
+        // On macOS the copy must also verify: sign it as `ensure` would.
+        #[cfg(target_os = "macos")]
+        run(Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&bundle))
+        .unwrap();
+        assert!(is_current(&copy_dir, &bundle, &copy_exe, &s));
         let newer = Stamp {
             version: "2.0.2".into(),
             ..s
         };
-        assert!(!is_current(&copy_dir, &bundle, &newer));
+        assert!(!is_current(&copy_dir, &bundle, &copy_exe, &newer));
         let signed_now = Stamp {
             source: PathBuf::from("/a/Discord.app"),
             version: "2.0.1".into(),
@@ -411,7 +499,7 @@ mod tests {
             signer: "dev.phoecord.phoenix.0a1b2c3d4e5f".into(),
         };
         assert!(
-            !is_current(&copy_dir, &bundle, &signed_now),
+            !is_current(&copy_dir, &bundle, &copy_exe, &signed_now),
             "a new signer: made again"
         );
     }

@@ -1,10 +1,6 @@
 # PhoeCord 共通文字列（日本語）。
 # これは日本語ファイルです。すべてのメッセージと変数 { $variables } は英語版と揃えてください。
 
-plugin-enabled = プラグイン { $name } を有効にしました。
-
-proxy-stopped = プロキシを停止しました。
-
 # CLI: セットアップ、アンインストール、パス
 cli-intro =
     PhoeCord は Discord Phoenix 用のローカルMODです。テーマ、Quick CSS、Discord 内の PhoeCord 設定ページが使えます。
@@ -39,6 +35,7 @@ cmd-setup = 初回セットアップ: 設定を書き込み、Discord のショ�
 cmd-uninstall = `setup` が行ったことをすべて元に戻します: 自動起動、ショートカット、作成したファイル（設定は残ります）
 cmd-log = PhoeCord 自身のログの最新行を表示します
 cmd-paths = 設定、テーマ、設定ファイルの場所を表示します
+cmd-stop = このインストールで実行中の PhoeCord プロセスを停止します
 cli-help-usage = 使い方:
 cli-help-commands = コマンド
 cli-help-options = オプション
@@ -50,8 +47,13 @@ cli-arg-log-n = 表示する件数（デフォルト 20）
 
 # CLI: run、launch
 cli-starting = { $program } を起動しています
+cli-fingerprint-reason = Discordを開くために本人確認をしてください
+cli-fingerprint-cancelled = 本人確認がキャンセルされたため、Discordは起動しませんでした
+cli-fingerprint-unavailable = 指紋認証を利用できません（{ $why }）。Discordは起動しませんでした
+cli-fingerprint-failed = 本人確認に失敗しました（{ $why }）。Discordは起動しませんでした
 cli-err-start-discord = Discord を起動中
 cli-err-also-inject-missing = { $path }（--also-inject または config.toml の [phoenix] also_inject 由来）が存在しないため、Discord Phoenix を起動しませんでした
+cli-also-inject-hash-mismatch = { $path } が config.toml（[phoenix] also_inject_hashes）に記録されたハッシュと一致しないため、Discord Phoenix を起動しませんでした。自分で更新した場合は、config.toml のそのハッシュ行を削除すると新しいファイルを受け入れられます
 cli-err-no-discord-linux = PATH に Discord が見つかりません。コマンドを指定してください: phoecord launch -- /path/to/discord
 cli-err-no-discord-windows = %LOCALAPPDATA% に Discord が見つかりません。コマンドを指定してください: phoecord launch -- C:\path\to\Discord.exe
 cli-err-no-discord-macos = /Applications に Discord が見つかりません。コマンドを指定してください: phoecord launch -- /path/to/Discord
@@ -84,16 +86,13 @@ cli-arg-accept-terms = 規約プロンプトをスキップします: TERMS.md �
 # バグ修正 1.4.8
 cli-uninstall-stopped = 古い PhoeCord プロキシを停止しました（プロセス { $pid }）
 cli-uninstall-stop-failed = 実行中の古い PhoeCord プロキシを停止できませんでした: { $why }
-cli-arg-channel = 起動する Discord: stable、ptb、canary、phoenix（複数インストールされている場合に必要です。Phoenix は名前を指定したときだけ起動します）
+cli-arg-channel = 起動する Discord: phoenix（PhoeCord が起動する唯一のクライアントです）
 cli-err-channel-not-installed = Discord { $channel } はインストールされていません
 cli-err-phoenix-not-installed = Discord Phoenix がインストールされていません。phoecord phoenix install でインストールしてください（または PhoeCord アプリのインストールタブ）。PhoeCord は %LOCALAPPDATA%\DiscordPhoenix\app で探します。別の場所にある場合は phoecord launch -- C:\path\to\Discord.exe を使ってください
 cli-err-phoenix-build-missing = Discord Phoenix ビルド { $version } はこのPCにないため、何も起動しませんでした。ここにあるビルド: { $builds }。そのうち1つを --build に渡すか、リリースの最新版には --build latest を渡してください。
 cli-err-phoenix-client-missing = { $dir } に Discord Phoenix がないため、何も起動しませんでした。Phoenix インストールのフォルダー、または DiscordPhoenix\phoecord-builds 内のビルドのフォルダーを渡してください。
 cli-err-phoenix-build-conflict = --client は Discord Phoenix ビルド { $client } ですが、--build は { $build } を求めています。どちらか一方を渡してください。
-cli-err-several-clients = Discord クライアントが複数インストールされているため、自動では選びません。--channel を渡してください:
-    { $list }
 cli-start-failed-log = 詳細はログにあります: { $path }
-cli-arg-setup-channel = PhoeCord 経由でこの Discord を起動するスタートメニューのショートカットを追加します: stable、ptb、canary、phoenix（デフォルト: インストールされている唯一のもの、Phoenix を除く）
 cli-shortcut-created = ショートカット「{ $name }」を追加しました: { $path }
 cli-shortcut-unsupported = このシステムではショートカットを使えません。`phoecord launch --channel { $channel }` で Discord を起動してください。
 cli-shortcut-skipped = ショートカットを追加しませんでした: { $why }
@@ -264,7 +263,6 @@ gui-credits-anime = NotAnotherAnimeTheme：by puckzxz (Unlicense)
 cli-step-loader-wanted = Discord { $channel } 向けローダーのオプトイン
 cli-step-loader-copy = ローダー DLL { $path }
 cli-kept-not-ours = 別のプログラムによって変更されているため、そのままにしました
-cli-arg-setup-loader = ネイティブローダー（version.dll）も選んだ Discord にインストールします。Windows のみです。`phoecord launch` と自動起動のたびに、Discord の更新後でも戻されます
 
 # phoecord dev
 cmd-dev = 開発者向けツール
@@ -549,20 +547,11 @@ cli-err-in-process-windows-only = このシステムでは Discord Phoenix の�
 cli-err-in-process-no-loader = Discord Phoenix をインプロセスで動かせません。{ $path } にローダーがありません（`cargo build -p phoecord-loader --release` の `phoecord_loader.dll` をそこに `version.dll` としてコピーするか、インストール済みの PhoeCord を起動してください）
 
 # Phoenix: PhoeCord 設定タブ（タスク 2.3.3）
-phoenix-settings-on = オン
-phoenix-settings-off = オフ
 phoenix-settings-save-failed = 設定を保存できませんでした
 phoenix-sidebar-heading = PhoeCord
 phoenix-sidebar-phoecord = PhoeCord
 phoenix-sidebar-themes = テーマ
 phoenix-sidebar-backup = バックアップと復元
-
-# Phoenix: クライアント上のオーバーレイ（タスク 2.3.21）
-overlay-more =
-    { $count ->
-        [one] 通知があと { $count } 件
-       *[other] 通知があと { $count } 件
-    }
 
 # Phoenix: PhoeCordの設定セクション、PhoeCordページ（タスク2.3.24）
 phoenix-pc-title = PhoeCord
@@ -582,6 +571,10 @@ phoenix-pc-no-expiry = 期限切れのDiscordビルドを使い続ける
 phoenix-pc-no-expiry-hint = Discordは作成から14日後にビルドを停止し、「Build expired」と表示します。これをオンにすると無視できます。既定ではオフです。非常に古いビルドではDiscordがアカウントを拒否する場合があります。
 phoenix-pc-discord-tray = Discord自体のトレイアイコン
 phoenix-pc-discord-tray-hint = 通知領域のDiscordアイコンです。オフの場合、Discordはアイコンなしで起動し（PhoeCord自体のアイコンは残ります）、閉じたウィンドウはトレイではなくタスクバーに入ります。既定ではオンです。
+phoenix-pc-fingerprint = 指紋ロック
+phoenix-pc-fingerprint-hint = Discordを開く前に、Windows HelloやTouch IDで本人確認します（PINやパスワードでも通ります）。離席中にPhoeCordのショートカットから開かれるのを防ぐもので、Phoenixを直接起動したりconfig.tomlを手で書き換えたりすれば入れてしまいます。オン／オフの切り替え時にもここで一度確認します。
+phoenix-pc-fingerprint-err-unavailable = このコンピューターでは指紋認証を利用できないため、ロックは変更されませんでした（{ $why }）。
+phoenix-pc-fingerprint-err-failed = 本人確認が通らなかったため、指紋ロックは変更されませんでした。
 phoenix-pc-updates = PhoeCordのアップデートを自動でインストール
 phoenix-pc-updates-hint = PhoeCordは最大で1時間に1回、新しい署名済みリリースを確認し、次回起動時にインストールします。
 phoenix-pc-needs-restart = Discordの再起動後に適用されます。
@@ -689,6 +682,7 @@ theme-link-lost-entries = PhoeCordが読み取らない項目: { $count }（{ $n
 theme-link-same = 「{ $name }」は最新です。
 theme-link-updated = 「{ $name }」をアップデートしました。
 theme-link-updated-copy = 「{ $name }」をアップデートしました。あなたが変更していたため、あなたのバージョンは { $copy } として保持されています。
+theme-link-held = アップデートは自動では適用されず、保留されています: { $reason }。適用するにはテーマを手動でアップデートしてください。
 theme-link-err-link = これはPhoeCordが受け取れるリンクではありません。https:// で始まる必要があります
 theme-link-err-size = ファイルが { $kb } KBを超えており、これとしては大きすぎます。
 theme-link-err-text = リンク先はテキストではないものを含んでいます。
@@ -710,6 +704,7 @@ phoenix-backup-export-pick = PhoeCordバックアップを保存
 phoenix-backup-import-pick = PhoeCordバックアップを選択
 phoenix-backup-exported = バックアップを保存しました。
 phoenix-backup-theme-left-out = 適用中のテーマファイルが壊れているため、バックアップにテーマは含まれていません。
+phoenix-backup-quick-css-left-out = Quick CSSをテキストとして読み込めなかったため、バックアップには含まれていません。
 phoenix-backup-confirm-title = このバックアップをインポートしますか？
 phoenix-backup-confirm-yes = インポートして上書き
 phoenix-backup-nothing = 何も変わりません。設定はすでに一致しています。
@@ -732,6 +727,8 @@ phoenix-backup-err-config = 設定を保存できませんでした: { $why }
 
 # Phoenix: 描画されるPhoeCordの設定ページ（タスク2.3.24）
 phoenix-section-ok = OK
+phoenix-section-busy = 別の処理がまだ実行中です。少し待ってからもう一度試してください。
+phoenix-section-config-broken = config.tomlを読み込めなかったため、直るまでこれらの設定は無効です。
 phoenix-section-read-only = テキスト、数値、リストは今のところここでは表示のみです。config.tomlで変更してください。
 phoenix-section-empty = （空）
 phoenix-section-more = …他 { $count } 件
@@ -791,6 +788,10 @@ gui-theme-project-filter = PDSTheme プロジェクト
 gui-theme-project-saved = プロジェクトを保存しました
 gui-theme-project-loaded = プロジェクトを開きました
 gui-theme-project-open-failed = プロジェクトを開けませんでした: { $error }
+gui-theme-project-open-anyway-title = それでもプロジェクトを開きますか？
+gui-theme-project-open-anyway-body = エディターに未保存の変更があります。別のプロジェクトを開くと置き換わります。
+gui-theme-project-corrupt = 保存されていたテーマプロジェクトを読み込めなかったため、そのまま { $path } に退避しました。エディターは初期設定から始まります。
+gui-theme-save-stopped = 保存が止まりました
 gui-theme-reset = すべてリセット
 gui-theme-reset-title = テーマをリセットしますか？
 gui-theme-reset-body = 色、フォント、背景が既定値に戻ります。この操作は元に戻せません。
@@ -943,7 +944,6 @@ cli-early-access-setup = Discord Phoenix（早期アクセス版）のセット�
 cmd-autostart = PhoeCord が管理するスタートアップ項目
 cmd-autostart-discord = Discord 自身のスタートアップ項目ではなく、起動時に PhoeCord 経由で Discord を開く（Windows）: `on` または `off`
 cli-arg-autostart-discord-state = on: PhoeCord のスタートアップ項目を追加し、Discord 自身のものを取り除きます（`off` と `uninstall` で元に戻ります）。off: 元に戻します
-cli-arg-autostart-discord-channel = 起動時に開く Discord: stable、ptb、canary、phoenix のいずれか（既定: インストールされている唯一のもの）
 cmd-shortcuts = PhoeCord が管理する Discord 自身のショートカット
 cmd-shortcuts-discord = Discord 自身のスタートメニュー、デスクトップ、タスクバーのショートカットから PhoeCord 経由で起動するようにする（Windows）: `on` または `off`
 cli-arg-shortcuts-discord-state = on: Discord 自身のショートカットから PhoeCord 経由で Discord を起動します（`off` と `uninstall` で元に戻ります）。off: 元に戻します
@@ -1004,6 +1004,11 @@ gui-pt-link = リンクから
 gui-pt-from = { $host } から
 gui-pt-installed = 「{ $name }」をインストールしました。
 gui-pt-busy = リンクを読み込み中…
+gui-pt-edit-ask-title = 「{ $name }」をエディターで開きますか？
+gui-pt-edit-ask-body = エディターに未保存の変更があります。「{ $name }」を開くと色が置き換わります。その他はすべてそのままです。
+gui-pt-broken = このテーマファイルは読み込めません
+gui-pt-delete-broken-body = 「{ $name }」は PhoeCord が読み込めないテーマファイルです。テーマフォルダーから削除されます。背景画像やリンク記録があれば、それも一緒に削除されます。
+gui-pt-deleted-partly = 「{ $name }」を削除しましたが、一部を削除できませんでした: { $error }
 gui-theme-identity-unsaved = バージョン、説明、作者は書き出した CSS にのみ入り、PhoeCord テーマには入りません。
 
 # Discord 更新後のカード（新しいビルドでフックが見つからない場合）

@@ -177,9 +177,19 @@ impl<'a> ElfFile<'a> {
 
             match segment.p_type(endian) {
                 elf::PT_LOAD => {
+                    let memsz = segment.p_memsz(endian).into();
+                    if vaddr
+                        .checked_add(usize::try_from(memsz).map_err(address)?)
+                        .is_none()
+                    {
+                        return Err(truncated());
+                    }
                     image.segments.push(Segment {
                         addr: vaddr,
-                        bytes: mapped(bytes, segment.p_memsz(endian).into()).map_err(address)?,
+                        bytes: mapped(bytes, memsz).map_err(|message| FileError::Packed {
+                            path: path.to_owned(),
+                            message,
+                        })?,
                         executable: flags.0 & elf::PF_X.0 != 0,
                         writable: flags.0 & elf::PF_W.0 != 0,
                     });
@@ -222,7 +232,11 @@ impl<'a> ElfFile<'a> {
     pub fn file_offset(&self, vaddr: usize) -> Option<usize> {
         self.loads
             .iter()
-            .find(|load| (load.vaddr..load.vaddr + load.size).contains(&vaddr))
+            .find(|load| {
+                load.vaddr
+                    .checked_add(load.size)
+                    .is_some_and(|end| (load.vaddr..end).contains(&vaddr))
+            })
             .map(|load| vaddr - load.vaddr + load.offset)
     }
 }
@@ -242,7 +256,9 @@ impl MachOFile<'_> {
     #[must_use]
     pub fn file_offset(&self, vaddr: usize) -> Option<usize> {
         self.code.iter().find_map(|&(addr, offset, size)| {
-            (vaddr >= addr && vaddr < addr + size).then(|| offset + (vaddr - addr))
+            addr.checked_add(size)
+                .is_some_and(|end| vaddr >= addr && vaddr < end)
+                .then(|| offset + (vaddr - addr))
         })
     }
 }
@@ -329,7 +345,10 @@ impl<'a> MachOFile<'a> {
                             image.segments.push(Segment {
                                 addr,
                                 bytes: Cow::Borrowed(
-                                    data.get(start..start + length).ok_or_else(truncated)?,
+                                    start
+                                        .checked_add(length)
+                                        .and_then(|end| data.get(start..end))
+                                        .ok_or_else(truncated)?,
                                 ),
                                 executable: section.flags(endian).0 & instructions != 0,
                                 writable: false,
@@ -338,8 +357,23 @@ impl<'a> MachOFile<'a> {
                         continue;
                     }
                     let bytes = segment.data(endian, data).map_err(|()| truncated())?;
-                    let mut owned = bytes.to_vec();
-                    owned.resize(usize::try_from(segment.vmsize(endian)).map_err(address)?, 0);
+                    if usize::try_from(vmaddr)
+                        .ok()
+                        .and_then(|addr| {
+                            usize::try_from(segment.vmsize(endian))
+                                .ok()
+                                .and_then(|size| addr.checked_add(size))
+                        })
+                        .is_none()
+                    {
+                        return Err(truncated());
+                    }
+                    let owned = mapped(bytes, segment.vmsize(endian))
+                        .map_err(|message| FileError::Packed {
+                            path: path.to_owned(),
+                            message,
+                        })?
+                        .into_owned();
                     let initprot = segment.initprot(endian).0;
                     by_index.push(Some((image.segments.len(), bytes)));
                     image.segments.push(Segment {
@@ -386,12 +420,14 @@ impl<'a> MachOFile<'a> {
             for link in chain.fixups(endian, text, on_disk) {
                 let (offset, fixup) = link.map_err(parse)?;
                 let value = match fixup {
-                    Fixup::Rebase(rebase) => text + rebase.target_offset,
+                    Fixup::Rebase(rebase) => text
+                        .checked_add(rebase.target_offset)
+                        .ok_or_else(truncated)?,
                     _ => 0,
                 };
                 let at = usize::try_from(offset).map_err(address)?;
                 bytes
-                    .get_mut(at..at + 8)
+                    .get_mut(at..at.checked_add(8).ok_or_else(truncated)?)
                     .ok_or_else(truncated)?
                     .copy_from_slice(&value.to_le_bytes());
             }
@@ -400,7 +436,8 @@ impl<'a> MachOFile<'a> {
             && let Some(into) = (offset as u64).checked_sub(fileoff)
         {
             image.function_starts = Some(FunctionStarts::new(
-                usize::try_from(vmaddr + into).map_err(address)?,
+                usize::try_from(vmaddr.checked_add(into).ok_or_else(truncated)?)
+                    .map_err(address)?,
                 len,
                 usize::try_from(text).map_err(address)?,
             ));
@@ -449,7 +486,7 @@ impl<'a> PeFile<'a> {
             .and_then(|dir| {
                 let rva = usize::try_from(dir.virtual_address.get(LittleEndian)).ok()?;
                 let len = usize::try_from(dir.size.get(LittleEndian)).ok()?;
-                Pdata::new(raw_machine.0, image_base, image_base + rva, len)
+                Pdata::new(raw_machine.0, image_base, image_base.checked_add(rva)?, len)
             });
 
         let mut segments = Vec::new();
@@ -464,8 +501,15 @@ impl<'a> PeFile<'a> {
             let vsize = u64::from(section.virtual_size.get(LittleEndian));
             let memsz = vsize.max(bytes.len() as u64);
             segments.push(Segment {
-                addr: image_base + rva,
-                bytes: mapped(bytes, memsz).map_err(address)?,
+                addr: image_base
+                    .checked_add(rva)
+                    .ok_or_else(|| FileError::Truncated {
+                        path: path.to_owned(),
+                    })?,
+                bytes: mapped(bytes, memsz).map_err(|message| FileError::Packed {
+                    path: path.to_owned(),
+                    message,
+                })?,
                 executable: chars & IMAGE_SCN_MEM_EXECUTE.0 != 0,
                 writable: chars & IMAGE_SCN_MEM_WRITE.0 != 0,
             });
@@ -577,18 +621,34 @@ impl<'a> BinaryFile<'a> {
 
 /// A segment as loaded. Only segments with `.bss` or relocations get copied,
 /// which keeps the 100 MB host library from doubling in the site's wasm.
-fn mapped(bytes: &[u8], size: u64) -> Result<Cow<'_, [u8]>, TryFromIntError> {
-    let length = usize::try_from(size)?;
+fn mapped(bytes: &[u8], size: u64) -> Result<Cow<'_, [u8]>, &'static str> {
+    // A segment claiming more than this is a corrupt header, not a client:
+    // Phoenix maps a few hundred megabytes.
+    const MAX_MAPPED: u64 = 2 << 30;
+    if size > MAX_MAPPED {
+        return Err("segment size is implausibly large");
+    }
+    let length = usize::try_from(size).map_err(|_| "segment size does not fit")?;
+    if length < bytes.len() {
+        return Err("segment size is smaller than its file bytes");
+    }
     if length == bytes.len() {
         return Ok(Cow::Borrowed(bytes));
     }
-    let mut owned = bytes.to_vec();
+    let mut owned = Vec::new();
+    owned
+        .try_reserve_exact(length)
+        .map_err(|_| "segment allocation failed")?;
+    owned.extend_from_slice(bytes);
     owned.resize(length, 0);
     Ok(Cow::Owned(owned))
 }
 
-fn plain_rela(bytes: &[u8], relative: u32) -> Vec<(usize, u64)> {
-    bytes
+fn plain_rela(bytes: &[u8], relative: u32) -> Result<Vec<(usize, u64)>, &'static str> {
+    if bytes.len() % 24 != 0 {
+        return Err("RELA section is not a whole number of entries");
+    }
+    Ok(bytes
         .as_chunks::<24>()
         .0
         .iter()
@@ -597,7 +657,7 @@ fn plain_rela(bytes: &[u8], relative: u32) -> Vec<(usize, u64)> {
             let offset = usize::try_from(word(0)).ok()?;
             (word(8) & 0xFFFF_FFFF == u64::from(relative)).then_some((offset, word(16)))
         })
-        .collect()
+        .collect())
 }
 
 /// Android's packed relocation format: `APS2` then SLEB128 groups of offset
@@ -613,10 +673,17 @@ fn aps2(bytes: &[u8], relative: u32) -> Result<Vec<(usize, u64)>, &'static str> 
         .ok_or("packed relocations without APS2")?;
 
     let mut next = || -> Result<i64, &'static str> {
-        let (mut value, mut shift) = (0i64, 0);
+        let (mut value, mut shift) = (0i64, 0u32);
         loop {
             let (&byte, rest) = stream.split_first().ok_or("truncated APS2 stream")?;
             stream = rest;
+            if shift >= 64 {
+                return Err("APS2 integer is too long");
+            }
+            // The tenth byte may only carry the sign-consistent top bit.
+            if shift == 63 && !matches!(byte & 0x7F, 0 | 1 | 0x7F) {
+                return Err("APS2 integer overflows");
+            }
             value |= i64::from(byte & 0x7F) << shift;
             shift += 7;
             if byte & 0x80 == 0 {
@@ -629,11 +696,17 @@ fn aps2(bytes: &[u8], relative: u32) -> Result<Vec<(usize, u64)>, &'static str> 
     };
 
     let count = next()?;
-    let (mut offset, mut addend, mut done) = (next()?, 0i64, 0);
+    if !(0..=1 << 26).contains(&count) {
+        return Err("APS2 relocation count is implausible");
+    }
+    let (mut offset, mut addend, mut done) = (next()?, 0i64, 0i64);
     let mut out = Vec::new();
 
     while done < count {
         let group_size = next()?;
+        if group_size <= 0 || group_size > count - done {
+            return Err("APS2 group size is implausible");
+        }
         let flags = next()?;
         let offset_delta = if flags & BY_OFFSET_DELTA != 0 {
             next()?
@@ -643,21 +716,22 @@ fn aps2(bytes: &[u8], relative: u32) -> Result<Vec<(usize, u64)>, &'static str> 
 
         let mut info = if flags & BY_INFO != 0 { next()? } else { 0 };
         if flags & HAS_ADDEND != 0 && flags & BY_ADDEND != 0 {
-            addend += next()?;
+            addend = addend.checked_add(next()?).ok_or("APS2 addend overflows")?;
         }
 
         for _ in 0..group_size {
-            offset += if flags & BY_OFFSET_DELTA != 0 {
+            let delta = if flags & BY_OFFSET_DELTA != 0 {
                 offset_delta
             } else {
                 next()?
             };
+            offset = offset.checked_add(delta).ok_or("APS2 offset overflows")?;
 
             if flags & BY_INFO == 0 {
                 info = next()?;
             }
             if flags & HAS_ADDEND != 0 && flags & BY_ADDEND == 0 {
-                addend += next()?;
+                addend = addend.checked_add(next()?).ok_or("APS2 addend overflows")?;
             }
             if info & 0xFFFF_FFFF == i64::from(relative) {
                 let value = if flags & HAS_ADDEND != 0 { addend } else { 0 };
@@ -669,6 +743,9 @@ fn aps2(bytes: &[u8], relative: u32) -> Result<Vec<(usize, u64)>, &'static str> 
 
             done += 1;
         }
+    }
+    if !stream.is_empty() {
+        return Err("APS2 stream has trailing bytes");
     }
     Ok(out)
 }
@@ -697,7 +774,12 @@ where
         };
 
         let relocs = match section.sh_type(endian) {
-            elf::SHT_RELA => plain_rela(contents()?, relative),
+            elf::SHT_RELA => {
+                plain_rela(contents()?, relative).map_err(|message| FileError::Packed {
+                    path: path.to_owned(),
+                    message,
+                })?
+            }
             elf::SHT_ANDROID_RELA => {
                 aps2(contents()?, relative).map_err(|message| FileError::Packed {
                     path: path.to_owned(),
@@ -716,8 +798,55 @@ where
                     offset,
                 })?;
             let at = offset - segment.addr;
-            segment.bytes.to_mut()[at..at + 8].copy_from_slice(&addend.to_le_bytes());
+            segment
+                .bytes
+                .to_mut()
+                .get_mut(
+                    at..at.checked_add(8).ok_or_else(|| FileError::Relocation {
+                        path: path.to_owned(),
+                        offset,
+                    })?,
+                )
+                .ok_or_else(|| FileError::Relocation {
+                    path: path.to_owned(),
+                    offset,
+                })?
+                .copy_from_slice(&addend.to_le_bytes());
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{aps2, mapped, plain_rela};
+
+    #[test]
+    fn mapped_refuses_truncation_and_huge_sizes() {
+        assert!(mapped(&[1, 2, 3], 2).is_err());
+        assert!(mapped(&[1], u64::MAX).is_err());
+        assert_eq!(mapped(&[1, 2], 4).unwrap().as_ref(), [1, 2, 0, 0]);
+    }
+
+    #[test]
+    fn plain_rela_refuses_a_partial_entry() {
+        assert!(plain_rela(&[0; 25], 8).is_err());
+        assert_eq!(plain_rela(&[0; 24], 0).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn aps2_refuses_overlong_and_implausible_streams() {
+        let mut overlong = b"APS2".to_vec();
+        overlong.extend([0xFF; 20]);
+        assert!(aps2(&overlong, 8).is_err());
+        // count 1, offset 0, group size 2: more than the count.
+        assert!(aps2(b"APS2\x01\x00\x02\x00", 8).is_err());
+        // count 0 with trailing bytes.
+        assert!(aps2(b"APS2\x00\x00\x00", 8).is_err());
+        // count 1, offset 0x10, group 1, flags 0, delta 0, info 8.
+        assert_eq!(
+            aps2(b"APS2\x01\x10\x01\x00\x00\x08", 8).unwrap(),
+            [(0x10, 0)]
+        );
+    }
 }

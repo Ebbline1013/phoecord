@@ -47,16 +47,68 @@ pub(crate) fn restart_var(name: &str, var: &str) -> bool {
     })
 }
 
-/// The variables a relaunch does not pass on: the restart script's own and the ones the first
-/// launch set for the loader (the new launch sets its own; the same list as
-/// `ui::system::relaunch`).
+/// The variables a relaunch does not pass on: the restart script's own and every
+/// `PHOECORD_*` variable, which the first launch set for the loader (the new launch sets
+/// its own; one carried over could point it at another cache, launcher, build or
+/// portable root than the one it decided on). The proxy variables go too when the
+/// launch set them.
 fn dropped(name: &str, proxy: bool) -> bool {
     let restart = [RESTART_PID, RESTART_EXECUTABLE, RESTART_ARGUMENTS];
-    let always = [ENV_MODE, ENV_CACHE, ENV_SIGNATURES_HASH, ENV_LAUNCHER];
+    let named = [ENV_MODE, ENV_CACHE, ENV_SIGNATURES_HASH, ENV_LAUNCHER];
     let proxy_vars = ["HTTPS_PROXY", "NO_PROXY"];
+    let upper = name.to_ascii_uppercase();
     restart.iter().any(|v| restart_var(name, v))
-        || always.iter().any(|v| v.eq_ignore_ascii_case(name))
+        || upper.starts_with("ZED_RESTART_")
+        || upper.starts_with("GPUI_RESTART_")
+        || upper.starts_with("PHOECORD_")
+        || named.iter().any(|v| v.eq_ignore_ascii_case(name))
         || (proxy && proxy_vars.iter().any(|v| v.eq_ignore_ascii_case(name)))
+}
+
+/// `path` in the form two spellings of one Windows executable compare equal in: the
+/// canonical path when the file is there, else the lexical form (separators unified,
+/// `.` and `..` folded, case folded, as Windows paths do not differ by case). `None`
+/// for a path that is not absolute (a bare name would be found through the search
+/// order, which is exactly how a restart could be pointed at another program) or that
+/// climbs past its root.
+fn exe_key(path: &Path) -> Option<String> {
+    let text = match std::fs::canonicalize(path) {
+        Ok(canonical) => canonical.to_string_lossy().into_owned(),
+        Err(_) => path.to_string_lossy().into_owned(),
+    };
+    let text = text.replace('/', "\\");
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    let absolute = text.starts_with("\\")
+        || (text.len() >= 3 && text.as_bytes()[0].is_ascii_alphabetic() && &text[1..3] == ":\\");
+    if !absolute {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in text.split('\\') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                // The drive or the UNC share cannot be climbed past.
+                if parts.len() <= 1 {
+                    return None;
+                }
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    if parts.len() < 2 {
+        return None;
+    }
+    Some(parts.join("\\").to_ascii_lowercase())
+}
+
+/// Whether `named` is the very executable `own` is, by canonical path.
+fn is_own_exe(named: &Path, own: &Path) -> bool {
+    match (exe_key(named), exe_key(own)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// The variables of a `CREATE_UNICODE_ENVIRONMENT` block, in order. A name may start with `=`
@@ -100,11 +152,18 @@ pub fn encode_block(vars: &[(OsString, OsString)]) -> Vec<u16> {
     block
 }
 
-/// The restart variable `name` of `vars`, under either prefix.
+/// The restart variable `name` of `vars`, under either prefix. `None` when it is
+/// absent or named more than once: a block carrying it twice says two things, and
+/// which one the restart script would read is not ours to guess.
 fn get<'a>(vars: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsString> {
-    vars.iter()
-        .find(|(n, _)| n.to_str().is_some_and(|n| restart_var(n, name)))
-        .map(|(_, v)| v)
+    let mut found = vars
+        .iter()
+        .filter(|(n, _)| n.to_str().is_some_and(|n| restart_var(n, name)))
+        .map(|(_, v)| v);
+    match (found.next(), found.next()) {
+        (Some(value), None) => Some(value),
+        _ => None,
+    }
 }
 
 /// What to start instead of the restart script.
@@ -115,22 +174,37 @@ pub struct Plan {
     /// Its folder, as the start menu shortcut and "Restart Discord" start it.
     pub folder: Option<PathBuf>,
     pub env: Vec<(OsString, OsString)>,
-    /// Phoenix's own restart arguments, dropped (for the log line).
-    pub dropped_arguments: Option<String>,
+    /// How long Phoenix's own restart arguments were, in characters: dropped, and only
+    /// their length is ever logged (they can hold a proxy address or a token).
+    pub dropped_arguments: Option<usize>,
 }
 
-/// The relaunch for a spawn with `vars`, or `None` when the spawn is not this process's GPUI
-/// restart (no `ZED_RESTART_EXECUTABLE` under either prefix, or a `ZED_RESTART_PID` that is another process).
-pub fn plan(vars: &[(OsString, OsString)], launcher: &Path, pid: u32, proxy: bool) -> Option<Plan> {
-    get(vars, RESTART_EXECUTABLE)?;
-    if let Some(p) = get(vars, RESTART_PID)
-        && p.to_str().and_then(|p| p.trim().parse::<u32>().ok()) != Some(pid)
+/// The relaunch for a spawn with `vars`, or `None` when the spawn is not this process's
+/// GPUI restart. That takes all of: `ZED_RESTART_EXECUTABLE` (under either prefix) naming
+/// this very executable by an absolute, canonical path, and `ZED_RESTART_PID` naming
+/// this process. Either one missing, doubled or pointing elsewhere is some other
+/// spawn that happens to carry the variables, and it passes through untouched.
+pub fn plan(
+    vars: &[(OsString, OsString)],
+    launcher: &Path,
+    pid: u32,
+    proxy: bool,
+    own_exe: &Path,
+) -> Option<Plan> {
+    let executable = get(vars, RESTART_EXECUTABLE)?;
+    if !is_own_exe(Path::new(executable), own_exe) {
+        return None;
+    }
+    if get(vars, RESTART_PID)
+        .and_then(|p| p.to_str())
+        .and_then(|p| p.trim().parse::<u32>().ok())
+        != Some(pid)
     {
         return None;
     }
     let dropped_arguments = get(vars, RESTART_ARGUMENTS)
-        .map(|a| a.to_string_lossy().into_owned())
-        .filter(|a| !a.trim().is_empty());
+        .map(|a| a.to_string_lossy().chars().count())
+        .filter(|n| *n > 0);
     Some(relaunch(vars, launcher, pid, proxy, dropped_arguments))
 }
 
@@ -156,7 +230,10 @@ pub fn shell_started(app: &str, line: &str) -> Option<String> {
     let shell = ["powershell", "pwsh", "cmd", "discord"]
         .iter()
         .any(|s| name.strip_suffix(".exe").unwrap_or(&name) == *s);
-    let flag = if line.contains(RELAUNCH_FLAG) {
+    let flag = if line
+        .split_whitespace()
+        .any(|w| w.trim_matches('"') == RELAUNCH_FLAG)
+    {
         "with"
     } else {
         "without"
@@ -164,22 +241,61 @@ pub fn shell_started(app: &str, line: &str) -> Option<String> {
     shell.then(|| format!("{name}, {flag} {RELAUNCH_FLAG}"))
 }
 
-/// The relaunch for a spawn whose command line is Phoenix's relauncher of this process (`pid`),
-/// or `None` for any other command line. The arguments after the pid are Phoenix's own, dropped.
+/// The first tokens of a command line, honouring the quoting Windows uses for the
+/// program name, and where the rest of the line starts.
+fn first_tokens(line: &str, count: usize) -> (Vec<String>, usize) {
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    let mut tokens = Vec::new();
+    while tokens.len() < count {
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        if at >= bytes.len() {
+            break;
+        }
+        if bytes[at] == b'"' {
+            let start = at + 1;
+            let end = line[start..].find('"').map_or(line.len(), |i| start + i);
+            tokens.push(line[start..end].to_owned());
+            at = (end + 1).min(line.len());
+        } else {
+            let start = at;
+            while at < bytes.len() && !bytes[at].is_ascii_whitespace() {
+                at += 1;
+            }
+            tokens.push(line[start..at].to_owned());
+        }
+    }
+    (tokens, at)
+}
+
+/// The relaunch for a spawn whose command line is Phoenix's relauncher of this process
+/// (`pid`), or `None` for any other command line: the program named first must be this
+/// very executable, [`RELAUNCH_FLAG`] must be the token right after it and the pid the
+/// token after that. A line that merely mentions the flag further along (a link, a
+/// message, another program's argument) is not the relauncher. The arguments after the
+/// pid are Phoenix's own, dropped.
 pub fn plan_relauncher(
     line: &str,
     vars: &[(OsString, OsString)],
     launcher: &Path,
     pid: u32,
     proxy: bool,
+    own_exe: &Path,
 ) -> Option<Plan> {
-    let mut words = line.split_whitespace();
-    words.find(|w| *w == RELAUNCH_FLAG)?;
-    if words.next()?.parse::<u32>().ok()? != pid {
+    let (tokens, rest_at) = first_tokens(line, 3);
+    let [program, flag, named_pid] = tokens.as_slice() else {
+        return None;
+    };
+    if flag != RELAUNCH_FLAG || !is_own_exe(Path::new(program), own_exe) {
         return None;
     }
-    let rest: Vec<&str> = words.collect();
-    let dropped = (!rest.is_empty()).then(|| rest.join(" "));
+    if named_pid.parse::<u32>().ok()? != pid {
+        return None;
+    }
+    let rest = line[rest_at..].trim();
+    let dropped = (!rest.is_empty()).then(|| rest.chars().count());
     Some(relaunch(vars, launcher, pid, proxy, dropped))
 }
 
@@ -189,7 +305,7 @@ fn relaunch(
     launcher: &Path,
     pid: u32,
     proxy: bool,
-    dropped_arguments: Option<String>,
+    dropped_arguments: Option<usize>,
 ) -> Plan {
     let env = vars
         .iter()
@@ -230,8 +346,8 @@ mod imp {
     };
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::System::Threading::{
-        CREATE_NEW_CONSOLE, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, DETACHED_PROCESS,
-        PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW,
+        CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
+        STARTUPINFOW,
     };
     use windows_sys::core::BOOL;
 
@@ -260,6 +376,8 @@ mod imp {
     struct Setup {
         /// Who relaunches this client; `None` leaves its restarts alone.
         launcher: Option<PathBuf>,
+        /// This client's own executable, canonical: a restart must name it exactly.
+        own_exe: Option<PathBuf>,
         proxy: bool,
         /// Portable mode: what a program of the PC gets.
         outside: Option<Outside>,
@@ -375,11 +493,12 @@ mod imp {
     unsafe fn decide(env: *const c_void, flags: PROCESS_CREATION_FLAGS, cmd: &str) -> Option<Plan> {
         let setup = SETUP.get()?;
         let launcher = setup.launcher.as_deref()?;
+        let own_exe = setup.own_exe.as_deref()?;
         // SAFETY: forwarded.
         let vars = unsafe { spawn_vars(env, flags) }?;
         let pid = std::process::id();
-        plan_relauncher(cmd, &vars, launcher, pid, setup.proxy)
-            .or_else(|| plan(&vars, launcher, pid, setup.proxy))
+        plan_relauncher(cmd, &vars, launcher, pid, setup.proxy, own_exe)
+            .or_else(|| plan(&vars, launcher, pid, setup.proxy, own_exe))
     }
 
     fn log(line: &str) {
@@ -487,33 +606,40 @@ mod imp {
         let mut line = wide(OsStr::new(&p.command_line));
         let block = encode_block(&p.env);
         let folder = p.folder.as_ref().map(|f| wide(f.as_os_str()));
-        // Without a window, as "Restart Discord": a console flag would contradict it.
-        let ours = (flags & !(CREATE_NEW_CONSOLE | DETACHED_PROCESS))
-            | CREATE_NO_WINDOW
-            | CREATE_UNICODE_ENVIRONMENT;
+        // The least a relaunch needs, and nothing the intercepted spawn asked for: no
+        // window, a UTF-16 environment, no inherited handles, no token but this
+        // process's own, no security attributes, and a plain startup info of ours (so
+        // no attribute list, standard handles or desktop of the caller's ride along).
+        // A suspended, debugged or breakaway spawn is not what a restart is.
+        let ours = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+        let _ = (token, pa, ta, inherit, flags, si, new_token);
+        // SAFETY: plain integers and pointers, for which all zeros is a value; `cb`
+        // is set as the call asks for.
+        let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
+        startup.cb = size_of::<STARTUPINFOW>() as u32;
         // SAFETY: every buffer is NUL-terminated and lives until the call returns; `line` is
-        // writable as `CreateProcessW` wants; `block` is a UTF-16 block matching the flag; the
-        // caller's security attributes, handle inheritance, startup info and out-struct are
-        // passed on as they came.
+        // writable as `CreateProcessW` wants; `block` is a UTF-16 block matching the flag;
+        // the startup info is ours and lives through the call, and `pi` is the caller's
+        // out-struct as it came.
         let ok = unsafe {
             original(
-                token,
+                std::ptr::null_mut(),
                 exe.as_ptr(),
                 line.as_mut_ptr(),
-                pa,
-                ta,
-                inherit,
+                std::ptr::null(),
+                std::ptr::null(),
+                FALSE,
                 ours,
                 block.as_ptr().cast(),
                 folder.as_ref().map_or(std::ptr::null(), |f| f.as_ptr()),
-                si,
+                &startup,
                 pi,
-                new_token,
+                std::ptr::null_mut(),
             )
         };
         let dropped = p
             .dropped_arguments
-            .map(|a| format!(" (Phoenix's arguments {a:?} not repeated)"))
+            .map(|n| format!(" (Phoenix's arguments, {n} characters, not repeated)"))
             .unwrap_or_default();
         if ok != 0 {
             log(&format!(
@@ -563,9 +689,17 @@ mod imp {
         log: Option<PathBuf>,
     ) -> Result<(), String> {
         let target = target()?;
+        // The launcher and this executable by their canonical paths only: a relative
+        // or unresolvable launcher would be found through the search order at restart
+        // time, which is not who started this client.
+        let launcher = launcher.and_then(|l| std::fs::canonicalize(l).ok());
+        let own_exe = std::env::current_exe()
+            .ok()
+            .and_then(|e| std::fs::canonicalize(e).ok());
         SETUP
             .set(Setup {
                 launcher,
+                own_exe,
                 proxy,
                 outside,
                 log,
@@ -595,25 +729,43 @@ mod tests {
     fn phoenixs_relauncher_of_this_process_is_replaced() {
         let l = Path::new("C:\\P\\phoecord.exe");
         let vars = vars(&[("PATH", "x"), (ENV_MODE, "proxy"), ("HTTPS_PROXY", "h")]);
+        let own = Path::new(r"C:\Users\U\AppData\Local\DiscordPhoenix\app\Discord.exe");
         let line = r#""C:\Users\U\AppData\Local\DiscordPhoenix\app\Discord.exe" --phoenix-relaunch 16964 --proxy-server=http://127.0.0.1:18463"#;
-        let p = plan_relauncher(line, &vars, l, 16964, true).unwrap();
+        let p = plan_relauncher(line, &vars, l, 16964, true, own).unwrap();
         assert_eq!(
             p.command_line,
             "\"C:\\P\\phoecord.exe\" launch --channel phoenix --after-exit 16964"
         );
+        // Only the length is kept, never the arguments themselves.
         assert_eq!(
-            p.dropped_arguments.as_deref(),
-            Some("--proxy-server=http://127.0.0.1:18463")
+            p.dropped_arguments,
+            Some("--proxy-server=http://127.0.0.1:18463".len())
         );
         assert_eq!(p.env, self::vars(&[("PATH", "x")]));
         // Another process's relauncher, and any other start of the client, pass through.
-        assert_eq!(plan_relauncher(line, &vars, l, 1, true), None);
+        assert_eq!(plan_relauncher(line, &vars, l, 1, true, own), None);
         let plain = r#""C:\x\Discord.exe" --proxy-server=http://127.0.0.1:18463"#;
-        assert_eq!(plan_relauncher(plain, &vars, l, 16964, true), None);
+        assert_eq!(plan_relauncher(plain, &vars, l, 16964, true, own), None);
         assert_eq!(
-            plan_relauncher("x --phoenix-relaunch", &vars, l, 16964, true),
+            plan_relauncher("x --phoenix-relaunch", &vars, l, 16964, true, own),
             None
         );
+        // The flag mentioned later in a line, another program first, or a bare name
+        // that the search order would resolve: none of them is the relauncher.
+        let mentioned = format!(
+            r#""C:\Users\U\AppData\Local\DiscordPhoenix\app\Discord.exe" https://example.org/?x=--phoenix-relaunch 16964"#
+        );
+        assert_eq!(
+            plan_relauncher(&mentioned, &vars, l, 16964, true, own),
+            None
+        );
+        let other = r#""C:\evil\Discord.exe" --phoenix-relaunch 16964"#;
+        assert_eq!(plan_relauncher(other, &vars, l, 16964, true, own), None);
+        let bare = "Discord.exe --phoenix-relaunch 16964";
+        assert_eq!(plan_relauncher(bare, &vars, l, 16964, true, own), None);
+        // The same executable spelled with a folded `..` and other case is itself.
+        let folded = r#""c:\users\u\appdata\local\discordphoenix\app\..\app\discord.exe" --phoenix-relaunch 16964"#;
+        assert!(plan_relauncher(folded, &vars, l, 16964, true, own).is_some());
     }
 
     #[test]
@@ -658,24 +810,43 @@ mod tests {
                 ("GPUI_RESTART_ARGUMENTS", "--foo"),
             ])
         };
-        let p = plan(&renamed("42"), l, 42, false).unwrap();
+        let own = Path::new(r"C:\Discord.exe");
+        let p = plan(&renamed("42"), l, 42, false, own).unwrap();
         assert_eq!(p.env, vars(&[("PATH", "x")]));
-        assert_eq!(p.dropped_arguments.as_deref(), Some("--foo"));
-        assert_eq!(plan(&renamed("7"), l, 42, false), None);
+        assert_eq!(p.dropped_arguments, Some("--foo".len()));
+        assert_eq!(plan(&renamed("7"), l, 42, false, own), None);
         let near = vars(&[("XGPUI_RESTART_EXECUTABLE", "D.exe")]);
-        assert_eq!(plan(&near, l, 42, false), None);
+        assert_eq!(plan(&near, l, 42, false, own), None);
     }
 
     #[test]
     fn only_this_processes_gpui_restart_is_replaced() {
         let l = Path::new("C:\\Users\\U\\AppData\\Local\\PhoeCord\\phoecord.exe");
-        assert_eq!(plan(&vars(&[("PATH", "x")]), l, 42, false), None);
+        let own = Path::new(r"C:\Discord.exe");
+        assert_eq!(plan(&vars(&[("PATH", "x")]), l, 42, false, own), None);
         let other = vars(&[(RESTART_EXECUTABLE, "D.exe"), (RESTART_PID, "7")]);
         assert_eq!(
-            plan(&other, l, 42, false),
+            plan(&other, l, 42, false, own),
             None,
             "another process's restart"
         );
+        // The pid is required, the executable must be this one by an absolute path,
+        // and neither variable may be doubled.
+        let no_pid = vars(&[(RESTART_EXECUTABLE, r"C:\Discord.exe")]);
+        assert_eq!(plan(&no_pid, l, 42, false, own), None, "no pid");
+        let elsewhere = vars(&[
+            (RESTART_EXECUTABLE, r"C:\evil\Discord.exe"),
+            (RESTART_PID, "42"),
+        ]);
+        assert_eq!(plan(&elsewhere, l, 42, false, own), None, "another exe");
+        let bare = vars(&[(RESTART_EXECUTABLE, "Discord.exe"), (RESTART_PID, "42")]);
+        assert_eq!(plan(&bare, l, 42, false, own), None, "a bare name");
+        let doubled = vars(&[
+            (RESTART_EXECUTABLE, r"C:\Discord.exe"),
+            ("GPUI_RESTART_PID", "42"),
+            (RESTART_PID, "42"),
+        ]);
+        assert_eq!(plan(&doubled, l, 42, false, own), None, "the pid twice");
 
         let mine = vars(&[
             ("=C:", "C:\\x"),
@@ -685,11 +856,14 @@ mod tests {
             (RESTART_ARGUMENTS, "--foo"),
             (ENV_MODE, "proxy"),
             (ENV_LAUNCHER, "C:\\phoecord.exe"),
+            ("PHOECORD_GATE_ONLY", "1"),
+            ("PHOECORD_PORTABLE_ROOT", "D:\\Phoe"),
+            ("phoecord_anything", "x"),
             ("HTTPS_PROXY", "http://127.0.0.1:18463"),
             ("https_proxy", "http://127.0.0.1:18463"),
             ("NO_PROXY", "localhost"),
         ]);
-        let p = plan(&mine, l, 42, true).unwrap();
+        let p = plan(&mine, l, 42, true, own).unwrap();
         assert_eq!(p.exe, l);
         assert_eq!(
             p.command_line,
@@ -700,10 +874,10 @@ mod tests {
             Some(Path::new("C:\\Users\\U\\AppData\\Local\\PhoeCord"))
         );
         assert_eq!(p.env, vars(&[("=C:", "C:\\x"), ("PATH", "x")]));
-        assert_eq!(p.dropped_arguments.as_deref(), Some("--foo"));
+        assert_eq!(p.dropped_arguments, Some("--foo".len()));
 
         // In-process: no proxy variables were set by the launch, any the user has stay.
-        let p = plan(&mine, l, 42, false).unwrap();
+        let p = plan(&mine, l, 42, false, own).unwrap();
         assert!(p.env.iter().any(|(n, _)| n == "HTTPS_PROXY"));
     }
 }

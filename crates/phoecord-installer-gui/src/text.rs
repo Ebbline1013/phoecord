@@ -16,12 +16,20 @@ pub const LANGUAGES: &[(&str, &str)] = &[
 
 /// Languages the window cannot draw yet: its font has no glyphs for them and egui does not join
 /// Arabic letters, so they would show as squares. The window uses English for them; the rest of
-/// PhoeCord (the CLI, the pages inside Discord) keeps the language. Japanese is
-/// drawn with the operating system's Japanese font (see `theme::japanese_system_font`).
+/// PhoeCord (the CLI, the pages inside Discord) keeps the language. Japanese is drawn with the
+/// operating system's Japanese font, and only while a usable one is installed: on a system
+/// without one the window shows English for Japanese too, instead of squares.
 const NOT_DRAWN: &[&str] = &["ar"];
 
 fn drawn(lang: String) -> String {
-    if NOT_DRAWN.contains(&lang.as_str()) {
+    // The font is only looked for when Japanese is the language in question; every other
+    // start leaves the file alone (see `theme::japanese_font_available`).
+    let japanese_font = lang != "ja" || crate::theme::japanese_font_available();
+    drawn_with(lang, japanese_font)
+}
+
+fn drawn_with(lang: String, japanese_font: bool) -> String {
+    if NOT_DRAWN.contains(&lang.as_str()) || (lang == "ja" && !japanese_font) {
         "en".to_string()
     } else {
         lang
@@ -45,7 +53,17 @@ pub fn language_options(tr: &Tr) -> Vec<(Option<&'static str>, String)> {
         None,
         format!("{} ({name})", tr.t("gui-settings-lang-system")),
     )];
-    out.extend(LANGUAGES.iter().map(|&(c, n)| (Some(c), n.to_string())));
+    out.extend(LANGUAGES.iter().map(|&(c, n)| {
+        // Until the Japanese system font is loaded (Japanese picked, or a Japanese OS) its
+        // own name would draw as squares, and reading the font just to label this list is
+        // what the lazy loading avoids; English names it until then.
+        let name = if c == "ja" && !crate::theme::japanese_font_ready() {
+            "Japanese"
+        } else {
+            n
+        };
+        (Some(c), name.to_string())
+    }));
     out
 }
 
@@ -67,8 +85,14 @@ impl Tr {
     pub fn new(setting: Option<&str>) -> Tr {
         let os = phoecord_i18n::detect_os_language();
         let r = resolve_language(None, setting, os.as_deref());
+        let lang = drawn(r.lang);
+        if lang == "ja" {
+            // Picked after the start (or the OS language on a window that started before
+            // the font was in): put the system font into the window now.
+            crate::theme::ensure_japanese_font();
+        }
         Tr {
-            l: Localizer::new(&drawn(r.lang)),
+            l: Localizer::new(&lang),
         }
     }
 
@@ -89,8 +113,9 @@ impl Tr {
         self.l.t_args(key, &a)
     }
 
-    pub fn try_t(&self, key: &str) -> Option<String> {
-        self.l.try_t(key)
+    #[cfg(test)]
+    pub fn has(&self, key: &str) -> bool {
+        self.l.has(key)
     }
 }
 
@@ -101,6 +126,14 @@ mod tests {
     #[test]
     fn languages_include_indonesian() {
         assert!(LANGUAGES.contains(&("id", "Bahasa Indonesia")));
+    }
+
+    #[test]
+    fn japanese_without_a_japanese_font_falls_back_to_english() {
+        assert_eq!(drawn_with("ja".to_string(), false), "en");
+        assert_eq!(drawn_with("ja".to_string(), true), "ja");
+        assert_eq!(drawn_with("ar".to_string(), true), "en");
+        assert_eq!(drawn_with("es".to_string(), false), "es");
     }
 
     #[test]
@@ -180,20 +213,81 @@ mod tests {
         keys
     }
 
+    /// The messages of a `.ftl` file: each key with the `$variables` its
+    /// value names. Enough of Fluent for this test: `key = value`, indented
+    /// lines continue the value, anything else ends it.
+    fn messages(ftl: &str) -> Vec<(String, Vec<String>)> {
+        fn variables(text: &str, vars: &mut Vec<String>) {
+            let mut rest = text;
+            while let Some(at) = rest.find('$') {
+                rest = &rest[at + 1..];
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
+                    .collect();
+                if !name.is_empty() && !vars.contains(&name) {
+                    vars.push(name);
+                }
+            }
+        }
+        let mut out: Vec<(String, Vec<String>)> = Vec::new();
+        for line in ftl.lines() {
+            if line.starts_with([' ', '\t']) {
+                if let Some((_, vars)) = out.last_mut() {
+                    variables(line, vars);
+                }
+                continue;
+            }
+            match line.split_once('=') {
+                Some((key, value))
+                    if !key.trim().is_empty()
+                        && key
+                            .trim()
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+                {
+                    let mut vars = Vec::new();
+                    variables(value, &mut vars);
+                    out.push((key.trim().to_string(), vars));
+                }
+                // A comment or blank line: continuations after it belong to
+                // no message, not to the one before it.
+                _ => out.push((String::new(), Vec::new())),
+            }
+        }
+        out.retain(|(key, _)| !key.is_empty());
+        out
+    }
+
     #[test]
     fn every_key_exists_in_english_and_russian() {
         let en = Tr::new(Some("en"));
         let ru = Tr::new(Some("ru"));
+        let english = messages(include_str!("../../phoecord-i18n/i18n/en/main.ftl"));
+        let russian = messages(include_str!("../../phoecord-i18n/i18n/ru/main.ftl"));
         let keys = requested_keys();
         assert!(keys.len() > 100);
         for k in keys {
-            assert!(en.try_t(&k).is_some(), "missing in en: {k}");
-            // Russian falls back to English, so compare with the English text.
-            let r = Localizer::new("ru").try_t(&k);
-            assert!(r.is_some(), "missing: {k}");
-            if !["gui-client-phoenix"].contains(&k.as_str()) {
-                assert_ne!(ru.t(&k), en.t(&k), "not translated: {k}");
+            assert!(en.has(&k), "missing in en: {k}");
+            // Russian falls back to English, so its own file has to name
+            // the key; the rendered comparison below then has to differ.
+            assert!(
+                russian.iter().any(|(key, _)| key == &k),
+                "missing in ru: {k}"
+            );
+            if ["gui-client-phoenix"].contains(&k.as_str()) {
+                continue;
             }
+            // A message with variables only formats with them supplied:
+            // without, both languages fall back to the English pattern and
+            // read as untranslated. Each variable gets its own name as its
+            // value, so a translation that only reorders them still differs.
+            let vars = english
+                .iter()
+                .find(|(key, _)| key == &k)
+                .map_or(&[][..], |(_, vars)| vars);
+            let args: Vec<(&str, &str)> = vars.iter().map(|v| (v.as_str(), v.as_str())).collect();
+            assert_ne!(ru.f(&k, &args), en.f(&k, &args), "not translated: {k}");
         }
     }
 }

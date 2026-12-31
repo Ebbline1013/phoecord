@@ -1,7 +1,9 @@
 //! The open and save dialogs of PhoeCord's settings section on Linux (task 3.4.4): the desktop's
 //! own, through `zenity` (GNOME and most others) or else `kdialog` (KDE). Both block until the
 //! user answers, so call them on a thread of PhoeCord's, never the client's UI thread. Without
-//! either program a dialog is `None`, as a cancel, and says so once in `loader.log`.
+//! either program a dialog is `None`, as a cancel, and says so once in `loader.log`. Both are
+//! run by absolute path from a system folder ([`super::system_program`]), never by a bare
+//! name the client's `PATH` resolves.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -92,10 +94,18 @@ fn kdialog(title: &str, (kind, patterns): Kind<'_>, name: Option<&str>) -> Vec<S
 
 static NONE_SAID: AtomicBool = AtomicBool::new(false);
 
+/// `name` as a command, by its system path; `None` when it is not installed there.
+fn command(name: &str) -> Option<Command> {
+    super::system_program(name).map(Command::new)
+}
+
 /// The paths the first program that runs prints, one a line; none on cancel or when neither runs.
 fn run(first: &[String], second: &[String]) -> Vec<PathBuf> {
     for args in [first, second] {
-        match Command::new(&args[0]).args(&args[1..]).output() {
+        let Some(mut program) = command(&args[0]) else {
+            continue;
+        };
+        match program.args(&args[1..]).output() {
             Ok(out) if out.status.success() => {
                 let text = String::from_utf8_lossy(&out.stdout);
                 let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
@@ -115,36 +125,43 @@ fn run(first: &[String], second: &[String]) -> Vec<PathBuf> {
 
 /// A message, with an OK button.
 pub fn tell(title: &str, body: &str) {
-    let _ = Command::new("zenity")
-        .args([
-            "--info",
-            &format!("--title={title}"),
-            &format!("--text={body}"),
-        ])
-        .status()
-        .or_else(|_| {
-            Command::new("kdialog")
-                .args(["--title", title, "--msgbox", body])
-                .status()
-        });
+    let zenity = command("zenity").map(|mut program| {
+        program
+            .args([
+                "--info",
+                &format!("--title={title}"),
+                &format!("--text={body}"),
+            ])
+            .status()
+    });
+    if !matches!(zenity, Some(Ok(_)))
+        && let Some(mut program) = command("kdialog")
+    {
+        let _ = program.args(["--title", title, "--msgbox", body]).status();
+    }
 }
 
 /// Yes or no; `false` when no box can be shown.
 pub fn ask(title: &str, body: &str) -> bool {
-    Command::new("zenity")
-        .args([
-            "--question",
-            "--default-cancel",
-            &format!("--title={title}"),
-            &format!("--text={body}"),
-        ])
-        .status()
-        .or_else(|_| {
-            Command::new("kdialog")
+    let zenity = command("zenity").map(|mut program| {
+        program
+            .args([
+                "--question",
+                "--default-cancel",
+                &format!("--title={title}"),
+                &format!("--text={body}"),
+            ])
+            .status()
+    });
+    match zenity {
+        Some(Ok(status)) => status.success(),
+        _ => command("kdialog").is_some_and(|mut program| {
+            program
                 .args(["--title", title, "--warningyesno", body])
                 .status()
-        })
-        .is_ok_and(|s| s.success())
+                .is_ok_and(|s| s.success())
+        }),
+    }
 }
 
 #[cfg(test)]

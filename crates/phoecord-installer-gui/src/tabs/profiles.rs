@@ -17,15 +17,56 @@ pub struct State {
     list: Option<Vec<String>>,
     /// The profile asked about before it is deleted.
     asking: Option<String>,
-    busy: bool,
+    /// The generation of the job running now, if any. One job at a time: a second
+    /// click while one runs starts nothing, and a job that ends after a newer one
+    /// was started (its generation no longer matches) changes nothing.
+    active: Option<u64>,
+    /// The last generation handed out; only ever grows.
+    generation: u64,
 }
 
-/// What a job on a profile was, and how it went.
+impl State {
+    fn busy(&self) -> bool {
+        self.active.is_some()
+    }
+
+    /// Claim the one job slot; `None` when a job is already running.
+    fn begin(&mut self) -> Option<u64> {
+        if self.busy() {
+            return None;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.active = Some(self.generation);
+        Some(self.generation)
+    }
+
+    /// Release the job slot when `generation` is the job running now. `false` for
+    /// a stale job: its result must not clear the newer job's busy state, list or
+    /// typed name, nor toast over it.
+    fn finish(&mut self, generation: u64) -> bool {
+        if self.active != Some(generation) {
+            return false;
+        }
+        self.active = None;
+        true
+    }
+}
+
+/// What a job on a profile was, and how it went. The generation is the one
+/// [`State::begin`] handed the job when it started.
 #[derive(Debug)]
 pub enum Done {
-    Added(String, Result<(), Failure>),
-    Removed(String, Result<(), Failure>),
-    Shortcut(String, Result<(), Failure>),
+    Added(u64, String, Result<(), Failure>),
+    Removed(u64, String, Result<(), Failure>),
+    Shortcut(u64, String, Result<(), Failure>),
+}
+
+impl Done {
+    fn generation(&self) -> u64 {
+        match self {
+            Done::Added(g, ..) | Done::Removed(g, ..) | Done::Shortcut(g, ..) => *g,
+        }
+    }
 }
 
 /// Why a job failed: the message key, or the words of an error without one.
@@ -76,12 +117,13 @@ impl App {
             });
             ui.add_space(theme::S2);
             let add = app.tr.t("gui-profiles-add");
-            let mut button = Button::new(&add, Kind::Secondary);
-            button.enabled = !app.profiles.busy && !app.profiles.name.trim().is_empty();
-            if button.show(ui).clicked() {
-                app.profiles.busy = true;
-                app.backend
-                    .add_profile(app.profiles.name.trim().to_string());
+            let mut button = Button::new(&add, Kind::Secondary).busy(app.profiles.busy());
+            button.enabled = !app.profiles.name.trim().is_empty();
+            if button.show(ui).clicked()
+                && let Some(generation) = app.profiles.begin()
+            {
+                let name = app.profiles.name.trim().to_string();
+                app.backend.add_profile(generation, name);
             }
         });
     }
@@ -94,10 +136,14 @@ impl App {
                     let ask = self.tr.f("gui-profiles-remove-confirm", &[("name", name)]);
                     widgets::text(ui, ask, theme::regular(theme::T_CAPTION), color::DANGER);
                     let yes = self.tr.t("gui-profiles-remove-yes");
-                    if Button::new(&yes, Kind::Danger).show(ui).clicked() {
+                    if Button::new(&yes, Kind::Danger)
+                        .busy(self.profiles.busy())
+                        .show(ui)
+                        .clicked()
+                        && let Some(generation) = self.profiles.begin()
+                    {
                         self.profiles.asking = None;
-                        self.profiles.busy = true;
-                        self.backend.remove_profile(name.to_string());
+                        self.backend.remove_profile(generation, name.to_string());
                     }
                     let keep = self.tr.t("gui-profiles-cancel");
                     if Button::new(&keep, Kind::Ghost).show(ui).clicked() {
@@ -113,11 +159,20 @@ impl App {
                     self.backend.launch_profile(name.to_string());
                 }
                 let shortcut = self.tr.t("gui-profiles-shortcut");
-                if Button::new(&shortcut, Kind::Ghost).show(ui).clicked() {
-                    self.backend.profile_shortcut(name.to_string());
+                if Button::new(&shortcut, Kind::Ghost)
+                    .busy(self.profiles.busy())
+                    .show(ui)
+                    .clicked()
+                    && let Some(generation) = self.profiles.begin()
+                {
+                    self.backend.profile_shortcut(generation, name.to_string());
                 }
                 let remove = self.tr.t("gui-profiles-remove");
-                if Button::new(&remove, Kind::Danger).show(ui).clicked() {
+                if Button::new(&remove, Kind::Danger)
+                    .enabled(!self.profiles.busy())
+                    .show(ui)
+                    .clicked()
+                {
                     self.profiles.asking = Some(name.to_string());
                 }
             });
@@ -126,17 +181,22 @@ impl App {
     }
 
     pub(crate) fn profile_done(&mut self, ctx: &egui::Context, done: Done) {
-        self.profiles.busy = false;
+        // A stale job (a newer one owns the slot now) must not clear the newer
+        // job's busy state or list, nor toast over it.
+        if !self.profiles.finish(done.generation()) {
+            return;
+        }
         self.profiles.list = None;
         let (name, result, ok) = match done {
-            Done::Added(name, r) => {
-                if r.is_ok() {
+            Done::Added(_, name, r) => {
+                // Only the name that was added: a new one typed meanwhile stays.
+                if r.is_ok() && self.profiles.name.trim() == name {
                     self.profiles.name.clear();
                 }
                 (name, r, "gui-profiles-added")
             }
-            Done::Removed(name, r) => (name, r, "gui-profiles-removed"),
-            Done::Shortcut(name, r) => (name, r, "gui-profiles-shortcut-done"),
+            Done::Removed(_, name, r) => (name, r, "gui-profiles-removed"),
+            Done::Shortcut(_, name, r) => (name, r, "gui-profiles-shortcut-done"),
         };
         match result {
             Ok(()) => {
@@ -164,7 +224,7 @@ impl crate::backend::Backend {
         phoecord_installer::profiles::list(&self.mode.main_paths().data)
     }
 
-    pub fn add_profile(&self, name: String) {
+    pub fn add_profile(&self, generation: u64, name: String) {
         self.spawn("profile-add", move |b| {
             let r = (|| -> Result<(), Failure> {
                 let paths = b.mode.main_paths();
@@ -172,18 +232,18 @@ impl crate::backend::Backend {
                 b.make_profile_shortcut(&name)?;
                 Ok(())
             })();
-            b.profile_done(Done::Added(name, r));
+            b.profile_done(Done::Added(generation, name, r));
         });
     }
 
-    pub fn profile_shortcut(&self, name: String) {
+    pub fn profile_shortcut(&self, generation: u64, name: String) {
         self.spawn("profile-shortcut", move |b| {
             let r = b.make_profile_shortcut(&name).map_err(Failure::from);
-            b.profile_done(Done::Shortcut(name, r));
+            b.profile_done(Done::Shortcut(generation, name, r));
         });
     }
 
-    pub fn remove_profile(&self, name: String) {
+    pub fn remove_profile(&self, generation: u64, name: String) {
         self.spawn("profile-remove", move |b| {
             let r = (|| -> Result<(), Failure> {
                 let paths = b.mode.main_paths();
@@ -191,7 +251,7 @@ impl crate::backend::Backend {
                 phoecord_installer::profiles::remove_shortcut(&b.mode.env()?, &name)?;
                 Ok(())
             })();
-            b.profile_done(Done::Removed(name, r));
+            b.profile_done(Done::Removed(generation, name, r));
         });
     }
 
@@ -212,6 +272,22 @@ impl crate::backend::Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stale_job_does_not_release_the_newer_one() {
+        let mut st = State::default();
+        let first = st.begin().unwrap();
+        // One at a time: a second click while busy starts nothing.
+        assert_eq!(st.begin(), None);
+        assert!(st.finish(first));
+        let second = st.begin().unwrap();
+        assert_ne!(first, second);
+        // The old job ending late changes nothing; the new one still owns busy.
+        assert!(!st.finish(first));
+        assert!(st.busy());
+        assert!(st.finish(second));
+        assert!(!st.busy());
+    }
 
     #[test]
     fn each_known_failure_has_its_own_words() {

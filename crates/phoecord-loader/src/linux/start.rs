@@ -84,7 +84,7 @@ pub fn decide(
     // A helper process of the client (Chromium-style `--type=`), as on Windows.
     if args
         .iter()
-        .any(|a| crate::version::is_child_process(a.as_str()))
+        .any(|a| crate::version::is_child_arg(a.as_str()))
     {
         return Start::StayOut("a helper process of the client");
     }
