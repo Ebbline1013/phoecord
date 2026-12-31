@@ -86,7 +86,6 @@ pub mod overlay;
 pub mod packages;
 #[cfg(feature = "dll")]
 pub mod phoecord_page;
-#[cfg(feature = "dll")]
 pub mod plugin_marks;
 #[cfg(feature = "dll")]
 pub mod plugin_pages;

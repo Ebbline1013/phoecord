@@ -1,13 +1,13 @@
-//! The Catalog tab: community plugins from the official list and from the user's own sources, install and update through the same staging and rights dialog as a file or
-//! a link. The download is checked against the hash in its list (`phoecord-catalog`) before it is
-//! even unpacked. "Manage sources" at the top shows the user's lists; the built-in plugins follow
-//! the community's.
+//! The community's part of the Plugins tab: plugins from the official list and from the user's own
+//! sources, install and update through the same staging and rights dialog as a file or a link. The
+//! download is checked against the hash in its list (`phoecord-catalog`) before it is even
+//! unpacked. "Manage sources" shows the user's lists.
 
-use crate::app::{App, Dialog, Tab};
+use crate::app::{App, Dialog};
 use crate::packages::{self, Installed};
 use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
-use eframe::egui::{self, Align, Layout, StrokeKind};
+use eframe::egui::{self, Align, Layout};
 use egui_phosphor::regular as icon;
 use phoecord_catalog::asks::plain;
 use phoecord_catalog::catalog;
@@ -17,8 +17,7 @@ use std::collections::{HashMap, VecDeque};
 
 #[derive(Default)]
 pub enum Load {
-    /// Nothing fetched yet: the lists are only read when the user opens the tab, or when a
-    /// package installed from one exists (to offer its updates).
+    /// Nothing fetched yet: the lists are only read when the user opens the Plugins tab.
     #[default]
     Idle,
     Loading,
@@ -27,8 +26,6 @@ pub enum Load {
 
 #[derive(Default)]
 pub struct State {
-    /// What is typed into the search.
-    pub query: String,
     pub load: Load,
     /// The user's sources, as `config.toml` has them.
     pub sources: Vec<CatalogSource>,
@@ -39,7 +36,6 @@ pub struct State {
     updates: Vec<Pending>,
     /// Installed packages whose source is no longer added: id, link.
     pub orphans: Vec<(String, String)>,
-    auto_checked: bool,
     link: String,
     name: String,
     /// "Manage sources" is open.
@@ -76,26 +72,24 @@ impl State {
         };
     }
 
-    /// How many entries of the lists already read `query` finds that are not installed.
-    pub fn matching(&self, query: &str) -> usize {
+    /// Whether the Plugins tab has a card of its own for `e`: it is not installed, or has an
+    /// update. An installed one is otherwise its package's row.
+    fn listed(&self, e: &Entry, origin: &Origin, query: &str, updates_only: bool) -> bool {
+        matches(e, query)
+            && (self.update_of(e, origin) || (!updates_only && !self.marks.contains_key(&e.id)))
+    }
+
+    /// How many entries of the lists already read the Plugins tab shows.
+    pub fn count(&self, query: &str, updates_only: bool) -> usize {
         let Load::Ready(lists) = &self.load else {
             return 0;
         };
         lists
             .iter()
-            .filter_map(|l| l.index.as_ref().ok())
-            .flat_map(|i| &i.plugins)
-            .filter(|e| !self.marks.contains_key(&e.id) && matches(e, query))
+            .filter_map(|l| l.index.as_ref().ok().map(|i| (&l.origin, i)))
+            .flat_map(|(origin, i)| i.plugins.iter().map(move |e| (origin, e)))
+            .filter(|(origin, e)| self.listed(e, origin, query, updates_only))
             .count()
-    }
-
-    fn any_listed(&self) -> bool {
-        self.marks.values().any(Option::is_some)
-    }
-
-    /// The installed `e` is the one from `origin`.
-    fn installed_from(&self, e: &Entry, origin: &Origin) -> bool {
-        matches!(self.marks.get(&e.id), Some(Some(m)) if m.source.as_deref() == origin.link())
     }
 
     fn update_of(&self, e: &Entry, origin: &Origin) -> bool {
@@ -105,8 +99,8 @@ impl State {
     }
 }
 
-/// What was clicked in the list.
-enum Act {
+/// What was clicked in the community's part.
+pub(crate) enum Act {
     Install(Box<Entry>, Origin),
     Refresh,
     UpdateAll,
@@ -244,56 +238,11 @@ impl App {
         }
     }
 
-    /// Updates are offered without the user opening the catalog, but only when something from
-    /// a list is installed: nobody who never used the catalog is contacted.
-    fn check_for_updates(&mut self) {
-        if !self.catalog.auto_checked {
-            self.catalog.auto_checked = true;
-            self.read_sources();
-            if self.catalog.any_listed() && matches!(self.catalog.load, Load::Idle) {
-                self.load_catalog();
-            }
-        }
-    }
-
-    /// The Plugins tab's line about updates, which opens the Catalog tab; nothing without one.
-    pub(crate) fn catalog_updates_line(&mut self, ui: &mut egui::Ui) {
-        self.check_for_updates();
-        let count = self.catalog.updates.len();
-        if count == 0 {
-            return;
-        }
-        let text = self
-            .tr
-            .f("gui-catalog-updates", &[("count", &count.to_string())]);
-        if Button::new(&text, Kind::Secondary)
-            .icon(icon::STOREFRONT)
-            .show(ui)
-            .clicked()
-        {
-            let ctx = ui.ctx().clone();
-            self.go(&ctx, Tab::Catalog);
-        }
-        ui.add_space(theme::S4);
-    }
-
-    pub(crate) fn catalog_tab(&mut self, ui: &mut egui::Ui) {
-        self.check_for_updates();
-        // A screenshot run starts on the tab without coming to it.
-        if matches!(self.catalog.load, Load::Idle) {
-            self.load_catalog();
-        }
-        widgets::h1(ui, self.tr.t("gui-catalog-title"));
-        ui.add_space(theme::S1);
-        ui.scope(|ui| {
-            ui.set_max_width(560.0f32.min(ui.available_width()));
-            widgets::muted(ui, self.tr.t("gui-catalog-sub"));
-        });
-        ui.add_space(theme::S4);
-
+    /// "Refresh", "Update all" and "Manage sources", with the sources under them when open.
+    pub(crate) fn catalog_controls(&mut self, ui: &mut egui::Ui) -> Option<Act> {
         let updates = self.catalog.updates.len();
         let mut act: Option<Act> = None;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let refresh = self.tr.t("gui-catalog-refresh");
             if Button::new(&refresh, Kind::Secondary)
                 .icon(icon::ARROW_CLOCKWISE)
@@ -328,42 +277,42 @@ impl App {
                 self.catalog.show_sources = !self.catalog.show_sources;
             }
         });
-        ui.add_space(theme::S3);
         // A source that failed to be added or removed says so here, whether open or not.
         if self.catalog.show_sources || self.catalog.error.is_some() {
+            ui.add_space(theme::S3);
             self.sources_section(ui, &mut act);
-            ui.add_space(theme::S5);
         }
+        act
+    }
 
-        let hint = format!(
-            "{}  {}",
-            icon::MAGNIFYING_GLASS,
-            self.tr.t("gui-plugins-search")
-        );
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut self.catalog.query)
-                .hint_text(egui::RichText::new(hint).color(color::FAINT))
-                .font(theme::regular(theme::T_BODY))
-                .margin(egui::Margin::symmetric(12, 9))
-                .desired_width(ui.available_width()),
-        );
-        if resp.has_focus() {
-            ui.painter().rect_stroke(
-                resp.rect,
-                theme::radius(theme::R_CONTROL),
-                theme::stroke(1.5, color::ROSE),
-                StrokeKind::Inside,
-            );
+    pub(crate) fn catalog_act(&mut self, ctx: &egui::Context, act: Act) {
+        match act {
+            Act::Install(e, origin) => self.install_from_catalog(*e, origin),
+            Act::Refresh => self.load_catalog(),
+            Act::UpdateAll => self.update_all(),
+            Act::Add => self.add_source(),
+            Act::Remove(link) => self.remove_source(ctx, &link),
         }
-        ui.add_space(theme::S4);
+    }
 
+    /// The community's plugins that the search finds, list by list; with `updates_only`, those
+    /// with an update. The click of one's button.
+    pub(crate) fn community_list(
+        &self,
+        ui: &mut egui::Ui,
+        query: &str,
+        updates_only: bool,
+    ) -> Option<Act> {
+        let mut act = None;
         match &self.catalog.load {
             Load::Idle | Load::Loading => {
-                widgets::caption(ui, self.tr.t("gui-catalog-loading"));
+                if !updates_only {
+                    widgets::caption(ui, self.tr.t("gui-catalog-loading"));
+                }
             }
             Load::Ready(lists) => {
                 for list in lists {
-                    if let Some((e, origin)) = self.catalog_list(ui, list) {
+                    if let Some((e, origin)) = self.catalog_list(ui, list, query, updates_only) {
                         act = Some(Act::Install(Box::new(e), origin));
                     }
                 }
@@ -376,42 +325,30 @@ impl App {
             );
             widgets::caption(ui, text);
         }
-        // The built-in plugins, after the community's.
-        let q = self.catalog.query.trim().to_string();
-        let builtin = self.builtin_rows(&q, true);
-        if !builtin.is_empty() {
-            ui.add_space(theme::S4);
-            self.section_title(ui, &self.tr.t("gui-plugins-builtin"), builtin.len());
-            for (i, r) in builtin.iter().enumerate() {
-                self.plugin_row(ui, r, i);
-            }
-        } else if let Load::Ready(lists) = &self.catalog.load
-            && !q.is_empty()
-            && !any_found(lists, &q)
-        {
-            widgets::muted(ui, self.tr.t("gui-plugins-no-match"));
-            let count = self.package_rows(&q).len();
-            if self.elsewhere(ui, "gui-search-in-installed", count) {
-                self.search = self.catalog.query.clone();
-                let ctx = ui.ctx().clone();
-                self.go(&ctx, Tab::Plugins);
-            }
-        }
-
-        let ctx = ui.ctx().clone();
-        match act {
-            Some(Act::Install(e, origin)) => self.install_from_catalog(*e, origin),
-            Some(Act::Refresh) => self.load_catalog(),
-            Some(Act::UpdateAll) => self.update_all(),
-            Some(Act::Add) => self.add_source(),
-            Some(Act::Remove(link)) => self.remove_source(&ctx, &link),
-            None => {}
-        }
+        act
     }
 
     /// One list: a header for a source of the user's, then its entries or why it could not be
     /// read. The entry whose button was clicked.
-    fn catalog_list(&self, ui: &mut egui::Ui, list: &Loaded) -> Option<(Entry, Origin)> {
+    fn catalog_list(
+        &self,
+        ui: &mut egui::Ui,
+        list: &Loaded,
+        query: &str,
+        updates_only: bool,
+    ) -> Option<(Entry, Origin)> {
+        let shown: Vec<&Entry> = match &list.index {
+            Ok(index) => index
+                .plugins
+                .iter()
+                .filter(|e| self.catalog.listed(e, &list.origin, query, updates_only))
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        // A list with nothing to show and nothing wrong has no header either.
+        if list.index.is_ok() && shown.is_empty() {
+            return None;
+        }
         if let Some(label) = list.origin.label() {
             ui.add_space(theme::S2);
             ui.horizontal(|ui| {
@@ -446,16 +383,8 @@ impl App {
                 );
                 ui.add_space(theme::S2);
             }
-            Ok(index) if index.plugins.is_empty() => {
-                widgets::muted(ui, self.tr.t("gui-catalog-empty"));
-                ui.add_space(theme::S2);
-            }
-            Ok(index) => {
-                for e in index
-                    .plugins
-                    .iter()
-                    .filter(|e| matches(e, &self.catalog.query))
-                {
+            Ok(_) => {
+                for e in shown {
                     if self.catalog_row(ui, e, &list.origin) {
                         clicked = Some((e.clone(), list.origin.clone()));
                     }
@@ -469,7 +398,6 @@ impl App {
     /// text.
     fn catalog_row(&self, ui: &mut egui::Ui, e: &Entry, origin: &Origin) -> bool {
         let update = self.catalog.update_of(e, origin);
-        let installed = self.catalog.installed_from(e, origin);
         let mut clicked = false;
         egui::Frame::new()
             .stroke(theme::stroke(1.0, color::LINE))
@@ -482,24 +410,18 @@ impl App {
                     let text_w = (ui.available_width() - 150.0).max(120.0);
                     ui.vertical(|ui| {
                         ui.set_width(text_w);
-                        self.catalog_text(ui, e, origin, installed);
+                        self.catalog_text(ui, e, origin);
                     });
                     ui.with_layout(Layout::top_down(Align::Max), |ui| {
-                        let (label, kind, enabled) = if update {
-                            (
-                                self.tr.f("gui-catalog-update", &[("version", &e.version)]),
-                                Kind::Primary,
-                                true,
-                            )
-                        } else if installed {
-                            (self.tr.t("gui-catalog-installed"), Kind::Ghost, false)
+                        let label = if update {
+                            self.tr.f("gui-catalog-update", &[("version", &e.version)])
                         } else {
-                            (self.tr.t("gui-catalog-install"), Kind::Primary, true)
+                            self.tr.t("gui-catalog-install")
                         };
-                        let b = Button::new(&label, kind)
+                        let b = Button::new(&label, Kind::Primary)
                             .icon(icon::DOWNLOAD_SIMPLE)
-                            .enabled(enabled && !self.plugin_busy)
-                            .busy(self.plugin_busy && enabled);
+                            .enabled(!self.plugin_busy)
+                            .busy(self.plugin_busy);
                         clicked = b.show(ui).clicked();
                     });
                 });
@@ -509,13 +431,20 @@ impl App {
     }
 
     /// The left side of an entry's row.
-    fn catalog_text(&self, ui: &mut egui::Ui, e: &Entry, origin: &Origin, installed: bool) {
-        widgets::text(
-            ui,
-            plain(&e.name),
-            theme::semibold(theme::T_BODY),
-            color::TEXT,
-        );
+    fn catalog_text(&self, ui: &mut egui::Ui, e: &Entry, origin: &Origin) {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(icon::GLOBE)
+                    .font(theme::icon(15.0))
+                    .color(color::MUTED),
+            );
+            widgets::text(
+                ui,
+                plain(&e.name),
+                theme::semibold(theme::T_BODY),
+                color::TEXT,
+            );
+        });
         widgets::caption(ui, self.by_line(&e.version, &[plain(&e.author)]));
         widgets::muted(ui, plain(&e.description));
         let rights = if e.rights.is_empty() {
@@ -533,14 +462,6 @@ impl App {
                 ("gui-catalog-unchecked", color::WARN)
             };
             widgets::text(ui, self.tr.t(key), theme::regular(theme::T_CAPTION), col);
-        }
-        if !installed && let Some(mark) = self.catalog.marks.get(&e.id) {
-            let place = match mark {
-                None => Place::Hand,
-                Some(m) => m.source.clone().map_or(Place::Official, Place::Source),
-            };
-            let source = self.place_name(&place);
-            widgets::caption(ui, self.tr.f("cli-cat-state-from", &[("source", &source)]));
         }
         if let Some(repo) = &e.repo {
             let label = self.tr.t("gui-source-repo");
@@ -619,15 +540,6 @@ fn matches(e: &Entry, query: &str) -> bool {
             .any(|s| phoecord_i18n::fold(s).contains(&q))
 }
 
-/// Whether the search leaves an entry of the lists.
-fn any_found(lists: &[Loaded], query: &str) -> bool {
-    lists
-        .iter()
-        .filter_map(|l| l.index.as_ref().ok())
-        .flat_map(|i| &i.plugins)
-        .any(|e| matches(e, query))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -652,9 +564,6 @@ mod tests {
             assert!(matches(e, q), "{q:?}");
         }
         assert!(!matches(e, "p1"), "not the id");
-        assert!(!any_found(&lists, "zzz"));
-        assert!(any_found(&lists, "n"));
-        assert!(!any_found(&[], "n"), "nothing to search");
     }
 
     #[test]
@@ -691,7 +600,7 @@ mod tests {
             ..State::default()
         };
         state.refresh_marks(&installed);
-        assert!(state.orphans.is_empty() && state.any_listed());
+        assert!(state.orphans.is_empty());
 
         // Asked before the source was added.
         state.loaded(vec![list(Origin::Official, "2.0.0")], &installed);
@@ -703,6 +612,9 @@ mod tests {
         );
         assert_eq!(state.updates.len(), 1);
         assert_eq!(state.updates[0].entry.version, "1.1.0");
+        // An installed one is listed only for its update.
+        assert_eq!((state.count("", false), state.count("", true)), (1, 1));
+        assert_eq!(state.count("zzz", false), 0);
 
         state.sources.clear();
         state.refresh_marks(&installed);
