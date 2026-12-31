@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- USRBG: the profile background now goes on the full profile window's card (**View Full Profile**), and its banner strip turns clear as in the panel beside a DM. 1.6.25 read whose profile it was but never found the card: it looked for names the window never puts on its ID stack, so nothing was drawn. The card is now found by the header that holds the banner and the avatar and by the tab bar beside it, and a popout's or a panel's card laid out at the same time can't be taken for it. When no picture can go in, `loader.log` says why in a line with `MISS`. Windows Stable 2.0.102170 and Canary 2.0.102280, found in the client's files, not seen live yet.
+
 ### Added
 
 - macOS: the server and channel lists' widths can be hooked with `PHOECORD_MAC_TRY=sidebar_widths` (#1657), found in Stable 2.0.102170 and Canary 2.0.102275; CollapsibleUI needs them to hide the two lists. BetterFolders gets no second server column on a Mac yet.
