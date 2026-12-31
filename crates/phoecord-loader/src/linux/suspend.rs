@@ -186,6 +186,7 @@ fn other_threads(sig: libc::c_int) -> Result<(Vec<i32>, Vec<(i32, String)>), Hoo
     let mut left = Vec::new();
     let dir = std::fs::read_dir("/proc/self/task")
         .map_err(|e| HookError::Stuck(format!("cannot list /proc/self/task: {e}")))?;
+    let mut seen: Vec<(i32, Status)> = Vec::new();
     for e in dir.flatten() {
         let Some(tid) = e.file_name().to_str().and_then(|t| t.parse::<i32>().ok()) else {
             continue;
@@ -193,43 +194,65 @@ fn other_threads(sig: libc::c_int) -> Result<(Vec<i32>, Vec<(i32, String)>), Hoo
         if tid == me {
             continue;
         }
-        match settled_status(tid, sig) {
-            // Gone already.
-            None => {}
-            Some(st) if matches!(st.state, 'Z' | 'X') => {}
-            // The main thread runs the client's UI, the code the hooks patch: never left running.
-            Some(st) if masks(st.blocked, sig) && tid == main => {
-                return Err(HookError::Stuck(
-                    "the main thread blocks the stop signal".into(),
-                ));
-            }
-            Some(st) if masks(st.blocked, sig) => {
-                left.push((tid, format!("{tid} ({})", st.name)));
-            }
-            Some(_) => stop.push(tid),
+        if let Some(st) = status(tid) {
+            seen.push((tid, st));
+        }
+    }
+    settle(&mut seen, sig);
+    for (tid, st) in seen {
+        if matches!(st.state, 'Z' | 'X') {
+            continue;
+        }
+        // The main thread runs the client's UI, the code the hooks patch: never left running.
+        if masks(st.blocked, sig) && tid == main {
+            return Err(HookError::Stuck(
+                "the main thread blocks the stop signal".into(),
+            ));
+        }
+        if masks(st.blocked, sig) {
+            left.push((tid, format!("{tid} ({})", st.name)));
+        } else {
+            stop.push(tid);
         }
     }
     Ok((stop, left))
 }
 
-/// How many times a thread that blocks the round's signal is read again before it is left
-/// running, and the pause between reads.
-const BLOCK_RECHECKS: u32 = 5;
+/// How many times, a millisecond apart, threads that block the round's signal are read again
+/// before they are left running. The first few rounds run whatever their state; past those only
+/// a running one keeps the wait going, since a helper that blocks every signal for good is
+/// asleep and must not hold every round up for the whole span.
+const BLOCK_RECHECKS: u32 = 50;
 const BLOCK_RECHECK_PAUSE: Duration = Duration::from_millis(1);
 
-/// A thread's status, read again a few times while it blocks `sig`: glibc blocks every signal in
-/// a thread for the moment it spends in `pthread_create` (and in the new thread until its start
-/// routine runs), which must not leave it running or, for the main thread, fail the round.
-fn settled_status(tid: i32, sig: libc::c_int) -> Option<Status> {
-    let mut st = status(tid)?;
-    for _ in 0..BLOCK_RECHECKS {
-        if !masks(st.blocked, sig) {
-            break;
+/// Statuses read again while they block `sig`: glibc blocks every signal in a thread for the
+/// moment it spends in `pthread_create` (and in the new thread until its start routine runs),
+/// which under load lasts well past a few milliseconds and must not leave it running or, for
+/// the main thread, fail the round. All of them together, so the wait is one span however many
+/// there are; one that vanishes meanwhile drops out.
+fn settle(seen: &mut Vec<(i32, Status)>, sig: libc::c_int) {
+    for round in 0..BLOCK_RECHECKS {
+        let waiting = seen
+            .iter()
+            .filter(|(_, st)| masks(st.blocked, sig))
+            .any(|(_, st)| round < 5 || st.state == 'R');
+        if !waiting {
+            return;
         }
         std::thread::sleep(BLOCK_RECHECK_PAUSE);
-        st = status(tid)?;
+        seen.retain_mut(|(tid, st)| {
+            if !masks(st.blocked, sig) {
+                return true;
+            }
+            match status(*tid) {
+                Some(fresh) => {
+                    *st = fresh;
+                    true
+                }
+                None => false,
+            }
+        });
     }
-    Some(st)
 }
 
 /// Most times one round lists the threads; a process that keeps starting some past it fails it.
@@ -238,7 +261,7 @@ const LISTS: usize = 16;
 const QUIET: usize = 4;
 /// How many times, a millisecond apart, a thread first seen while the others are stopped is read
 /// again while it blocks the signal: it has most likely only just been started
-/// ([`settled_status`]).
+/// ([`settle`]).
 const NEW_RECHECKS: u32 = 50;
 
 /// `/proc/self/task`, read with system calls only: nothing here allocates or takes a lock once it
@@ -617,18 +640,22 @@ mod tests {
         }
     }
 
-    /// A round, tried again a few times as `hook::while_suspended` does: the test harness's own
-    /// threads come and go.
+    /// A round, tried again as `hook::while_suspended` does: the test harness's own threads come
+    /// and go, and one in an uninterruptible wait (state D, say a parallel test's file or network
+    /// thread) answers only once it is out, so a stuck round is retried with the same growing
+    /// pause production uses instead of failing on the first few.
     fn hold() -> Result<Suspended, HookError> {
-        let mut last = None;
-        for _ in 0..3 {
+        let mut stuck = 0u32;
+        loop {
             match Suspended::all_other_threads() {
                 Ok(s) => return Ok(s),
-                Err(e) => last = Some(e),
+                Err(HookError::Stuck(_)) if stuck < 6 => {
+                    stuck += 1;
+                    std::thread::sleep(Duration::from_millis(20u64 << stuck));
+                }
+                Err(e) => return Err(e),
             }
-            std::thread::sleep(Duration::from_millis(10));
         }
-        Err(last.expect("tried at least once"))
     }
 
     #[test]
