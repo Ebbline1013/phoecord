@@ -1,0 +1,19 @@
+# cargo-audit exceptions, each with its reason. A vulnerability is never ignored here:
+# update or pin around it instead. These are all "unmaintained" notices for crates that
+# only arrive through a pinned major version of something else, with no fixed release
+# to move to yet. Revisit when eframe/rfd move.
+[advisories]
+ignore = [
+    # ttf-parser (through owned_ttf_parser, under epaint/eframe 0.33): the crate is
+    # unmaintained and no safe upgrade exists in the versions eframe 0.33 accepts.
+    "RUSTSEC-2026-0192",
+    # The zbus 5 split crates (zbus_names, zvariant, zvariant_derive, through
+    # accesskit_unix/ashpd under eframe 0.33 and rfd 0.16): merged into zbus 6 and
+    # unmaintained as separate crates. The vulnerabilities in this stack
+    # (RUSTSEC-2026-0724, -0740, -0741) are fixed by the locked zbus 5.19.2 /
+    # zvariant 5.15.2; dropping the notices needs the zbus 6 move that comes with
+    # newer eframe/rfd majors.
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0372",
+]

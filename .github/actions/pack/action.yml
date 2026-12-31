@@ -146,6 +146,8 @@ runs:
         rpm=$(ls target/packages/PhoeCord_*_"$rpm_arch".rpm)
         sudo apt-get install -y "./$deb"
         phoecord --version
+        # libnss3-tools came with it: `certutil` removes an older PhoeCord's CA from NSS.
+        command -v certutil
         test -x /usr/bin/phoecord-installer
         test -f /usr/share/applications/phoecord-installer.desktop
         # The loader Phoenix is started with (`LD_PRELOAD`), where `phoecord` looks for it.
@@ -159,7 +161,8 @@ runs:
           test -x /usr/bin/phoecord-installer
           test -f /usr/share/applications/phoecord-installer.desktop
           test -f /usr/lib/phoecord-installer/libphoecord_loader.so
-          rpm -q --recommends phoecord | grep -q certutil
+          rpm -q --recommends phoecord | grep -qx nss-tools
+          command -v certutil
           dnf remove -y phoecord >/dev/null
         "
     # Both only carry the programs out to the data folder: run each once and look there.

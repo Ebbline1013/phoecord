@@ -19,6 +19,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Discord's settings search: PhoeCord's pages in the results keep their own icons instead of all showing a bell. Seen on Windows Stable 2.0.102170.
+- The Linux packages bring `certutil` again (the `.rpm` recommends `nss-tools`, the `.deb` depends on `libnss3-tools`), so removing an older PhoeCord's CA from the NSS databases works after a package install.
+- Dependencies: `zbus` 5.19.2 and `zvariant` 5.15.2, past RUSTSEC-2026-0724, -0740 and -0741.
 
 ## [1.6.25] - 2026-12-30
 
