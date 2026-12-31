@@ -852,11 +852,37 @@ fn server_handoff(ix: &Index<'_>, builder: usize) -> Found<Handoff> {
         .iter()
         .position(|step| step.op == Op::Call(builder))
         .ok_or("the server builder's caller does not call it directly")?;
-    let sp = ix.isa.sp();
     let args = VtableArgs::of(ix.isa).ok_or("the record pass is read on x86-64 and arm64 only")?;
+    if let Some(found) = handoff_in(ix, &steps[at + 1..], args, builder) {
+        return found;
+    }
+    // Canary 2.0.102295 hands the records on in a helper the caller calls right after the builder.
+    let helper = steps[at + 1..]
+        .iter()
+        .take(REACH)
+        .find_map(|step| match step.op {
+            Op::Call(helper) => Some(helper),
+            _ => None,
+        })
+        .and_then(|helper| ix.func(helper).ok());
+    if let Some(found) = helper.and_then(|helper| handoff_in(ix, &helper.steps(), args, builder)) {
+        return found;
+    }
+    Err("no call after the server builder takes two closure vtables".into())
+}
+
+/// The first call in `steps` (within reach) handed both closure vtables, as [`Handoff`].
+fn handoff_in(
+    ix: &Index<'_>,
+    steps: &[Step],
+    args: VtableArgs,
+    builder: usize,
+) -> Option<Found<Handoff>> {
+    const REACH: usize = 40;
+    let sp = ix.isa.sp();
     let mut addr: [Option<usize>; 16] = [None; 16];
     let (mut dispatch_vt, mut submenu_vt) = (None, None);
-    for step in steps[at + 1..].iter().take(REACH) {
+    for step in steps.iter().take(REACH) {
         match step.op {
             Op::Addr { reg, target } if usize::from(reg) < addr.len() => {
                 addr[usize::from(reg)] = Some(target);
@@ -877,11 +903,10 @@ fn server_handoff(ix: &Index<'_>, builder: usize) -> Found<Handoff> {
             }
             Op::Call(records) => {
                 if let (Some(_), Some(submenu_vtable)) = (dispatch_vt, submenu_vt) {
-                    record_pass_size(ix, records, builder)?;
-                    return Ok(Handoff {
+                    return Some(record_pass_size(ix, records, builder).map(|_| Handoff {
                         records,
                         submenu_vtable,
-                    });
+                    }));
                 }
                 dispatch_vt = None;
                 submenu_vt = None;
@@ -889,7 +914,7 @@ fn server_handoff(ix: &Index<'_>, builder: usize) -> Found<Handoff> {
             _ => {}
         }
     }
-    Err("no call after the server builder takes two closure vtables".into())
+    None
 }
 
 /// The record size the pass at `records` multiplies its Vec's length by, when the server builder
