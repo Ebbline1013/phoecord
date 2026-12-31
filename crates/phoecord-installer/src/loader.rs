@@ -190,6 +190,11 @@ mod tests {
         std::fs::create_dir_all(packaged.parent().unwrap()).unwrap();
         std::fs::write(&packaged, b"so").unwrap();
         assert_eq!(default_source(&e), packaged);
+        // Creating the packaged folder does not create `beside`'s folder on every
+        // host: on Windows `create_dir_all` resolves the `..` in the packaged
+        // path without ever making the `bin` folder it passes through, so the
+        // tarball's folder is made explicitly before writing there.
+        std::fs::create_dir_all(beside.parent().unwrap()).unwrap();
         std::fs::write(&beside, b"so").unwrap();
         assert_eq!(default_source(&e), beside);
     }

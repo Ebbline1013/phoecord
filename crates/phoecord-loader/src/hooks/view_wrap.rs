@@ -663,6 +663,7 @@ mod detour_tests {
     #[test]
     #[cfg(target_arch = "x86_64")]
     fn a_render_with_eleven_arguments_gets_them_all_and_names_its_window_and_app() {
+        let _serial = crate::hook::test_serial();
         let journal = Journal::default();
         let mut hooks = ViewHooks::new();
         hooks.add(View::App, Recorder::new("w", &journal));
@@ -853,6 +854,7 @@ mod detour_tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn a_builder_of_thirteen_arguments_gets_every_one_on_an_aligned_stack() {
+        let _serial = crate::hook::test_serial();
         let journal = Journal::default();
         let mut hooks = ViewHooks::new();
         hooks.add(View::App, Named(journal.clone()));
@@ -896,6 +898,7 @@ mod detour_tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn every_one_of_sixteen_arguments_reaches_the_original_on_an_aligned_stack() {
+        let _serial = crate::hook::test_serial();
         assert_eq!(WORDS, 16);
         let journal = Journal::default();
         let mut hooks = ViewHooks::new();
@@ -983,6 +986,7 @@ mod detour_tests {
 
     #[test]
     fn callbacks_run_around_the_render_in_the_order_added() {
+        let _serial = crate::hook::test_serial();
         let journal = Journal::default();
         let mut hooks = ViewHooks::new();
         hooks.add(View::App, Recorder::new("a", &journal));
@@ -1020,6 +1024,7 @@ mod detour_tests {
 
     #[test]
     fn a_panic_turns_off_only_its_view_and_the_render_still_runs() {
+        let _serial = crate::hook::test_serial();
         let journal = Journal::default();
         let mut set = HookSet::new();
         let mut bad = ViewHooks::new();
@@ -1069,6 +1074,7 @@ mod detour_tests {
     #[test]
     #[cfg(target_arch = "x86_64")]
     fn a_miss_or_a_refused_target_turns_off_only_its_view() {
+        let _serial = crate::hook::test_serial();
         // Not code: retour refuses it.
         static NOT_CODE: [u8; 64] = [0; 64];
         let journal = Journal::default();

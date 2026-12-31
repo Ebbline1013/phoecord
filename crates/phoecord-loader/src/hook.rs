@@ -58,8 +58,8 @@ pub enum HookError {
     Busy,
     /// A thread of the process could not be suspended.
     Suspend,
-    /// Linux: a thread did not stop, and which; Windows: new threads kept starting (made once the
-    /// others run again).
+    /// Linux: a thread did not stop, and which; Windows: the threads never settled into one
+    /// held list (made once the others run again).
     Stuck(String),
 }
 
@@ -118,6 +118,18 @@ pub(crate) fn serial() -> MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
     // The lock guards no data, so a panic while it was held leaves nothing broken.
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Held for the whole of a test that opens a window. A window suspends every other thread of
+/// the process, the other tests' included: run side by side, one test's window stops another
+/// in the middle of its own work (holding the heap's lock, calling a target a third is
+/// patching), and the threads they start and end keep the hold from settling. The tests of
+/// this module and of the window heap take it; the rest of the crate's tests still run
+/// alongside, as the client's threads do.
+#[cfg(test)]
+pub(crate) fn test_serial() -> MutexGuard<'static, ()> {
+    static TESTS: Mutex<()> = Mutex::new(());
+    TESTS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// One prepared detour.
@@ -275,9 +287,12 @@ impl Suspended {
             _heap: HeapHeld::take().ok_or(HookError::Suspend)?,
         };
         let held = &mut guard.held;
-        let (mut listed, mut settled, mut last_fits) = (true, false, true);
+        let (mut listed, mut settled) = (true, false);
         for _ in 0..ROUNDS {
-            let (mut new, mut fits) = (false, true);
+            // `pending`: a thread this list could not hold yet, so the list settles nothing:
+            // the rounds go on until one list holds every thread it names. A thread on its way
+            // out is the usual case (below); it is gone from a later list, or ended in it.
+            let (mut new, mut pending) = (false, false);
             let before = held.len();
             listed &= Self::each_thread(next, |thread| {
                 // SAFETY: an open handle with the right to ask.
@@ -285,21 +300,27 @@ impl Suspended {
                 if id == me || held.iter().any(|&(known, _)| known == id) {
                     return false;
                 }
-                // Without its id the thread may be the caller's own.
+                // Without its id the thread may be the caller's own; with no room for it, the
+                // next hold counts the threads again and makes more. Either way this list
+                // cannot settle the hold, and nothing is patched on it.
                 if id == 0 || held.len() == held.capacity() {
-                    fits = false;
+                    pending = true;
                     return false;
                 }
                 // SAFETY: a thread handle we own.
                 if unsafe { SuspendThread(thread) } == u32::MAX {
-                    // A thread that has ended cannot run in the window; one that is still
-                    // alive but could not be suspended would, so the whole hold fails.
+                    // A thread that has ended cannot run in the window. One still ending
+                    // refuses the suspend while its exit code still reads `STILL_ACTIVE`, and
+                    // one that is alive but could not be suspended would run in the window:
+                    // the two look alike, so neither settles this list. The ending one is
+                    // gone or ended by a later list; the other keeps the hold from settling
+                    // at all, and no patch is made.
                     const STILL_ACTIVE: u32 = 259;
                     let mut code = 0u32;
                     // SAFETY: `thread` is open with THREAD_QUERY_LIMITED_INFORMATION.
                     let known = unsafe { GetExitCodeThread(thread, &mut code) } != 0;
                     if !known || code == STILL_ACTIVE {
-                        fits = false;
+                        pending = true;
                     }
                     return false;
                 }
@@ -314,20 +335,20 @@ impl Suspended {
             for &(_, thread) in &held[before..] {
                 let _ = Self::stopped_at(thread);
             }
-            last_fits = fits;
-            settled = listed && fits && !new;
-            if !listed || !fits || !new {
+            settled = listed && !pending && !new;
+            if settled || !listed {
                 break;
             }
         }
         if settled {
             return Ok(guard);
         }
-        // Released first: making the text allocates. Only a hold that kept meeting new threads
-        // is `Stuck` (worth another try); a thread that could not be held at all is not.
+        // Released first: making the text allocates. A hold that never settled is `Stuck`,
+        // worth another try once the threads have run again (the ones that were ending have
+        // ended, the count is made again); a list that broke off is not.
         drop(guard);
-        Err(if listed && last_fits {
-            HookError::Stuck("new threads kept starting".into())
+        Err(if listed {
+            HookError::Stuck("threads kept starting or ending".into())
         } else {
             HookError::Suspend
         })
@@ -354,14 +375,17 @@ impl Suspended {
     /// True if any suspended thread is executing within `PATCH_SPAN` bytes after one of `sites`.
     #[cfg(target_arch = "x86_64")]
     fn any_inside(&self, sites: &[usize]) -> bool {
-        self.held.iter().any(|&(_, thread)| {
-            let Some(rip) = Self::stopped_at(thread) else {
-                return true; // cannot tell: assume the worst
-            };
-            sites
-                .iter()
-                .any(|&s| rip.checked_sub(s).is_some_and(|off| off < PATCH_SPAN))
-        })
+        // No site, nothing to be inside: reading every context anyway would let a thread
+        // whose context cannot be read hold the window shut for no patch at all.
+        !sites.is_empty()
+            && self.held.iter().any(|&(_, thread)| {
+                let Some(rip) = Self::stopped_at(thread) else {
+                    return true; // cannot tell: assume the worst
+                };
+                sites
+                    .iter()
+                    .any(|&s| rip.checked_sub(s).is_some_and(|off| off < PATCH_SPAN))
+            })
     }
 
     #[cfg(not(target_arch = "x86_64"))]
@@ -655,6 +679,7 @@ mod tests {
     /// A no-op style hook (calls through to the original) installs and uninstalls 100 times.
     #[test]
     fn install_uninstall_100_times() {
+        let _serial = test_serial();
         let mut set = HookSet::new();
         // SAFETY: `target` and `replacement` share the signature `extern "C" fn(i32) -> i32`.
         let d = unsafe {
@@ -692,6 +717,7 @@ mod tests {
     /// A failed install takes out only what it added, enabled or not; the rest stays as it was.
     #[test]
     fn roll_back_takes_out_only_the_hooks_added_after() {
+        let _serial = test_serial();
         let f = |f: extern "C" fn(i32) -> i32| f as *const ();
         let mut set = HookSet::new();
         // SAFETY: all three functions share the signature `extern "C" fn(i32) -> i32`.
@@ -729,6 +755,7 @@ mod tests {
     /// original or the whole detour, never a half-written jump.
     #[test]
     fn hooking_under_busy_threads() {
+        let _serial = test_serial();
         let f = |f: extern "C" fn(i32) -> i32| f as *const ();
         let stop = Arc::new(AtomicBool::new(false));
         let callers: Vec<_> = (0..3)
@@ -749,18 +776,30 @@ mod tests {
             })
             .collect();
         let mut set = HookSet::new();
+        // Carried out and asserted after the callers are stopped and joined: a panic here
+        // would leave them calling the target for the rest of the run.
         // SAFETY: both functions share the signature `extern "C" fn(i32) -> i32`.
-        unsafe { set.add(f(busy), f(busy_detour)) }.unwrap();
+        let mut outcome = unsafe { set.add(f(busy), f(busy_detour)) }.map(drop);
         for _ in 0..50 {
-            set.install_all().unwrap();
-            assert_eq!(busy(7), 22);
-            set.uninstall_all().unwrap();
-            assert_eq!(busy(7), 21);
+            if outcome.is_err() {
+                break;
+            }
+            outcome = set.install_all().and_then(|()| {
+                if busy(7) == 22 {
+                    set.uninstall_all()
+                } else {
+                    Err(HookError::Detour("the detour did not answer".into()))
+                }
+            });
+            if outcome.is_ok() && busy(7) != 21 {
+                outcome = Err(HookError::Detour("the original was not restored".into()));
+            }
         }
         stop.store(true, Ordering::Relaxed);
         for c in callers {
             assert!(c.join().unwrap() > 0);
         }
+        outcome.unwrap();
     }
 
     /// `retour` allocates inside the window (module docs), so the heap must be usable there while
@@ -769,10 +808,14 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_suspended_window_may_use_the_heap() {
+        let _serial = test_serial();
         use std::hint::black_box;
         const BLOCK: usize = 64 * 1024;
         let stop = AtomicBool::new(false);
-        std::thread::scope(|s| {
+        // The result is carried out and asserted after the scope: a panic inside it would
+        // leave the allocating threads running with nothing to stop them, and the scope
+        // would join them for ever instead of reporting the failure.
+        let opened = std::thread::scope(|s| {
             for _ in 0..2 {
                 s.spawn(|| {
                     while !stop.load(Ordering::Relaxed) {
@@ -780,11 +823,17 @@ mod tests {
                     }
                 });
             }
+            let mut opened = Ok(());
             for _ in 0..100 {
-                while_suspended(&[], || drop(black_box(Vec::<u8>::with_capacity(BLOCK)))).unwrap();
+                opened = while_suspended(&[], || drop(black_box(Vec::<u8>::with_capacity(BLOCK))));
+                if opened.is_err() {
+                    break;
+                }
             }
             stop.store(true, Ordering::Relaxed);
+            opened
         });
+        opened.unwrap();
     }
 
     /// A thread keeps starting others while the window opens: the ones it started after the first
@@ -792,9 +841,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn threads_started_while_the_window_opens_are_held_too() {
+        let _serial = test_serial();
         use std::sync::atomic::AtomicU64;
         let (ticks, stop) = (AtomicU64::new(0), AtomicBool::new(false));
-        let ran = std::thread::scope(|s| {
+        let (ran, failed) = std::thread::scope(|s| {
             for _ in 0..2 {
                 s.spawn(|| {
                     // Short-lived threads, a few at a time, so new ones keep starting for the
@@ -817,19 +867,25 @@ mod tests {
                 std::thread::yield_now();
             }
             // Counted inside, asserted outside: a panic in the window would print with every
-            // other thread held.
-            let mut ran = 0;
+            // other thread held, and a panic in the scope would leave the spawners running
+            // with nothing to stop them. A window that could not open is counted apart from
+            // one a thread ran in: they are different failures.
+            let (mut ran, mut failed) = (0, 0);
             for _ in 0..20 {
                 let moved = while_suspended(&[], || {
                     let before = ticks.load(Ordering::Relaxed);
                     std::thread::sleep(std::time::Duration::from_millis(2));
                     ticks.load(Ordering::Relaxed) != before
                 });
-                ran += usize::from(moved.unwrap_or(true));
+                match moved {
+                    Ok(moved) => ran += usize::from(moved),
+                    Err(_) => failed += 1,
+                }
             }
             stop.store(true, Ordering::Relaxed);
-            ran
+            (ran, failed)
         });
+        assert_eq!(failed, 0, "windows that could not open, of 20");
         assert_eq!(ran, 0, "windows in which a thread ran, of 20");
     }
 
@@ -842,6 +898,7 @@ mod tests {
     /// not give the trampoline's memory to the next hook; one never live is freed.
     #[test]
     fn a_rolled_back_hook_that_was_live_keeps_its_trampoline() {
+        let _serial = test_serial();
         let f = |f: extern "C" fn(i32) -> i32| f as *const ();
         let mut set = HookSet::new();
         // SAFETY: both functions share the signature `extern "C" fn(i32) -> i32`.
@@ -872,6 +929,7 @@ mod tests {
     /// What a `prepare` that fails half way added must not go in with the next install.
     #[test]
     fn a_prepare_that_fails_half_way_leaves_nothing_for_the_next_install() {
+        let _serial = test_serial();
         let f = |f: extern "C" fn(i32) -> i32| f as *const ();
         let mut set = HookSet::new();
         let failed = set.install_new(|set| {
@@ -891,28 +949,37 @@ mod tests {
         assert_eq!(half(1), 41);
     }
 
+    // Its own target, not `half`: two tests hooking one function in two sets patch over
+    // each other, which the per-set refusal cannot see.
+    #[inline(never)]
+    extern "C" fn twice(x: i32) -> i32 {
+        std::hint::black_box(x) + 50
+    }
+
     /// A second detour on one target would patch over the first's jump: refused, and the
     /// first is left as it was. After a roll-back the target may be taken again.
     #[test]
     fn a_second_detour_on_one_target_is_refused() {
+        let _serial = test_serial();
         let f = |f: extern "C" fn(i32) -> i32| f as *const ();
         let mut set = HookSet::new();
         // SAFETY: both functions share the signature `extern "C" fn(i32) -> i32`.
-        unsafe { set.add(f(half), f(plus_1000)) }.unwrap();
+        unsafe { set.add(f(twice), f(plus_1000)) }.unwrap();
         // SAFETY: as above.
-        assert!(unsafe { set.add(f(half), f(plus_1000)) }.is_err());
+        assert!(unsafe { set.add(f(twice), f(plus_1000)) }.is_err());
         assert_eq!(set.len(), 1);
         set.install_all().unwrap();
-        assert_eq!(half(1), 1001);
+        assert_eq!(twice(1), 1001);
         set.roll_back(0).unwrap();
-        assert_eq!(half(1), 41);
+        assert_eq!(twice(1), 51);
         // SAFETY: as above.
-        unsafe { set.add(f(half), f(plus_1000)) }.unwrap();
+        unsafe { set.add(f(twice), f(plus_1000)) }.unwrap();
         set.roll_back(0).unwrap();
     }
 
     #[test]
     fn empty_set_is_a_no_op() {
+        let _serial = test_serial();
         let set = HookSet::new();
         assert!(set.is_empty());
         set.install_all().unwrap();

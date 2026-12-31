@@ -1453,6 +1453,7 @@ mod tests {
     /// nothing found (no layout read) and after it is taken out.
     #[test]
     fn the_detour_passes_every_argument_place_on() {
+        let _serial = crate::hook::test_serial();
         type Target =
             unsafe extern "C" fn(usize, f64, usize, usize, usize, usize, usize, usize) -> usize;
         #[cfg(not(target_os = "macos"))]
@@ -1514,6 +1515,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_bounds_of_a_kept_layout_id_are_its_entrys() {
+        let _serial = crate::hook::test_serial();
         let f = layout_bounds as extern "C" fn(*mut [f32; 4], usize, u64, usize, f32) -> _;
         let (generation, at) = {
             let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);

@@ -425,12 +425,19 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), b"one");
         write_whole(&file, b"two").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"two");
-        let left: Vec<_> = std::fs::read_dir(file.parent().unwrap())
+        let mut left: Vec<_> = std::fs::read_dir(file.parent().unwrap())
             .unwrap()
             .filter_map(Result::ok)
-            .map(|e| e.file_name())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(left.len(), 2, "the file and the planted one: {left:?}");
+        left.sort();
+        // The file and the planted one, and on Windows the lock `change_once` holds
+        // beside it while it works, which stays for the next change.
+        let mut want = vec!["locators.json", "locators.json.tmp"];
+        #[cfg(windows)]
+        want.push("locators.json.lock");
+        want.sort_unstable();
+        assert_eq!(left, want);
     }
 
     /// A link where the cache belongs, and one where a temporary file used to go, are

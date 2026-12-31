@@ -156,6 +156,7 @@ mod tests {
     /// thread held.
     #[test]
     fn the_window_allocates_from_the_room_and_nothing_else_does() {
+        let _serial = crate::hook::test_serial();
         assert!(!is_ours(&black_box(vec![1u8; 100])));
         let (first, grown, sum, zeroed) = while_suspended(&[], || {
             let mut v = black_box(Vec::<u64>::with_capacity(1));
@@ -175,6 +176,7 @@ mod tests {
     /// comes from the system.
     #[test]
     fn a_block_kept_after_its_window_stays_whole() {
+        let _serial = crate::hook::test_serial();
         let kept = while_suspended(&[], || black_box(vec![7u8; 1000])).unwrap();
         assert!(is_ours(&kept));
         for _ in 0..3 {

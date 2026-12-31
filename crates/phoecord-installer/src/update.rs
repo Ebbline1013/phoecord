@@ -3900,6 +3900,10 @@ mod tests {
 
         // System tools by absolute path, `--` before the package: never a `PATH`
         // lookup, never the file name read as an option by the tool running as root.
+        // These are Linux paths, so absoluteness is the leading `/`:
+        // `Path::is_absolute` judges by the host running the test, and on
+        // Windows `/usr/bin/pkexec` has no drive prefix and reads as relative.
+        let unix_absolute = |p: &Path| p.to_str().is_some_and(|s| s.starts_with('/'));
         let d = plan(&Kind::Deb, file, Who::Window, win).unwrap();
         let Action::Run {
             program,
@@ -3908,9 +3912,9 @@ mod tests {
         else {
             panic!("{:?}", d[0])
         };
-        assert!(program.is_absolute(), "{program:?}");
+        assert!(unix_absolute(program), "{program:?}");
         assert!(program.ends_with("pkexec"), "{program:?}");
-        assert!(Path::new(&run_args[0]).is_absolute(), "{run_args:?}");
+        assert!(unix_absolute(Path::new(&run_args[0])), "{run_args:?}");
         assert!(run_args[0].ends_with("dpkg"), "{run_args:?}");
         assert_eq!(run_args[1..], ["-i", "--", &file.display().to_string()]);
         let r = plan(&Kind::Rpm, file, Who::Window, win).unwrap();
@@ -3918,8 +3922,8 @@ mod tests {
         assert!(matches!(
             &r[0],
             Action::Run { program, args }
-                if program.is_absolute()
-                    && Path::new(&args[0]).is_absolute()
+                if unix_absolute(program)
+                    && unix_absolute(Path::new(&args[0]))
                     && args[0].ends_with("rpm")
                     && args[1..] == ["-U", "--replacepkgs", "--nosignature", "--", &file_arg]
         ));

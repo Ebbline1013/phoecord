@@ -433,6 +433,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn nine_arguments_pass_and_only_the_colour_changes() {
+        let _serial = crate::hook::test_serial();
         let (bounds, transform, color) = ([1.0; 4], [2.0; 4], [0.1, 0.2, 0.3, 0.4]);
         let call = |path: usize| {
             let f = std::hint::black_box(paint_svg as PaintSvg);
