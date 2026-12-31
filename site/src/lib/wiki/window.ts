@@ -54,9 +54,9 @@ export const PAGE: TPage = {
       blocks: [
         { ul: [
           [
-            "What you have: the built-in plugins that are on and the ones you added, each with a switch and a search. Those you added stand above the built-in ones. The rest are on the **{gui-tab-catalog}** tab, with **{gui-turn-on}**. Settings of a plugin are on its card in Discord Phoenix or in `config.toml`.",
-            "То, что у вас есть: включённые встроенные плагины и те, что добавили вы, с переключателями и поиском. Ваши стоят над встроенными. Остальные на вкладке **{gui-tab-catalog}**, с кнопкой **{gui-turn-on}**. Настройки плагина находятся в его карточке в Discord Phoenix или в `config.toml`.",
-            "Sahip oldukların: açık yerleşik eklentiler ve senin eklediklerin, her biri anahtarlı, bir de arama. Kendi eklediklerin yerleşiklerin üstünde durur. Gerisi **{gui-tab-catalog}** sekmesinde, **{gui-turn-on}** düğmesiyle. Bir eklentinin ayarları Discord Phoenix'teki kartında veya `config.toml` dosyasındadır.",
+            "The one list of every plugin: the packages you added, the plugins other people published in PhoeCord's catalog, each marked whether the team read its code, and the built-in ones with **{gui-turn-on}** and **{gui-turn-off}**. An icon says which is which. A search and three choices narrow it: what to show (**{phoenix-plugins-filter-all}**, **{phoenix-plugins-filter-favorites}**, **{phoenix-plugins-filter-on}**, **{phoenix-plugins-filter-off}**, **{phoenix-plugins-filter-new}**, **{phoenix-plugins-filter-user}**, **{phoenix-plugins-filter-api}**), the source (**{phoenix-plugins-source-all}**, **{phoenix-plugins-source-builtin}**, **{phoenix-plugins-source-community}**) and the tags (**{phoenix-plugins-tag-all}**, **{phoenix-plugins-tag-network}**, **{phoenix-plugins-tag-ui}**, **{phoenix-plugins-tag-fixes-discord}**). **{gui-catalog-update-all}** and the usual question before anything is installed are here too. Settings of a plugin are on its card in Discord Phoenix or in `config.toml`.",
+            "Один список всех плагинов: добавленные вами пакеты, плагины из каталога PhoeCord, у каждого отмечено, читала ли команда его код, и встроенные с кнопками **{gui-turn-on}** и **{gui-turn-off}**. Значок показывает, где какой. Сузить список помогают поиск и три списка: что показать (**{phoenix-plugins-filter-all}**, **{phoenix-plugins-filter-favorites}**, **{phoenix-plugins-filter-on}**, **{phoenix-plugins-filter-off}**, **{phoenix-plugins-filter-new}**, **{phoenix-plugins-filter-user}**, **{phoenix-plugins-filter-api}**), источник (**{phoenix-plugins-source-all}**, **{phoenix-plugins-source-builtin}**, **{phoenix-plugins-source-community}**) и теги (**{phoenix-plugins-tag-all}**, **{phoenix-plugins-tag-network}**, **{phoenix-plugins-tag-ui}**, **{phoenix-plugins-tag-fixes-discord}**). Здесь же **{gui-catalog-update-all}** и обычный вопрос перед установкой. Настройки плагина находятся в его карточке в Discord Phoenix или в `config.toml`.",
+            "Bütün eklentilerin tek listesi: senin eklediğin paketler, PhoeCord kataloğundaki eklentiler (her birinde ekibin kodunu okuyup okumadığı yazar) ve **{gui-turn-on}** ile **{gui-turn-off}** düğmeli yerleşikler. Hangisinin ne olduğunu simge söyler. Listeyi arama ve üç seçim daraltır: ne gösterileceği (**{phoenix-plugins-filter-all}**, **{phoenix-plugins-filter-favorites}**, **{phoenix-plugins-filter-on}**, **{phoenix-plugins-filter-off}**, **{phoenix-plugins-filter-new}**, **{phoenix-plugins-filter-user}**, **{phoenix-plugins-filter-api}**), kaynak (**{phoenix-plugins-source-all}**, **{phoenix-plugins-source-builtin}**, **{phoenix-plugins-source-community}**) ve etiketler (**{phoenix-plugins-tag-all}**, **{phoenix-plugins-tag-network}**, **{phoenix-plugins-tag-ui}**, **{phoenix-plugins-tag-fixes-discord}**). **{gui-catalog-update-all}** ve kurmadan önceki olağan soru da burada. Bir eklentinin ayarları Discord Phoenix'teki kartında veya `config.toml` dosyasındadır.",
           ],
           [
             "**Adding a plugin:** **{gui-plugins-from-file}** (a .js file, a .zip or a plugin's folder), **{gui-plugins-from-link}** (`https` only), or drop a .zip or a folder on the window. Before it is installed you see which events it reads, what it may do and which sites it connects to.",
@@ -64,27 +64,14 @@ export const PAGE: TPage = {
             "**Eklenti eklemek:** **{gui-plugins-from-file}** (.js dosyası, .zip veya eklenti klasörü), **{gui-plugins-from-link}** (yalnızca `https`) ya da .zip dosyasını veya klasörü pencereye sürükle. Kurulmadan önce hangi olayları okuduğunu, neler yapabildiğini ve hangi sitelere bağlandığını görürsün.",
           ],
           [
+            "**{phoenix-sources-manage}**: add the link of a list of your own, which PhoeCord does not check.",
+            "**{phoenix-sources-manage}**: здесь можно добавить ссылку на свой список, его PhoeCord не проверяет.",
+            "**{phoenix-sources-manage}**: kendi listenin bağlantısını ekleyebilirsin; PhoeCord onu denetlemez.",
+          ],
+          [
             "**{gui-plugins-vencord}** and **{gui-plugins-export}** / **{gui-plugins-import}:** [Moving your settings](/wiki/updates#plugin-list).",
             "**{gui-plugins-vencord}** и **{gui-plugins-export}** / **{gui-plugins-import}:** [Перенос настроек](/wiki/updates#plugin-list).",
             "**{gui-plugins-vencord}** ve **{gui-plugins-export}** / **{gui-plugins-import}:** [Ayarlarını taşımak](/wiki/updates#plugin-list).",
-          ],
-        ] },
-      ],
-    },
-    {
-      id: "tab-catalog",
-      title: "{gui-tab-catalog}",
-      blocks: [
-        { ul: [
-          [
-            "PhoeCord's built-in plugins, with **{gui-turn-on}** and **{gui-turn-off}**, and plugins other people published in PhoeCord's catalog, each marked whether the team read its code, with a search, **{gui-catalog-update-all}** and the usual question before anything is installed. The same page is in PhoeCord's settings inside Discord.",
-            "Встроенные плагины PhoeCord с кнопками **{gui-turn-on}** и **{gui-turn-off}** и плагины, которые другие люди опубликовали в каталоге PhoeCord, с пометкой, читала ли команда их код, поиск, кнопка **{gui-catalog-update-all}** и обычный вопрос перед установкой. Такая же страница есть в настройках PhoeCord внутри Discord.",
-            "PhoeCord'un yerleşik eklentileri (**{gui-turn-on}** ve **{gui-turn-off}** ile) ve başkalarının PhoeCord kataloğunda yayımladığı eklentiler; her birinde ekibin kodunu okuyup okumadığı yazar. Arama, **{gui-catalog-update-all}** düğmesi ve kurmadan önceki olağan soru da burada. Aynı sayfa Discord içindeki PhoeCord ayarlarında da vardır.",
-          ],
-          [
-            "**{phoenix-sources-manage}**, at the top of this tab: add the link of a list of your own, which PhoeCord does not check.",
-            "**{phoenix-sources-manage}**, вверху этой вкладки: здесь можно добавить ссылку на свой список, его PhoeCord не проверяет.",
-            "**{phoenix-sources-manage}**, bu sekmenin üstünde: kendi listenin bağlantısını ekleyebilirsin; PhoeCord onu denetlemez.",
           ],
         ] },
       ],
