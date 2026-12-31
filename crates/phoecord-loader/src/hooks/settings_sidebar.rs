@@ -32,7 +32,11 @@ use crate::hook::HookError;
 #[cfg(windows)]
 use crate::hook::HookSet;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// Each client page's icon from the last full list: a settings search leaves only the rows that
+/// match, so PhoeCord's rows look their icon up here and do not all take the donor's (a bell).
+static ICONS: Mutex<[u16; 64]> = Mutex::new([u16::MAX; 64]);
 
 /// The client page PhoeCord's pages are shown on: developer (`nav::settings::user`, value 16). It
 /// has no sub-pages and loads nothing.
@@ -590,12 +594,32 @@ impl Sidebar {
             unsafe { self.push(list, item.address()) };
             trace(|| format!("pushed: list {}", words(list, 3)));
         }
+        let mut icons = ICONS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for row in &rows {
+            if let Some(slot) = icons.get_mut(usize::from(row.page)) {
+                *slot = row.icon;
+            }
+        }
+        let known = *icons;
+        drop(icons);
         for &page in pages {
             let icon = page
                 .icon_of()
                 .iter()
-                .find_map(|wanted| rows.iter().find(|row| row.page == *wanted))
-                .map_or(donor_icon, |row| row.icon);
+                .find_map(|wanted| {
+                    rows.iter()
+                        .find(|row| row.page == *wanted)
+                        .map(|row| row.icon)
+                        .or_else(|| {
+                            known
+                                .get(usize::from(*wanted))
+                                .copied()
+                                .filter(|i| *i != u16::MAX)
+                        })
+                })
+                .unwrap_or(donor_icon);
             // SAFETY: forwarded from the caller's contract; `captures` is a box that passed
             // `looks_like_captures`, and its owner, the client's row, is still in the list.
             let mut item = unsafe {
