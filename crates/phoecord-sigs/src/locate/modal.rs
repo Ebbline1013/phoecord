@@ -815,6 +815,9 @@ fn on_mouse_down(
     })
 }
 
+/// How many steps into a mouse-down listener wrapper it tests the phase: past its prologue.
+const PHASE_TEST: usize = 10;
+
 /// `(Hitbox::is_hovered, App's propagate_event offset)` from a mouse-down
 /// listener wrapper that skips all but the bubble phase, reads the button,
 /// and clears `propagate_event` when `Hitbox::is_hovered`.
@@ -846,7 +849,8 @@ fn mouse_down_wrapper(
         Native::Arm64(Insn::Cbz { rt, .. } | Insn::Tbz { rt, bit: 0, .. }) => rt == phase,
         _ => false,
     };
-    if !wrapper.iter().take(6).any(tests_phase) {
+    // Canary 2.0.102295 saves six registers before the test, where older builds saved four.
+    if !wrapper.iter().take(PHASE_TEST).any(tests_phase) {
         return None;
     }
     let hovered = wrapper.iter().position(
