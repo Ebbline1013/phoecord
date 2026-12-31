@@ -130,7 +130,8 @@ fn signing_lock(copy_dir: &Path) -> Result<SigningLock> {
     bail!("another PhoeCord is signing the macOS copy")
 }
 
-struct SigningLock(#[cfg_attr(not(windows), allow(dead_code))] std::fs::File);
+// Held, not read, off Unix: only the Unix `Drop` below touches the file.
+struct SigningLock(#[cfg_attr(not(unix), allow(dead_code))] std::fs::File);
 
 #[cfg(unix)]
 impl Drop for SigningLock {

@@ -192,6 +192,7 @@ fn untrust_ca_macos() -> Result<()> {
 }
 
 /// The SHA-256 fingerprint in `certutil -L -n <name>` (NSS) output, hex without separators.
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
 fn nss_fingerprint(text: &str) -> Option<String> {
     let at = text.find("SHA-256")? + "SHA-256".len();
     let after = text[at..].split_once(':').map_or(&text[at..], |(_, r)| r);
@@ -205,6 +206,7 @@ fn nss_fingerprint(text: &str) -> Option<String> {
 
 /// Whether `certutil -L` (NSS) output lists the nickname `name`: a line that starts with it,
 /// followed by the trust columns.
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
 fn nss_lists(text: &str, name: &str) -> bool {
     text.lines().any(|line| {
         line.strip_prefix(name)

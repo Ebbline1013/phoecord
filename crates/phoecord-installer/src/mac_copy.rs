@@ -151,7 +151,8 @@ fn copy_lock(copy_dir: &Path) -> Result<CopyLock> {
     anyhow::bail!("another PhoeCord is making the macOS copy")
 }
 
-struct CopyLock(#[cfg_attr(not(windows), allow(dead_code))] std::fs::File);
+// Held, not read, off Unix: only the Unix `Drop` below touches the file.
+struct CopyLock(#[cfg_attr(not(unix), allow(dead_code))] std::fs::File);
 
 #[cfg(unix)]
 impl Drop for CopyLock {

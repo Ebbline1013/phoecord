@@ -447,6 +447,7 @@ fn make_private_dir(dir: &Path) -> Result<()> {
         }
         Err(_) => {}
     }
+    #[allow(unused_mut)] // mutated only on Unix, for the mode
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -570,6 +571,7 @@ pub fn collect(src: &Sources, out: &Path) -> Result<PathBuf> {
     for _ in 0..16 {
         let candidate =
             std::env::temp_dir().join(format!("{name}-{}-{}", std::process::id(), random_suffix()));
+        #[allow(unused_mut)] // mutated only on Unix, for the mode
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {

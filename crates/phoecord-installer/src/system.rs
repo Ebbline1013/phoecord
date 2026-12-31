@@ -434,7 +434,7 @@ pub(crate) fn tool_path(name: &str) -> Result<PathBuf> {
                 .join("v1.0")
                 .join(file));
         }
-        return Ok(windows_system32()?.join(file));
+        Ok(windows_system32()?.join(file))
     }
     #[cfg(not(windows))]
     {

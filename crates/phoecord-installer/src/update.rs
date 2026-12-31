@@ -2020,6 +2020,7 @@ fn stage_payload(actions: &[Action], key: &str) -> Result<(Vec<Action>, Staged)>
     let mut staging = None;
     for _ in 0..64 {
         let candidate = dir.join(format!(".apply-{}", random_token()));
+        #[allow(unused_mut)] // mutated only on Unix, for the mode
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -2325,6 +2326,7 @@ fn replace_app(dmg: &Path, app: &Path) -> Result<()> {
         let _ = std::fs::remove_dir_all(new);
         let _ = std::fs::remove_dir(mount);
     };
+    #[allow(unused_mut)] // mutated only on Unix, for the mode
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {

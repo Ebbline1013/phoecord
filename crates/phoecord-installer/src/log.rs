@@ -355,7 +355,8 @@ impl InstallLog {
 }
 
 /// Held until dropped; on Unix the `flock` is let go explicitly, as in [`crate::apply_lock`].
-struct LogLock(#[cfg_attr(not(windows), allow(dead_code))] std::fs::File);
+// Held, not read, off Unix: only the Unix `Drop` below touches the file.
+struct LogLock(#[cfg_attr(not(unix), allow(dead_code))] std::fs::File);
 
 #[cfg(unix)]
 impl Drop for LogLock {
