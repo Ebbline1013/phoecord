@@ -1178,7 +1178,8 @@ mod tests {
             let asked = |name: &str| view_render(ix, name.as_bytes(), BASE).unwrap_err();
             assert!(asked("discord_desktop::app::DiscordApp").ends_with("not read on arm64 yet"));
             let dm_row = "discord_desktop_private_channels::ui::sidebar::dm_row_view::DmRowView";
-            assert!(asked(dm_row).ends_with("matched 0 times"));
+            // The image names no view at all.
+            assert!(asked(dm_row).ends_with(GONE));
         });
     }
 
