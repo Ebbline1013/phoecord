@@ -507,7 +507,7 @@ impl<M: Memory + Send + Sync + 'static> DmPinHook<M> {
                 ..Composed::default()
             }
         };
-        let Some(out) = call.out.checked_add(DM_ELEMENT) else {
+        let Some(out) = call.element(DM_ELEMENT) else {
             return;
         };
         // SAFETY: as above. A refusal leaves the row as the client drew it.
@@ -550,7 +550,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for DmPinHook<M> {
             pinned: Some((&children, AT)),
             ..Composed::default()
         };
-        let Some(out) = call.out.checked_add(DM_ELEMENT) else {
+        let Some(out) = call.element(DM_ELEMENT) else {
             return;
         };
         // SAFETY: as above. A refusal leaves the row as the client drew it.
