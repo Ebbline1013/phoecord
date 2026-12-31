@@ -33,7 +33,7 @@ use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::hash::BuildHasher;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -96,17 +96,15 @@ pub(crate) fn random_token() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut out = String::new();
     for _ in 0..2 {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        (
+        let hashed = std::collections::hash_map::RandomState::new().hash_one((
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
                 .unwrap_or_default(),
-        )
-            .hash(&mut hasher);
-        out.push_str(&format!("{:016x}", hasher.finish()));
+        ));
+        out.push_str(&format!("{hashed:016x}"));
     }
     out
 }

@@ -394,11 +394,10 @@ impl Plan {
                 }
                 // An empty table clears the setting, but only a table: a value of another
                 // kind under the name is not the setting, and stays.
-                Some(_) => {
-                    if config.extra.get(name).is_some_and(|t| t.is_table()) {
-                        config.extra.remove(name);
-                    }
+                Some(_) if config.extra.get(name).is_some_and(|t| t.is_table()) => {
+                    config.extra.remove(name);
                 }
+                Some(_) => {}
                 // Absent, or not a table in the backup: the target's own stands.
                 None => {}
             }

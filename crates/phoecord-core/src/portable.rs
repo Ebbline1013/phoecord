@@ -145,14 +145,14 @@ pub fn is_within(path: &Path, dir: &Path) -> bool {
     // relative side on the same footing, against the current folder, rather than
     // comparing an absolute path with a relative one and always answering no.
     let absolute = |text: &str| text.starts_with('\\') || text.as_bytes().get(1) == Some(&b':');
-    if absolute(&path_text) != absolute(&dir_text) {
-        if let Ok(cwd) = std::env::current_dir() {
-            if !absolute(&path_text) {
-                path_text = resolved(&cwd.join(path));
-            }
-            if !absolute(&dir_text) {
-                dir_text = resolved(&cwd.join(dir));
-            }
+    if absolute(&path_text) != absolute(&dir_text)
+        && let Ok(cwd) = std::env::current_dir()
+    {
+        if !absolute(&path_text) {
+            path_text = resolved(&cwd.join(path));
+        }
+        if !absolute(&dir_text) {
+            dir_text = resolved(&cwd.join(dir));
         }
     }
     !dir_text.is_empty()
@@ -287,26 +287,9 @@ impl Portable {
                 let existing = dir
                     .ancestors()
                     .find(|a| !a.as_os_str().is_empty() && a.metadata().is_ok());
-                if let Some(real) = existing.and_then(|a| std::fs::canonicalize(a).ok()) {
-                    if !is_within(&real, &root) {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::PermissionDenied,
-                            format!(
-                                "{} resolves to {}, outside the portable root {}",
-                                dir.display(),
-                                real.display(),
-                                root.display()
-                            ),
-                        ));
-                    }
-                }
-            }
-            crate::atomic::create_dir_all_private(&dir)?;
-            if let (Ok(root), Ok(real)) = (
-                std::fs::canonicalize(&self.root),
-                std::fs::canonicalize(&dir),
-            ) {
-                if !is_within(&real, &root) {
+                if let Some(real) = existing.and_then(|a| std::fs::canonicalize(a).ok())
+                    && !is_within(&real, &root)
+                {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::PermissionDenied,
                         format!(
@@ -317,6 +300,22 @@ impl Portable {
                         ),
                     ));
                 }
+            }
+            crate::atomic::create_dir_all_private(&dir)?;
+            if let (Ok(root), Ok(real)) = (
+                std::fs::canonicalize(&self.root),
+                std::fs::canonicalize(&dir),
+            ) && !is_within(&real, &root)
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!(
+                        "{} resolves to {}, outside the portable root {}",
+                        dir.display(),
+                        real.display(),
+                        root.display()
+                    ),
+                ));
             }
         }
         Ok(())

@@ -611,9 +611,11 @@ mod tests {
 
     #[test]
     fn a_removal_is_busy_until_its_own_answer_and_a_stale_one_changes_nothing() {
-        let mut s = State::default();
-        s.remove_generation = 2;
-        s.removing = Some("2.0.1".into());
+        let mut s = State {
+            remove_generation: 2,
+            removing: Some("2.0.1".into()),
+            ..State::default()
+        };
         assert!(s.busy());
         // An older removal answering late: busy and error stay the new one's.
         s.handle(

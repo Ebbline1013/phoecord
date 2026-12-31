@@ -157,7 +157,12 @@ mod tests {
                 assert!(path.is_absolute(), "{path:?}");
                 assert_eq!(path.file_name().unwrap(), name);
             }
-            Err(why) => assert!(!cfg!(any(windows, target_os = "macos")), "{why}"),
+            Err(why) => {
+                #[cfg(any(windows, target_os = "macos"))]
+                panic!("the opener is always there: {why}");
+                #[cfg(not(any(windows, target_os = "macos")))]
+                let _ = why;
+            }
         }
     }
 

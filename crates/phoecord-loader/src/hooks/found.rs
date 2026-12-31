@@ -391,11 +391,11 @@ impl Scan<'_> {
             // Out of image: not trusted, but the table may still place it.
             Some(Ok(_)) => None,
             Some(Err(why)) => {
-                return self.from_table(name, Some(why));
+                return self.table_rva(name, Some(why));
             }
             None => None,
         };
-        match self.from_table(name, structural_why) {
+        match self.table_rva(name, structural_why) {
             Ok((table, _)) => {
                 if let Some(found) = structural
                     && found != table
@@ -414,7 +414,7 @@ impl Scan<'_> {
         }
     }
 
-    fn from_table(
+    fn table_rva(
         &self,
         name: &'static str,
         structural_why: Option<String>,

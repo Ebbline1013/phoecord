@@ -269,8 +269,8 @@ mod previews {
     /// Previews already made, by the file they were made from, its size and when it last
     /// changed: the page asks again every time it is drawn, and decoding and shrinking
     /// the same picture each time is the work this saves.
-    static CACHE: LazyLock<Mutex<HashMap<PathBuf, (u64, Option<SystemTime>, Arc<Vec<u8>>)>>> =
-        LazyLock::new(Mutex::default);
+    type PreviewCache = HashMap<PathBuf, (u64, Option<SystemTime>, Arc<Vec<u8>>)>;
+    static CACHE: LazyLock<Mutex<PreviewCache>> = LazyLock::new(Mutex::default);
 
     /// The PNG of the picture at `path`, no larger than [`SIDE`].
     pub fn small(path: &Path) -> Option<Vec<u8>> {

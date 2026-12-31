@@ -791,7 +791,7 @@ impl App {
                     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         save_to_phoecord(&dir, &s)
                     }))
-                    .unwrap_or_else(|_| Err(SaveFault::Save(stopped)));
+                    .unwrap_or(Err(SaveFault::Save(stopped)));
                     if let Ok(mut g) = out.lock() {
                         *g = Some(done);
                     }

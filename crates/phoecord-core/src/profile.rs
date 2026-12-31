@@ -164,7 +164,7 @@ fn push_composed(out: &mut Vec<char>, c: char) {
             if (L_BASE..L_BASE + 19).contains(&l) && (V_BASE..V_BASE + V_COUNT).contains(&n) {
                 Some(S_BASE + ((l - L_BASE) * V_COUNT + (n - V_BASE)) * T_COUNT)
             } else if (S_BASE..S_BASE + 19 * V_COUNT * T_COUNT).contains(&l)
-                && (l - S_BASE) % T_COUNT == 0
+                && (l - S_BASE).is_multiple_of(T_COUNT)
                 && (T_BASE + 1..T_BASE + T_COUNT).contains(&n)
             {
                 Some(l + (n - T_BASE))

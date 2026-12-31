@@ -204,12 +204,12 @@ impl Phoenix {
         let mut hashes = std::collections::BTreeMap::new();
         if let Some(toml::Value::Table(table)) = self.extra.get(ALSO_INJECT_HASHES) {
             for (path, value) in table {
-                if let toml::Value::String(hash) = value {
-                    if let Some(hex) = hash.strip_prefix("sha256:") {
-                        if hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-                            hashes.insert(path.clone(), hash.to_lowercase());
-                        }
-                    }
+                if let toml::Value::String(hash) = value
+                    && let Some(hex) = hash.strip_prefix("sha256:")
+                    && hex.len() == 64
+                    && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    hashes.insert(path.clone(), hash.to_lowercase());
                 }
             }
         }
@@ -722,10 +722,10 @@ impl Config {
             // Before the unchanged check: a config with no hashes yet gains them on its
             // first save even when nothing else changed.
             pin_also_inject_hashes(&mut merged, self.base.as_deref());
-            if let Some(bytes) = &current {
-                if render(&merged)?.as_bytes() == bytes.as_slice() {
-                    return Ok(());
-                }
+            if let Some(bytes) = &current
+                && render(&merged)?.as_bytes() == bytes.as_slice()
+            {
+                return Ok(());
             }
             let text = render(&merged)?;
             phoecord_core::atomic::write(path, text.as_bytes())
@@ -1280,11 +1280,11 @@ mod tests {
         // save does not re-pin (bless) the new file.
         std::fs::write(&dll, b"something else entirely").unwrap();
         let mut c = Config::load(&path).unwrap();
-        assert_eq!(c.phoenix.also_inject_hash_mismatches(), [dll.clone()]);
+        assert_eq!(c.phoenix.also_inject_hash_mismatches(), vec![dll.clone()]);
         c.language = Some("ja".into());
         c.save(&path).unwrap();
         let c = Config::load(&path).unwrap();
-        assert_eq!(c.phoenix.also_inject_hash_mismatches(), [dll.clone()]);
+        assert_eq!(c.phoenix.also_inject_hash_mismatches(), vec![dll.clone()]);
         // Accepting the new DLL: remove it, save, add it back, save.
         let mut c = Config::load(&path).unwrap();
         c.phoenix.also_inject.clear();

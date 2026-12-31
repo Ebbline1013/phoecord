@@ -201,7 +201,7 @@ fn vtable(image: &Image<'_>, name: &str, addr: usize) -> Found<()> {
         .find(|segment| !segment.executable && segment.contains(addr))
         .filter(|_| !image.is_code(addr))
         .ok_or_else(|| format!("{name}: {addr:#x} is not in a data segment"))?;
-    if addr % width != 0 || segment.addr + segment.bytes.len() - addr < 4 * width {
+    if !addr.is_multiple_of(width) || segment.addr + segment.bytes.len() - addr < 4 * width {
         return Err(format!("{name}: {addr:#x} holds no whole vtable"));
     }
     // `[drop, size, align, method..]`: the drop is a function entry, the size is the

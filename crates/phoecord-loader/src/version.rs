@@ -278,7 +278,7 @@ pub fn is_phoenix_host(exe_path: &str) -> bool {
         .split(['\\', '/'])
         .filter(|p| !p.is_empty() && *p != ".")
         .collect();
-    if parts.iter().any(|p| *p == "..") {
+    if parts.contains(&"..") {
         return false;
     }
     // Absolute only: a drive (`C:\…`, `\\?\C:\…`) or a UNC share. The module

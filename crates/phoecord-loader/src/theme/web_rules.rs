@@ -567,7 +567,7 @@ mod tests {
              .theme-dark.theme-light .panels_a { color: #666; }\n\
              .theme-dark .theme-light .panels_a { color: #777; }\n\
              .panels_a { color: #888; }");
-        let sheet = Elements::parse(&[r.css.clone()], &BTreeMap::new());
+        let sheet = Elements::parse(std::slice::from_ref(&r.css), &BTreeMap::new());
         assert!(sheet.problems.is_empty(), "{:?}", sheet.problems);
         // Each coloured rule derives one more for its text, so five dark rules are ten
         // and the two light ones four.

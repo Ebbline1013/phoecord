@@ -355,11 +355,7 @@ impl Image<'_> {
             loop {
                 let (segment, from) = match current {
                     Some(current) => current,
-                    None => {
-                        let segment = segments.next()?;
-                        current = Some((segment, 0));
-                        (segment, 0)
-                    }
+                    None => (segments.next()?, 0),
                 };
                 if needle.is_empty() {
                     // Every position, the end included, as `find_iter` reports it.

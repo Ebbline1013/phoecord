@@ -633,15 +633,12 @@ impl Backend {
                     while poked.try_recv().is_ok() {}
                 }
             });
-        match started {
-            Ok(handle) => {
-                poller.handle = Some(handle);
-                poller.poke = poke;
-                poller.generation = poller.generation.wrapping_add(1);
-            }
-            // No thread to be had: the next frame tries again (throttled above), and
-            // the window shows its loading state meanwhile instead of crashing.
-            Err(_) => {}
+        // No thread to be had: the next frame tries again (throttled above), and
+        // the window shows its loading state meanwhile instead of crashing.
+        if let Ok(handle) = started {
+            poller.handle = Some(handle);
+            poller.poke = poke;
+            poller.generation = poller.generation.wrapping_add(1);
         }
     }
 

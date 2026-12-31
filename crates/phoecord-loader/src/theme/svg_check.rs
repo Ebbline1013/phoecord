@@ -351,10 +351,8 @@ fn style(value: &str, in_clip: bool) -> Result<(), &'static str> {
         }
         if NUMERIC.contains(&name.as_str()) {
             numeric(&name, said)?;
-        } else if name == "stroke-dasharray" {
-            if numbers_within(said, MAX_COORD)?.len() > 64 {
-                return Err("a number out of range");
-            }
+        } else if name == "stroke-dasharray" && numbers_within(said, MAX_COORD)?.len() > 64 {
+            return Err("a number out of range");
         }
     }
     Ok(())

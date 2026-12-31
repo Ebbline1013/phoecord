@@ -439,7 +439,7 @@ mod tests {
             }
             // `mov w0, #2`, then `#1` again.
             let patched = (0..200).all(|i| {
-                let mov = if i % 2 == 0 { 0x40 } else { 0x20 };
+                let mov = if i.is_multiple_of(2) { 0x40 } else { 0x20 };
                 // SAFETY: a whole instruction of the function placed above.
                 unsafe { super::patch_code(page + 64, &[mov, 0x00, 0x80, 0x52]) }.is_ok()
             });
