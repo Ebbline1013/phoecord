@@ -516,9 +516,9 @@ mod tests {
         assert!(!kept(r#"cmd /c "D:\Phoe\data\temp\page.html C:\x\y.exe""#));
         assert!(!kept(r"cmd /c D:\Phoe\app\phoecord.exe.txt"));
         assert!(!kept(r"cmd /c D:\Phoe\..\Opera\opera.exe"));
-        assert!(!kept(&format!(
+        assert!(!kept(
             r#"cmd /c start "" "https://example.com/D:\Phoe\app\phoecord.exe""#
-        )));
+        ));
         assert!(kept(r#"cmd /c "D:\Phoe\app\phoecord.exe --flag""#));
         assert!(!kept(&format!(
             "rundll32.exe url.dll,FileProtocolHandler {LINK}"
