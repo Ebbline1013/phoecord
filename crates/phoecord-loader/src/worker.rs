@@ -1358,7 +1358,6 @@ pub fn located_icons(base: usize) -> Result<crate::hooks::element::Icons, String
     })
 }
 
-))]
 pub(crate) fn apply_background(theme: &crate::theme::Theme, covered: bool, log: &Logger) {
     use crate::theme::serve::PictureServer;
     static SERVER: std::sync::OnceLock<Option<PictureServer>> = std::sync::OnceLock::new();
