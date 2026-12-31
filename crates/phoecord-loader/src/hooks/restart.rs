@@ -753,10 +753,7 @@ mod tests {
         // The flag mentioned later in a line, another program first, or a bare name
         // that the search order would resolve: none of them is the relauncher.
         let mentioned = r#""C:\Users\U\AppData\Local\DiscordPhoenix\app\Discord.exe" https://example.org/?x=--phoenix-relaunch 16964"#;
-        assert_eq!(
-            plan_relauncher(&mentioned, &vars, l, 16964, true, own),
-            None
-        );
+        assert_eq!(plan_relauncher(mentioned, &vars, l, 16964, true, own), None);
         let other = r#""C:\evil\Discord.exe" --phoenix-relaunch 16964"#;
         assert_eq!(plan_relauncher(other, &vars, l, 16964, true, own), None);
         let bare = "Discord.exe --phoenix-relaunch 16964";

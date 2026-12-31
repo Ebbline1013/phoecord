@@ -446,8 +446,7 @@ impl Video {
             // can overflow the multiplication.
             let nanos = u64::try_from(self.step.clamp(0, LONGEST))
                 .unwrap_or(0)
-                .checked_mul(100)
-                .unwrap_or(u64::MAX);
+                .saturating_mul(100);
             return Ok(Duration::from_nanos(nanos));
         }
     }
