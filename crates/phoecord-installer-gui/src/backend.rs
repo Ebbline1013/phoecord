@@ -1076,7 +1076,9 @@ pub fn open_path(p: &Path) -> Result<()> {
 /// system's, on a file in the runtime/temp folder named after the data folder: it ends
 /// with the process however that ends, leaves nothing in the data folder for the
 /// uninstaller to trip over, and a leftover file blocks nobody.
-pub struct InstanceGuard(Option<std::fs::File>);
+// Held, not read, off Unix: only the Unix `Drop` below touches the file; on
+// Windows holding it open is itself the lock (share mode), so it must stay.
+pub struct InstanceGuard(#[cfg_attr(not(unix), allow(dead_code))] Option<std::fs::File>);
 
 /// Take the `kind` (`"window"` or `"splash"`) guard for `data`. `None`: another start
 /// holds it, even after waiting `wait` for a handover (an update relaunch starts the
