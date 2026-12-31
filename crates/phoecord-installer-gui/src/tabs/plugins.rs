@@ -297,7 +297,8 @@ impl App {
     fn filter_row(&mut self, ui: &mut egui::Ui) {
         let tr = &self.tr;
         let filters = &mut self.filters;
-        ui.horizontal_wrapped(|ui| {
+        // From the top: centred in the row, each box sat lower than the one before it.
+        ui.horizontal_top(|ui| {
             let name = |key: &str| tr.t(key);
             let show = Show::ALL.iter().find(|(s, _)| *s == filters.show);
             egui::ComboBox::from_id_salt("plugins-show")
