@@ -98,7 +98,7 @@ static APP: AtomicUsize = AtomicUsize::new(0);
 static OFF: AtomicBool = AtomicBool::new(false);
 
 /// The first time of each step, said once: [`said`].
-static SAID: [AtomicBool; 11] = [const { AtomicBool::new(false) }; 11];
+static SAID: [AtomicBool; 14] = [const { AtomicBool::new(false) }; 14];
 const SAID_USER: usize = 0;
 const SAID_NO_USER: usize = 1;
 const SAID_CARD: usize = 2;
@@ -110,6 +110,11 @@ const SAID_BANNER: usize = 7;
 const SAID_UNMET: usize = 8;
 const SAID_VIEW: usize = 9;
 const SAID_THEME: usize = 10;
+const SAID_NO_SPLIT: usize = 11;
+const SAID_TABS_ALONE: usize = 12;
+const SAID_ROOT: usize = 13;
+/// How many names one log line gives.
+const NAMES_PER_LINE: usize = 16;
 /// How many renders without a card were told of.
 static MISSES: AtomicUsize = AtomicUsize::new(0);
 
@@ -176,6 +181,32 @@ struct Pass {
     card_side: Vec<Vec<(usize, Key)>>,
     tabs: Option<Vec<(usize, Key)>>,
     column: Option<Vec<Key>>,
+    /// The chains for the log ([`describe`]), the card side's in step with `card_side`.
+    card_said: Vec<String>,
+    tabs_said: Option<String>,
+}
+
+/// A chain for the log: each container's depth, its place among its parent's children and its
+/// own name, outermost first.
+fn describe(chain: &[Frame], stack: Stack<'_>) -> String {
+    chain
+        .iter()
+        .enumerate()
+        .map(|(i, frame)| {
+            let place = frame
+                .place
+                .map_or(String::new(), |(at, of)| format!("({at}/{of})"));
+            let name = frame
+                .named
+                .then(|| frame.id_len.checked_sub(1).and_then(|at| stack.name(at)))
+                .flatten()
+                .map_or(String::new(), |n| {
+                    format!(" #{}", String::from_utf8_lossy(n))
+                });
+            format!("{i}{place}{name}")
+        })
+        .collect::<Vec<_>>()
+        .join(" > ")
 }
 
 /// Where the card is in the chain of the avatar and that of the tabs: the index, on the avatar's
@@ -226,6 +257,11 @@ struct Watch {
     tabs_side: bool,
     /// The learned card was met again where it may get the picture.
     met: bool,
+    /// The path of the first container laid out under the view, the card where the view holds
+    /// the card and not the tabs ([`say_watch`]).
+    root: Option<Vec<Key>>,
+    /// A name of [`CARD_SIDE`] was met under the view.
+    card_in_view: bool,
 }
 
 /// Counts the container at `depth` and keeps its names when it is laid out under the watched
@@ -243,6 +279,7 @@ fn watch_container(chain: &[Frame], depth: usize, stack: Stack<'_>) {
             return;
         }
         if watch.containers == 0 {
+            watch.root = Some(keys(&chain[..=depth], stack));
             said(SAID_VIEW, || {
                 format!(
                     "profile backgrounds: the full profile's view is laid out right after its render, from {from} containers deep"
@@ -278,6 +315,15 @@ fn watch_landmarks(card_side: bool, tabs_side: bool) {
         if let Ok(mut watch) = watch.try_borrow_mut() {
             watch.card_side |= card_side;
             watch.tabs_side |= tabs_side;
+        }
+    });
+}
+
+/// Notes that a name of the card's side was met under the view.
+fn watch_card_in_view() {
+    let _ = WATCH.try_with(|watch| {
+        if let Ok(mut watch) = watch.try_borrow_mut() {
+            watch.card_in_view = true;
         }
     });
 }
@@ -325,22 +371,41 @@ fn say_watch(user: u64) {
         .flatten();
     match learned {
         None => {
-            if MISSES.fetch_add(1, Ordering::AcqRel) >= SAID_MISSES {
-                return;
-            }
             let Some(shared) = SHARED.get() else {
                 return;
             };
-            let met = |m: bool| if m { "met" } else { "not met" };
-            (shared.log)(&format!(
-                "profile backgrounds: MISS, the full profile's card was not found after its render (user {user}): {} containers laid out under the view; the card's side ({}) {}, the tabs' side ({}) {}; names met under the view: [{}]",
-                watch.containers,
-                names(&CARD_SIDE),
-                met(watch.card_side),
-                names(&TABS_SIDE),
-                met(watch.tabs_side),
-                watch.names.join(", ")
-            ));
+            if MISSES.fetch_add(1, Ordering::AcqRel) < SAID_MISSES {
+                let met = |m: bool| if m { "met" } else { "not met" };
+                (shared.log)(&format!(
+                    "profile backgrounds: MISS, the full profile's card was not found after its render (user {user}): {} containers laid out under the view; the card's side ({}) {} ({} under the view), the tabs' side ({}) {}; {} names met under the view, in the lines below",
+                    watch.containers,
+                    names(&CARD_SIDE),
+                    met(watch.card_side),
+                    met(watch.card_in_view),
+                    names(&TABS_SIDE),
+                    met(watch.tabs_side),
+                    watch.names.len(),
+                ));
+                for (i, part) in watch.names.chunks(NAMES_PER_LINE).enumerate() {
+                    (shared.log)(&format!(
+                        "profile backgrounds: names under the full profile's view, part {}: [{}]",
+                        i + 1,
+                        part.join(", ")
+                    ));
+                }
+            }
+            // The view holds the card and no tabs were split from it: the view's own first
+            // container is the card.
+            if let (true, Some(root)) = (watch.card_in_view, watch.root) {
+                let len = root.len();
+                let _ = LEARNED.try_with(|l| *l.borrow_mut() = Some(root));
+                crate::hooks::element_rules::refresh::want_frame();
+                said(SAID_CARD, || {
+                    format!(
+                        "profile backgrounds: the full profile's card taken as its view's first container, {len} containers deep (its header met under the view, no card split from the tabs)"
+                    )
+                });
+            }
         }
         Some(len) if !watch.met => said(SAID_UNMET, || {
             format!(
@@ -475,9 +540,16 @@ fn note(chain: &[Frame], depth: usize, stack: Stack<'_>) {
         found[2] |= name == COLUMN;
     }
     watch_landmarks(found[0], found[1]);
-    // Only under the full profile's view: a popout's or a panel's header elsewhere in the
-    // window never makes a card of a container outside it.
-    if found == [false; 3] || !in_watched_view() {
+    // The card's side only under the full profile's view: a popout's or a panel's header
+    // elsewhere in the window never makes a card of a container outside it. The tabs may be in a
+    // view of their own beside it, laid out after it in the same layout.
+    if !in_watched_view() {
+        found[0] = false;
+        found[2] = false;
+    } else if found[0] {
+        watch_card_in_view();
+    }
+    if found == [false; 3] {
         return;
     }
     let learned = PASS.try_with(|pass| {
@@ -491,9 +563,11 @@ fn note(chain: &[Frame], depth: usize, stack: Stack<'_>) {
         };
         if found[0] && pass.card_side.len() < CARD_CHAINS {
             pass.card_side.push(with_keys());
+            pass.card_said.push(describe(chain, stack));
         }
         if found[1] && pass.tabs.is_none() {
             pass.tabs = Some(with_keys());
+            pass.tabs_said = Some(describe(chain, stack));
         }
         if found[2] && pass.column.is_none() {
             pass.column = Some(keys(chain, stack));
@@ -502,9 +576,48 @@ fn note(chain: &[Frame], depth: usize, stack: Stack<'_>) {
             return Some((column.clone(), "its name"));
         }
         let tabs = pass.tabs.as_ref()?;
+        if pass.card_side.is_empty() {
+            said(SAID_TABS_ALONE, || {
+                format!(
+                    "profile backgrounds: the full profile's tabs were laid out with no card's side under the view in the same layout (tabs: {})",
+                    pass.tabs_said.as_deref().unwrap_or("")
+                )
+            });
+            return None;
+        }
         let divs = |c: &[(usize, Key)]| c.iter().map(|&(d, _)| d).collect::<Vec<_>>();
         let chains: Vec<Vec<usize>> = pass.card_side.iter().map(|c| divs(c)).collect();
-        let (which, at) = closest(&chains, &divs(tabs))?;
+        let tab_divs = divs(tabs);
+        let Some((which, at)) = closest(&chains, &tab_divs) else {
+            said(SAID_NO_SPLIT, || {
+                let why: Vec<String> = chains
+                    .iter()
+                    .zip(&pass.card_said)
+                    .map(|(chain, said)| {
+                        let common = chain.iter().zip(&tab_divs).take_while(|(a, b)| a == b).count();
+                        format!(
+                            "[{} deep, {common} shared with the tabs, {}: {said}]",
+                            chain.len(),
+                            if common >= chain.len() { "the tabs hold it" } else { "it holds the tabs" }
+                        )
+                    })
+                    .collect();
+                format!(
+                    "profile backgrounds: MISS, the full profile's card's side and tabs were met but no card split them: card side {}; tabs ({} deep): {}",
+                    why.join(" "),
+                    tab_divs.len(),
+                    pass.tabs_said.as_deref().unwrap_or("")
+                )
+            });
+            return None;
+        };
+        let card_said = pass.card_said.get(which).cloned().unwrap_or_default();
+        let tabs_said = pass.tabs_said.clone().unwrap_or_default();
+        said(SAID_ROOT, || {
+            format!(
+                "profile backgrounds: the full profile's card is container {at} of the card's side (card side: {card_said}; tabs: {tabs_said})"
+            )
+        });
         Some((
             pass.card_side[which][..=at]
                 .iter()
