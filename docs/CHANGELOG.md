@@ -11,6 +11,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS: GameActivityToggle's controller button beside mute can be tried with `PHOECORD_MAC_TRY=panel_buttons` (#1657). The slash over it comes and goes at once, without its animation. Not tried live.
 - macOS: SpotifyControls' player above the voice panel can be tried with `PHOECORD_MAC_TRY=spotify_player` (#1657), with its buttons, both looks and the room the lists leave for it; the cover and the buttons' own icons need `pictures` too. It needs the proxy of the same version, which tells the client what plays. Found in the files of Stable 2.0.102170 and Canary 2.0.102275, not tried live.
 
+### Changed
+
+- One **Plugins** page instead of **Installed** and **Catalog**, in Discord's settings and in the PhoeCord window: built-in plugins, installed packages and the community's plugins in one list, each card with an icon that says which it is. It replaces the split from 1.6.25. The search's "In the catalog: N" hint went with it. The community's lists are read when you open the page.
+- The Plugins page has a **Source** choice (All sources, Built-in, Community) beside **Show**, an **All Tags** choice and a **Fixes Discord** tag in the tags filter, and no Theme tag: themes have their own page. In the window, **Show**, the source and the tags are new.
+
 ### Fixed
 
 - Discord's settings search: PhoeCord's pages in the results keep their own icons instead of all showing a bell. Seen on Windows Stable 2.0.102170.

@@ -21,7 +21,7 @@ Built-in plugins are compiled into PhoeCord. This page says what can still chang
 - The bundle's signature and every file's SHA-256 are checked again at every start, not only after the download. What fails a check is left out and the copy compiled into PhoeCord stays.
 - A bundle with a lower serial than the stored one is not taken.
 - Signature tables and hotfixes must say the last PhoeCord version they are for (`max_app`). After an app update past it they are not used.
-- `[catalog] auto_update = false` (the switch **Update plugins automatically** on the Catalog page) stops all downloads and leaves a downloaded bundle unused. Installed packages stay.
+- `[catalog] auto_update = false` (the switch **Update plugins automatically** on the Plugins page) stops all downloads and leaves a downloaded bundle unused. Installed packages stay.
 - Safe mode uses no bundle.
 
 ## Catalog packages
@@ -32,7 +32,7 @@ PhoeCord looks 30 seconds after the start and then every 4 hours, and only when 
 2. the download's SHA-256 is the listed one;
 3. the new version asks for no new event, right, host or part to hide, and does not lose the "read by the team" mark.
 
-Otherwise the update waits on the Catalog page for a click, as before. Packages from the user's own sources are never updated on their own, because no release key covers them. A notice says what was updated.
+Otherwise the update waits on the Plugins page for a click, as before. Packages from the user's own sources are never updated on their own, because no release key covers them. A notice says what was updated.
 
 ## The data bundle
 

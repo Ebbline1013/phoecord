@@ -181,7 +181,7 @@ Other limits worth knowing: `schedule` (50 ms minimum, 24 h maximum, 64 pending 
 
 ## What the user sees
 
-At install time (`phoecord install`, and the installer window's Installed tab) the user gets a dialog or prompt built from your `plugin.toml`:
+At install time (`phoecord install`, and the installer window's Plugins tab) the user gets a dialog or prompt built from your `plugin.toml`:
 
 ```
 My plugin 0.1.0 by <author> asks for:
