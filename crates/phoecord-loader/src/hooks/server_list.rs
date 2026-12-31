@@ -611,12 +611,26 @@ unsafe extern "C-unwind" fn entry_detour(
     returned
 }
 
-unsafe extern "C-unwind" fn render_detour(
-    out: usize,
-    rail: usize,
-    window: usize,
-    cx: usize,
-) -> usize {
+/// The list's render where it gives a UI node back: `(&Rail, window, cx) -> node` (Canary
+/// 2.0.102293 on). Only what comes before the render is done: what the other shape does after it
+/// works on the finished `Div`, which this one does not give.
+type NodeRenderFn = unsafe extern "C-unwind" fn(usize, usize, usize) -> usize;
+
+unsafe extern "C-unwind" fn node_render_detour(rail: usize, window: usize, cx: usize) -> usize {
+    // SAFETY: the list, window and context of the render that is about to run.
+    unsafe { before_render(rail, window, cx) };
+    // SAFETY: `prepare` stored the trampoline before the detour could be installed.
+    let original: NodeRenderFn = unsafe { std::mem::transmute(RENDER.load(Ordering::Acquire)) };
+    // SAFETY: the client's own call, with the arguments it made it with.
+    unsafe { original(rail, window, cx) }
+}
+
+/// What both shapes of the list's render do first: note the list's entity, make the list measure
+/// its entries anew when the buttons changed, and ask for the next redraw.
+///
+/// # Safety
+/// `rail`, `window` and `cx` are those of the server list's render about to run, on its thread.
+unsafe fn before_render(rail: usize, window: usize, cx: usize) {
     if let Some(live) = LIVE.get() {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if let Some(entity) = crate::hooks::frames::entity_of(live.memory.as_ref(), cx) {
@@ -644,6 +658,16 @@ unsafe extern "C-unwind" fn render_detour(
             unsafe { live.ask_again(window, cx) };
         }));
     }
+}
+
+unsafe extern "C-unwind" fn render_detour(
+    out: usize,
+    rail: usize,
+    window: usize,
+    cx: usize,
+) -> usize {
+    // SAFETY: the list, window and context of the render that is about to run.
+    unsafe { before_render(rail, window, cx) };
     // SAFETY: `prepare` stored the trampoline before the detour could be installed.
     let original: RenderFn = unsafe { std::mem::transmute(RENDER.load(Ordering::Acquire)) };
     #[cfg(all(native_hooks, target_arch = "x86_64"))]
@@ -690,14 +714,15 @@ unsafe extern "C-unwind" fn render_detour(
 ///
 /// # Safety
 /// `entry` and `render` are the entry functions of the server list's entries and render in this
-/// process ([`phoecord_sigs::targets::Rail`]), `state.remeasure` its `ListState::remeasure`, and
-/// `builders` the client's own functions.
+/// process ([`phoecord_sigs::targets::Rail`]), the render giving a node back when `node`,
+/// `state.remeasure` its `ListState::remeasure`, and `builders` the client's own functions.
 #[cfg(all(native_hooks, target_arch = "x86_64"))]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn prepare(
     set: &mut crate::hook::HookSet,
     entry: usize,
     render: usize,
+    node: bool,
     memory: impl Memory + Send + Sync + 'static,
     builders: Builders,
     buttons: Arc<RailButtons>,
@@ -721,9 +746,13 @@ pub unsafe fn prepare(
     // calls the original with the same arguments.
     let first = unsafe { set.add(entry as *const (), entry_detour as *const ()) }
         .map_err(|e| e.to_string())?;
+    let detour = if node {
+        node_render_detour as NodeRenderFn as *const ()
+    } else {
+        render_detour as RenderFn as *const ()
+    };
     // SAFETY: as above.
-    let second = unsafe { set.add(render as *const (), render_detour as *const ()) }
-        .map_err(|e| e.to_string())?;
+    let second = unsafe { set.add(render as *const (), detour) }.map_err(|e| e.to_string())?;
     // Both stored before the set is installed, so a detour never runs without them.
     ENTRY.store(first.original() as usize, Ordering::Release);
     RENDER.store(second.original() as usize, Ordering::Release);

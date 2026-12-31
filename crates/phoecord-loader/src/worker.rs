@@ -365,6 +365,7 @@ pub fn rail_surface(
             set,
             base + rail.item,
             base + rail.render,
+            rail.node,
             crate::hooks::ProcessMemory,
             builders,
             buttons.clone(),
@@ -383,6 +384,12 @@ pub fn rail_surface(
         let _ = set.roll_back(before);
         log.log("server list: off (could not route or refresh the buttons)");
         return false;
+    }
+    // The row and the folders' column rework the list's finished `Div`, which a render giving a
+    // node back does not hand over.
+    if rail.node {
+        log.log("server list: the list's render gives a node: the row and the folder column off");
+        return true;
     }
     server_row_surface(set, scan, base, builders, log);
     folder_column_surface(set, scan, base, builders, log);
