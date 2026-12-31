@@ -181,9 +181,9 @@ mod imp {
             // SAFETY: the window is ours and lives until the operation answers; the
             // message is a valid HSTRING for the call.
             let operation = unsafe {
-                interop.RequestVerificationForWindowAsync::<UserConsentVerificationResult>(
-                    owner.0, &message,
-                )
+                interop.RequestVerificationForWindowAsync::<
+                    windows_future::IAsyncOperation<UserConsentVerificationResult>,
+                >(owner.0, &message)
             };
             match operation.and_then(|operation| operation.join()) {
                 Ok(result) => outcome(result),
@@ -312,7 +312,7 @@ mod imp {
             // userCancel, systemCancel, appCancel.
             (false, -2 | -4 | -9) => Outcome::Cancelled,
             // passcodeNotSet, biometryNotAvailable, biometryNotEnrolled.
-            (false, -5 | -6 | -7) => {
+            (false, -7..=-5) => {
                 Outcome::Unavailable(format!("Touch ID is not available (error {code})"))
             }
             (false, _) => Outcome::Failed(format!("Touch ID did not pass (error {code})")),

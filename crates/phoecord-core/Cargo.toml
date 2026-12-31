@@ -15,6 +15,9 @@ workspace = true
 # Windows Hello for the fingerprint lock (`biometric`): the verifier and the window its
 # prompt is parented to. Already in the lock through the loader.
 [target.'cfg(windows)'.dependencies]
+# Names the IAsyncOperation the interop call hands back; already in the lock
+# through the windows crate itself.
+windows-future = "0.3"
 windows = { version = "0.62", features = [
     "Security_Credentials_UI",
     "Win32_Foundation",
