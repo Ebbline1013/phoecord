@@ -300,6 +300,10 @@ pub const OPTIONAL_TABLE: &[&str] = &[
 /// layout) instead of `MemberRowView`.
 pub const OPTIONAL_VIEWS: &[&str] = &["member_row_render"];
 
+/// View renders no hook stands on, needed only while the build has the view: Canary 2.0.102293
+/// has no `ChannelListView`.
+const UNHOOKED_VIEWS: &[&str] = &["channel_list_render"];
+
 /// Targets of one platform only, a miss of which is listed apart elsewhere: the access screen's
 /// patches (macOS), and what only the Windows loader has a use for (task 2.4.34): the taskbar and
 /// the tray, Go Live's sources with the self mute it alone calls, the chat box's "+", whose hook
@@ -410,10 +414,19 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
         }
     }
     for (name, found) in &targets.view_renders {
-        let line = (format!("view {name}"), hex(found));
+        let mut line = (format!("view {name}"), hex(found));
+        if targets.traced_views.contains(name) {
+            line.1 = line
+                .1
+                .map(|found| format!("{found} (traced: gives the AnyElement)"));
+        }
         // The render that gives a node back is found on its own there.
         let of_nodes = name == "rail_view_render" && targets.server_row_nodes.is_ok();
-        if of_nodes || OPTIONAL_VIEWS.contains(&name.as_str()) {
+        let gone = UNHOOKED_VIEWS.contains(&name.as_str())
+            && found
+                .as_ref()
+                .is_err_and(|e| e.ends_with(crate::locate::views::GONE));
+        if of_nodes || gone || OPTIONAL_VIEWS.contains(&name.as_str()) {
             optional.push(line);
         } else {
             required.push(line);

@@ -430,6 +430,106 @@ pub fn view_node_render(ix: &Index<'_>, type_name: &str) -> Found<(usize, usize)
     crate::only(found, &format!("{type_name} render of a node"))
 }
 
+/// A traced render is no longer than this: it only passes the body on.
+const TRACED_MAX: usize = 0x40;
+
+/// The render of the view `type_name` where it runs the view's body inside a tracing span named
+/// after the view (Canary 2.0.102293 and 2.0.102295, x86-64), for builds where [`view_render`]
+/// finds none. The closure's `call_mut` calls a short function, `fn(out, view, window, cx) ->
+/// out`, which hands its arguments and the body to code generic over the view (the one function
+/// it calls, which loads the view's name for the span), and which returns an `AnyElement` through
+/// `out`; the closure moves that on with `AnyElement`'s own `into_any_element`, a short copy. A
+/// hook on this function finds the element itself in `out`, not the view's own element.
+pub fn view_traced_render(ix: &Index<'_>, type_name: &[u8]) -> Found<usize> {
+    let what = String::from_utf8_lossy(type_name).into_owned();
+    if ix.isa == crate::index::Isa::Aarch64 {
+        return Err(format!("{what} traced render: read on x86-64 only"));
+    }
+    let mut names = std::iter::once(type_name)
+        .chain(
+            RENAMED
+                .iter()
+                .filter(|(old, _)| old.as_bytes() == type_name)
+                .map(|(_, new)| new.as_bytes()),
+        )
+        .map(<[u8]>::to_vec)
+        .collect::<Vec<_>>();
+    names.extend(moved_names(ix, type_name));
+    names.sort_unstable();
+    names.dedup();
+    let mut found = names
+        .iter()
+        .flat_map(|name| {
+            closures(ix, name)
+                .iter()
+                .filter_map(|wrapper| traced_call(ix, wrapper, name))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    crate::one(&format!("{what} traced render"), &found)
+}
+
+/// The traced render `wrapper` calls, made for the view `name`: a short callee writing to a slot
+/// in the wrapper's frame, which the next call, a short `into_any_element`, takes where there is
+/// one (Linux copies the element on inline).
+fn traced_call(ix: &Index<'_>, wrapper: &Func<'_>, name: &[u8]) -> Option<usize> {
+    let (out, element) = ix.isa.slot().zip(ix.isa.slot_arg(0))?;
+    let steps = wrapper.steps();
+    let slot = |at: usize, reg: Reg| {
+        steps[..at].iter().rev().find_map(|step| match step.op {
+            Op::Offset {
+                reg: r,
+                base,
+                offset,
+            } if r == reg => Some(Some((base, offset))),
+            _ if step.writes & (1 << reg) != 0 => Some(None),
+            _ => None,
+        })?
+    };
+    let calls = steps
+        .iter()
+        .enumerate()
+        .filter_map(|(at, step)| match step.op {
+            Op::Call(callee) => Some((at, callee)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    calls.iter().enumerate().find_map(|(index, &(at, render))| {
+        let handed_on = calls.get(index + 1).is_none_or(|&(next_at, next)| {
+            slot(at, out) == slot(next_at, element) && callee_size(ix, next) <= INTO_ANY_MAX
+                || ix.isa != crate::index::Isa::X86_64 { win64: true }
+        });
+        (slot(at, out).is_some() && handed_on && traces(ix, render, name)).then_some(render)
+    })
+}
+
+/// Whether `render` is a traced render of the view `name`: a short function making one call, to
+/// code that loads the view's name. Linux jumps there at its end, through the GOT.
+fn traces(ix: &Index<'_>, render: usize, name: &[u8]) -> bool {
+    let Ok(func) = ix.func(render) else {
+        return false;
+    };
+    let size = callee_size(ix, render);
+    if size == 0 || size > TRACED_MAX {
+        return false;
+    }
+    let mut calls = func.steps().into_iter().filter_map(|step| match step.op {
+        Op::Call(callee) => Some(callee),
+        Op::Jump(target) if !(func.start..func.end).contains(&target) => Some(target),
+        _ => None,
+    });
+    let (Some(generic), None) = (calls.next(), calls.next()) else {
+        return false;
+    };
+    ix.text(name).into_iter().any(|hit| {
+        ix.loaders(hit..hit + 1)
+            .iter()
+            .any(|func| func.start == generic)
+    })
+}
+
 /// How long the function at `callee` is, 0 where there is none or where it only jumps on: such a
 /// thunk has no unwind entry, so the size the index gives it reaches over the leaves after it
 /// (Canary 2.0.101828 and 2.0.101917's second `into_any_element`, 5 bytes read as 0xc0).
@@ -524,7 +624,25 @@ fn view_render_of(
             .collect::<Vec<_>>();
         found.retain(|render| loaders.contains(render));
     }
+    if found.is_empty() && gone(ix, type_name) {
+        return Err(format!("{what} {GONE}"));
+    }
     crate::one(&format!("{what} render"), &found)
+}
+
+/// What a view's miss says where the build has no type of that name, in no crate.
+pub const GONE: &str = "is not in this build";
+
+/// Whether the build names the view `type_name` nowhere: neither the name, nor a later one
+/// ([`RENAMED`]), nor its module and type in another crate. Canary 2.0.102293 has no
+/// `ChannelListView`.
+fn gone(ix: &Index<'_>, type_name: &[u8]) -> bool {
+    ix.text(type_name).is_empty()
+        && RENAMED
+            .iter()
+            .filter(|(old, _)| old.as_bytes() == type_name)
+            .all(|(_, new)| ix.text(new.as_bytes()).is_empty())
+        && moved_names(ix, type_name).is_empty()
 }
 
 /// Every `(wrapper, render)` pair [`view_render`] considers, for diagnostics.

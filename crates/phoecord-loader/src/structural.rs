@@ -142,6 +142,17 @@ pub fn current() -> Option<&'static Structural> {
 /// Makes `s`, found on the build of version `build` (empty when it has none), what [`current`]
 /// answers; a second call is ignored.
 pub fn set_current(s: Structural, build: &str) {
+    // The views whose render gives the `AnyElement` itself, for the surfaces that read it.
+    #[cfg(feature = "dll")]
+    for view in crate::found::View::ALL {
+        if s.targets
+            .traced_views
+            .iter()
+            .any(|name| name == view.signature())
+        {
+            crate::hooks::view_wrap::set_traced(view);
+        }
+    }
     let _ = BUILD.set(build.to_owned());
     let _ = CURRENT.set(s);
 }
@@ -742,6 +753,7 @@ pub(crate) mod tests {
             settings_menu: miss(),
             image_into_any: miss(),
             view_renders: Vec::new(),
+            traced_views: Vec::new(),
             settings_page: Err("not in this test".into()),
             access_gate: Err("not in this test".into()),
             access_enforced: Err("not in this test".into()),

@@ -312,6 +312,7 @@ mod tests {
             settings_menu: Err("x".into()),
             image_into_any: Err("x".into()),
             view_renders: Vec::new(),
+            traced_views: Vec::new(),
             settings_page: Err("not in this test".into()),
             access_gate: Err("not in this test".into()),
             access_enforced: Err("not in this test".into()),

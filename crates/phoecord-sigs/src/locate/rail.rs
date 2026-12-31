@@ -44,6 +44,9 @@ pub struct List {
     pub borrow: isize,
     /// `ListState::remeasure(&self)`, which lays every entry out anew.
     pub remeasure: usize,
+    /// Whether the render gives a UI node back: `fn(&Rail, window, cx) -> node`, the list first
+    /// and no return slot (Canary 2.0.102293 on Windows and Linux).
+    pub node: bool,
 }
 
 /// `fn(out: &mut AnyElement, &Rail, index: usize, u32, bool, window, cx) ->
@@ -296,34 +299,21 @@ pub fn list(ix: &Index<'_>) -> Found<List> {
     ix.func(render)?
         .callers()
         .one("the server list render's caller")?;
-    let this = ix.isa.slot_arg(0).ok_or("no register for self")?;
     let first = ix.isa.arg(0).ok_or("no register for the first argument")?;
-    // `first = &self.field`, then a call with it.
-    let mut field_arg = None;
-    let mut methods = Vec::new();
-    flow::follow(
-        ix.isa,
-        &ix.func(render)?.flat_steps(),
-        this,
-        |step, holds| match step.op {
-            Op::Offset { reg, base, offset } if reg == first && holds(base) => {
-                field_arg = Some(offset);
-            }
-            Op::Call(called) => {
-                let target = through_thunk(ix, called);
-                if let Some(field) = field_arg.take()
-                    && let Some((borrow, ..)) = borrows(ix, target)
-                {
-                    methods.push((field, borrow, target));
-                }
-            }
-            _ if flow::calls(step) || step.writes & 1 << first != 0 => field_arg = None,
-            _ => {}
-        },
-    );
-    let mut fields = methods.iter().map(|m| (m.0, m.1)).collect::<Vec<_>>();
-    fields.sort_unstable();
-    fields.dedup();
+    let steps = ix.func(render)?.flat_steps();
+    // The list after the return slot, or (a render giving a node back) first.
+    let (fields, node) = [false, true]
+        .into_iter()
+        .filter_map(|node| {
+            let this = if node {
+                Some(first)
+            } else {
+                ix.isa.slot_arg(0)
+            }?;
+            Some((list_fields(ix, &steps, this), node))
+        })
+        .find(|(fields, _)| !fields.is_empty())
+        .unwrap_or_default();
     let (field, borrow) = one("the server list's list field", &fields)?;
     let found = ix
         .source(LIST_SOURCE)
@@ -348,7 +338,36 @@ pub fn list(ix: &Index<'_>) -> Found<List> {
         field,
         borrow,
         remeasure,
+        node,
     })
+}
+
+/// `(field, borrow)` of each list method the render calls with `&self.field`, `self` in `this`.
+fn list_fields(ix: &Index<'_>, steps: &[Step], this: Reg) -> Vec<(isize, isize)> {
+    let Some(first) = ix.isa.arg(0) else {
+        return Vec::new();
+    };
+    // `first = &self.field`, then a call with it.
+    let mut field_arg = None;
+    let mut fields = Vec::new();
+    flow::follow(ix.isa, steps, this, |step, holds| match step.op {
+        Op::Offset { reg, base, offset } if reg == first && holds(base) => {
+            field_arg = Some(offset);
+        }
+        Op::Call(called) => {
+            let target = through_thunk(ix, called);
+            if let Some(field) = field_arg.take()
+                && let Some((borrow, ..)) = borrows(ix, target)
+            {
+                fields.push((field, borrow));
+            }
+        }
+        _ if flow::calls(step) || step.writes & 1 << first != 0 => field_arg = None,
+        _ => {}
+    });
+    fields.sort_unstable();
+    fields.dedup();
+    fields
 }
 
 /// Where a method of a `ListState` keeps its `RefCell`'s borrow count,

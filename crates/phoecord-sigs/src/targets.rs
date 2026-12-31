@@ -306,6 +306,11 @@ pub struct Targets {
     /// (2.4.30): the loader's `*_render` targets in place of per-build signatures.
     #[serde(default)]
     pub view_renders: Vec<(String, Found<usize>)>,
+    /// The names of [`Targets::view_renders`] found as a traced render
+    /// ([`crate::locate::views::view_traced_render`], Canary 2.0.102293 on): their output is the
+    /// `AnyElement` itself, not the view's own element.
+    #[serde(default)]
+    pub traced_views: Vec<String>,
     /// The names of the signature table that a structural locator also finds
     /// ([`crate::table`]), for builds without a table of their own.
     #[serde(default)]
@@ -646,6 +651,10 @@ pub struct Rail {
     pub borrow: isize,
     /// `ListState::remeasure(&self)`.
     pub remeasure: usize,
+    /// Whether the render is `fn(&Rail, window, cx) -> node` instead (Canary 2.0.102293 on): a UI
+    /// node back in the return register, no return slot, the list first.
+    #[serde(default)]
+    pub node: bool,
 }
 
 /// What the server list in a row needs besides [`Rail`] ([`crate::locate::server_row`]), code as
@@ -1510,6 +1519,7 @@ impl Targets {
             hover_bar: Err(not_x86()),
             image_into_any: Err(not_x86()),
             view_renders: Vec::new(),
+            traced_views: Vec::new(),
             table: Vec::new(),
             layouts: crate::table::Layouts::missed(&not_x86()),
             settings_page: Err(not_x86()),
@@ -1742,6 +1752,7 @@ impl Targets {
                     field: list.field,
                     borrow: list.borrow,
                     remeasure: rva(list.remeasure),
+                    node: list.node,
                 })
             }),
             server_row: server_row(ix, base),
@@ -1861,7 +1872,15 @@ impl Targets {
             }),
             image_into_any: crate::locate::image::image_into_any(ix)
                 .map(|(f, size)| (rva(f), size)),
-            view_renders,
+            traced_views: view_renders
+                .iter()
+                .filter(|(_, (_, traced))| *traced)
+                .map(|(name, _)| name.clone())
+                .collect(),
+            view_renders: view_renders
+                .into_iter()
+                .map(|(name, (found, _))| (name, found))
+                .collect(),
             table,
             settings_page: crate::locate::settings_page::settings_page(ix).map(|s| {
                 SettingsPageFns {
@@ -2113,8 +2132,13 @@ impl Targets {
                     .as_ref()
                     .map(|r| {
                         format!(
-                            "entries {:#010x}, render {:#010x}, remeasure {:#010x} (list +{:#x}, borrow +{:#x})",
-                            r.item, r.render, r.remeasure, r.field, r.borrow
+                            "entries {:#010x}, render {:#010x}{}, remeasure {:#010x} (list +{:#x}, borrow +{:#x})",
+                            r.item,
+                            r.render,
+                            if r.node { " (gives a node)" } else { "" },
+                            r.remeasure,
+                            r.field,
+                            r.borrow
                         )
                     })
                     .map_err(Clone::clone),
@@ -2691,8 +2715,12 @@ fn overlay_render(ix: &Index<'_>) -> Found<OverlayRender> {
     })
 }
 /// [`Targets::view_renders`]: every view of `VIEW_TYPES` found from its type name, given
-/// `Div::into_any_element` from the GPUI builders; nothing when the builders miss.
-fn view_renders(ix: &Index<'_>, rva: impl Fn(usize) -> usize) -> Vec<(String, Found<usize>)> {
+/// `Div::into_any_element` from the GPUI builders; nothing when the builders miss. With each,
+/// whether it was found as a traced render ([`Targets::traced_views`]).
+fn view_renders(
+    ix: &Index<'_>,
+    rva: impl Fn(usize) -> usize,
+) -> Vec<(String, (Found<usize>, bool))> {
     let Ok(gpui) = crate::locate::gpui::gpui(ix) else {
         return Vec::new();
     };
@@ -2716,6 +2744,14 @@ fn view_renders(ix: &Index<'_>, rva: impl Fn(usize) -> usize) -> Vec<(String, Fo
                         .map_err(|element| format!("{view}; as a component: {element}"))
                 }
                 found => found,
+            };
+            // Canary 2.0.102293 on: the body runs inside a tracing span, behind a short render.
+            let found = match found {
+                Err(view) => crate::locate::views::view_traced_render(ix, type_name.as_bytes())
+                    .map(&rva)
+                    .map(|render| (Ok(render), true))
+                    .unwrap_or((Err(view), false)),
+                found => (found, false),
             };
             (name.to_owned(), found)
         })
