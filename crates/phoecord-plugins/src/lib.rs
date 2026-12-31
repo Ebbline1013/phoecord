@@ -5927,6 +5927,7 @@ pub const FIXES_DISCORD: &[&str] = &[
     "fix_codeblock_gap",
     "rich_presence_bridge",
     "software_video_decode",
+    "sticker_server_icons",
     "valid_reply",
     "valid_user",
 ];

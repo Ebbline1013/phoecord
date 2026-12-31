@@ -285,6 +285,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 |:---|:---|:---|
 | `src/lib.rs` | `builtin()`: every built-in plugin in default order; `OBSERVER_PLUGINS` and `builtin_observer` (2.4.28: the ids the loader's observer engine may run on a proxy launch and the set with ShowMeYourName in observer mode, why each is in, and why MessageLogger and the click-driven ones are not; test: all built in, no fetch hosts); uniqueness test for ids; `with_settings` puts `settings::specs` into each manifest (test: every spec sound, labels in en and ru); `I18N` (the plugins' `.ftl` bundles) and `register_strings` | Order is run order; a new `i18n/<lang>/<id>.ftl` must be listed in `I18N` (`check_i18n.py` checks) |
 | `src/settings.rs` | `specs(id)`: the settings tab's `SettingSpec`s per built-in plugin (2.4.2 e), `KNOWN` | A spec's `default` must equal the plugin's own fallback |
+| `src/fixes_discord_tests.rs` | Holds `FIXES_DISCORD` (the Plugins page's "Fixes Discord" tag) to the rows of `docs/DISCORD-BUGS.md` and the `DISCORD-BUG:` comments, with a named list of the plugins a row names that are made for something else | |
 | `i18n/{en,ru,pl,es,tr}/<plugin id>.ftl` | The plugin's own strings behind `Host::t`: `commands` (the `/phoecord` answers), `relationship_notifier`, `better_sessions` | Every `en` key needs a `ru` twin with the same variables; keys of an answer built inside a subcommand's body go to `commands.ftl`; with `kept_answer` the plugin builds it, so they stay in its own file |
 | `src/no_track.rs` | NoTrack: answers analytics and crash-report routes locally with 204 | `wants` must stay as narrow as `on_event` |
 | `src/clear_urls.rs` | ClearURLs: strips tracking query parameters from links in sent and edited messages; `extra_rules` setting | Only `content` of the body; a message with files is cleaned through its `payload_json` via the proxy (2.4.2 a, up to 64 MiB), not yet in-process (`hooks/http.rs` reads JSON bodies only) |
@@ -1406,7 +1407,6 @@ See [`README.md`](README.md) in this folder. Project-level documents live here t
 | `docs/DISCORD-BUGS.md` | Workarounds of Discord's own bugs: where each is in the code, what Discord does wrong, how to see it is fixed (then the workaround goes) |
 | `docs/re/notes/` | Reverse-engineering notes the code refers to, addresses per build, without listings or personal data; index in `README.md` |
 | `docs/research/phoenix-linux.md` | Discord Phoenix on Linux: download, install paths, dependencies, TLS, proxy, the locators on the ELF |
-| `crates/phoecord-plugins/src/fixes_discord_tests.rs` | Holds `FIXES_DISCORD` (the Plugins page's "Fixes Discord" tag) to the rows of `docs/DISCORD-BUGS.md` and the `DISCORD-BUG:` comments, with a named list of the plugins a row names that are made for something else | |
 | `docs/DISCORD-BUGS.md` | Our workarounds for Discord's own bugs, each marked `// DISCORD-BUG:` in the code, and how to see that Discord fixed one, so the workaround can go | |
 
 ## 6. Config, environment and files on disk
