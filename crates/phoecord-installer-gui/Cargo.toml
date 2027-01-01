@@ -148,12 +148,14 @@ assets = [
     { source = "assets/icon/icon-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/phoecord-installer.png", mode = "644" },
     # The loader Phoenix is started with (`LD_PRELOAD`); the same place as in the .deb.
     { source = "target/release/libphoecord_loader.so", dest = "/usr/lib/phoecord-installer/libphoecord_loader.so", mode = "755" },
-    { source = "../../LICENSE", dest = "/usr/share/licenses/phoecord/LICENSE", mode = "644", doc = true },
-    { source = "../../NOTICE", dest = "/usr/share/licenses/phoecord/NOTICE", mode = "644", doc = true },
-    { source = "../../LICENSES/*", dest = "/usr/share/licenses/phoecord/LICENSES/", mode = "644", doc = true },
-    { source = "../../docs/TERMS.md", dest = "/usr/share/licenses/phoecord/TERMS.md", mode = "644", doc = true },
-    { source = "../../docs/TERMS.ru.md", dest = "/usr/share/licenses/phoecord/TERMS.ru.md", mode = "644", doc = true },
-    { source = "../../docs/TERMS.ja.md", dest = "/usr/share/licenses/phoecord/TERMS.ja.md", mode = "644", doc = true },
+    # Not `doc = true`: a `nodocs` install (the Fedora container image's default)
+    # drops %doc files, and the licences and terms must ship in every install.
+    { source = "../../LICENSE", dest = "/usr/share/licenses/phoecord/LICENSE", mode = "644" },
+    { source = "../../NOTICE", dest = "/usr/share/licenses/phoecord/NOTICE", mode = "644" },
+    { source = "../../LICENSES/*", dest = "/usr/share/licenses/phoecord/LICENSES/", mode = "644" },
+    { source = "../../docs/TERMS.md", dest = "/usr/share/licenses/phoecord/TERMS.md", mode = "644" },
+    { source = "../../docs/TERMS.ru.md", dest = "/usr/share/licenses/phoecord/TERMS.ru.md", mode = "644" },
+    { source = "../../docs/TERMS.ja.md", dest = "/usr/share/licenses/phoecord/TERMS.ja.md", mode = "644" },
 ]
 
 # Shared libraries the window loads at run time (named by soname, so Fedora and openSUSE both

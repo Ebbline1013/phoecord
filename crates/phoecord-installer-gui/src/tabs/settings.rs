@@ -412,14 +412,13 @@ impl App {
                 Some(1) => cfg.parent().map(|p| p.to_path_buf()),
                 _ => None,
             };
-            if let Some(p) = target {
-                if let Err(e) = std::fs::create_dir_all(&p)
+            if let Some(p) = target
+                && let Err(e) = std::fs::create_dir_all(&p)
                     .map_err(anyhow::Error::from)
                     .and_then(|()| crate::backend::open_path(&p))
-                {
-                    let t = app.tr.f("gui-err-io", &[("why", &format!("{e:#}"))]);
-                    app.toast(ui.ctx(), t, Tone::Danger);
-                }
+            {
+                let t = app.tr.f("gui-err-io", &[("why", &format!("{e:#}"))]);
+                app.toast(ui.ctx(), t, Tone::Danger);
             }
         });
         let _ = ctx;
