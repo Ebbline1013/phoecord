@@ -55,6 +55,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
   now falls back to that proxy after the direct attempts, still with OS-verified
   TLS and the package's SHA-256 check. An empty answer's error also names who
   sent it (`server`/`cf-ray` headers, or their absence).
+- When even that is not it — `curl` on the same machine, direct and with no
+  proxy anywhere, fetched the manifest while PhoeCord got an empty 200 every
+  time — a small fetch is now tried in several shapes, each on a fresh
+  connection: as usual, with `curl`'s shape of headers, IPv4 only, Discord's
+  channel host (`canary.discord.com`, which serves the same manifest API),
+  past any cached answer, and last the environment's proxy. Package ranges
+  and sizes also fall back to IPv4 only before the proxy. Every shape keeps
+  OS-verified TLS and the same host allowlist.
 
 ## [1.6.25] - 2026-12-30
 

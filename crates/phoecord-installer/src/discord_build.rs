@@ -379,15 +379,34 @@ fn net(text: String) -> anyhow::Error {
 /// ([`HttpRange::agents`]), no redirects (Discord's download host answers ranges itself).
 pub struct HttpRange;
 
+/// One step of [`HttpRange::get_attempts`]: a fresh agent, the URL to ask,
+/// and the headers to ask with.
+type GetAttempt = (ureq::Agent, String, &'static [(&'static str, &'static str)]);
+
 impl HttpRange {
     fn config(redirects: u32) -> ureq::config::Config {
         Self::config_with(redirects, None)
     }
 
     fn config_with(redirects: u32, proxy: Option<ureq::Proxy>) -> ureq::config::Config {
+        Self::config_family(redirects, proxy, ureq::config::IpFamily::Any, true)
+    }
+
+    fn config_family(
+        redirects: u32,
+        proxy: Option<ureq::Proxy>,
+        family: ureq::config::IpFamily,
+        pool: bool,
+    ) -> ureq::config::Config {
         ureq::Agent::config_builder()
             .https_only(true)
             .proxy(proxy)
+            .ip_family(family)
+            // A small fetch never reuses a pooled connection (`pool` false): a
+            // leftover interceptor that answered one empty 200 on a connection
+            // would otherwise answer every retry on that same connection empty
+            // too. Ranges keep pooling; their answers are hash-checked anyway.
+            .max_idle_connections(if pool { 10 } else { 0 })
             // The OS trust store, as for updates (`crate::update::tls_config`): with
             // ureq's bundled roots, a locally trusted interceptor made Discord's
             // manifest fail with `UnknownIssuer` while the browser opened it fine.
@@ -415,11 +434,79 @@ impl HttpRange {
     /// the environment proxy still fetches fine; TLS is verified by the OS either
     /// way, and the package is still checked against the manifest's SHA-256.
     fn agents() -> Vec<ureq::Agent> {
-        let mut agents = vec![Self::agent(0)];
+        let mut agents = vec![
+            Self::agent(0),
+            // IPv4 only, next: on a machine where the IPv6 route is steered at
+            // something that answers empty (a leftover driver, a broken tunnel)
+            // while IPv4 reaches Discord, `Any` keeps picking the bad family.
+            Self::config_family(0, None, ureq::config::IpFamily::Ipv4Only, true).into(),
+        ];
         if let Some(proxy) = ureq::Proxy::try_from_env() {
             agents.push(Self::config_with(0, Some(proxy)).into());
         }
         agents
+    }
+
+    /// The ways a small fetch is tried, in order, each on a fresh agent (so a
+    /// fresh connection): as usual; with `curl`'s shape of headers; IPv4 only;
+    /// Discord's other manifest host; past any cached answer; and last the
+    /// environment's proxy. On the machine this was written for, `curl` fetched
+    /// the manifest fine while this client got an empty 200 every time, with no
+    /// proxy anywhere: something between the two shapes of request answered
+    /// empty, and each step here changes one of those shapes. TLS is verified
+    /// by the OS on every step, and every host is still checked against
+    /// `redirect_allowed` before anything is fetched.
+    fn get_attempts(url: &str) -> Vec<GetAttempt> {
+        const JSON: &[(&str, &str)] = &[
+            ("Accept", "application/json"),
+            // ureq is built without decompression; say so, lest an
+            // intermediary answer compressed bytes nobody here reads.
+            ("Accept-Encoding", "identity"),
+        ];
+        const CURL_LIKE: &[(&str, &str)] = &[("Accept", "*/*"), ("Connection", "close")];
+        let fresh = |family, proxy| Self::config_family(0, proxy, family, false).into();
+        let mut attempts = vec![
+            (
+                fresh(ureq::config::IpFamily::Any, None),
+                url.to_string(),
+                JSON,
+            ),
+            (
+                fresh(ureq::config::IpFamily::Any, None),
+                url.to_string(),
+                CURL_LIKE,
+            ),
+            (
+                fresh(ureq::config::IpFamily::Ipv4Only, None),
+                url.to_string(),
+                CURL_LIKE,
+            ),
+        ];
+        // Discord serves the same manifest API on its channel hosts; a filter
+        // keyed to the one host name does not follow to the other.
+        if let Some(rest) = url.strip_prefix("https://discord.com/") {
+            attempts.push((
+                fresh(ureq::config::IpFamily::Any, None),
+                format!("https://canary.discord.com/{rest}"),
+                CURL_LIKE,
+            ));
+        }
+        // Past a cached empty answer: the manifest is `Cache-Control: public`,
+        // and a poisoned cache entry is keyed to the exact URL.
+        let bust = if url.contains('?') { '&' } else { '?' };
+        attempts.push((
+            fresh(ureq::config::IpFamily::Any, None),
+            format!("{url}{bust}_phoecord={}", random_token()),
+            CURL_LIKE,
+        ));
+        if let Some(proxy) = ureq::Proxy::try_from_env() {
+            attempts.push((
+                fresh(ureq::config::IpFamily::Any, Some(proxy)),
+                url.to_string(),
+                JSON,
+            ));
+        }
+        attempts
     }
 }
 
@@ -521,82 +608,63 @@ fn body_snippet(body: &[u8]) -> String {
 }
 
 impl HttpRange {
-    /// One agent's worth of `get` attempts (see [`HttpRange::agents`]). Redirects
-    /// are followed by hand (at most five), each hop checked against
-    /// `redirect_allowed`, so a manifest answer can never send the fetch to another host.
-    fn get_with(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
-        // An empty 200 (or a 429/5xx, or a cut connection) is retried: a leftover
-        // local proxy or a filtering program can answer in the server's place with
-        // nothing, and one such answer used to surface as a bare JSON parse error.
-        let mut last = String::new();
-        for attempt in 0..RETRIES {
-            if attempt > 0 {
-                std::thread::sleep(Duration::from_millis(500 * u64::from(attempt)));
+    /// One step of [`HttpRange::get_attempts`]: one request (redirects followed
+    /// by hand, at most five, each hop checked against `redirect_allowed`, so a
+    /// manifest answer can never send the fetch to another host). An empty 200,
+    /// a 429/5xx or a cut connection is an error here; the next step of the
+    /// ladder is the retry, in a different shape.
+    fn get_with(
+        agent: &ureq::Agent,
+        url: &str,
+        limit: u64,
+        headers: &[(&str, &str)],
+    ) -> Result<Vec<u8>> {
+        let mut current = url.to_string();
+        let mut hops = 0;
+        loop {
+            let mut request = agent.get(&current);
+            for (name, value) in headers {
+                request = request.header(*name, *value);
             }
-            let mut current = url.to_string();
-            let mut hops = 0;
-            let answer = loop {
-                let mut resp = match agent
-                    .get(&current)
-                    .header("Accept", "application/json")
-                    // ureq is built without decompression; say so, lest an
-                    // intermediary answer compressed bytes nobody here reads.
-                    .header("Accept-Encoding", "identity")
-                    .call()
-                {
-                    Ok(resp) => resp,
-                    Err(e) => break Err(format!("{current}: {}", crate::update::describe(&e))),
-                };
-                let status = resp.status().as_u16();
-                if matches!(status, 301 | 302 | 303 | 307 | 308) {
-                    hops += 1;
-                    if hops > 5 {
-                        bail!("{url}: too many redirects");
-                    }
-                    let location = resp
-                        .headers()
-                        .get("location")
-                        .and_then(|v| v.to_str().ok())
-                        .ok_or_else(|| net(format!("{current}: a redirect with no Location")))?;
-                    let next = resolve_redirect(&current, location)
-                        .filter(|next| redirect_allowed(url, next))
-                        .ok_or_else(|| {
-                            net(format!("{current}: refused a redirect to {location}"))
-                        })?;
-                    current = next;
-                    continue;
+            let mut resp = request
+                .call()
+                .map_err(|e| net(format!("{current}: {}", crate::update::describe(&e))))?;
+            let status = resp.status().as_u16();
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                hops += 1;
+                if hops > 5 {
+                    bail!("{url}: too many redirects");
                 }
-                let who = answered_by(resp.headers());
-                match resp.body_mut().with_config().limit(limit).read_to_vec() {
-                    Ok(body) => break Ok((status, body, who)),
-                    Err(e) => {
-                        break Err(format!("{current}: {}", crate::update::describe(&e)));
-                    }
-                }
-            };
-            let (status, body, who) = match answer {
-                Ok(answer) => answer,
-                Err(why) => {
-                    last = why;
-                    continue;
-                }
-            };
+                let location = resp
+                    .headers()
+                    .get("location")
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| net(format!("{current}: a redirect with no Location")))?;
+                let next = resolve_redirect(&current, location)
+                    .filter(|next| redirect_allowed(url, next))
+                    .ok_or_else(|| net(format!("{current}: refused a redirect to {location}")))?;
+                current = next;
+                continue;
+            }
+            let who = answered_by(resp.headers());
+            let body = resp
+                .body_mut()
+                .with_config()
+                .limit(limit)
+                .read_to_vec()
+                .map_err(|e| net(format!("{current}: {}", crate::update::describe(&e))))?;
             if status == 200 && !body.is_empty() {
                 return Ok(body);
             }
-            last = if status == 200 {
+            return Err(net(if status == 200 {
                 format!("{current}: the server answered 200 with an empty body ({who})")
             } else {
                 format!(
                     "{current}: the server answered {status}: {} ({who})",
                     body_snippet(&body)
                 )
-            };
-            if status != 200 && status != 429 && status < 500 {
-                break;
-            }
+            }));
         }
-        Err(net(last))
     }
 
     fn range_with(agent: &ureq::Agent, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
@@ -650,13 +718,18 @@ impl Http for HttpRange {
             bail!("not a manifest host: {url}");
         }
         let mut last = None;
-        for agent in HttpRange::agents() {
-            match HttpRange::get_with(&agent, url, limit) {
+        for (step, (agent, attempt_url, headers)) in
+            HttpRange::get_attempts(url).into_iter().enumerate()
+        {
+            if step > 0 {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            match HttpRange::get_with(&agent, &attempt_url, limit, headers) {
                 Ok(body) => return Ok(body),
                 Err(e) => last = Some(e),
             }
         }
-        Err(last.expect("at least the direct agent"))
+        Err(last.expect("at least the direct attempt"))
     }
 
     fn range(&self, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
@@ -3361,6 +3434,45 @@ mod tests {
         assert_eq!(
             answered_by(&ureq::http::HeaderMap::new()),
             "no server headers"
+        );
+    }
+
+    #[test]
+    fn a_small_fetch_is_tried_in_several_shapes() {
+        // `curl` fetched the manifest while this client got an empty 200 every
+        // time, no proxy anywhere: the ladder changes one shape at a time —
+        // headers, IP family, host, cache key — and every step stays on a host
+        // `redirect_allowed` accepts, with no pooled connection reused.
+        let url = latest_url(Release::Stable);
+        let attempts = HttpRange::get_attempts(&url);
+        assert!(attempts.len() >= 5);
+        for (agent, attempt_url, _) in &attempts {
+            assert!(redirect_allowed(&url, attempt_url), "{attempt_url}");
+            assert_eq!(agent.config().max_idle_connections(), 0);
+            assert!(matches!(
+                agent.config().tls_config().root_certs(),
+                ureq::tls::RootCerts::PlatformVerifier
+            ));
+        }
+        assert_eq!(attempts[0].1, url);
+        assert!(attempts[0].2.contains(&("Accept", "application/json")));
+        assert!(attempts[1].2.contains(&("Accept", "*/*")));
+        assert_eq!(
+            attempts[2].0.config().ip_family(),
+            ureq::config::IpFamily::Ipv4Only
+        );
+        assert!(
+            attempts
+                .iter()
+                .any(|(_, u, _)| u.starts_with("https://canary.discord.com/"))
+        );
+        assert!(attempts.iter().any(|(_, u, _)| u.contains("_phoecord=")));
+        // A non-Discord manifest host gets no channel-host step.
+        let raw = "https://raw.githubusercontent.com/x/y/main/discord.json";
+        assert!(
+            HttpRange::get_attempts(raw)
+                .iter()
+                .all(|(_, u, _)| !u.contains("canary"))
         );
     }
 
