@@ -331,7 +331,18 @@ mod tests {
                 russian.iter().any(|(key, _)| key == &k),
                 "missing in ru: {k}"
             );
-            if ["gui-client-phoenix"].contains(&k.as_str()) {
+            // Product, channel and theme-preset names stay as they are in
+            // every language (all eight files name the channels Stable and
+            // Canary, and the presets Amber Noir and the rest), so they
+            // read the same in Russian as in English by design.
+            if [
+                "gui-client-phoenix",
+                "gui-dbuild-channel-stable",
+                "gui-dbuild-channel-canary",
+            ]
+            .contains(&k.as_str())
+                || k.starts_with("gui-theme-preset-")
+            {
                 continue;
             }
             // A message with variables only formats with them supplied:

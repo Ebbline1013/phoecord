@@ -24,7 +24,7 @@ fn every_desktop_locator_finds_its_target_on_the_given_builds() {
         let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
         let image = parsed.image();
         let ix = Index::new(image, Isa::X86_64 { win64: true });
-        let (lines, targets) = check::desktop(image, &ix);
+        let (lines, targets) = check::desktop(&ix);
         let missed: Vec<_> = lines
             .iter()
             .filter_map(|(n, r)| r.as_ref().err().map(|why| format!("{n}: {why}")))
@@ -370,7 +370,7 @@ fn the_status_shape_patches_are_found_on_the_given_builds() {
         let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
         let image = parsed.image();
         let ix = Index::new(image, Isa::X86_64 { win64: true });
-        let (_, targets) = check::desktop(image, &ix);
+        let (_, targets) = check::desktop(&ix);
         let found = targets
             .tweaks
             .status_shape

@@ -339,7 +339,32 @@ fn animation(path: &Path) -> Option<Moving> {
     };
     let (ext, moves) = match format {
         ImageFormat::Gif => {
-            let mut d = GifDecoder::new(file()?).ok()?;
+            let mut d = match GifDecoder::new(file()?) {
+                Ok(d) => d,
+                Err(_) => {
+                    // The decoder refuses a header with no frame behind it,
+                    // but the logical screen size is still in the header
+                    // itself (bytes 6..10): a file claiming enormous
+                    // dimensions is judged too large from that alone,
+                    // without decoding anything to find out.
+                    use std::io::Read;
+                    let mut header = [0u8; 10];
+                    let claimed = File::open(path)
+                        .ok()
+                        .and_then(|mut f| f.read_exact(&mut header).ok())
+                        .filter(|()| matches!(&header[..6], b"GIF87a" | b"GIF89a"))
+                        .map(|()| {
+                            (
+                                u32::from(u16::from_le_bytes([header[6], header[7]])),
+                                u32::from(u16::from_le_bytes([header[8], header[9]])),
+                            )
+                        });
+                    return match claimed {
+                        Some(size) if over(size) => Some(Moving::TooLarge),
+                        _ => None,
+                    };
+                }
+            };
             if over(d.dimensions()) {
                 // A GIF says whether it moves only in its frames, and decoding
                 // one to find out is what the size check is here to avoid.

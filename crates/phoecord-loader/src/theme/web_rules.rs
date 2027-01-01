@@ -562,12 +562,10 @@ mod tests {
         assert!(!r.css.contains("#sidebar-nav"), "{}", r.css);
         assert!(!r.css.contains("opacity"), "{}", r.css);
         let sheet = Elements::parse(&[r.css], &BTreeMap::new());
+        let sidebar =
+            super::super::elements::selector::Selector::parse("#sidebar-nav").expect("selector");
         assert!(
-            sheet
-                .dark
-                .rules
-                .iter()
-                .all(|rule| rule.selector != "#sidebar-nav"),
+            sheet.dark.rules.iter().all(|rule| rule.selector != sidebar),
             "{:?}",
             sheet.dark.rules
         );

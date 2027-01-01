@@ -804,7 +804,7 @@ impl Backend {
                             Some(t) => {
                                 // The user asked for it just now: no "disabled" state is
                                 // carried over.
-                                da::enable_explicit(&env, sys.as_ref(), &log, t)
+                                da::enable_explicit(&env, sys.as_ref(), &log, t).map(|_| ())
                             }
                             // Nothing to start at sign-in: saying Ok would
                             // flip the switch back with no word why.
