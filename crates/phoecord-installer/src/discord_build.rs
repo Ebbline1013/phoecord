@@ -374,16 +374,20 @@ fn net(text: String) -> anyhow::Error {
     anyhow::Error::new(NetworkError(text))
 }
 
-/// The real network, through the same client as PhoeCord's own updates: `https://` only, no
-/// proxy from the environment (it would resolve and connect in our place, past the host
-/// checks here), no redirects (Discord's download host answers ranges itself).
+/// The real network, through the same client as PhoeCord's own updates: `https://` only,
+/// direct first and the environment's proxy only when direct answers are unusable
+/// ([`HttpRange::agents`]), no redirects (Discord's download host answers ranges itself).
 pub struct HttpRange;
 
 impl HttpRange {
     fn config(redirects: u32) -> ureq::config::Config {
+        Self::config_with(redirects, None)
+    }
+
+    fn config_with(redirects: u32, proxy: Option<ureq::Proxy>) -> ureq::config::Config {
         ureq::Agent::config_builder()
             .https_only(true)
-            .proxy(None)
+            .proxy(proxy)
             // The OS trust store, as for updates (`crate::update::tls_config`): with
             // ureq's bundled roots, a locally trusted interceptor made Discord's
             // manifest fail with `UnknownIssuer` while the browser opened it fine.
@@ -402,6 +406,37 @@ impl HttpRange {
 
     fn agent(redirects: u32) -> ureq::Agent {
         Self::config(redirects).into()
+    }
+
+    /// The agents to try, direct first: only when every direct answer is unusable
+    /// (an empty 200, a cut connection) is the proxy from the environment asked, the
+    /// way `curl` on the same machine reaches Discord through it. A leftover local
+    /// interceptor can steer direct connections at itself and answer empty while
+    /// the environment proxy still fetches fine; TLS is verified by the OS either
+    /// way, and the package is still checked against the manifest's SHA-256.
+    fn agents() -> Vec<ureq::Agent> {
+        let mut agents = vec![Self::agent(0)];
+        if let Some(proxy) = ureq::Proxy::try_from_env() {
+            agents.push(Self::config_with(0, Some(proxy)).into());
+        }
+        agents
+    }
+}
+
+/// Who answered, from the headers that say so: a real Cloudflare answer carries
+/// `cf-ray`, an interceptor's empty 200 usually does not, and that difference is
+/// the whole diagnosis when the body is empty.
+fn answered_by(headers: &ureq::http::HeaderMap) -> String {
+    let mut parts = Vec::new();
+    for name in ["server", "cf-ray", "content-type", "transfer-encoding"] {
+        if let Some(value) = headers.get(name).and_then(|v| v.to_str().ok()) {
+            parts.push(format!("{name}: {value}"));
+        }
+    }
+    if parts.is_empty() {
+        "no server headers".into()
+    } else {
+        parts.join(", ")
     }
 }
 
@@ -485,16 +520,14 @@ fn body_snippet(body: &[u8]) -> String {
     }
 }
 
-impl Http for HttpRange {
-    fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        // Redirects are followed by hand (at most five), each hop checked against
-        // `redirect_allowed`, so a manifest answer can never send the fetch to another host.
-        if !redirect_allowed(url, url) {
-            bail!("not a manifest host: {url}");
-        }
-        // An empty 200 (or a 429/5xx) is retried: a leftover local proxy or a
-        // filtering program can answer in the server's place with nothing, and
-        // one such answer used to surface as a bare JSON parse error.
+impl HttpRange {
+    /// One agent's worth of `get` attempts (see [`HttpRange::agents`]). Redirects
+    /// are followed by hand (at most five), each hop checked against
+    /// `redirect_allowed`, so a manifest answer can never send the fetch to another host.
+    fn get_with(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
+        // An empty 200 (or a 429/5xx, or a cut connection) is retried: a leftover
+        // local proxy or a filtering program can answer in the server's place with
+        // nothing, and one such answer used to surface as a bare JSON parse error.
         let mut last = String::new();
         for attempt in 0..RETRIES {
             if attempt > 0 {
@@ -502,15 +535,18 @@ impl Http for HttpRange {
             }
             let mut current = url.to_string();
             let mut hops = 0;
-            let body = loop {
-                let mut resp = HttpRange::agent(0)
+            let answer = loop {
+                let mut resp = match agent
                     .get(&current)
                     .header("Accept", "application/json")
                     // ureq is built without decompression; say so, lest an
                     // intermediary answer compressed bytes nobody here reads.
                     .header("Accept-Encoding", "identity")
                     .call()
-                    .map_err(|e| net(format!("{current}: {}", crate::update::describe(&e))))?;
+                {
+                    Ok(resp) => resp,
+                    Err(e) => break Err(format!("{current}: {}", crate::update::describe(&e))),
+                };
                 let status = resp.status().as_u16();
                 if matches!(status, 301 | 302 | 303 | 307 | 308) {
                     hops += 1;
@@ -530,23 +566,29 @@ impl Http for HttpRange {
                     current = next;
                     continue;
                 }
-                let body = resp
-                    .body_mut()
-                    .with_config()
-                    .limit(limit)
-                    .read_to_vec()
-                    .map_err(|e| net(format!("{current}: {}", crate::update::describe(&e))))?;
-                break (status, body);
+                let who = answered_by(resp.headers());
+                match resp.body_mut().with_config().limit(limit).read_to_vec() {
+                    Ok(body) => break Ok((status, body, who)),
+                    Err(e) => {
+                        break Err(format!("{current}: {}", crate::update::describe(&e)));
+                    }
+                }
             };
-            let (status, body) = body;
+            let (status, body, who) = match answer {
+                Ok(answer) => answer,
+                Err(why) => {
+                    last = why;
+                    continue;
+                }
+            };
             if status == 200 && !body.is_empty() {
                 return Ok(body);
             }
             last = if status == 200 {
-                format!("{current}: the server answered 200 with an empty body")
+                format!("{current}: the server answered 200 with an empty body ({who})")
             } else {
                 format!(
-                    "{current}: the server answered {status}: {}",
+                    "{current}: the server answered {status}: {} ({who})",
                     body_snippet(&body)
                 )
             };
@@ -557,14 +599,8 @@ impl Http for HttpRange {
         Err(net(last))
     }
 
-    fn range(&self, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
-        if end < start {
-            bail!("a range that ends before it starts: {start}-{end}");
-        }
-        if !supported::url_allowed(url) {
-            bail!("not Discord's download host: {url}");
-        }
-        let mut resp = HttpRange::agent(0)
+    fn range_with(agent: &ureq::Agent, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
+        let mut resp = agent
             .get(url)
             .header("Range", format!("bytes={start}-{end}"))
             .call()
@@ -592,11 +628,8 @@ impl Http for HttpRange {
             .map_err(|e| net(e.to_string()))
     }
 
-    fn size(&self, url: &str) -> Result<u64> {
-        if !supported::url_allowed(url) {
-            bail!("not Discord's download host: {url}");
-        }
-        let resp = HttpRange::agent(0)
+    fn size_with(agent: &ureq::Agent, url: &str) -> Result<u64> {
+        let resp = agent
             .head(url)
             .call()
             .map_err(|e| net(format!("{url}: {}", crate::update::describe(&e))))?;
@@ -608,6 +641,53 @@ impl Http for HttpRange {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse().ok())
             .ok_or_else(|| anyhow!("{url}: no Content-Length"))
+    }
+}
+
+impl Http for HttpRange {
+    fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
+        if !redirect_allowed(url, url) {
+            bail!("not a manifest host: {url}");
+        }
+        let mut last = None;
+        for agent in HttpRange::agents() {
+            match HttpRange::get_with(&agent, url, limit) {
+                Ok(body) => return Ok(body),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.expect("at least the direct agent"))
+    }
+
+    fn range(&self, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
+        if end < start {
+            bail!("a range that ends before it starts: {start}-{end}");
+        }
+        if !supported::url_allowed(url) {
+            bail!("not Discord's download host: {url}");
+        }
+        let mut last = None;
+        for agent in HttpRange::agents() {
+            match HttpRange::range_with(&agent, url, start, end) {
+                Ok(bytes) => return Ok(bytes),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.expect("at least the direct agent"))
+    }
+
+    fn size(&self, url: &str) -> Result<u64> {
+        if !supported::url_allowed(url) {
+            bail!("not Discord's download host: {url}");
+        }
+        let mut last = None;
+        for agent in HttpRange::agents() {
+            match HttpRange::size_with(&agent, url) {
+                Ok(size) => return Ok(size),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.expect("at least the direct agent"))
     }
 }
 
@@ -3269,6 +3349,19 @@ mod tests {
             config.tls_config().root_certs(),
             ureq::tls::RootCerts::PlatformVerifier
         ));
+        // An empty answer names who sent it: Cloudflare's headers, or their absence.
+        let mut headers = ureq::http::HeaderMap::new();
+        headers.insert("server", "cloudflare".parse().unwrap());
+        headers.insert("cf-ray", "a73153293ab3736e-NRT".parse().unwrap());
+        headers.insert("transfer-encoding", "chunked".parse().unwrap());
+        assert_eq!(
+            answered_by(&headers),
+            "server: cloudflare, cf-ray: a73153293ab3736e-NRT, transfer-encoding: chunked"
+        );
+        assert_eq!(
+            answered_by(&ureq::http::HeaderMap::new()),
+            "no server headers"
+        );
     }
 
     /// Serves `body` by ranges; can fail the first `fail` range calls, stop serving after
@@ -3352,8 +3445,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fs::read(&p).unwrap(), b);
+        // Ranges are fetched in parallel; the set is fixed, their order is not.
+        let mut calls = http.calls.lock().unwrap().clone();
+        calls.sort_unstable();
         assert_eq!(
-            *http.calls.lock().unwrap(),
+            calls,
             vec![
                 (0, CHUNK - 1),
                 (CHUNK, 2 * CHUNK - 1),

@@ -49,6 +49,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
   `EOF while parsing a value` JSON error, and if it stays, the error names the
   status, the byte count and the start of what actually came back. Manifest
   requests also ask for uncompressed JSON, since this build cannot decompress.
+- When direct connections to Discord keep answering empty (a leftover local
+  interceptor steering them at itself, while `curl` on the same machine reaches
+  Discord through the environment's proxy), fetching the manifest and the package
+  now falls back to that proxy after the direct attempts, still with OS-verified
+  TLS and the package's SHA-256 check. An empty answer's error also names who
+  sent it (`server`/`cf-ray` headers, or their absence).
 
 ## [1.6.25] - 2026-12-30
 
