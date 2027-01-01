@@ -2,7 +2,8 @@
 //! the build `signatures/discord.json` names ([`phoecord_loader::supported`]), check it,
 //! stage it, and move it into Phoenix's folder while Discord is closed.
 //!
-//! - **Download** ([`download`]): Discord's `full.distro` in 4 MB ranges, with retries,
+//! - **Download** ([`download`]): Discord's `full.distro` in 4 MB ranges, four at a time
+//!   (written and hashed in order), with retries,
 //!   progress and a cancel flag. The bytes go to a randomly named `.part` file in
 //!   `<data>/discord`; a cancelled or broken download keeps that file and the next one
 //!   resumes from its end (the bytes already there are hashed again). The size may never
@@ -34,7 +35,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::hash::BuildHasher;
-use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -43,6 +44,11 @@ use std::time::Duration;
 pub const CHUNK: u64 = 4 << 20;
 /// Tries per range before the download fails.
 pub const RETRIES: u32 = 3;
+/// Ranges fetched at once. The package is hundreds of MB in 4 MB ranges; one at a
+/// time leaves the link idle between requests. Chunks are still written (and
+/// hashed) in order, so the `.part` file is always a plain prefix and a cancelled
+/// download resumes exactly as before.
+const PARALLEL_RANGES: u64 = 4;
 /// The most the unpacked files may add up to (build 0.1.0.2498 unpacks to about 700 MB).
 pub const MAX_UNPACKED: u64 = 4 << 30;
 /// The most files a package may hold (0.1.0.2498 has 24).
@@ -1136,7 +1142,12 @@ fn tree_measure(dir: &Path) -> Option<(usize, u64)> {
 
 /// A digest of everything under `dir`: each folder, each file's path, size and bytes, and
 /// each link's target, in sorted order. Adding, removing or changing anything changes it.
-fn tree_digest(dir: &Path) -> io::Result<String> {
+/// One pass also measures the tree (file count and bytes, as [`tree_measure`]) and hashes
+/// `exe_rel` on its own, so staging and re-verifying read every byte once, not three times.
+fn tree_digest_measure(
+    dir: &Path,
+    exe_rel: Option<&Path>,
+) -> io::Result<(String, usize, u64, Option<String>)> {
     let (mut files, mut dirs) = (Vec::new(), Vec::new());
     walk_all(dir, Path::new(""), &mut files, &mut dirs)?;
     files.sort();
@@ -1147,9 +1158,12 @@ fn tree_digest(dir: &Path) -> io::Result<String> {
         hash.update(rel.to_string_lossy().as_bytes());
         hash.update(b"\0");
     }
+    let mut bytes = 0u64;
+    let mut exe_sha256 = None;
     for rel in &files {
         let path = dir.join(rel);
         let meta = fs::symlink_metadata(&path)?;
+        bytes += meta.len();
         if meta.file_type().is_symlink() {
             hash.update(b"link\0");
             hash.update(rel.to_string_lossy().as_bytes());
@@ -1161,6 +1175,7 @@ fn tree_digest(dir: &Path) -> io::Result<String> {
             hash.update(rel.to_string_lossy().as_bytes());
             hash.update(b"\0");
             hash.update(meta.len().to_le_bytes());
+            let mut exe_hash = (exe_rel == Some(rel.as_path())).then(Sha256::new);
             let mut file = File::open(&path)?;
             let mut buf = vec![0u8; 1 << 20];
             loop {
@@ -1169,6 +1184,12 @@ fn tree_digest(dir: &Path) -> io::Result<String> {
                     break;
                 }
                 hash.update(&buf[..n]);
+                if let Some(h) = &mut exe_hash {
+                    h.update(&buf[..n]);
+                }
+            }
+            if let Some(h) = exe_hash {
+                exe_sha256 = Some(hex(&h.finalize()));
             }
         } else {
             return Err(io::Error::other(format!(
@@ -1177,7 +1198,7 @@ fn tree_digest(dir: &Path) -> io::Result<String> {
             )));
         }
     }
-    Ok(hex(&hash.finalize()))
+    Ok((hex(&hash.finalize()), files.len(), bytes, exe_sha256))
 }
 
 /// Whether the marker beside the staged `version` still describes the folder's file count
@@ -1465,15 +1486,9 @@ pub(crate) fn check_floor(
 /// Whether the tree in `dir` is still exactly what `marker` recorded: file count and size,
 /// the client's hash, the whole-tree digest, and no reserved names.
 fn verify_tree(dir: &Path, marker: &Marker) -> Result<(), String> {
-    if tree_measure(dir) != Some((marker.count, marker.bytes)) {
-        return Err("the staged build lost or gained files".into());
-    }
     let exe = dir.join(&marker.exe_rel);
     if is_symlink(&exe) || !exe.is_file() {
         return Err("the staged build's client is gone".into());
-    }
-    if file_sha256(&exe).map_err(|e| e.to_string())? != marker.exe_sha256 {
-        return Err("the staged build's client changed since it was staged".into());
     }
     let mut files = Vec::new();
     walk(dir, Path::new(""), &mut files).map_err(|e| e.to_string())?;
@@ -1483,7 +1498,16 @@ fn verify_tree(dir: &Path, marker: &Marker) -> Result<(), String> {
             rel.display()
         ));
     }
-    if tree_digest(dir).map_err(|e| e.to_string())? != marker.tree_sha256 {
+    // One pass over the bytes: count, size, the client's hash and the tree digest.
+    let (digest, count, bytes, exe_sha256) =
+        tree_digest_measure(dir, Some(&marker.exe_rel)).map_err(|e| e.to_string())?;
+    if (count, bytes) != (marker.count, marker.bytes) {
+        return Err("the staged build lost or gained files".into());
+    }
+    if exe_sha256.as_deref() != Some(marker.exe_sha256.as_str()) {
+        return Err("the staged build's client changed since it was staged".into());
+    }
+    if digest != marker.tree_sha256 {
         return Err("the staged build changed since it was staged".into());
     }
     Ok(())
@@ -1807,34 +1831,128 @@ pub fn download(
     }
     file.seek(SeekFrom::Start(done))?;
     progress(done);
-    while done < distro.size {
-        if cancel.load(Ordering::Relaxed) {
-            file.flush()?;
-            return Err(Error::Cancelled);
-        }
-        let end = (done + CHUNK).min(distro.size) - 1;
-        let mut tries = 0;
-        let chunk = loop {
-            tries += 1;
-            match http.range(&distro.url, done, end) {
-                Ok(c) => break c,
-                Err(e) if tries >= RETRIES => return Err(Error::Network(format!("{e:#}"))),
-                Err(_) => {
-                    if cancel.load(Ordering::Relaxed) {
-                        return Err(Error::Cancelled);
+    // Fetch ranges in parallel, write them in order: at most `PARALLEL_RANGES`
+    // chunks are in flight or buffered, so memory stays bounded however large
+    // the package is, and the file on disk is always the prefix `done` names.
+    let total_chunks = distro.size.saturating_sub(done).div_ceil(CHUNK);
+    let first = done;
+    let fetch = |index: u64| -> Result<Vec<u8>, Error> {
+        let start = first + index * CHUNK;
+        let end = (start + CHUNK).min(distro.size) - 1;
+        let mut chunk = Vec::with_capacity((end - start + 1) as usize);
+        while (chunk.len() as u64) < end - start + 1 {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let at = start + chunk.len() as u64;
+            let mut tries = 0;
+            let piece = loop {
+                tries += 1;
+                match http.range(&distro.url, at, end) {
+                    Ok(c) => break c,
+                    Err(e) if tries >= RETRIES => {
+                        return Err(Error::Network(format!("{e:#}")));
                     }
-                    std::thread::sleep(retry_wait);
+                    Err(_) => {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err(Error::Cancelled);
+                        }
+                        std::thread::sleep(retry_wait);
+                    }
+                }
+            };
+            if piece.is_empty() || at + piece.len() as u64 > end + 1 {
+                return Err(Error::Server(format!("{} bytes at {at}", piece.len())));
+            }
+            chunk.extend_from_slice(&piece);
+        }
+        Ok(chunk)
+    };
+    let mut next_write = 0u64;
+    let mut buffered: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();
+    let mut failure: Option<Error> = None;
+    std::thread::scope(|scope| {
+        let (job_tx, job_rx) = std::sync::mpsc::channel::<u64>();
+        let job_rx = std::sync::Arc::new(std::sync::Mutex::new(job_rx));
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<(u64, Result<Vec<u8>, Error>)>();
+        for _ in 0..PARALLEL_RANGES.min(total_chunks) {
+            let job_rx = job_rx.clone();
+            let done_tx = done_tx.clone();
+            let fetch = &fetch;
+            scope.spawn(move || {
+                loop {
+                    let index = {
+                        let rx = job_rx.lock().unwrap_or_else(|e| e.into_inner());
+                        rx.recv()
+                    };
+                    let Ok(index) = index else { break };
+                    if done_tx.send((index, fetch(index))).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(done_tx);
+        let mut sent = 0u64;
+        let mut received = 0u64;
+        while next_write < total_chunks {
+            while failure.is_none()
+                && sent < total_chunks
+                && sent < next_write + PARALLEL_RANGES
+                && !cancel.load(Ordering::Relaxed)
+            {
+                if job_tx.send(sent).is_err() {
+                    break;
+                }
+                sent += 1;
+            }
+            if cancel.load(Ordering::Relaxed) && failure.is_none() {
+                failure = Some(Error::Cancelled);
+            }
+            if sent == next_write {
+                break;
+            }
+            if failure.is_some() && received >= sent {
+                break;
+            }
+            let Ok((index, result)) = done_rx.recv() else {
+                break;
+            };
+            received += 1;
+            match result {
+                Ok(chunk) => {
+                    buffered.insert(index, chunk);
+                }
+                Err(e) => {
+                    if failure.is_none() {
+                        failure = Some(e);
+                    }
                 }
             }
-        };
-        let len = chunk.len() as u64;
-        if len == 0 || done + len > end + 1 {
-            return Err(Error::Server(format!("{len} bytes at {done}")));
+            // Chunks already fetched are written even when a later one failed or
+            // the download was cancelled: they are the prefix the next try resumes
+            // from, and throwing them away would only fetch them again.
+            while let Some(chunk) = buffered.remove(&next_write) {
+                hash.update(&chunk);
+                if let Err(e) = file.write_all(&chunk) {
+                    if failure.is_none() {
+                        failure = Some(e.into());
+                    }
+                    break;
+                }
+                done += chunk.len() as u64;
+                progress(done);
+                next_write += 1;
+            }
+            if failure.is_some() && received >= sent {
+                break;
+            }
         }
-        hash.update(&chunk);
-        file.write_all(&chunk)?;
-        done += len;
-        progress(done);
+        drop(job_tx);
+    });
+    if let Some(e) = failure {
+        let _ = file.flush();
+        return Err(e);
     }
     file.flush()?;
     file.sync_all()?;
@@ -1963,8 +2081,10 @@ pub fn unpack(package: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), Erro
             package.display()
         )));
     }
-    let reader =
-        brotli_decompressor::Decompressor::new(BufReader::new(File::open(package)?), 1 << 16);
+    let reader = brotli_decompressor::Decompressor::new(
+        BufReader::with_capacity(1 << 20, File::open(package)?),
+        1 << 20,
+    );
     let mut archive = tar::Archive::new(reader);
     fs::create_dir_all(to)?;
     if is_symlink(to) || !to.is_dir() {
@@ -1982,6 +2102,11 @@ pub fn unpack(package: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), Erro
     let mut seen = std::collections::HashSet::new();
     let mut seen_files = std::collections::HashSet::new();
     let mut implied_dirs = std::collections::HashSet::new();
+    // Folders already checked by `ensure_dirs`: most files share a parent, and
+    // re-statting every component for every file is the unpack's main syscall cost.
+    // The destination starts empty and only this loop writes to it, so a folder
+    // checked once stays a folder.
+    let mut checked_dirs = std::collections::HashSet::new();
     let bad = |e: io::Error| match Error::from(e) {
         Error::Io(e) => Error::Unpack(e),
         other => other,
@@ -2033,7 +2158,9 @@ pub fn unpack(package: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), Erro
                         path.display()
                     )));
                 }
-                ensure_dirs(to, &rel)?;
+                if checked_dirs.insert(rel.clone()) {
+                    ensure_dirs(to, &rel)?;
+                }
             }
             continue;
         }
@@ -2070,13 +2197,25 @@ pub fn unpack(package: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), Erro
             return Err(Error::Unpack("the package unpacks too large".into()));
         }
         let parent = rel.parent().unwrap_or_else(|| Path::new(""));
-        let dest = ensure_dirs(to, parent)?.join(rel.file_name().unwrap_or_default());
-        let mut out = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&dest)
-            .map_err(bad)?;
-        let copied = io::copy(&mut (&mut entry).take(size), &mut out).map_err(bad)?;
+        if checked_dirs.insert(parent.to_path_buf()) {
+            ensure_dirs(to, parent)?;
+        }
+        let dest = to.join(&rel);
+        let mut out = BufWriter::with_capacity(
+            1 << 20,
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&dest)
+                .map_err(bad)?,
+        );
+        let copied = io::copy(
+            &mut BufReader::with_capacity(1 << 20, (&mut entry).take(size)),
+            &mut out,
+        )
+        .map_err(bad)?;
+        out.flush().map_err(bad)?;
+        let out = out.into_inner().map_err(|e| bad(e.into_error()))?;
         if copied != size {
             return Err(Error::Unpack(format!("{} is cut short", path.display())));
         }
@@ -2176,15 +2315,16 @@ pub fn stage(
             .strip_prefix(&partial)
             .map_err(|_| Error::Unpack("the package's client is outside it".into()))?
             .to_path_buf();
-        let (count, bytes) = tree_measure(&partial)
-            .ok_or_else(|| Error::Unpack("the unpacked build cannot be read".into()))?;
+        let (tree_sha256, count, bytes, exe_sha256) =
+            tree_digest_measure(&partial, Some(&exe_rel))?;
         marker = Some(Marker {
             package_sha256: distro.sha256.to_ascii_lowercase(),
             count,
             bytes,
             exe_rel,
-            exe_sha256: file_sha256(&exe)?,
-            tree_sha256: tree_digest(&partial)?,
+            exe_sha256: exe_sha256
+                .ok_or_else(|| Error::Unpack("the unpacked build cannot be read".into()))?,
+            tree_sha256,
             channel,
         });
         let _ = remove_any(&ready);
@@ -3068,7 +3208,14 @@ mod tests {
         assert!(matches!(e, Err(Error::Cancelled)));
         let parts = part_files(t.path(), "0.1.0.2498");
         assert_eq!(parts.len(), 1, "one randomly named partial: {parts:?}");
-        assert_eq!(parts[0].1, 2 * CHUNK);
+        // Ranges are fetched in parallel, so how many whole chunks landed before
+        // the cancel was seen varies; the partial is always a chunk-aligned
+        // prefix, and the resume below starts exactly there.
+        let kept = parts[0].1;
+        assert!(
+            (CHUNK..=3 * CHUNK).contains(&kept) && kept.is_multiple_of(CHUNK),
+            "{kept}"
+        );
         CANCEL.store(false, Ordering::Relaxed);
         let http = Fake::new(b.clone());
         let mut first = None;
@@ -3083,11 +3230,13 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(first, Some(2 * CHUNK));
-        assert_eq!(
-            *http.calls.lock().unwrap(),
-            vec![(2 * CHUNK, 3 * CHUNK - 1)]
-        );
+        assert_eq!(first, Some(kept));
+        let want: Vec<(u64, u64)> = (kept / CHUNK..3)
+            .map(|i| (i * CHUNK, (i + 1) * CHUNK - 1))
+            .collect();
+        let mut calls = http.calls.lock().unwrap().clone();
+        calls.sort();
+        assert_eq!(calls, want);
         assert_eq!(fs::read(p).unwrap(), b);
     }
 

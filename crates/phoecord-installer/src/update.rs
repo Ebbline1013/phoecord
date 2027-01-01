@@ -3976,6 +3976,13 @@ mod tests {
         assert!(warm < init.find("!insertmacro PhoeCordOneSetup").unwrap());
         assert!(warm < init.find("!insertmacro SetContext").unwrap());
         assert!(nsi.contains("Function .onInstFailed"));
+        // A language stored before Japanese was on offer suppresses the selector for
+        // good, so the stored value's name carries a generation that ignores it once.
+        assert!(nsi.contains("MUI_LANGDLL_REGISTRY_VALUENAME \"Installer Language 2\""));
+        // An update (silent or passive) never stops on the language question.
+        let selector = init.find("!insertmacro MUI_LANGDLL_DISPLAY").unwrap();
+        let guard = init[..selector].rfind("${IfNot} ${Silent}").unwrap();
+        assert!(init[guard..selector].contains("$PassiveMode != 1"));
     }
 
     #[test]

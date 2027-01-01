@@ -36,6 +36,10 @@
 !else
   SetCompressor /SOLID "{{compression}}"
 !endif
+; PhoeCord: a 64 MB dictionary (the default is 8 MB) squeezes the two binaries and
+; the loader noticeably smaller; unpacking uses that much memory, which the window
+; the setup installs needs anyway.
+SetCompressorDictSize 64
 
 Unicode true
 
@@ -137,9 +141,15 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !endif
 
 ; Define registry key to store installer language
+; PhoeCord: the value name carries a generation. A stored language suppresses the selector
+; dialog entirely (MUI_LANGDLL_DISPLAY), and choices stored before Japanese, Spanish and
+; Polish joined the list were made without them on offer, so a Japanese Windows kept opening
+; in English with no way to pick otherwise. Renaming the value ignores that old choice once:
+; the selector shows again with the OS language preselected, and the new choice is stored
+; under the new name. Bump the generation whenever languages are added.
 !define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
 !define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
-!define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language 2"
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
@@ -484,7 +494,13 @@ Function .onInit
     StrCpy $PassiveMode 1
 
   !if "${DISPLAYLANGUAGESELECTOR}" == "true"
-    !insertmacro MUI_LANGDLL_DISPLAY
+    ; PhoeCord: never in a silent or passive (`/P`) run: an update must not stop on a
+    ; language question. NSIS has already matched $LANGUAGE to the OS language (or the
+    ; first language), and nothing is stored, so the next interactive run still asks.
+    ${IfNot} ${Silent}
+    ${AndIf} $PassiveMode != 1
+      !insertmacro MUI_LANGDLL_DISPLAY
+    ${EndIf}
   !endif
 
   !insertmacro SetContext

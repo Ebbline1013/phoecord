@@ -222,6 +222,7 @@ pub enum Press {
     Quick(QuickAction),
     AskRestart,
     Language(Option<String>),
+    Font(Option<String>),
     NoExpiry,
     /// Discord's own tray icon on or off.
     DiscordTray,
@@ -448,6 +449,7 @@ impl State {
             Press::Language(language) => {
                 Effect::Own(phoecord_page::Edit::Language(language.clone()))
             }
+            Press::Font(font) => Effect::Own(phoecord_page::Edit::Font(font.clone())),
             Press::NoExpiry => Effect::Own(phoecord_page::Edit::NoExpiry(on)),
             Press::DiscordTray => Effect::Own(phoecord_page::Edit::DiscordTray(on)),
             Press::AutoUpdate => Effect::Own(phoecord_page::Edit::AutoUpdate(on)),
@@ -697,6 +699,7 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
                     phoecord_page::Setting::AutoUpdate => Press::AutoUpdate,
                     phoecord_page::Setting::FingerprintLock => Press::FingerprintLock,
                     phoecord_page::Setting::Language => Press::Language(None),
+                    phoecord_page::Setting::Font => Press::Font(None),
                 },
             }),
             phoecord_page::Input::Choice { options, selected } => {
@@ -707,7 +710,12 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
                     } else {
                         ButtonTone::Plain
                     };
-                    let press = Press::Language((!value.is_empty()).then_some(value));
+                    let press = match field.setting {
+                        phoecord_page::Setting::Font => {
+                            Press::Font((!value.is_empty()).then_some(value))
+                        }
+                        _ => Press::Language((!value.is_empty()).then_some(value)),
+                    };
                     button(label, tone, press)
                 });
                 out.push(Node::Buttons(buttons.collect()));

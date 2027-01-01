@@ -145,21 +145,29 @@ pub fn show(ui: &mut egui::Ui, md: &str, w: f32) {
                 ui.add_space(theme::S2);
             }
             Block::Bullet(p) => {
-                ui.horizontal_top(|ui| {
-                    ui.add_space(theme::S1);
-                    let (r, _) =
-                        ui.allocate_exact_size(egui::vec2(10.0, 21.0), egui::Sense::hover());
-                    ui.painter().circle_filled(
-                        egui::pos2(r.center().x, r.top() + 11.0),
-                        2.5,
-                        color::ROSE,
-                    );
-                    ui.add_space(theme::S1);
-                    ui.add(
-                        egui::Label::new(job(&p, theme::T_BODY, color::MUTED, w - 30.0, false))
-                            .wrap(),
-                    );
-                });
+                // A left margin in the vertical layout, not a horizontal row: a
+                // wrapped label inside `horizontal_top` was given a row height
+                // shorter than its text on a Japanese system, and the bullet's
+                // lines drew over each other. The dot is painted into the margin.
+                let frame = egui::Frame::NONE
+                    .inner_margin(egui::Margin {
+                        left: 22,
+                        ..egui::Margin::ZERO
+                    })
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(job(&p, theme::T_BODY, color::MUTED, w - 22.0, false))
+                                .wrap(),
+                        );
+                    });
+                ui.painter().circle_filled(
+                    egui::pos2(
+                        frame.response.rect.left() + 9.0,
+                        frame.response.rect.top() + 11.0,
+                    ),
+                    2.5,
+                    color::ROSE,
+                );
                 ui.add_space(theme::S1);
             }
         }
@@ -196,6 +204,54 @@ mod tests {
                     assert!(!plain.contains("**") && !plain.contains("]("), "{plain}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn terms_rows_do_not_overlap() {
+        // Lay the Japanese terms out the way the screen does (640 wide column in a
+        // scroll area) and check no text block starts before the previous one ends:
+        // bullet rows once drew over each other on a Japanese system.
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::theme::fonts(true));
+        let md = phoecord_installer::terms::text("ja");
+        let mut shapes = Vec::new();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 640.0),
+                )),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .max_width(640.0)
+                        .max_height(400.0)
+                        .show(ui, |ui| {
+                            ui.set_width(626.0);
+                            show(ui, md, 626.0);
+                        });
+                });
+            });
+            shapes = out.shapes;
+        }
+        let mut rows: Vec<(f32, f32)> = shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.pos.y, t.pos.y + t.galley.size().y)),
+                _ => None,
+            })
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(rows.len() > 5, "{rows:?}");
+        for pair in rows.windows(2) {
+            assert!(
+                pair[1].0 >= pair[0].1 - 1.0,
+                "text blocks overlap: {pair:?} in {rows:?}"
+            );
         }
     }
 

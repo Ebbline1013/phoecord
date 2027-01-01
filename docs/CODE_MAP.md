@@ -302,7 +302,7 @@ The installer window (stage 1.4.3). Every change to the machine goes through `ph
 | `assets/icon/` | App icon: `icon.svg` (source), `icon-256.png` (window and in-app mark), `icon.ico` (Windows), `icon.icns` (macOS) | Regenerate the rest from the SVG when it changes (`python scripts/package/make_art.py`, which also draws `assets/installer/`) |
 | `assets/installer/nsis/Russian.nsh`, `Turkish.nsh`, `Indonesian.nsh`, `Arabic.nsh`, `Japanese.nsh` | Russian, Turkish, Indonesian, Arabic and Japanese strings for cargo-packager's own NSIS pages (`custom-language-file` in `Cargo.toml`) | UTF-8 with BOM; keys must match cargo-packager's `English.nsh` for the pinned version |
 | `build.rs` (here and in `phoecord-cli`) | Embeds `assets/icon/icon.ico` and version info in the Windows `.exe` files (`winresource`) | Taskbar, Explorer and Settings > Apps read the icon from the exe; `with_icon` covers only the title bar |
-| `assets/fonts/Onest-*.ttf` | Onest 400/500/600, static instances of the variable font | SIL OFL 1.1, `LICENSES/OFL-onest.txt` |
+| `assets/fonts/Onest-*.ttf`, `FluxerSans-*.ttf` | Onest and Fluxer Sans (IBM Plex Sans renamed) 400/500/600, the window's bundled fonts; SF Pro is read from the system when installed, never shipped | SIL OFL 1.1, `LICENSES/OFL-onest.txt`, `LICENSES/OFL-fluxer-sans.txt` |
 | `src/pds/*.rs` | The theme core (task 3.1.1): PDSTheme's projects, CSS generator, presets and palette randomizer in Rust, for the setup's themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3). | |
 | `src/text.rs` | Localized strings for the window: `gui-*` messages in `phoecord-i18n` (English source, Russian translation). The language follows `language` in `config.toml`, else the OS. | |
 

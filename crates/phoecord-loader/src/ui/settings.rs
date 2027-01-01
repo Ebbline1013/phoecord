@@ -6,10 +6,11 @@ use std::sync::{Mutex, PoisonError};
 
 /// The language of the tab: the config's, else the system's, else English.
 pub fn language(config: &Config) -> String {
+    let os = phoecord_i18n::detect_os_language();
     phoecord_i18n::resolve_language(
         None,
-        config.language.as_deref(),
-        phoecord_i18n::detect_os_language().as_deref(),
+        config.effective_language(os.as_deref()),
+        os.as_deref(),
     )
     .lang
 }

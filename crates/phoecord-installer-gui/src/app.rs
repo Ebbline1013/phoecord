@@ -178,6 +178,12 @@ impl App {
         mode: crate::backend::Mode,
         notes: Vec<crate::update::Note>,
     ) -> App {
+        let paths = mode.paths();
+        let config = Config::load(&paths.config).unwrap_or_default();
+        theme::set_font_choice(
+            &cc.egui_ctx,
+            theme::FontChoice::from_config(config.font.as_deref()),
+        );
         theme::apply(&cc.egui_ctx);
         let reduce_motion = cc
             .storage
@@ -188,9 +194,7 @@ impl App {
             .storage
             .and_then(|s| s.get_string(SOUNDS_KEY))
             .is_none_or(|v| v != "false");
-        let paths = mode.paths();
-        let config = Config::load(&paths.config).unwrap_or_default();
-        let tr = Tr::new(config.language.as_deref());
+        let tr = Tr::new(config.effective_language(phoecord_i18n::detect_os_language().as_deref()));
         let env = mode.env().ok();
         let terms_needed = env
             .as_ref()

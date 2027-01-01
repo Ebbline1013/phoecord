@@ -59,6 +59,16 @@ pub struct Config {
     /// UI language (`en`, `ru`); the OS language when unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// The generation of languages on offer when `language` was picked
+    /// ([`Config::set_language`]). A pick stored before Japanese, Spanish and Polish
+    /// joined the list was made without them, so it does not hold a system speaking one
+    /// of those to the old pick (see [`Config::effective_language`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language_generation: Option<u32>,
+    /// The window's font: `sf-pro`, `fluxer-sans` or `onest`; unset is automatic
+    /// (SF Pro when the system has it, else the bundled Fluxer Sans).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
     /// `[phoenix]`: how `phoecord launch --channel phoenix` runs Desktop Phoenix (2.2.8).
     pub phoenix: Phoenix,
     /// Anything else in the file is kept as it is when the config is saved: the tables the
@@ -478,6 +488,24 @@ fn parse(text: &str) -> Result<(Config, Vec<String>)> {
         }
         None => {}
     }
+    match table.remove("language_generation") {
+        Some(toml::Value::Integer(g)) => {
+            config.language_generation = u32::try_from(g).ok();
+        }
+        Some(_) => {
+            warnings.push("language_generation is not a number; ignored".into());
+            recovered = true;
+        }
+        None => {}
+    }
+    match table.remove("font") {
+        Some(toml::Value::String(font)) => config.font = Some(font),
+        Some(_) => {
+            warnings.push("font is not a string; the automatic font is used".into());
+            recovered = true;
+        }
+        None => {}
+    }
     match table.remove("phoenix") {
         Some(toml::Value::Table(phoenix)) => {
             config.phoenix = parse_phoenix(phoenix, &mut warnings, &mut recovered);
@@ -580,7 +608,46 @@ fn parse_phoenix(
     phoenix
 }
 
+/// The current generation of languages on offer; bump it whenever languages are added,
+/// so a pick stored before they existed stops holding those systems (see
+/// [`Config::effective_language`]).
+pub const LANGUAGE_GENERATION: u32 = 2;
+/// The languages generation 2 added.
+const GENERATION_2_LANGUAGES: &[&str] = &["ja", "es", "pl"];
+
 impl Config {
+    /// Record an explicit language pick (`None`: the system's language), with the
+    /// generation it was picked from.
+    pub fn set_language(&mut self, language: Option<String>) {
+        self.language = language;
+        self.language_generation = Some(LANGUAGE_GENERATION);
+    }
+
+    /// The stored pick as it stands for a system speaking `os` (a supported code, as
+    /// `phoecord_i18n::detect_os_language` returns): a pick from before Japanese,
+    /// Spanish and Polish were on offer does not hold such a system, so it reads as
+    /// unset (the system's language) until the user picks again. Nothing is rewritten.
+    pub fn effective_language(&self, os: Option<&str>) -> Option<&str> {
+        let stored = self.language.as_deref()?;
+        if self
+            .language_generation
+            .is_some_and(|g| g >= LANGUAGE_GENERATION)
+        {
+            return Some(stored);
+        }
+        let Some(os) = os else { return Some(stored) };
+        let primary = stored
+            .split(['-', '_', '.', '@'])
+            .next()
+            .unwrap_or(stored)
+            .to_ascii_lowercase();
+        if GENERATION_2_LANGUAGES.contains(&os) && primary != os {
+            None
+        } else {
+            Some(stored)
+        }
+    }
+
     /// Load the config, writing the defaults first if there is none. The defaults are
     /// created exclusively: two first starts at once both end up with the one file, and a
     /// link whose target does not exist yet gets the target created.
@@ -653,6 +720,8 @@ impl Config {
         let mut out = self.clone();
         out.strip_removed();
         out.extra.remove("language");
+        out.extra.remove("language_generation");
+        out.extra.remove("font");
         out.extra.remove("phoenix");
         for key in [
             "also_inject",
@@ -798,6 +867,12 @@ fn pin_also_inject_hashes(merged: &mut Config, base: Option<&Config>) {
 fn merge(mut fresh: Config, base: &Config, mine: &Config) -> Config {
     if mine.language != base.language {
         fresh.language = mine.language.clone();
+    }
+    if mine.language_generation != base.language_generation {
+        fresh.language_generation = mine.language_generation;
+    }
+    if mine.font != base.font {
+        fresh.font = mine.font.clone();
     }
     let (f, b, m) = (&mut fresh.phoenix, &base.phoenix, &mine.phoenix);
     if m.also_inject != b.also_inject {
@@ -1376,6 +1451,22 @@ mod tests {
         assert!(dir.join("elsewhere/config.toml").is_file());
         assert!(Config::load(&path).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_language_picked_before_japanese_existed_does_not_hold_a_japanese_system() {
+        let (mut c, _) = parse("language = \"en\"\n").unwrap();
+        assert_eq!(c.effective_language(Some("ja")), None);
+        assert_eq!(c.effective_language(Some("es")), None);
+        assert_eq!(c.effective_language(Some("ru")), Some("en"));
+        assert_eq!(c.effective_language(None), Some("en"));
+        // Picking again, English included, records the generation and holds.
+        c.set_language(Some("en".into()));
+        assert_eq!(c.effective_language(Some("ja")), Some("en"));
+        let text = render(&c).unwrap();
+        assert!(text.contains("language_generation = 2"), "{text}");
+        let (back, _) = parse(&text).unwrap();
+        assert_eq!(back.effective_language(Some("ja")), Some("en"));
     }
 
     #[test]

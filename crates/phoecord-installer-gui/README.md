@@ -18,5 +18,6 @@ cargo build -p phoecord-cli -p phoecord-installer-gui
 and simulates the registry, launchd and systemd; nothing outside the sandbox changes.
 
 Look: one palette in `src/theme.rs`, motion in `src/motion.rs` (interruptible tweens, custom
-easing, "Reduce motion" in Settings). Font: Onest (SIL OFL 1.1, `LICENSES/OFL-onest.txt`); icons:
+easing, "Reduce motion" in Settings). Font: SF Pro from the system when installed (never shipped), else the bundled Fluxer Sans,
+with Onest also bundled and pickable in Settings (both SIL OFL 1.1); icons:
 Phosphor (MIT, through `egui-phosphor`). Japanese uses the OS Japanese font.

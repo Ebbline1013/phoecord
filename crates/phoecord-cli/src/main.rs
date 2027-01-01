@@ -764,7 +764,10 @@ fn paths_line(l10n: &Localizer, key: &str, value: &str) -> String {
 /// `--lang`, then `language` in config.toml (read without creating the file), then the OS.
 fn language(paths: &Paths, flag: Option<&str>) -> Resolved {
     let cfg = if paths.config.exists() {
-        Config::load(&paths.config).ok().and_then(|c| c.language)
+        Config::load(&paths.config).ok().and_then(|c| {
+            c.effective_language(phoecord_i18n::detect_os_language().as_deref())
+                .map(str::to_string)
+        })
     } else {
         None
     };

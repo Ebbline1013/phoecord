@@ -5,7 +5,8 @@
 //! tiles and rows [`R_TILE`], dialogs [`R_DIALOG`].
 
 use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, Visuals,
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Stroke,
+    Visuals,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -129,13 +130,13 @@ pub fn icon(size: f32) -> FontId {
 /// (`ab_glyph`, the parser under egui's text) and shown to carry kana and kanji, so a broken or
 /// substituted file is skipped for the next candidate instead of reaching egui, which panics on
 /// a font it cannot parse.
-struct JapaneseFont {
+struct SystemFont {
     bytes: Vec<u8>,
     /// The face inside a `.ttc` collection that carries Japanese (0 for a plain font file).
     index: u32,
 }
 
-static JAPANESE_FONT: OnceLock<Option<Arc<JapaneseFont>>> = OnceLock::new();
+static JAPANESE_FONT: OnceLock<Option<Arc<SystemFont>>> = OnceLock::new();
 /// Japanese was picked in the window, so the font belongs in the font set even on a system
 /// whose OS language is not Japanese.
 static JAPANESE_WANTED: AtomicBool = AtomicBool::new(false);
@@ -178,13 +179,13 @@ pub fn ensure_japanese_font() {
     }
 }
 
-fn japanese_font() -> Option<Arc<JapaneseFont>> {
+fn japanese_font() -> Option<Arc<SystemFont>> {
     JAPANESE_FONT
         .get_or_init(|| {
             japanese_font_candidates().iter().find_map(|path| {
                 let bytes = read_font_candidate(path)?;
                 let index = japanese_face_index(&bytes)?;
-                Some(Arc::new(JapaneseFont { bytes, index }))
+                Some(Arc::new(SystemFont { bytes, index }))
             })
         })
         .clone()
@@ -211,6 +212,11 @@ fn read_font_candidate(path: &Path) -> Option<Vec<u8>> {
 /// `None` when no face does. A `.ttc` collection is searched face by face: its first face is
 /// not the Japanese one in every collection.
 fn japanese_face_index(bytes: &[u8]) -> Option<u32> {
+    face_index_with(bytes, &['あ', 'ア', '日', '語'])
+}
+
+/// The index of the first face of `bytes` that egui can parse and that carries `glyphs`.
+fn face_index_with(bytes: &[u8], glyphs: &[char]) -> Option<u32> {
     use ab_glyph::Font as _;
 
     // TrueType, TrueType collections and CFF OpenType: what egui's parser reads. Anything
@@ -224,9 +230,7 @@ fn japanese_face_index(bytes: &[u8]) -> Option<u32> {
             return false;
         };
         face.units_per_em().is_some_and(|upem| upem > 0.0)
-            && ['あ', 'ア', '日', '語']
-                .iter()
-                .all(|&c| face.glyph_id(c).0 != 0)
+            && glyphs.iter().all(|&c| face.glyph_id(c).0 != 0)
     })
 }
 
@@ -305,10 +309,203 @@ fn japanese_font_candidates() -> Vec<PathBuf> {
     .collect()
 }
 
+/// SF Pro, when the system has it installed: Apple's font is not PhoeCord's to ship
+/// (its licence does not allow bundling), so it is only ever read from the system's own
+/// font folders, never carried in the binary. It has no Japanese glyphs, so Japanese
+/// still falls back to the system's Japanese font behind it; without SF Pro the window
+/// uses the bundled Fluxer Sans. Each weight is looked for on its own: a system with only the regular
+/// face gets SF Pro for body text and Onest for the heavier weights.
+struct SfPro {
+    regular: Option<Arc<SystemFont>>,
+    medium: Option<Arc<SystemFont>>,
+    semibold: Option<Arc<SystemFont>>,
+}
+
+static SF_PRO: OnceLock<SfPro> = OnceLock::new();
+
+fn sf_pro() -> &'static SfPro {
+    SF_PRO.get_or_init(|| SfPro {
+        regular: sf_pro_face(&[
+            "SF-Pro-Regular.otf",
+            "SFProDisplay-Regular.otf",
+            "SFProText-Regular.otf",
+            "SF-Pro-Display-Regular.otf",
+            "SF-Pro-Text-Regular.otf",
+            "SFPro-Regular.otf",
+            "SF-Pro.otf",
+            // macOS's own copy (a variable font; egui draws its default weight).
+            "SFNS.ttf",
+        ]),
+        medium: sf_pro_face(&[
+            "SF-Pro-Medium.otf",
+            "SFProDisplay-Medium.otf",
+            "SFProText-Medium.otf",
+            "SF-Pro-Display-Medium.otf",
+            "SF-Pro-Text-Medium.otf",
+            "SFPro-Medium.otf",
+        ]),
+        semibold: sf_pro_face(&[
+            "SF-Pro-Semibold.otf",
+            "SF-Pro-SemiBold.otf",
+            "SFProDisplay-Semibold.otf",
+            "SFProDisplay-SemiBold.otf",
+            "SFProText-Semibold.otf",
+            "SFProText-SemiBold.otf",
+            "SF-Pro-Display-Semibold.otf",
+            "SF-Pro-Text-Semibold.otf",
+            "SFPro-Semibold.otf",
+        ]),
+    })
+}
+
+fn sf_pro_face(names: &[&str]) -> Option<Arc<SystemFont>> {
+    sf_pro_candidates(&sf_pro_font_dirs(), names)
+        .iter()
+        .find_map(|path| {
+            let bytes = read_font_candidate(path)?;
+            let index = face_index_with(&bytes, &['A', 'a', '0'])?;
+            Some(Arc::new(SystemFont { bytes, index }))
+        })
+}
+
+fn sf_pro_candidates(dirs: &[PathBuf], names: &[&str]) -> Vec<PathBuf> {
+    dirs.iter()
+        .flat_map(|dir| names.iter().map(|name| dir.join(name)))
+        .collect()
+}
+
+#[cfg(target_os = "windows")]
+fn sf_pro_font_dirs() -> Vec<PathBuf> {
+    let windir = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .filter(|path| trusted_windir(path))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let mut dirs = vec![windir.join("Fonts")];
+    // Fonts installed for this user only.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|path| trusted_windir(path))
+    {
+        dirs.push(local.join(r"Microsoft\Windows\Fonts"));
+    }
+    dirs
+}
+
+#[cfg(target_os = "macos")]
+fn sf_pro_font_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![
+        PathBuf::from("/Library/Fonts"),
+        PathBuf::from("/System/Library/Fonts"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join("Library/Fonts"));
+    }
+    dirs
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn sf_pro_font_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![
+        PathBuf::from("/usr/share/fonts/opentype"),
+        PathBuf::from("/usr/share/fonts/truetype"),
+        PathBuf::from("/usr/share/fonts"),
+        PathBuf::from("/usr/local/share/fonts"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        dirs.push(home.join(".local/share/fonts"));
+        dirs.push(home.join(".fonts"));
+    }
+    dirs
+}
+
 /// Onest (Latin and Cyrillic, SIL OFL 1.1, `LICENSES/OFL-onest.txt`) in three weights, with the
 /// Phosphor icon font as a fallback for icon glyphs, the system's Japanese font for Japanese
 /// glyphs when `include_japanese` (and one is usable) and egui's own fonts for anything else.
-fn fonts(include_japanese: bool) -> FontDefinitions {
+/// The window's font, as picked in Settings (`font` in `config.toml`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FontChoice {
+    /// SF Pro when the system has it, else the bundled Fluxer Sans.
+    Auto,
+    /// SF Pro from the system's font folders; Fluxer Sans where there is none.
+    SfPro,
+    /// The bundled Fluxer Sans (IBM Plex Sans renamed, SIL OFL 1.1).
+    FluxerSans,
+    /// The bundled Onest.
+    Onest,
+}
+
+impl FontChoice {
+    pub fn from_config(value: Option<&str>) -> FontChoice {
+        match value {
+            Some("sf-pro") => FontChoice::SfPro,
+            Some("fluxer-sans") => FontChoice::FluxerSans,
+            Some("onest") => FontChoice::Onest,
+            _ => FontChoice::Auto,
+        }
+    }
+
+    /// The `config.toml` value; `None` for automatic (nothing stored).
+    pub fn config_value(self) -> Option<&'static str> {
+        match self {
+            FontChoice::Auto => None,
+            FontChoice::SfPro => Some("sf-pro"),
+            FontChoice::FluxerSans => Some("fluxer-sans"),
+            FontChoice::Onest => Some("onest"),
+        }
+    }
+}
+
+static FONT_CHOICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn font_choice() -> FontChoice {
+    match FONT_CHOICE.load(Ordering::Relaxed) {
+        1 => FontChoice::SfPro,
+        2 => FontChoice::FluxerSans,
+        3 => FontChoice::Onest,
+        _ => FontChoice::Auto,
+    }
+}
+
+/// Pick the window's font and redraw with it at once.
+pub fn set_font_choice(ctx: &egui::Context, choice: FontChoice) {
+    FONT_CHOICE.store(
+        match choice {
+            FontChoice::Auto => 0,
+            FontChoice::SfPro => 1,
+            FontChoice::FluxerSans => 2,
+            FontChoice::Onest => 3,
+        },
+        Ordering::Relaxed,
+    );
+    ctx.set_fonts(fonts(JAPANESE_INSTALLED.load(Ordering::Relaxed)));
+    ctx.request_repaint();
+}
+
+/// A face's ascent and row height (ascent - descent + line gap), in ems.
+fn vertical_metrics(bytes: &[u8], index: u32) -> Option<(f32, f32)> {
+    use ab_glyph::Font as _;
+    let face = ab_glyph::FontRef::try_from_slice_and_index(bytes, index).ok()?;
+    let upem = face.units_per_em()?;
+    if upem <= 0.0 {
+        return None;
+    }
+    let ascent = face.ascent_unscaled() / upem;
+    let height =
+        (face.ascent_unscaled() - face.descent_unscaled() + face.line_gap_unscaled()) / upem;
+    Some((ascent, height))
+}
+
+/// How far (in ems, down positive) the Japanese fallback must move so its baseline
+/// lands on the primary face's: egui places a fallback glyph at
+/// `ascent + (primary_height - fallback_height) / 2`, the primary's own glyphs at
+/// its ascent, so the difference is the shift. Clamped: a face with wild metrics
+/// gets a nudge, not a shove.
+fn baseline_shift(primary: (f32, f32), japanese: (f32, f32)) -> f32 {
+    (primary.0 - japanese.0 + 0.5 * (japanese.1 - primary.1)).clamp(-0.25, 0.25)
+}
+
+pub(crate) fn fonts(include_japanese: bool) -> FontDefinitions {
     let mut f = FontDefinitions::default();
     let add = |f: &mut FontDefinitions, name: &str, bytes: &'static [u8]| {
         f.font_data
@@ -329,27 +526,126 @@ fn fonts(include_japanese: bool) -> FontDefinitions {
         SEMIBOLD,
         include_bytes!("../assets/fonts/Onest-SemiBold.ttf"),
     );
+    // Fluxer Sans (IBM Plex Sans renamed by the Fluxer project, SIL OFL 1.1,
+    // `LICENSES/OFL-fluxer-sans.txt`): bundled, unlike SF Pro. No Japanese glyphs
+    // (that is Fluxer Sans JP, a different family), so Japanese falls back below.
+    add(
+        &mut f,
+        "fluxer-regular",
+        include_bytes!("../assets/fonts/FluxerSans-Regular.ttf"),
+    );
+    add(
+        &mut f,
+        "fluxer-medium",
+        include_bytes!("../assets/fonts/FluxerSans-Medium.ttf"),
+    );
+    add(
+        &mut f,
+        "fluxer-semibold",
+        include_bytes!("../assets/fonts/FluxerSans-SemiBold.ttf"),
+    );
+    // SF Pro from the system's own folders when it is installed there (never shipped:
+    // see `sf_pro`).
+    let sf = sf_pro();
+    for (name, face) in [
+        ("sf-pro-regular", &sf.regular),
+        ("sf-pro-medium", &sf.medium),
+        ("sf-pro-semibold", &sf.semibold),
+    ] {
+        if let Some(face) = face {
+            let mut data = FontData::from_owned(face.bytes.clone());
+            data.index = face.index;
+            f.font_data.insert(name.into(), Arc::new(data));
+        }
+    }
     egui_phosphor::add_to_fonts(&mut f, egui_phosphor::Variant::Regular);
-    // `add_to_fonts` appended "phosphor" to Proportional; put Onest first, then the system's
-    // Japanese font (so Japanese text draws, in every weight family below too).
+    // The picked family first, the other bundled ones behind it, then the system's
+    // Japanese font (neither SF Pro nor Fluxer Sans carries Japanese), then egui's own.
+    let (regular, medium, semibold) = match font_choice() {
+        FontChoice::Onest => ("onest-regular", MEDIUM, SEMIBOLD),
+        FontChoice::FluxerSans => ("fluxer-regular", "fluxer-medium", "fluxer-semibold"),
+        FontChoice::Auto | FontChoice::SfPro => (
+            if sf.regular.is_some() {
+                "sf-pro-regular"
+            } else {
+                "fluxer-regular"
+            },
+            if sf.medium.is_some() {
+                "sf-pro-medium"
+            } else {
+                "fluxer-medium"
+            },
+            if sf.semibold.is_some() {
+                "sf-pro-semibold"
+            } else {
+                "fluxer-semibold"
+            },
+        ),
+    };
+    // The chosen regular face's vertical metrics, for aligning the Japanese
+    // fallback's baseline with it below.
+    let primary_metrics = match regular {
+        "sf-pro-regular" => sf
+            .regular
+            .as_ref()
+            .and_then(|face| vertical_metrics(&face.bytes, face.index)),
+        "fluxer-regular" => {
+            vertical_metrics(include_bytes!("../assets/fonts/FluxerSans-Regular.ttf"), 0)
+        }
+        _ => vertical_metrics(include_bytes!("../assets/fonts/Onest-Regular.ttf"), 0),
+    };
     let fallbacks: Vec<String> = f.families[&FontFamily::Proportional].clone();
-    let mut prop = vec!["onest-regular".to_string()];
+    let mut prop: Vec<String> = Vec::new();
+    let push = |prop: &mut Vec<String>, name: &str| {
+        if !prop.iter().any(|n| n == name) {
+            prop.push(name.to_string());
+        }
+    };
+    push(&mut prop, regular);
+    push(&mut prop, "fluxer-regular");
+    push(&mut prop, "onest-regular");
+    if sf.regular.is_some() {
+        push(&mut prop, "sf-pro-regular");
+    }
     if include_japanese && let Some(font) = japanese_font() {
         let mut data = FontData::from_owned(font.bytes.clone());
         data.index = font.index;
+        // egui centres a fallback font's height in the row instead of aligning
+        // baselines, so Latin words sat visibly lower than the Japanese around
+        // them (more with Fluxer Sans / SF Pro, whose ascent is taller than
+        // Yu Gothic's). Shift the Japanese face by the difference so both
+        // scripts share one baseline, whichever pair is in use.
+        if let (Some(primary), Some(japanese)) =
+            (primary_metrics, vertical_metrics(&font.bytes, font.index))
+        {
+            data.tweak = FontTweak {
+                y_offset_factor: baseline_shift(primary, japanese),
+                ..FontTweak::default()
+            };
+        }
         f.font_data.insert("japanese-system".into(), Arc::new(data));
-        prop.push("japanese-system".to_string());
+        push(&mut prop, "japanese-system");
     }
-    prop.extend(fallbacks);
+    for name in fallbacks {
+        push(&mut prop, &name);
+    }
     f.families.insert(FontFamily::Proportional, prop.clone());
     if prop.iter().any(|name| name == "japanese-system")
         && let Some(mono) = f.families.get_mut(&FontFamily::Monospace)
     {
         mono.push("japanese-system".to_string());
     }
-    for (name, first) in [(MEDIUM, MEDIUM), (SEMIBOLD, SEMIBOLD)] {
-        let mut list = vec![first.to_string()];
-        list.extend(prop.iter().skip(1).cloned());
+    for (name, first, bundled) in [
+        (MEDIUM, medium, "fluxer-medium"),
+        (SEMIBOLD, semibold, "fluxer-semibold"),
+    ] {
+        let mut list: Vec<String> = Vec::new();
+        push(&mut list, first);
+        push(&mut list, bundled);
+        push(&mut list, name);
+        for rest in prop.iter().skip(1) {
+            push(&mut list, rest);
+        }
         f.families.insert(FontFamily::Name(name.into()), list);
     }
     f
@@ -524,6 +820,41 @@ mod tests {
         // skipped, not handed to egui as the Japanese font.
         let onest = include_bytes!("../assets/fonts/Onest-Regular.ttf");
         assert_eq!(japanese_face_index(onest), None);
+    }
+
+    #[test]
+    fn japanese_baseline_aligns_with_the_latin_face() {
+        // Fluxer Sans (ascent 1.025em, height 1.3em) with Yu Gothic (0.880em,
+        // 1.102em): the Japanese face moves down so Latin stops sitting lower.
+        let shift = baseline_shift((1.025, 1.3), (0.880, 1.102));
+        assert!((shift - 0.046).abs() < 0.001, "{shift}");
+        // Onest (0.97em, 1.275em) with Noto Sans CJK JP (1.16em, 1.448em): up.
+        let shift = baseline_shift((0.97, 1.275), (1.16, 1.448));
+        assert!((shift + 0.1035).abs() < 0.001, "{shift}");
+        // Wild metrics are clamped.
+        assert_eq!(baseline_shift((2.0, 2.0), (0.5, 1.0)), 0.25);
+        // The bundled faces report the metrics the numbers above assume.
+        let (ascent, height) =
+            vertical_metrics(include_bytes!("../assets/fonts/FluxerSans-Regular.ttf"), 0).unwrap();
+        assert!((ascent - 1.025).abs() < 0.001 && (height - 1.3).abs() < 0.001);
+    }
+
+    #[test]
+    fn sf_pro_candidates_cover_every_font_folder() {
+        let dirs = vec![PathBuf::from("/a"), PathBuf::from("/b")];
+        let got = sf_pro_candidates(&dirs, &["SF-Pro-Regular.otf", "SFNS.ttf"]);
+        assert_eq!(
+            got,
+            vec![
+                PathBuf::from("/a/SF-Pro-Regular.otf"),
+                PathBuf::from("/a/SFNS.ttf"),
+                PathBuf::from("/b/SF-Pro-Regular.otf"),
+                PathBuf::from("/b/SFNS.ttf"),
+            ]
+        );
+        // The face check SF Pro candidates go through: Latin yes, Japanese no.
+        let onest = include_bytes!("../assets/fonts/Onest-Regular.ttf");
+        assert_eq!(face_index_with(onest, &['A', 'a', '0']), Some(0));
     }
 
     #[test]

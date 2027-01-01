@@ -256,7 +256,8 @@ pub fn export(
     };
     // Written only when this install could use it: an unusable one is left out, so a restore
     // leaves the target's own.
-    let language = match &config.language {
+    let os = phoecord_i18n::detect_os_language();
+    let language = match config.effective_language(os.as_deref()) {
         None => Some(String::new()),
         Some(l) => phoecord_i18n::normalize(l).filter(|l| is_language(l)),
     };
@@ -366,7 +367,7 @@ impl Plan {
     fn apply(&self, config: &mut Config) {
         let own = &self.own;
         if let Some(l) = &own.language {
-            config.language = (!l.is_empty()).then(|| l.clone());
+            config.set_language((!l.is_empty()).then(|| l.clone()));
         }
         if let Some(on) = own.no_expiry {
             config.phoenix.no_expiry = on;

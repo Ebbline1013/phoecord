@@ -49,10 +49,9 @@ pub fn language_options(tr: &Tr) -> Vec<(Option<&'static str>, String)> {
         .iter()
         .find(|&&(code, _)| code == system)
         .map_or(system.as_str(), |&(_, name)| name);
-    let mut out = vec![(
-        None,
-        format!("{} ({name})", tr.t("gui-settings-lang-system")),
-    )];
+    // The parentheses are the translation's, not assembled here: Japanese takes
+    // full-width ones with no space (システム（日本語）).
+    let mut out = vec![(None, tr.f("gui-settings-lang-system", &[("name", name)]))];
     out.extend(LANGUAGES.iter().map(|&(c, n)| {
         // Until the Japanese system font is loaded (Japanese picked, or a Japanese OS) its
         // own name would draw as squares, and reading the font just to label this list is
@@ -134,6 +133,16 @@ mod tests {
         assert_eq!(drawn_with("ja".to_string(), true), "ja");
         assert_eq!(drawn_with("ar".to_string(), true), "en");
         assert_eq!(drawn_with("es".to_string(), false), "es");
+    }
+
+    #[test]
+    fn the_system_entry_is_written_the_japanese_way() {
+        let label = Tr::new(Some("ja")).f("gui-settings-lang-system", &[("name", "日本語")]);
+        let label: String = label
+            .chars()
+            .filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'))
+            .collect();
+        assert_eq!(label, "システム（日本語）");
     }
 
     #[test]

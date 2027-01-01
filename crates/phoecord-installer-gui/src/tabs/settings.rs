@@ -125,6 +125,32 @@ impl App {
             app.language_list(ui, "lang-pick", width);
         });
 
+        // Font.
+        let t = self.tr.t("gui-settings-font");
+        let h = self.tr.t("gui-settings-font-hint");
+        self.setting(ui, &t, &h, |app, ui| {
+            use crate::theme::FontChoice;
+            let opts = [
+                (FontChoice::Auto, app.tr.t("gui-settings-font-auto")),
+                (FontChoice::SfPro, "SF Pro".to_string()),
+                (FontChoice::FluxerSans, "Fluxer Sans".to_string()),
+                (FontChoice::Onest, "Onest".to_string()),
+            ];
+            let cur = FontChoice::from_config(app.config.font.as_deref());
+            let idx = opts.iter().position(|(v, _)| *v == cur).unwrap_or(0);
+            let labels: Vec<String> = opts.iter().map(|o| o.1.clone()).collect();
+            if let Some(i) = widgets::tabs(ui, Id::new("font-seg"), &labels, idx, 16.0) {
+                let v = opts[i].0;
+                match app.save_config(|c| c.font = v.config_value().map(str::to_string)) {
+                    Ok(()) => crate::theme::set_font_choice(ui.ctx(), v),
+                    Err(e) => {
+                        let t = app.tr.f("gui-err-io", &[("why", &e)]);
+                        app.toast(ui.ctx(), t, Tone::Danger);
+                    }
+                }
+            }
+        });
+
         // Motion.
         let t = self.tr.t("gui-settings-motion");
         let h = self.tr.t("gui-settings-motion-hint");
@@ -403,16 +429,23 @@ impl App {
     /// the welcome screen and the terms screen use the same one. `true`: the language changed.
     pub(crate) fn language_list(&mut self, ui: &mut egui::Ui, id: &str, width: f32) -> bool {
         let opts = text::language_options(&self.tr);
-        let idx = text::language_index(self.config.language.as_deref());
+        let idx = text::language_index(
+            self.config
+                .effective_language(phoecord_i18n::detect_os_language().as_deref()),
+        );
         let name = self.tr.t("gui-settings-lang");
         let mut picked = None;
         // As tall as the buttons, so that it stands in line with them on the bottom bar.
         ui.spacing_mut().interact_size.y = 36.0;
+        // Every language in view without scrolling, however many there are: a row is
+        // the interact height plus the item spacing, and the list stops short of the
+        // window's height so it always fits on screen.
+        let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+        let height = (opts.len() as f32 * row + 16.0).min(ui.ctx().content_rect().height() * 0.85);
         let list = egui::ComboBox::from_id_salt(id)
             .selected_text(&opts[idx].1)
             .width(width)
-            // Every language in view: the scroll bar shows only while scrolling.
-            .height(320.0)
+            .height(height)
             .show_ui(ui, |ui| {
                 for (i, (_, label)) in opts.iter().enumerate() {
                     if ui.selectable_label(i == idx, label.as_str()).clicked() {
@@ -429,10 +462,16 @@ impl App {
             return false;
         };
         let v = opts[i].0.map(str::to_string);
-        if v == self.config.language {
+        // Compared with the pick in effect, not the stored one: picking the stored
+        // language again after it stopped holding this system must still record it.
+        let current = self
+            .config
+            .effective_language(phoecord_i18n::detect_os_language().as_deref())
+            .map(str::to_string);
+        if v == current {
             return false;
         }
-        match self.save_config(|c| c.language = v.clone()) {
+        match self.save_config(|c| c.set_language(v.clone())) {
             Ok(()) => {
                 self.tr = Tr::new(v.as_deref());
                 true

@@ -48,6 +48,8 @@ pub const KEYS: &[&str] = &[
     "phoenix-pc-settings",
     "phoenix-pc-language",
     "phoenix-pc-language-system",
+    "phoenix-pc-font",
+    "phoenix-pc-font-auto",
     "phoenix-pc-updates",
     "phoenix-pc-updates-hint",
     "phoenix-pc-no-expiry",
@@ -139,6 +141,8 @@ pub fn run(action: QuickAction, paths: &Paths, system: &dyn System) -> Result<()
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Language,
+    /// `font`: the installer window's font.
+    Font,
     /// `[phoenix] no_expiry`.
     NoExpiry,
     /// `[phoenix] no_tray`, shown the other way round: on means Discord's icon shows.
@@ -215,7 +219,8 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
             .iter()
             .map(|(v, name)| (v.to_string(), name.to_string())),
     );
-    let (selected, bad_language) = match &config.language {
+    let os = phoecord_i18n::detect_os_language();
+    let (selected, bad_language) = match config.effective_language(os.as_deref()) {
         None => (0, false),
         // `ru-RU` and the like read as their language, as the rest of PhoeCord reads them.
         Some(l) => match phoecord_i18n::normalize(l)
@@ -233,6 +238,27 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
             input: Input::Choice { options, selected },
             restart_note: None,
             warning: bad_language.then(|| ui("phoenix-pc-err-language")),
+        },
+        Field {
+            setting: Setting::Font,
+            label: ui("phoenix-pc-font"),
+            hint: None,
+            input: Input::Choice {
+                options: vec![
+                    (String::new(), ui("phoenix-pc-font-auto")),
+                    ("sf-pro".into(), "SF Pro".into()),
+                    ("fluxer-sans".into(), "Fluxer Sans".into()),
+                    ("onest".into(), "Onest".into()),
+                ],
+                selected: match config.font.as_deref() {
+                    Some("sf-pro") => 1,
+                    Some("fluxer-sans") => 2,
+                    Some("onest") => 3,
+                    _ => 0,
+                },
+            },
+            restart_note: None,
+            warning: None,
         },
         Field {
             setting: Setting::AutoUpdate,
@@ -290,6 +316,8 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
 pub enum Edit {
     /// `None`: the system's language.
     Language(Option<String>),
+    /// `None`: automatic (SF Pro when installed, else Fluxer Sans).
+    Font(Option<String>),
     NoExpiry(bool),
     /// Discord's own tray icon shows.
     DiscordTray(bool),
@@ -329,6 +357,9 @@ pub fn is_language(lang: &str) -> bool {
 pub fn validate(edit: &Edit) -> Result<(), EditError> {
     match edit {
         Edit::Language(Some(l)) if !is_language(l) => Err(EditError::Language),
+        Edit::Font(Some(f)) if !matches!(f.as_str(), "sf-pro" | "fluxer-sans" | "onest") => {
+            Err(EditError::Language)
+        }
         _ => Ok(()),
     }
 }
@@ -337,7 +368,8 @@ pub fn validate(edit: &Edit) -> Result<(), EditError> {
 pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
     validate(edit)?;
     match edit {
-        Edit::Language(l) => config.language = l.clone(),
+        Edit::Language(l) => config.set_language(l.clone()),
+        Edit::Font(f) => config.font = f.clone(),
         Edit::NoExpiry(on) => config.phoenix.no_expiry = *on,
         Edit::DiscordTray(on) => config.phoenix.no_tray = !*on,
         Edit::AutoUpdate(on) => set_auto_update(config, *on),
