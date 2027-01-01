@@ -22,6 +22,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - The terms screen's bullet lines no longer draw over each other, and Latin words in Japanese text share the Japanese baseline instead of sitting lower (the fallback face is shifted by the two fonts' own metrics, whichever Latin face is picked). Installing is faster: the Phoenix package downloads four ranges at a time (still written and hashed in order, so an interrupted download resumes as before), unpacking uses megabyte buffers and stops re-checking every folder for every file, and staging and re-verifying a build read its bytes once instead of three times. Every hash and signature check is unchanged; the Windows setup also compresses with a 64 MB dictionary, so it is smaller.
 - Discord's settings search: PhoeCord's pages in the results keep their own icons instead of all showing a bell. Seen on Windows Stable 2.0.102170.
 - The Linux packages bring `certutil` again (the `.rpm` recommends `nss-tools`, the `.deb` depends on `libnss3-tools`), so removing an older PhoeCord's CA from the NSS databases works after a package install.
+- This fork is version 1.7.0 and updates only from its own repository: the upstream
+  project's releases (1.6.27 at the time) and its phoecord.dev mirror are no longer
+  offered, so an upstream build cannot overwrite this one. Setup also takes the removed
+  proxy's leftovers off (its sign-in Run value, the local CA in the trust stores, and
+  `ca.pem`/`ca.key`), and the Windows setup always rewrites the Start menu "PhoeCord"
+  shortcut to the new install and clears an older per-machine registration where it may.
 - Dependencies: `zbus` 5.19.2 and `zvariant` 5.15.2, past RUSTSEC-2026-0724, -0740 and -0741.
 
 ## [1.6.25] - 2026-12-30

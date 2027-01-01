@@ -137,7 +137,13 @@ mod tests {
 
     #[test]
     fn the_system_entry_is_written_the_japanese_way() {
-        let label = Tr::new(Some("ja")).f("gui-settings-lang-system", &[("name", "日本語")]);
+        // Straight from the localizer, not `Tr::new`: without a Japanese system font the
+        // window falls back to English (see `drawn`), and this is about the Japanese
+        // wording itself, which must hold on a fontless CI runner too.
+        let tr = Tr {
+            l: Localizer::new("ja"),
+        };
+        let label = tr.f("gui-settings-lang-system", &[("name", "日本語")]);
         let label: String = label
             .chars()
             .filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'))

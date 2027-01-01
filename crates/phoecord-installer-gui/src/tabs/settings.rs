@@ -11,7 +11,7 @@ use eframe::egui::{self, Id, Rect, Sense, vec2};
 use egui_phosphor::regular as icon;
 use phoecord_transport::config::Config;
 
-const REPO: &str = "https://github.com/Nanda070/phoecord";
+const REPO: &str = "https://github.com/Ebbline1013/phoecord";
 /// PDSTheme, whose theme core the setup carries (3.1.1, 3.1.5).
 const PDSTHEME: &str = "https://github.com/PrikolProvider/PDSTheme";
 /// Midnight, whose palette is a built-in theme.

@@ -140,10 +140,13 @@ impl ViewHooks {
     }
 }
 
+#[cfg(all(test, native_hooks))]
+pub(crate) use install::prepare_at;
 #[cfg(native_hooks)]
 pub use install::{Render, WORDS, prepare, set_args};
-#[cfg(test)]
-pub(crate) use install::{prepare_at, set_args_at};
+// Only the x86-64 tests name a slot directly; the aarch64 ones go through `prepare_at`.
+#[cfg(all(test, native_hooks, target_arch = "x86_64"))]
+pub(crate) use install::set_args_at;
 
 #[cfg(native_hooks)]
 mod install {

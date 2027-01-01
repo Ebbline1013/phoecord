@@ -2996,7 +2996,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "phoecord-cli"
-version = "1.6.25"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3018,7 +3018,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-core"
-version = "1.6.25"
+version = "1.7.0"
 dependencies = [
  "windows 0.62.2",
  "windows-future 0.3.2",
@@ -3026,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-i18n"
-version = "1.6.25"
+version = "1.7.0"
 dependencies = [
  "fluent-bundle",
  "sys-locale",
@@ -3036,7 +3036,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-installer"
-version = "1.6.25"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3066,7 +3066,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-installer-gui"
-version = "1.6.25"
+version = "1.7.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -3091,7 +3091,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-loader"
-version = "1.6.25"
+version = "1.7.0"
 dependencies = [
  "base64 0.23.1",
  "iced-x86",
@@ -3117,7 +3117,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-sigs"
-version = "1.6.25"
+version = "1.7.0"
 dependencies = [
  "iced-x86",
  "memchr",
@@ -3127,7 +3127,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-transport"
-version = "1.6.25"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "dirs",

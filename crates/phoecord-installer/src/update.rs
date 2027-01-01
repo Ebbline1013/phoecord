@@ -44,7 +44,7 @@ pub fn releases_url() -> String {
     let repo = env!("CARGO_PKG_REPOSITORY").trim_end_matches('/');
     let path = repo
         .strip_prefix("https://github.com/")
-        .unwrap_or("nanda070/phoecord");
+        .unwrap_or("Ebbline1013/phoecord");
     format!("https://api.github.com/repos/{path}/releases?per_page=20")
 }
 
@@ -60,19 +60,17 @@ pub fn site_url() -> Option<String> {
     Some(if repo.starts_with("https://github.com/") {
         repo.to_string()
     } else {
-        "https://github.com/nanda070/phoecord".to_string()
+        "https://github.com/Ebbline1013/phoecord".to_string()
     })
 }
 
-/// PhoeCord's own site, for a network that lets nothing through to GitHub: it carries the files of
-/// the latest release under the same paths as the repository (`site/scripts/updates.mjs`). They are
-/// checked like GitHub's, so the site cannot ship anything the owner did not sign. `None` with a
-/// local mirror, as [`site_url`].
+/// No mirror: phoecord.dev carries the upstream project's releases, and this fork must
+/// never offer (or install) an upstream build over itself. Updates come from this
+/// repository only, still signature-checked like before.
 pub fn mirror_url() -> Option<String> {
-    std::env::var_os("PHOECORD_UPDATE_URL")
-        .is_none()
-        .then(|| MIRROR.to_string())
+    None
 }
+#[cfg(test)]
 const MIRROR: &str = "https://phoecord.dev";
 
 /// The version of this build.
@@ -451,12 +449,13 @@ fn parse_url(url: &str) -> Option<UrlParts> {
     })
 }
 
-/// Hosts an update may come from: GitHub (the API, the release pages, and the
-/// `*.githubusercontent.com` hosts its download redirects land on) and PhoeCord's own site.
+/// Hosts an update may come from: GitHub only (the API, the release pages, and the
+/// `*.githubusercontent.com` hosts its download redirects land on). The upstream
+/// project's site is deliberately not one: its signed releases are not this fork's.
 /// Nothing else, and no IP literal at all: a release list or a redirect naming a private,
 /// loopback or link-local address (or any other server) is refused before a connection.
 fn host_allowed(host: &str) -> bool {
-    ["github.com", "githubusercontent.com", "phoecord.dev"]
+    ["github.com", "githubusercontent.com"]
         .iter()
         .any(|d| host == *d || host.ends_with(&format!(".{d}")))
 }
@@ -4084,7 +4083,7 @@ mod tests {
         if std::env::var_os("PHOECORD_UPDATE_URL").is_none() {
             assert_eq!(
                 releases_url(),
-                "https://api.github.com/repos/nanda070/phoecord/releases?per_page=20"
+                "https://api.github.com/repos/Ebbline1013/phoecord/releases?per_page=20"
             );
         }
         assert!(is_loopback_http("http://127.0.0.1:8080/x"));
@@ -4314,18 +4313,18 @@ mod tests {
     }
 
     #[test]
-    fn update_links_are_github_or_phoecord_and_nothing_local() {
+    fn update_links_are_github_and_nothing_local() {
         for url in [
-            "https://api.github.com/repos/nanda070/phoecord/releases?per_page=20",
-            "https://github.com/nanda070/phoecord/releases/download/v1/x.exe",
+            "https://api.github.com/repos/Ebbline1013/phoecord/releases?per_page=20",
+            "https://github.com/Ebbline1013/phoecord/releases/download/v1/x.exe",
             "https://release-assets.githubusercontent.com/github-production-release-asset/1/x",
             "https://objects.githubusercontent.com/x",
-            "https://phoecord.dev/releases/download/v1/x.exe",
         ] {
             assert!(update_url_allowed(url, false), "{url}");
         }
         for url in [
             "https://evil.test/x",
+            "https://phoecord.dev/releases/download/v1/x.exe",
             "https://github.com.evil.test/x",
             "https://evilgithub.com/x",
             "https://githubusercontent.com.evil.test/x",

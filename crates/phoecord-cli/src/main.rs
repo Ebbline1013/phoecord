@@ -414,7 +414,7 @@ fn main() {
     if let Err(e) = dispatch(cli, paths, &resolved, &l10n) {
         if phoecord_core::portable::current().is_some() {
             tracing::error!("portable: stopped with an error: {e:#}");
-            portable_error_box(&describe_error(&e, &l10n));
+            portable_error_box(&describe_error(&e, &l10n), &l10n);
         } else if unseen {
             let log = tf(
                 &l10n,
@@ -447,8 +447,11 @@ fn portable_notice(text: &str) {
 fn portable_notice(_: &str) {}
 
 #[cfg(windows)]
-fn portable_error_box(text: &str) {
-    notice_box(text, true);
+fn portable_error_box(text: &str, l10n: &Localizer) {
+    notice_box(
+        &format!("{text}\n\n{}", l10n.t("cli-portable-log-hint")),
+        true,
+    );
 }
 
 #[cfg(windows)]
@@ -457,14 +460,7 @@ fn notice_box(text: &str, error: bool) {
     if error && std::env::var_os(detach::ENV).is_none() {
         return;
     }
-    let body = if error {
-        format!(
-            "{text}\n\nThe log to send: data\\phoecord\\portable.log (in the PhoeCord Portable folder)."
-        )
-    } else {
-        text.to_string()
-    };
-    message_box("PhoeCord Portable", &body, error);
+    message_box("PhoeCord Portable", text, error);
 }
 
 /// A plain message box; returns when it is closed.
@@ -497,7 +493,7 @@ fn message_box(title: &str, body: &str, error: bool) {
 }
 
 #[cfg(not(windows))]
-fn portable_error_box(_: &str) {}
+fn portable_error_box(_: &str, _: &Localizer) {}
 
 #[cfg(not(windows))]
 fn message_box(_: &str, _: &str, _: bool) {}
@@ -556,10 +552,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         // once with nothing started; say what to open instead.
         if phoecord_core::portable::current().is_some() && detach::opened_by_double_click() {
             tracing::info!("portable: started with no command (a double click); nothing to do");
-            portable_notice(
-                "phoecord.exe is the engine of PhoeCord Portable and starts nothing by itself.\n\n\
-                 Start \"PhoeCord Portable.exe\" (in the folder above app\\) instead.",
-            );
+            portable_notice(&l10n.t("cli-portable-engine-notice"));
         }
         return Ok(());
     };

@@ -846,6 +846,44 @@ Section Install
       Call CreateStartMenuShortcut
   shortcuts_done:
 
+  ; PhoeCord: an older install must not stay the one the Start menu opens. The page above
+  ; can be skipped (or its folder changed), which left a stale "PhoeCord" shortcut pointing
+  ; at the old copy beside the new one, so the current user's shortcut is always rewritten
+  ; to this install, and an all-users shortcut / HKLM registration of an older per-machine
+  ; install is removed where this process may (without administrator rights those deletes
+  ; simply fail and the per-user shortcut still wins the Start menu search).
+  SetShellVarContext current
+  CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ApplicationID::Set "$SMPROGRAMS\${PRODUCTNAME}.lnk" "${IDENTIFIER}"
+  ${If} "$AppStartMenuFolder" != ""
+  ${AndIf} "$AppStartMenuFolder" != "${PRODUCTNAME}"
+    CreateDirectory "$SMPROGRAMS\${PRODUCTNAME}"
+    CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    ApplicationID::Set "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk" "${IDENTIFIER}"
+  ${EndIf}
+  SetShellVarContext all
+  Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  Delete "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk"
+  RMDir "$SMPROGRAMS\${PRODUCTNAME}"
+  StrCpy $R0 0
+  ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+    Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+    ${IfNot} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+      StrCpy $R0 1
+    ${EndIf}
+  ${EndIf}
+  SetShellVarContext current
+  ${If} $R0 == 1
+    Call CreateDesktopShortcut
+  ${EndIf}
+  ReadRegStr $R0 HKLM "${MANUPRODUCTKEY}" ""
+  ${If} $R0 != ""
+  ${AndIf} $R0 != "$INSTDIR"
+    DeleteRegKey HKLM "${UNINSTKEY}"
+    DeleteRegKey HKLM "${MANUPRODUCTKEY}"
+  ${EndIf}
+  ClearErrors
+
   ; Auto close this page for passive mode
   ${IfThen} $PassiveMode == 1 ${|} SetAutoClose true ${|}
 SectionEnd

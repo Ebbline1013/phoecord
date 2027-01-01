@@ -103,6 +103,7 @@ pub fn install_target_with_progress(
     let before = log.read()?.len();
     // The data folder first: the log lives in it, and the shortcut step logs into it.
     create_dir_logged(&log, &env.data_dir)?;
+    cleanup_legacy_proxy(env, sys, &log.read()?);
     let shortcut = match target {
         Some(_) if env.portable => {
             env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)");
@@ -148,6 +149,57 @@ pub fn install_target_with_progress(
         discord_autostart,
         log: entries,
     })
+}
+
+/// What the removed proxy left behind, taken off at setup instead of only at uninstall:
+/// its sign-in Run value (which starts an old `phoecord run`, whose first act is the
+/// "local CA is not in your trust store" dialog), the CA in the OS trust stores, and the
+/// `ca.pem`/`ca.key` pair in the data folder. Only when the install log or the data
+/// folder shows an older PhoeCord was here, so a fresh setup touches nothing. Best
+/// effort: a piece that cannot be removed is logged, never a failed install.
+fn cleanup_legacy_proxy(env: &Env, sys: &dyn System, entries: &[Entry]) {
+    use crate::log::Step;
+    if env.portable {
+        return;
+    }
+    let ca_files: Vec<_> = ["ca.pem", "ca.key"]
+        .iter()
+        .map(|name| env.data_dir.join(name))
+        .filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
+        .collect();
+    let logged = entries
+        .iter()
+        .any(|e| matches!(e.step, Step::CaTrusted { .. } | Step::RunKey { .. }));
+    if !logged && ca_files.is_empty() {
+        return;
+    }
+    if env.os == Os::Windows {
+        match sys.run_key_list() {
+            Ok(values) => {
+                for (name, value) in values {
+                    // The old proxy's own value, by the name it used and a command that
+                    // is PhoeCord's; anything else in the Run key is not ours to delete.
+                    if name.eq_ignore_ascii_case("PhoeCord")
+                        && value.to_ascii_lowercase().contains("phoecord")
+                    {
+                        if let Err(e) = sys.run_key_delete(&name) {
+                            tracing::warn!("legacy proxy: Run value {name}: {e:#}");
+                        }
+                        let _ = sys.startup_approved_delete(&name);
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("legacy proxy: reading the Run key: {e:#}"),
+        }
+    }
+    if let Err(e) = sys.untrust_ca() {
+        tracing::warn!("legacy proxy: taking the old CA out of the trust stores: {e:#}");
+    }
+    for path in ca_files {
+        if let Err(e) = std::fs::remove_file(&path) {
+            tracing::warn!("legacy proxy: removing {}: {e}", path.display());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -340,5 +392,44 @@ mod tests {
             assert!(crate::system::host_write(true, "the Run key").is_err());
             assert!(crate::system::host_write(false, "the Run key").is_ok());
         }
+    }
+
+    #[test]
+    fn setup_takes_the_old_proxys_leftovers_off() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Windows, t.path());
+        std::fs::create_dir_all(&e.data_dir).unwrap();
+        std::fs::write(e.data_dir.join("ca.pem"), b"x").unwrap();
+        std::fs::write(e.data_dir.join("ca.key"), b"x").unwrap();
+        let log = InstallLog::in_dir(&e.data_dir);
+        log.record(Step::CaTrusted {
+            ca_pem: e.data_dir.join("ca.pem"),
+            fingerprint: None,
+        })
+        .unwrap();
+        log.record(Step::RunKey {
+            name: "PhoeCord".into(),
+            value: "\"C:\\PhoeCord\\phoecord.exe\" run".into(),
+        })
+        .unwrap();
+        let sys = FakeSystem::default();
+        sys.run_values.borrow_mut().extend([
+            (
+                "PhoeCord".to_string(),
+                "\"C:\\PhoeCord\\phoecord.exe\" run".to_string(),
+            ),
+            ("Steam".to_string(), "\"C:\\Steam\\steam.exe\"".to_string()),
+        ]);
+        install(&e, &sys).unwrap();
+        assert!(!e.data_dir.join("ca.pem").exists());
+        assert!(!e.data_dir.join("ca.key").exists());
+        let names: Vec<_> = sys
+            .run_values
+            .borrow()
+            .iter()
+            .map(|(n, _)| n.clone())
+            .collect();
+        assert_eq!(names, ["Steam"]);
+        assert!(sys.calls().contains(&"untrust_ca".to_string()));
     }
 }

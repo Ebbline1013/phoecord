@@ -5,11 +5,11 @@ exclude = ["research"]
 default-members = ["crates/phoecord-cli"]
 
 [workspace.package]
-version = "1.6.25"
+version = "1.7.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/nanda070/phoecord"
+repository = "https://github.com/Ebbline1013/phoecord"
 authors = ["Cheterin Group"]
 
 [workspace.dependencies]

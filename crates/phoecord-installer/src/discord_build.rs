@@ -2215,7 +2215,8 @@ pub fn unpack(package: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), Erro
         )
         .map_err(bad)?;
         out.flush().map_err(bad)?;
-        let out = out.into_inner().map_err(|e| bad(e.into_error()))?;
+        // Only the Unix permission step below reads it back; on Windows it is dropped here.
+        let _out = out.into_inner().map_err(|e| bad(e.into_error()))?;
         if copied != size {
             return Err(Error::Unpack(format!("{} is cut short", path.display())));
         }
@@ -2225,7 +2226,7 @@ pub fn unpack(package: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), Erro
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = entry.header().mode().unwrap_or(0o644) & 0o755;
-            out.set_permissions(fs::Permissions::from_mode(mode))?;
+            _out.set_permissions(fs::Permissions::from_mode(mode))?;
         }
     }
     Ok(())
