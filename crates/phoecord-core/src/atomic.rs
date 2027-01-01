@@ -14,11 +14,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let target = resolve_link(path)?;
     let (tmp, mut file) = create_temporary(&target)?;
-    // Permissions before the contents, so the new bytes never sit in a file other users can
-    // read on their way to a private one.
-    let written = inherit_permissions(&target, &file)
-        .and_then(|()| file.write_all(bytes))
+    // Contents first, under the temporary file's own `0600`, and the old file's
+    // permissions only just before the rename: inheriting a wide mode first
+    // would leave the new bytes in a world-writable file another user could
+    // change on their way in.
+    let written = file
+        .write_all(bytes)
         .and_then(|()| file.sync_all())
+        .and_then(|()| inherit_permissions(&target, &file))
         .and_then(|()| {
             drop(file);
             std::fs::rename(&tmp, &target)
@@ -70,8 +73,14 @@ fn create_temporary(target: &Path) -> io::Result<(PathBuf, File)> {
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0)
             ^ n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        // A name near the filesystem's limit leaves no room for the suffix;
+        // the temporary name need not carry the target's.
         let mut tmp_name = std::ffi::OsString::from(".");
-        tmp_name.push(name);
+        if name.len() <= 160 {
+            tmp_name.push(name);
+        } else {
+            tmp_name.push("phoecord");
+        }
         tmp_name.push(format!(".{}-{n}-{noise:016x}.tmp", std::process::id()));
         let tmp = target.with_file_name(tmp_name);
         #[allow(unused_mut)] // mutated only on Unix, for the mode
@@ -158,19 +167,40 @@ pub fn create_dir_all_private(dir: &Path) -> io::Result<()> {
             Ok(()) => {
                 // The mode above is masked by the umask; say it again so a folder made
                 // here is exactly the owner's, never wider and never locked to nobody.
+                // Through a descriptor opened without following a link, so a folder
+                // swapped for a link in between is not chmodded through.
                 #[cfg(unix)]
                 {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+                    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+                    let dir = OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc_o_nofollow())
+                        .open(path)?;
+                    dir.set_permissions(std::fs::Permissions::from_mode(0o700))?;
                 }
             }
             // Another process made it first; its permissions stand, as for a folder that
-            // was already there.
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => {}
+            // was already there. A link planted in the race is not that folder.
+            Err(e)
+                if e.kind() == io::ErrorKind::AlreadyExists
+                    && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) => {}
             Err(e) => return Err(e),
         }
     }
     Ok(())
+}
+
+/// `O_NOFOLLOW` without a libc dependency: its value on Linux and the BSDs/macOS.
+#[cfg(unix)]
+fn libc_o_nofollow() -> i32 {
+    #[cfg(target_os = "linux")]
+    {
+        0o400000
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0x0100
+    }
 }
 
 /// The rename itself on disk, not only in the page cache: without this a power cut can bring
@@ -181,7 +211,13 @@ fn sync_parent(target: &Path) -> io::Result<()> {
     {
         let dir = target.parent().filter(|d| !d.as_os_str().is_empty());
         let dir = dir.unwrap_or_else(|| Path::new("."));
-        File::open(dir)?.sync_all()
+        // Best effort: the rename has already happened, so failing the write
+        // here would report a replaced file as not replaced (a folder without
+        // read permission renames fine but cannot be opened to sync).
+        if let Ok(dir) = File::open(dir) {
+            let _ = dir.sync_all();
+        }
+        Ok(())
     }
     #[cfg(not(unix))]
     {
@@ -290,6 +326,17 @@ mod tests {
             std::fs::read(dir.join("elsewhere/config.toml")).unwrap(),
             b"body"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_very_long_file_name_still_replaces() {
+        let dir = temp("long-name");
+        let file = dir.join("x".repeat(240));
+        write(&file, b"one").unwrap();
+        write(&file, b"two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

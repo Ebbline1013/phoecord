@@ -16,12 +16,12 @@
 //!   the same kind, so knowing the port is not knowing their URLs.
 //! - A picture larger than [`MAX_PICTURE`] is refused.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The largest picture served.
 pub const MAX_PICTURE: u64 = 32 * 1024 * 1024;
@@ -31,6 +31,19 @@ pub const MAX_ANIMATION_PIXELS: u64 = 3840 * 2160;
 pub const MAX_REQUEST: usize = 8 * 1024;
 /// The most connections answered at once; the rest are turned away at once.
 pub const MAX_CONNECTIONS: usize = 32;
+/// The whole request head, however slowly it arrives: a connection trickling
+/// a byte at a time inside each read's own timeout still ends here.
+const READ_DEADLINE: Duration = Duration::from_secs(5);
+
+/// The wait after a failed accept, from the wait before it: doubling from
+/// 10 ms to a second at most, and reset by the next accept that succeeds.
+fn next_backoff(before: Duration) -> Duration {
+    if before.is_zero() {
+        Duration::from_millis(10)
+    } else {
+        (before * 2).min(Duration::from_secs(1))
+    }
+}
 const PREFIX: &str = "/phoecord/background/";
 /// Where [`serve_icons`] answers.
 const ICONS: &str = "/phoecord/icons/";
@@ -139,6 +152,21 @@ impl PictureServer {
 
     /// Serves the picture at `path` from now on (`None`: nothing), and returns its URL.
     pub fn set(&self, path: Option<&Path>) -> Result<Option<String>, String> {
+        let served = match self.read_picture(path) {
+            Ok(served) => served,
+            Err(why) => {
+                // Nothing is served for a picture that could not be read:
+                // the one before it is not left up under its old URL.
+                *self.current.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                return Err(why);
+            }
+        };
+        let url = served.as_ref().map(|s| self.url_of(&s.path));
+        *self.current.lock().unwrap_or_else(PoisonError::into_inner) = served;
+        Ok(url)
+    }
+
+    fn read_picture(&self, path: Option<&Path>) -> Result<Option<Served>, String> {
         let served = match path {
             None => None,
             Some(path) => {
@@ -164,9 +192,7 @@ impl PictureServer {
                 })
             }
         };
-        let url = served.as_ref().map(|s| self.url_of(&s.path));
-        *self.current.lock().unwrap_or_else(PoisonError::into_inner) = served;
-        Ok(url)
+        Ok(served)
     }
 
     /// The URL of the picture served now.
@@ -197,7 +223,21 @@ fn listen(
         .name(name.clone())
         .spawn(move || {
             let live = Arc::new(AtomicUsize::new(0));
-            for stream in listener.incoming().flatten() {
+            let mut backoff = Duration::ZERO;
+            for stream in listener.incoming() {
+                let stream = match stream {
+                    Ok(stream) => {
+                        backoff = Duration::ZERO;
+                        stream
+                    }
+                    Err(_) => {
+                        // A failed accept (out of handles) must not spin:
+                        // wait, longer each time, until one succeeds.
+                        backoff = next_backoff(backoff);
+                        std::thread::sleep(backoff);
+                        continue;
+                    }
+                };
                 // One thread a connection, and only so many: a connection that says
                 // nothing holds its own thread for its timeout, not the server.
                 if live.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
@@ -259,16 +299,23 @@ pub fn is_served_url(url: &str) -> bool {
         // `<token>.<ext>` of the background picture.
         Some(rest) => rest
             .split_once('.')
-            .is_some_and(|(made, ext)| token(made) && !ext.is_empty() && !ext.contains('/')),
+            .is_some_and(|(made, ext)| token(made) && !ext.is_empty() && !ext.contains(['/', '.'])),
         // `<token>/<name>` of the icons and previews.
         None => path
             .strip_prefix(ICONS)
             .and_then(|rest| rest.split_once('/'))
-            .is_some_and(|(made, name)| token(made) && !name.is_empty()),
+            .is_some_and(|(made, name)| {
+                token(made)
+                    && !name.is_empty()
+                    && !name.starts_with('.')
+                    && !name.contains("..")
+                    && !name.contains("//")
+            }),
     };
     !port.is_empty()
         && port.len() <= 5
         && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u32>().is_ok_and(|n| (1..=65535).contains(&n))
         && shaped
         && url.len() <= 256
         && path
@@ -281,18 +328,38 @@ fn answer(
     port: u16,
     find: &impl Fn(&str) -> Option<Served>,
 ) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
-    let mut reader = BufReader::new(stream.try_clone()?).take(MAX_REQUEST as u64);
-    let mut line = String::new();
-    reader.read_line(&mut line)?;
+    // The whole head within one deadline, not a timeout per read: a
+    // connection trickling a byte at a time would otherwise hold its
+    // thread (and one of the few places) for as long as it likes.
+    let deadline = Instant::now() + READ_DEADLINE;
+    let mut reader = stream.try_clone()?;
+    let mut head = Vec::new();
+    let mut chunk = [0u8; 1024];
+    while head.len() < MAX_REQUEST
+        && !head.windows(4).any(|w| w == b"\r\n\r\n")
+        && !head.windows(2).any(|w| w == b"\n\n")
+    {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Ok(());
+        }
+        reader.set_read_timeout(Some(left))?;
+        let room = (MAX_REQUEST - head.len()).min(chunk.len());
+        match reader.read(&mut chunk[..room])? {
+            0 => break,
+            n => head.extend_from_slice(&chunk[..n]),
+        }
+    }
+    let head = String::from_utf8_lossy(&head);
+    let mut lines = head.lines();
+    let line = lines.next().unwrap_or_default().to_string();
     // The rest of the head, up to the blank line: only the `Host` is kept. It must be this
     // server's own address, so a page of another origin that points a name at 127.0.0.1
     // (DNS rebinding) is not answered with the picture.
     let mut host: Option<String> = None;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header)? == 0 || header.trim().is_empty() {
+    for header in lines {
+        if header.trim().is_empty() {
             break;
         }
         if let Some((name, value)) = header.split_once(':')
@@ -320,6 +387,7 @@ fn answer(
             write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\n\
+                 X-Content-Type-Options: nosniff\r\n\
                  Cache-Control: max-age=31536000, immutable\r\nConnection: close\r\n\r\n",
                 s.mime,
                 s.bytes.len()
@@ -452,6 +520,17 @@ mod tests {
         assert!(get(&bare, "GET").0.starts_with("HTTP/1.1 404"), "{bare}");
         assert_ne!(random_token(), random_token());
         assert_eq!(random_token().len(), 32);
+    }
+
+    #[test]
+    fn a_failing_accept_waits_longer_each_time_up_to_a_second() {
+        let mut wait = Duration::ZERO;
+        let mut waits = Vec::new();
+        for _ in 0..9 {
+            wait = next_backoff(wait);
+            waits.push(wait.as_millis());
+        }
+        assert_eq!(waits, [10, 20, 40, 80, 160, 320, 640, 1000, 1000]);
     }
 
     #[test]

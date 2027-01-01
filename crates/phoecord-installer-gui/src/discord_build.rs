@@ -132,6 +132,8 @@ pub struct State {
     remove_generation: u64,
     /// Look again at the next frame (a build was downloaded or removed).
     pub stale: bool,
+    /// Cancel was asked for and the download has not answered yet.
+    pub cancelling: bool,
     cancel: Arc<AtomicBool>,
 }
 
@@ -230,6 +232,7 @@ impl State {
             return;
         };
         self.cancel = Arc::new(AtomicBool::new(false));
+        self.cancelling = false;
         self.step = Step::Downloading {
             done: 0,
             total: distro.size,
@@ -271,6 +274,7 @@ impl State {
             return;
         }
         self.cancel = Arc::new(AtomicBool::new(false));
+        self.cancelling = false;
         self.step = Step::Downloading {
             done: 0,
             total: 0,
@@ -315,7 +319,8 @@ impl State {
         true
     }
 
-    pub fn cancel(&self) {
+    pub fn cancel(&mut self) {
+        self.cancelling = true;
         self.cancel.store(true, Ordering::Relaxed);
     }
 
@@ -340,6 +345,7 @@ impl State {
             }
             Event::Progress(Progress::Unpacking) => self.step = Step::Unpacking,
             Event::Updated(Ok(update)) => {
+                self.cancelling = false;
                 self.step = Step::Idle;
                 self.stale = true;
                 if let Update::Downloaded(version) = update {
@@ -347,14 +353,19 @@ impl State {
                 }
             }
             Event::Installed(Ok(version)) => {
+                self.cancelling = false;
                 self.step = Step::Idle;
                 self.stale = true;
                 return Some(version);
             }
             Event::Updated(Err(Fail::Cancelled)) | Event::Installed(Err(Fail::Cancelled)) => {
+                self.cancelling = false;
                 self.step = Step::Idle;
             }
-            Event::Updated(Err(f)) | Event::Installed(Err(f)) => self.step = Step::Failed(f),
+            Event::Updated(Err(f)) | Event::Installed(Err(f)) => {
+                self.cancelling = false;
+                self.step = Step::Failed(f);
+            }
             Event::Removed {
                 generation,
                 version,

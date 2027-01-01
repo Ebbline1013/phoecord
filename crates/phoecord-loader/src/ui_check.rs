@@ -66,7 +66,7 @@ fn line(at: u64) -> String {
         })
         .collect();
     format!(
-        "ui check after {at} s: this process pid {me} (parent {parent} {parent_name}) has {} visible top-level window(s) [{}]; other Discord.exe: [{}]",
+        "ui check after {at} s: this process pid {me} (parent {parent} {parent_name}) has {} visible top-level window(s) (first 16 listed) [{}]; other Discord.exe: [{}]",
         windows.len(),
         windows.join(", "),
         others.join("; ")

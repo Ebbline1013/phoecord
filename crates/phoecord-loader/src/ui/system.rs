@@ -36,6 +36,17 @@ pub struct Desktop;
 
 impl System for Desktop {
     fn open(&self, target: &OsStr) -> Result<(), String> {
+        // Only what the pages mean to show: an https link, or a folder/file
+        // that is there. Anything else (a switch for the opener, a program
+        // path) is refused rather than handed to the shell's opener.
+        let text = target.to_string_lossy();
+        let link = text.starts_with("https://");
+        if !link && !std::path::Path::new(target).exists() {
+            return Err("nothing to open there".to_string());
+        }
+        if text.starts_with('-') {
+            return Err("nothing to open there".to_string());
+        }
         Command::new(opener()?)
             .arg(target)
             .spawn()
@@ -44,9 +55,11 @@ impl System for Desktop {
     }
 
     fn restart_client(&self) -> Result<(), RestartError> {
+        // Absolute only, as the entry points judge it: a relative launcher
+        // would be resolved against whatever folder the client stands in.
         let launcher = std::env::var_os(ENV_LAUNCHER)
             .map(PathBuf::from)
-            .filter(|p| p.is_file())
+            .filter(|p| p.is_absolute() && p.is_file())
             .ok_or(RestartError::NoLauncher)?;
         let mut command = relaunch(&launcher, std::process::id());
         #[cfg(windows)]
@@ -69,8 +82,11 @@ fn opener() -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
         // By full path: a bare "explorer" would be looked for beside the client's exe first.
-        let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?;
-        Ok(PathBuf::from(windows).join("explorer.exe"))
+        let windows = PathBuf::from(std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?);
+        if !windows.is_absolute() {
+            return Err("SystemRoot is not an absolute path".to_string());
+        }
+        Ok(windows.join("explorer.exe"))
     }
     #[cfg(target_os = "macos")]
     {

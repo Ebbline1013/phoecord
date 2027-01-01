@@ -99,6 +99,16 @@ fn decode_picture(path: &Path) -> Result<image::RgbaImage, PicFault> {
         .map_err(|_| PicFault::Undecodable)
 }
 
+/// A decode's answer, however it ends: a panic in the worker must still
+/// answer (as undecodable), or the picture stays pending for good and no
+/// fault is ever shown.
+fn decode_or_fault(
+    decode: impl FnOnce() -> (Result<image::RgbaImage, PicFault>, Moving),
+) -> (Result<image::RgbaImage, PicFault>, Moving) {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode))
+        .unwrap_or((Err(PicFault::Undecodable), Moving::No))
+}
+
 /// What a file looked like when it was decoded, to notice it changing on disk.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Stamp {
@@ -276,14 +286,22 @@ impl State {
             // so a stale decode cannot overwrite the new picture.
             let decoding: Decoding = Default::default();
             let (slot, path, ctx2) = (decoding.clone(), s.bg_image.clone(), ctx.clone());
-            std::thread::spawn(move || {
+            // A worker that cannot start leaves the slot empty and the
+            // picture pending for good; the spawn is fallible instead,
+            // and a failed start answers as undecodable.
+            let spawned = std::thread::Builder::new().spawn(move || {
                 let path = Path::new(&path);
-                let done = (decode_picture(path), phoecord_theme::moving(path));
+                let done = decode_or_fault(|| (decode_picture(path), phoecord_theme::moving(path)));
                 if let Ok(mut g) = slot.lock() {
                     *g = Some(done);
                 }
                 ctx2.request_repaint();
             });
+            if spawned.is_err()
+                && let Ok(mut g) = decoding.lock()
+            {
+                *g = Some((Err(PicFault::Undecodable), Moving::No));
+            }
             // The same path re-decoded keeps showing the old picture (and its
             // textures) until the new decode lands; a new path starts empty.
             let old = self.pic.take().filter(|p| p.path == s.bg_image);
@@ -785,7 +803,7 @@ impl App {
                 let slot: Saving = Default::default();
                 let stopped = self.tr.t("gui-theme-save-stopped");
                 let (out, ctx2) = (slot.clone(), ctx.clone());
-                std::thread::spawn(move || {
+                let spawned = std::thread::Builder::new().spawn(move || {
                     // A panic in the worker must still answer, or the button
                     // would stay busy for good.
                     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -797,6 +815,11 @@ impl App {
                     }
                     ctx2.request_repaint();
                 });
+                if spawned.is_err()
+                    && let Ok(mut g) = slot.lock()
+                {
+                    *g = Some(Err(SaveFault::Save(self.tr.t("gui-theme-save-stopped"))));
+                }
                 self.themes.saving = Some(slot);
             }
             Action::Save => {
@@ -1032,6 +1055,10 @@ fn slider(
         _ => return,
     };
     let mut v = current;
+    // A file may hold a value outside PDSTheme's slider range; opening
+    // the section must not clamp it away before the user touches
+    // anything, so the range grows to include the current value.
+    let range = slider_range(range, current);
     label(ui, text);
     ui.spacing_mut().slider_width = (ui.available_width() - 96.0).max(120.0);
     let resp = ui.add(
@@ -1046,6 +1073,16 @@ fn slider(
         st.set(key, v);
     }
     ui.add_space(theme::S2);
+}
+
+/// `range` grown to include `current` (see `slider`).
+fn slider_range(
+    range: std::ops::RangeInclusive<f64>,
+    current: f64,
+) -> std::ops::RangeInclusive<f64> {
+    let lo = (*range.start()).min(current);
+    let hi = (*range.end()).max(current);
+    lo..=hi
 }
 
 /// One of a choice setting's values, as segmented tabs.
@@ -1130,11 +1167,25 @@ fn colour(ui: &mut egui::Ui, st: &mut State, key: &'static str, text: &str) {
                 .desired_width(84.0)
                 .margin(egui::Margin::symmetric(8, 5)),
         );
+        if crate::pds::color::parse_hex(buf).is_none() {
+            ui.painter().rect_stroke(
+                edit.rect,
+                theme::radius(theme::R_CONTROL),
+                theme::stroke(1.5, color::DANGER),
+                StrokeKind::Inside,
+            );
+        }
         if edit.lost_focus() {
             let typed = buf.clone();
-            st.set(key, typed);
-            st.hex.remove(key);
-        } else if !edit.has_focus() && *buf != cur {
+            // Only a real colour is stored: an invalid one used to fall
+            // back to the setting's default, silently replacing the
+            // colour the user had. The typed text stays, edged in red,
+            // so it can be fixed instead of retyped.
+            if crate::pds::color::parse_hex(&typed).is_some() {
+                st.set(key, typed);
+                st.hex.remove(key);
+            }
+        } else if !edit.has_focus() && *buf != cur && crate::pds::color::parse_hex(buf).is_some() {
             *buf = cur.clone();
         }
     });
@@ -1153,7 +1204,7 @@ fn font_select(ui: &mut egui::Ui, st: &mut State, key: &str, text: &str) {
         _ => return,
     };
     let mut picked = None;
-    egui::ComboBox::from_id_salt(("theme-font", key))
+    let list = egui::ComboBox::from_id_salt(("theme-font", key))
         .selected_text(&cur)
         .width(ui.available_width().min(320.0))
         .show_ui(ui, |ui| {
@@ -1163,6 +1214,11 @@ fn font_select(ui: &mut egui::Ui, st: &mut State, key: &str, text: &str) {
                 }
             }
         });
+    list.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, text);
+        info.current_text_value = Some(cur.clone());
+        info
+    });
     if let Some(f) = picked {
         st.set(key, f);
     }
@@ -1308,8 +1364,8 @@ fn preset_tile(
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 52.0), Sense::click());
     let name = tr.t(&format!("gui-theme-preset-{}", p.key));
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, false, &name));
     let on = s.accent == p.accent && s.bg_primary == p.bg_primary;
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, &name));
     let hover = crate::motion::tween(
         ui.ctx(),
         resp.id.with("h"),
@@ -1346,6 +1402,12 @@ fn preset_tile(
         );
         x += r * 2.0 - 3.0;
     }
+    let name = crate::dialogs::elide_text(
+        painter,
+        &name,
+        theme::medium(theme::T_BODY),
+        (rect.right() - x - 24.0).max(0.0),
+    );
     painter.text(
         pos2(x + 14.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
@@ -1863,6 +1925,17 @@ mod tests {
     }
 
     #[test]
+    fn a_panicking_decode_still_answers_as_undecodable() {
+        // The slot is filled either way, so `pending` clears and the fault
+        // shows instead of the picture hanging half-decoded for good.
+        let (done, moving) = decode_or_fault(|| panic!("a broken decoder"));
+        assert_eq!(done.unwrap_err(), PicFault::Undecodable);
+        assert_eq!(moving, Moving::No);
+        let (done, _) = decode_or_fault(|| (Err(PicFault::Missing), Moving::No));
+        assert_eq!(done.unwrap_err(), PicFault::Missing);
+    }
+
+    #[test]
     fn a_first_start_holds_pdstheme_defaults() {
         assert_eq!(State::load(None).project.settings, Settings::default());
         assert_eq!(State::load(None).corrupt_backup(), None);
@@ -1920,6 +1993,14 @@ mod tests {
         assert_eq!(st.s().button_style, "filled");
         st.set("letterSpacing", 0.30000000000000004);
         assert_eq!(st.s().letter_spacing, 0.30000000000000004);
+    }
+
+    #[test]
+    fn a_slider_range_grows_to_the_value_a_file_holds() {
+        // Opening the section must not clamp an out-of-range value away.
+        assert_eq!(slider_range(12.0..=20.0, 24.0), 12.0..=24.0);
+        assert_eq!(slider_range(12.0..=20.0, 10.0), 10.0..=20.0);
+        assert_eq!(slider_range(12.0..=20.0, 15.0), 12.0..=20.0);
     }
 
     #[test]

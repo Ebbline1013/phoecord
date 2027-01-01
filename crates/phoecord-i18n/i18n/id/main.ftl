@@ -79,7 +79,7 @@ cli-kept-holds-log = menyimpan log langkah yang gagal
 cli-kept-line = disimpan { $what } ({ $why })
 
 # Terms of use (TERMS.md)
-terms-prompt = Ketik `ya` untuk menyetujui ketentuan ini dan memasang; selain itu akan membatalkan:
+terms-prompt = Ketik `ya` (atau `yes`) untuk menyetujui ketentuan ini dan memasang; selain itu akan membatalkan:
 terms-declined = Ketentuan tidak disetujui; tidak ada yang dipasang.
 cli-arg-accept-terms = Lewati pertanyaan ketentuan: kamu sudah membaca TERMS.md dan menyetujuinya
 
@@ -87,7 +87,6 @@ cli-arg-accept-terms = Lewati pertanyaan ketentuan: kamu sudah membaca TERMS.md 
 cli-uninstall-stopped = menghentikan proxy PhoeCord lama (proses { $pid })
 cli-uninstall-stop-failed = tidak dapat menghentikan proxy PhoeCord lama yang berjalan: { $why }
 cli-arg-channel = Discord mana yang dijalankan: phoenix, satu-satunya klien yang dijalankan PhoeCord
-cli-err-channel-not-installed = Discord { $channel } belum terpasang
 cli-err-phoenix-not-installed = Discord Phoenix belum terpasang. Pasang dengan: phoecord phoenix install (atau tab Pasang di aplikasi PhoeCord). PhoeCord mencarinya di %LOCALAPPDATA%\DiscordPhoenix\app; jika punyamu di tempat lain: phoecord launch -- C:\path\to\Discord.exe
 cli-err-phoenix-build-missing = Build Discord Phoenix { $version } tidak ada di PC ini, jadi tidak ada yang dijalankan. Build tersedia: { $builds }. Berikan salah satunya ke --build, atau --build latest untuk rilis terbaru.
 cli-err-phoenix-client-missing = tidak ada Discord Phoenix di { $dir }, jadi tidak ada yang dijalankan. Berikan folder instalasi Phoenix atau folder build di DiscordPhoenix\phoecord-builds.
@@ -172,7 +171,7 @@ gui-removing-title = Menghapus PhoeCord
 gui-removing-sub = Membatalkan setiap langkah yang dibuat PhoeCord.
 gui-removed-title = PhoeCord sudah dihapus
 gui-removed-partly-title = PhoeCord sebagian terhapus
-gui-removed-sub = Menghapus { $count } item. Tema dan file pengaturanmu tetap; hapus folder data secara manual jika ingin menghilangkannya.
+gui-removed-sub = Item yang dihapus: { $count }. Tema dan file pengaturanmu tetap; hapus folder data secara manual jika ingin menghilangkannya.
 gui-removed-failed-title = Beberapa langkah belum bisa dibatalkan
 gui-removed-failed = Langkah tersebut tetap tercatat agar Hapus pemasangan bisa mencobanya lagi. Tutup Discord lalu coba lagi.
 gui-uninstall-title = Hapus pemasangan PhoeCord?
@@ -206,7 +205,7 @@ gui-logs-hint = Nyalakan sebelum mengulangi masalah. "Kumpulkan log" menaruh zip
 gui-logs-collect = Kumpulkan log
 gui-logs-done = { $name } sudah ada di Unduhan. Kirimkan ke orang yang menangani masalahnya.
 gui-logs-failed = Tidak bisa mengumpulkan log: { $why }
-gui-settings-gate-only = Mulai gate-only
+gui-settings-gate-only = Mulai hanya dengan gerbang
 gui-settings-gate-only-hint = Memulai Discord Phoenix hanya dengan lewati layar akses: tanpa tema, Quick CSS, dan hook PhoeCord lain. Otomatis melakukan ini hanya pada build Discord yang hook-nya tidak ditemukan PhoeCord, jadi build baru selalu terbuka.
 gui-settings-gate-only-auto = Otomatis
 gui-settings-gate-only-on = Selalu
@@ -275,7 +274,7 @@ cmd-dev = Alat untuk pengembang
 # phoecord dev inspect-pe (task 2.1.2)
 dev-pe-err-read = tidak bisa membaca { $path }
 dev-pe-err-parse = { $path } bukan executable PE yang valid
-dev-pe-header = { $bits } { $machine }, { $subsystem }, entry point RVA { $entry }, image base { $base }
+dev-pe-header = { $bits } { $machine }, { $subsystem }, RVA titik masuk { $entry }, basis image { $base }
 dev-pe-yes = ya
 dev-pe-no = tidak
 dev-pe-clr = Metadata .NET (CLR): { $value }
@@ -292,7 +291,7 @@ dev-pe-dlf-zero = DependentLoadFlags: 0 (image tidak mengatur batasan)
 dev-pe-dlf-short = DependentLoadFlags: tidak ada (struktur terlalu pendek)
 dev-pe-search-note = Catatan: flag ini hanya apa yang tercatat di image. Manifest dan panggilan SetDefaultDllDirectories saat berjalan tidak tercakup.
 dev-pe-tls = Direktori TLS: { $present }, callback: { $count } (RVA: { $list })
-dev-pe-sections = Section ({ $count })
+dev-pe-sections = Bagian ({ $count })
 dev-pe-sections-head =   nama       virt addr  virt size  raw offset   raw size  flags
 
 # CLI: confirmation
@@ -459,7 +458,7 @@ gui-dbuild-here-make-default = Jadikan bawaan
 gui-dbuild-here-remove = Hapus
 gui-dbuild-here-error = Tidak bisa mengubah build: { $why }
 gui-dbuild-latest-supported = Didukung
-gui-dbuild-latest-gate-only = Gate-only
+gui-dbuild-latest-gate-only = Hanya gerbang
 gui-dbuild-latest-failed = { $channel }: tidak terbaca ({ $why })
 gui-dbuild-channel-stable = Stable
 gui-dbuild-channel-canary = Canary

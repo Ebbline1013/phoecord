@@ -37,10 +37,16 @@ pub fn detect_os_language() -> Option<String> {
 }
 
 /// Maps a BCP 47 / POSIX tag (`ru-RU`, `ru_RU.UTF-8`, `RU`) to a supported code.
+/// Surrounding space is ignored, the old ISO code `in` counts as Indonesian
+/// (`id`), and a tag the parser rejects (`es-ES_tradnl`) still counts by its
+/// first subtag. `C` and `POSIX` locales are not a language: `None`.
 pub fn normalize(tag: &str) -> Option<String> {
-    let tag = tag.split(['.', '@']).next()?.replace('_', "-");
-    let id: LanguageIdentifier = tag.parse().ok()?;
-    let lang = id.language.as_str();
+    let tag = tag.trim().split(['.', '@']).next()?.replace('_', "-");
+    let lang = match tag.parse::<LanguageIdentifier>() {
+        Ok(id) => id.language.as_str().to_string(),
+        Err(_) => tag.split('-').next()?.to_ascii_lowercase(),
+    };
+    let lang = if lang == "in" { "id" } else { &lang };
     SUPPORTED.contains(&lang).then(|| lang.to_string())
 }
 
@@ -48,8 +54,19 @@ pub fn normalize(tag: &str) -> Option<String> {
 /// its usual one-letter form (`y`, `д`, `t` for Polish `tak`, `s`, `e`, `ن`).
 /// Anything else, including an empty line, is a no.
 pub fn is_yes(line: &str) -> bool {
+    // Full-width Latin (a Japanese IME left on) counts as its half-width form,
+    // and a trailing full stop does not turn a yes into a no.
+    let folded: String = line
+        .trim()
+        .trim_end_matches(['。', '.', '!', '！'])
+        .chars()
+        .map(|c| match c {
+            '！'..='～' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+            _ => c,
+        })
+        .collect();
     matches!(
-        line.trim().to_lowercase().as_str(),
+        folded.trim().to_lowercase().as_str(),
         "y" | "yes"
             | "д"
             | "да"
@@ -61,6 +78,7 @@ pub fn is_yes(line: &str) -> bool {
             | "evet"
             | "e"
             | "ya"
+            | "iya"
             | "نعم"
             | "ن"
             | "はい"
@@ -173,9 +191,6 @@ impl Localizer {
         self.lookup(key, Some(args))
     }
 
-    /// The message for `key` in the language in effect or English, or `None` when neither has it
-    /// (no warning is logged for a missing key: the caller has its own fallback; a message that
-    /// fails to format is logged and counts as missing, so English is tried next).
     /// Whether `key` exists in the language in effect or English, arguments or not.
     pub fn has(&self, key: &str) -> bool {
         self.primary
@@ -184,16 +199,19 @@ impl Localizer {
             .any(|b| b.get_message(key).and_then(|m| m.value()).is_some())
     }
 
+    /// The message for `key` in the language in effect or English, or `None` when neither has it
+    /// (no warning is logged for a missing key: the caller has its own fallback; a message that
+    /// fails to format is logged once and counts as missing, so English is tried next).
     pub fn try_t(&self, key: &str) -> Option<String> {
         self.primary
             .iter()
             .chain(std::iter::once(&self.english))
-            .find_map(|b| format(b, key, None))
+            .find_map(|b| format(b, key, None, &self.reported))
     }
 
     fn lookup(&self, key: &str, args: Option<&FluentArgs>) -> String {
         for b in self.primary.iter().chain(std::iter::once(&self.english)) {
-            if let Some(text) = format(b, key, args) {
+            if let Some(text) = format(b, key, args, &self.reported) {
                 return text;
             }
         }
@@ -253,15 +271,27 @@ fn bundle(code: &str, ftl: &str) -> Bundle {
 
 /// The message `key` of `b`, or `None` when `b` has no such message or it
 /// fails to format (a missing `{ $variable }`, a bad selector): the failure
-/// is logged and the caller falls back to English.
-fn format(b: &Bundle, key: &str, args: Option<&FluentArgs>) -> Option<String> {
+/// is logged once per key (a settings page redraws every frame, and the same
+/// failure must not flood the log) and the caller falls back to English.
+fn format(
+    b: &Bundle,
+    key: &str,
+    args: Option<&FluentArgs>,
+    reported: &Mutex<HashSet<String>>,
+) -> Option<String> {
     let pattern = b.get_message(key)?.value()?;
     let mut errors = vec![];
     let text = b.format_pattern(pattern, args, &mut errors);
     if errors.is_empty() {
         Some(text.into_owned())
     } else {
-        tracing::warn!(key, ?errors, "translation does not format; falling back");
+        let first = reported
+            .lock()
+            .map(|mut set| set.insert(format!("{key}\0format")))
+            .unwrap_or(false);
+        if first {
+            tracing::warn!(key, ?errors, "translation does not format; falling back");
+        }
         None
     }
 }
@@ -353,6 +383,9 @@ greeting = Hello, { $name }!
         // English one (which formats) is shown, not the raw key.
         let l = fixture("ru", "stopped = Остановлено: { $why }");
         assert_eq!(l.t("stopped"), "Stopped.");
+        // The failure is logged once, however often the message is drawn.
+        assert_eq!(l.t("stopped"), "Stopped.");
+        assert_eq!(l.reported.lock().unwrap().len(), 1);
         // English itself does not format: it is shown as it formats,
         // placeholder and all, still not the raw key.
         let l = fixture("en", "");
@@ -383,6 +416,35 @@ greeting = Hello, { $name }!
         assert_eq!(Localizer::new("ja-JP").language(), "ja");
         assert_eq!(Localizer::new("ja_JP.UTF-8").language(), "ja");
         assert_eq!(normalize("de-DE"), None);
+        // Old ISO code for Indonesian, stray space, a tag the parser rejects,
+        // and locales that are not a language at all.
+        assert_eq!(normalize("in-ID").as_deref(), Some("id"));
+        assert_eq!(normalize("in_ID.UTF-8").as_deref(), Some("id"));
+        assert_eq!(normalize(" ja ").as_deref(), Some("ja"));
+        assert_eq!(normalize("es-ES_tradnl").as_deref(), Some("es"));
+        assert_eq!(normalize("es-419").as_deref(), Some("es"));
+        assert_eq!(normalize("EN-us").as_deref(), Some("en"));
+        for tag in ["C", "C.UTF-8", "POSIX", "und", "zh-Hans-CN", "pt-BR", ""] {
+            assert_eq!(normalize(tag), None, "{tag}");
+        }
+    }
+
+    #[test]
+    fn install_steps_take_their_plural_form() {
+        // The count reaches this message as a number, so the selector sees a
+        // plural category, not the digits as text.
+        let steps = |lang: &str, count: usize| {
+            let mut a = FluentArgs::new();
+            a.set("count", count);
+            Localizer::new(lang).t_args("cli-setup-steps", &a)
+        };
+        assert!(steps("en", 1).contains("1\u{2069} new install step recorded"));
+        assert!(steps("en", 2).contains("2\u{2069} new install steps recorded"));
+        assert!(steps("es", 1).contains("paso nuevo"));
+        assert!(steps("es", 2).contains("pasos nuevos"));
+        assert!(steps("pl", 1).contains("nowy krok"));
+        assert!(steps("pl", 3).contains("nowe kroki"));
+        assert!(steps("pl", 5).contains("nowych kroków"));
     }
 
     #[test]
@@ -433,8 +495,32 @@ more =
     #[test]
     fn yes_in_every_language() {
         for yes in [
-            "y", "yes", "Y", " Yes ", "д", "да", "ДА", "t", "tak", "T", "Tak", "sí", "si", "s",
-            "evet", "e", "ya", "نعم", "ن", "はい", "うん",
+            "y",
+            "yes",
+            "Y",
+            " Yes ",
+            "ｙｅｓ",
+            "Ｙ",
+            "はい。",
+            "yes!",
+            "д",
+            "да",
+            "ДА",
+            "t",
+            "tak",
+            "T",
+            "Tak",
+            "sí",
+            "si",
+            "s",
+            "evet",
+            "e",
+            "ya",
+            "iya",
+            "نعم",
+            "ن",
+            "はい",
+            "うん",
         ] {
             assert!(is_yes(yes), "{yes:?}");
         }

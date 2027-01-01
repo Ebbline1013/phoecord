@@ -238,6 +238,10 @@ pub fn target_arguments(t: &Target) -> String {
         None => arguments(t.channel),
         Some(root) => {
             let root = strip_controls(&root.display().to_string()).replace('"', "");
+            // A trailing backslash would escape the closing quote under
+            // Windows command-line rules and swallow the rest of the line.
+            let trailing = root.len() - root.trim_end_matches('\\').len();
+            let root = format!("{root}{}", "\\".repeat(trailing));
             format!("{} --client \"{root}\"", arguments(t.channel))
         }
     }
@@ -302,8 +306,9 @@ pub(crate) fn desktop_entry(name: &str, exe: &Path, args: &[String], icon: Optio
     let mut exec = exec_word(&exe.display().to_string());
     for a in args {
         exec.push(' ');
-        if a.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        if !a.is_empty()
+            && a.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
             exec.push_str(a);
         } else {
@@ -410,11 +415,15 @@ pub(crate) fn write_macos_bundle(
         .map(|c| c.join("Resources/icon.icns"))
         .filter(|i| i.is_file() && !is_symlink(i))
     {
+        // The icon is decoration: one that cannot be read (too large, gone
+        // meanwhile) leaves a blank tile, never a half-made bundle whose
+        // launcher was not yet made executable.
         let res = bundle.join("Contents/Resources");
-        std::fs::create_dir_all(&res).with_context(|| format!("creating {}", res.display()))?;
-        let bytes = read_capped(&icon, 16 * 1024 * 1024)
-            .with_context(|| format!("reading {}", icon.display()))?;
-        write_file_replace(&res.join("icon.icns"), &bytes)?;
+        if std::fs::create_dir_all(&res).is_ok()
+            && let Some(bytes) = read_capped(&icon, 16 * 1024 * 1024)
+        {
+            let _ = write_file_replace(&res.join("icon.icns"), &bytes);
+        }
     }
     make_executable(&script)
 }
@@ -1438,5 +1447,32 @@ pub(crate) mod tests {
         assert!(s.contains(r"'C:\Users\O''Neil\Start Menu\Discord (PhoeCord).lnk'"));
         assert!(s.contains("$s.Arguments = 'launch --channel phoenix'"));
         assert!(s.contains("'Start $(evil) through PhoeCord'"));
+    }
+
+    #[test]
+    fn trailing_backslash_in_a_client_folder_is_doubled() {
+        let t = Target {
+            channel: Channel::Phoenix,
+            root: Some(PathBuf::from(r"C:\DiscordPhoenix\")),
+        };
+        let args = target_arguments(&t);
+        assert!(
+            args.ends_with(r#"--client "C:\DiscordPhoenix\\""#),
+            "{args}"
+        );
+    }
+
+    #[test]
+    fn an_empty_desktop_argument_stays_an_argument() {
+        let entry = desktop_entry(
+            "x",
+            Path::new("/bin/phoecord"),
+            &["launch".into(), String::new()],
+            None,
+        );
+        assert!(
+            entry.contains(r#"Exec="/bin/phoecord" launch """#),
+            "{entry}"
+        );
     }
 }

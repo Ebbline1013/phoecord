@@ -82,8 +82,10 @@ for dmg in *.dmg; do
   check "$mnt/$app"
   sync
   hdiutil detach "$mnt" -quiet
-  rm -f "$dmg"
-  hdiutil convert "$rw" -format UDZO -o "$dmg" -quiet
+  # Convert beside the original first: deleting "$dmg" before the convert
+  # left no .dmg at all when the convert failed.
+  hdiutil convert "$rw" -format UDZO -o "$dmg.new" -quiet
+  mv -f "$dmg.new" "$dmg"
   rm -f "$rw"
   echo "re-signed app in $dmg"
 done

@@ -1,6 +1,6 @@
 # What to do when something breaks (runbook)
 
-Checked against code: dfaf06f, 2026-12-31. Whoever re-checks this document against the code updates this line (rule in [`AGENTS.md`](AGENTS.md)).
+Checked against code: dfaf06f, 2026-12-31; the fingerprint lock, the update source and the command names, 2027-01-01 (1.7.0). Whoever re-checks this document against the code updates this line (rule in [`AGENTS.md`](AGENTS.md)).
 
 Short steps for when PhoeCord stops working on someone's machine, and for the maintainer work around it: building, signing, releasing, following a new Phoenix build, themes and localization checks.
 
@@ -90,7 +90,7 @@ Trouble: **"the recorder is off in this Discord"** — the build's container lay
 
 ## 5. A new Phoenix build (Discord updated)
 
-How PhoeCord follows Phoenix: it reads Discord's own manifest for the release the user follows (Stable by default, or Canary; `[phoenix] release` in `config.toml`, `--release` for one launch), downloads the newest build from Discord's hosts, checks its SHA-256 and size before unpacking, and installs it beside the current one. Nothing downloaded is run or changed. `phoecord phoenix install [--release stable|canary]` does the first install by hand; `phoecord phoenix update` downloads the newest build for the next start; `--build latest|installed|<version>` picks one build for a launch, `[phoenix] build` pins it. A build that does not pass the check is not preferred over an older one that does.
+How PhoeCord follows Phoenix: it reads Discord's own manifest for the release the user follows (Stable by default, or Canary; `[phoenix] release` in `config.toml`, `--release` for one launch), downloads the newest build from Discord's hosts, checks its SHA-256 and size before unpacking, and installs it beside the current one. Nothing downloaded is run or changed. `phoecord phoenix install [--release stable|canary]` does the first install by hand; `phoecord phoenix-update` (hidden; the window and `launch` run it) downloads the newest build for the next start; `--build latest|installed|<version>` picks one build for a launch, `[phoenix] build` pins it. A build that does not pass the check is not preferred over an older one that does.
 
 **The build watch.** `.github/workflows/discord-watch.yml` runs every 30 minutes and by hand: it reads the Stable and Canary manifests for Windows x64, Linux x64 and macOS arm64, runs `phoecord sigs` on any build it has not checked before (macOS is held to `signatures/macos-needed.txt`), and opens an issue with the misses. A red watch issue breaks nothing for users: they stay on the previous build that passes.
 
@@ -107,6 +107,16 @@ Unpack a `full.distro` (a brotli tar; the client is `files/<runtime_executable>`
 
 **A Phoenix build does not download.** The card or the launch says why, and `phoenix-update.log` has the detail. No connection: the next try resumes the partial file. Hash mismatch: the file was deleted, try again. Disk full: the package plus its files need about four times its size. "Another download is running" means a running PhoeCord holds it; wait for that one.
 
+## 5b. The fingerprint lock
+
+Off by default (`[phoenix] fingerprint_lock`); the switch is on PhoeCord's settings page inside Discord, and turning it on or off asks for Windows Hello or Touch ID once there. With it on, `phoecord launch` asks before Phoenix starts and starts nothing on a cancel or a failure.
+
+| Symptom | What to do |
+|:---|:---|
+| The switch refuses to turn on | No verification is available on this PC (no reader, nothing enrolled, policy), or it is Linux, which has no implementation yet. The settings page and `phoecord.log` say why. This is by design: nobody is locked out by a reader PhoeCord cannot talk to |
+| Locked out (reader broke, PIN forgotten) | Edit `config.toml` (`phoecord paths` says where) and set `fingerprint_lock = false` under `[phoenix]`, or delete that line. The setting is one plain line on purpose; that is the way back in |
+| Discord opened without asking | It was started directly (Discord's own shortcut, the executable, the tray icon of a running client), not through PhoeCord. The lock guards PhoeCord's shortcut only; nothing is encrypted |
+
 ## 6. Starting, installing and updating PhoeCord
 
 Which file to install: `PhoeCord_<version>_x64-setup.exe` (Windows, per-user, no administrator prompt), `PhoeCord_<version>_aarch64.dmg` (Mac, Apple Silicon only; an Intel Mac builds from source), `PhoeCord_<version>_amd64.deb` or `_arm64.deb`, `PhoeCord_<version>_x86_64.rpm`, `PhoeCord_<version>_x86_64.AppImage` / `.flatpak`, or the command-line archives. NixOS: [`NIXOS.md`](NIXOS.md).
@@ -115,7 +125,7 @@ Which file to install: `PhoeCord_<version>_x64-setup.exe` (Windows, per-user, no
 - **Discord opens at sign-in without PhoeCord, or twice (Windows).** The sign-in option replaces Discord's own Run entries with one of PhoeCord's; if Discord wrote its entry back, the next `phoecord launch` takes it away again. `phoecord autostart discord off` hands sign-in back to Discord.
 - **No console window (Windows).** Started from the shortcut, autostart or a double click, `phoecord launch` restarts itself without a window and writes to `phoecord.log`. Run it from a terminal to see the output there. A window that stays open means the copy could not start.
 - **Running from inside a packaged app (Windows).** Started from an MSIX/Store app's terminal, Windows redirects AppData and registry writes into that app's private cache: setup seems to work and nothing lands in the real profile. Use a normal terminal.
-- **Antivirus or SmartScreen blocks it.** Release binaries carry no publisher certificate (only `SHA256SUMS` is signed, with PhoeCord's minisign key), so SmartScreen shows "Windows protected your PC" (**More info**, **Run anyway**) and macOS Gatekeeper blocks the first start (System Settings, Privacy and Security, **Open Anyway**). Check the file against `SHA256SUMS` from the same release first; a mismatch is §8, not a click-through.
+- **Antivirus or SmartScreen blocks it.** Release binaries carry no publisher certificate (only `SHA256SUMS` is signed, with PhoeCord's minisign key), so SmartScreen shows "Windows protected your PC" (**More info**, **Run anyway**) and macOS Gatekeeper blocks the first start (System Settings, Privacy and Security, **Open Anyway**). Check the file against `SHA256SUMS` from the same release first; a mismatch is §10, not a click-through.
 - **macOS: "PhoeCord is damaged and can't be opened".** A build without a valid signature (0.5.0). Install a current release; on 0.5.0, `xattr -dr com.apple.quarantine /Applications/PhoeCord.app`.
 - **macOS: no Discord Phoenix tile and no Discord build row.** PhoeCord looks in `~/Library/Application Support/discord/phoenix-<version>/Discord.app` (Canary under `discordcanary/`). macOS privacy (TCC) can hide Discord's folder from programs not allowed to read other apps' data: allow PhoeCord when macOS asks, or under System Settings, Privacy and Security, Full Disk Access, then restart the window. macOS 13 (Ventura) or later is required.
 - **AppImage and Flatpak** only carry the programs: at each start they copy `phoecord`, `phoecord-installer` and the loader into `~/.local/share/phoecord/appimage/` or `.../flatpak/` and run them from there. AppImage: `chmod +x`, then run it (`APPIMAGE_EXTRACT_AND_RUN=1` without FUSE); it updates itself only while the file stays where it was last run from. Flatpak: `flatpak install --user ./<file>`; its sandbox cannot start Discord with a library preloaded, so the entry point runs the copy on the host (`flatpak-spawn --host`, which is full access to the account — that is asked for openly in the manifest). It does not update itself: install the new file. Removing either: `phoecord uninstall` first, then delete the AppImage or `flatpak uninstall dev.phoecord.PhoeCord`, and delete the copy folder.
@@ -124,9 +134,9 @@ Which file to install: `PhoeCord_<version>_x64-setup.exe` (Windows, per-user, no
 
 | Symptom | What to do |
 |:---|:---|
-| "the update was refused: … does not match its line in SHA256SUMS" | The download is not what the release lists: a broken download, or a release that was changed. Nothing was installed. Run `phoecord upgrade` again; if it still fails, report it privately (§8) with the release and the file name |
+| "the update was refused: … does not match its line in SHA256SUMS" | The download is not what the release lists: a broken download, or a release that was changed. Nothing was installed. Run `phoecord upgrade` again; if it still fails, report it privately (§10) with the release and the file name |
 | "the release has no …" / "… is not listed in SHA256SUMS" | The release is missing that file (a half-finished release run, §7). Nothing was installed; the next check tries again |
-| "SHA256SUMS.minisig does not verify with PhoeCord's key" / "… was made for another release" | The list is not signed with PhoeCord's release key for that version. Nothing was installed. **Report it privately (§8) at once**, with the release |
+| "SHA256SUMS.minisig does not verify with PhoeCord's key" / "… was made for another release" | The list is not signed with PhoeCord's release key for that version. Nothing was installed. **Report it privately (§10) at once**, with the release |
 | "the release has no SHA256SUMS.minisig" | Published without its signature (a signing step was skipped, §7). Nothing was installed; tell the maintainer |
 | "this build has no update signing key" | A build from a tree without a key in `crates/phoecord-installer/update-key-2.pub`. It never updates itself; install a release by hand |
 | "the update check failed: …" | GitHub could not be reached (offline, blocked, rate limit). Nothing to do; it tries again within the hour |
@@ -142,7 +152,7 @@ The eight crates: `phoecord-cli`, `phoecord-core`, `phoecord-i18n`, `phoecord-in
 ```bash
 cargo run                       # the CLI (default member), Rust 1.88+
 cargo test --workspace          # tests never call Discord and never need a token
-bash scripts/check.sh           # fmt, clippy -D warnings, tests, DECISIONS freshness, i18n
+bash scripts/check.sh           # fmt, clippy -D warnings, tests, DECISIONS freshness, CODE_MAP, i18n
                                 # Windows: powershell -File scripts/check.ps1
 python3 scripts/check_code_map.py   # every source file has a CODE_MAP row, every path exists
 ```
@@ -152,8 +162,8 @@ python3 scripts/check_code_map.py   # every source file has a CODE_MAP row, ever
 1. `[workspace.package] version` in `Cargo.toml` equals the tag without `v`, the release notes exist (`docs/releases/<version>.md`, else a `## [<version>]` section in [`CHANGELOG.md`](CHANGELOG.md)), and the required checks on `main` are green. A `-` suffix (`v0.5.0-rc.1`) makes a prerelease.
 2. The tag run (`.github/workflows/release.yml` calling `package.yml`) builds the CLI, the window and the loader once per OS, packs the installers, the AppImage/Flatpak, the Windows zip and the archives from the same files, signs the `.rpm` (below), writes one `SHA256SUMS` over every file, and leaves the GitHub release as a **draft**. Nothing is published by CI.
 3. Before signing, open the draft and check the packages and archives carry `LICENSE`, `NOTICE`, `LICENSES/` and all three terms texts — `TERMS.md`, `TERMS.ru.md` **and `TERMS.ja.md`**. The window embeds the three texts, but the payload copies are made by the packaging scripts; a missing `TERMS.ja.md` is a packaging bug: fix it, delete the tag, tag again. Do not sign over it.
-4. `powershell -File scripts/sign-release.ps1 -Tag v<version>` on a trusted computer (needs `gh` signed in and `minisign`): downloads every file of the draft, checks each against `SHA256SUMS`, signs `SHA256SUMS` with the offline minisign key (trusted comment `phoecord <version>`), verifies it with the committed public key (`crates/phoecord-installer/update-key-2.pub`), uploads `SHA256SUMS.minisig`, publishes, and starts the site's rebuild. Installed copies accept only releases signed this way.
-5. Announce in the community Discord from the `docs/CHANGELOG.md` section.
+4. `powershell -File scripts/sign-release.ps1 -Tag v<version>` on a trusted computer (needs `gh` signed in and `minisign`): downloads every file of the draft, checks each against `SHA256SUMS`, signs `SHA256SUMS` with the offline minisign key (trusted comment `phoecord <version>`), verifies it with the committed public key (`crates/phoecord-installer/update-key-2.pub`), uploads `SHA256SUMS.minisig` and publishes. Installed copies accept only releases signed this way. **Fork warning:** the public keys committed in this tree are the upstream project's; a fork release can only be signed with a secret key whose public half is committed here, so replacing the key (and telling users to install that build by hand once) is a release prerequisite, not a detail. The site rebuild (`pages.yml`) runs in the upstream repository only.
+5. Announce from the `docs/CHANGELOG.md` section. (The community Discord is the upstream project's.)
 
 To verify a release by hand: `minisign -Vm SHA256SUMS -p crates/phoecord-installer/update-key-2.pub`, then `sha256sum -c SHA256SUMS --ignore-missing`, then `unzip -l phoecord-<tag>-windows-x86_64.zip` must show `phoecord.exe` and `loader/version.dll` at the root (that name and layout are PhoeCord Portable's contract).
 
@@ -177,12 +187,12 @@ rpm 6 can refuse a package without an OpenPGP signature (Fedora does so by defau
 ```bash
 gpg --quick-gen-key "PhoeCord releases" rsa4096 sign 0      # asks for a passphrase; 0 = never expires
 gpg --list-secret-keys "PhoeCord releases"                   # the fingerprint
-gpg --armor --export-secret-keys <fingerprint> | gh secret set RPM_SIGNING_KEY -R Nanda070/phoecord
-gh secret set RPM_SIGNING_PASSPHRASE -R Nanda070/phoecord    # asks for the value
+gpg --armor --export-secret-keys <fingerprint> | gh secret set RPM_SIGNING_KEY -R Ebbline1013/phoecord
+gh secret set RPM_SIGNING_PASSPHRASE -R Ebbline1013/phoecord    # asks for the value
 gpg --armor --output packaging/phoecord-rpm.asc --export <fingerprint>
 ```
 
-Commit `packaging/phoecord-rpm.asc`; keep the private key and its revocation certificate (`~/.gnupg/openpgp-revocs.d/`) backed up offline. Users import the public half once: `sudo rpm --import https://phoecord.dev/phoecord-rpm.asc`.
+Commit `packaging/phoecord-rpm.asc`; keep the private key and its revocation certificate (`~/.gnupg/openpgp-revocs.d/`) backed up offline. Users import the public half once, from this repository: `sudo rpm --import https://raw.githubusercontent.com/Ebbline1013/phoecord/main/packaging/phoecord-rpm.asc`. (phoecord.dev serves the upstream key; do not send fork users there.)
 
 **Renew.** A key with an expiry: `gpg --quick-set-expire <fingerprint> 2y`, then export both halves again as above. A new key instead: make it, replace both secrets and the file, merge so the site serves it, then tag, and say in the release notes that the key changed; a user who imported the old one removes it first (`rpm -qa 'gpg-pubkey*'` lists them).
 

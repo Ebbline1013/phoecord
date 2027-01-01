@@ -12,16 +12,7 @@ fn at(base: usize, rva: usize) -> Option<usize> {
     (base != 0).then(|| base.checked_add(rva)).flatten()
 }
 
-/// A path as the log may show it: its length and extension, never the path itself
-/// (it holds the user's name and folders, and the log is what gets sent for support).
-fn path_for_log(path: &std::path::Path) -> String {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().into_owned())
-        .filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
-        .map_or_else(String::new, |e| format!(", .{e}"));
-    format!("<path: {} chars{ext}>", path.as_os_str().len())
-}
+use crate::log::path_for_log;
 
 /// Whether every `u32` RVA can be added to `base` without wrapping, so the
 /// `base + rva as usize` of the surfaces below is checked once, up front.
@@ -266,7 +257,9 @@ pub fn prepare_macos_views(
 ) -> Vec<&'static str> {
     // The icon pack's hooks are put in when a pack is shown; without this the
     // pack waited for locators that were never handed over on a Mac.
-    crate::hooks::icon_pack::start(log, base);
+    if !crate::hooks::skip::skipped("icon_pack") {
+        crate::hooks::icon_pack::start(log, base);
+    }
     prepare_views(log, set, scan, base)
 }
 
@@ -291,7 +284,7 @@ fn prepare_views(
             skip.len()
         ));
     }
-    hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
+    hooks.skip(|view| crate::hooks::skip::names_part(&skip, view.signature()));
     if hooks.is_empty() {
         log.log("view wrap: off (no surface on this build)");
         return Vec::new();
@@ -652,9 +645,27 @@ struct ThemeState {
     looks: crate::theme::looks::Looks,
 }
 
+/// Runs one live-reload look, however it ends: a panic in it must not kill
+/// the reload thread (or unwind into the client's UI thread from the
+/// picker), or no theme change would ever be picked up again. `true` when
+/// it ran through.
+fn guarded_poll(log: &Logger, look: impl FnOnce()) -> bool {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(look)) {
+        Ok(()) => true,
+        Err(_) => {
+            log.log("theme live reload: a look panicked; the current theme stays, and the next look goes on");
+            false
+        }
+    }
+}
+
 /// Looks at the theme file and `config.toml` once and applies what changed: by the live
 /// reload's thread, and by the themes picker on the client's UI thread.
 fn poll_theme(state: &mut ThemeState, log: &Logger) {
+    guarded_poll(log, || poll_theme_once(state, log));
+}
+
+fn poll_theme_once(state: &mut ThemeState, log: &Logger) {
     use crate::hooks::mana_theme::ID;
     use crate::theme::{Change, Theme};
     use crate::ui::theme_schedule::{Now, Schedule, shown_path};
@@ -1850,5 +1861,21 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, covered: bool, log: 
             crate::hooks::background::set_url(None);
             log.log(&format!("background: not drawn ({e})"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panicking_live_reload_look_does_not_end_the_reload() {
+        let log = Logger::from_env();
+        assert!(guarded_poll(&log, || {}));
+        assert!(!guarded_poll(&log, || panic!("a broken look")));
+        // The next look still runs.
+        let mut ran = false;
+        assert!(guarded_poll(&log, || ran = true));
+        assert!(ran);
     }
 }

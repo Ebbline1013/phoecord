@@ -27,7 +27,14 @@ on:
       - "packaging/appimage/**"
       - "packaging/flatpak/**"
       - "crates/phoecord-installer-gui/Cargo.toml"
-      - "crates/phoecord-installer-gui/assets/linux/**"
+      - "crates/phoecord-installer-gui/assets/**"
+      - "Cargo.toml"
+      - "LICENSE"
+      - "NOTICE"
+      - "LICENSES/**"
+      - "docs/TERMS.md"
+      - "docs/TERMS.ru.md"
+      - "docs/TERMS.ja.md"
   workflow_dispatch:
   workflow_call:
     secrets:
@@ -45,7 +52,8 @@ permissions:
 
 concurrency:
   group: package-${{ github.ref }}
-  cancel-in-progress: true
+  # A tag run is a release build: never cancel it for a newer run of the same ref.
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -62,6 +70,7 @@ jobs:
   build-windows:
     name: build (windows-latest, ${{ matrix.part }})
     runs-on: windows-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -101,6 +110,7 @@ jobs:
     name: installers (windows-latest)
     needs: [build-windows]
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -127,6 +137,7 @@ jobs:
   package:
     name: installers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -184,6 +195,7 @@ jobs:
     needs: package
     if: github.ref_type != 'tag' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

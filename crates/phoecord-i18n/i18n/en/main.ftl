@@ -1,5 +1,5 @@
 # PhoeCord shared strings (English, the source language).
-# Every message here must exist in ../ru/main.ftl with the same { $variables }.
+# Every message here must exist in every other language's main.ftl with the same { $variables }.
 
 # CLI: setup, uninstall, paths
 cli-intro =
@@ -15,7 +15,11 @@ cli-intro =
 cli-setup-done = Done. Quit Discord fully, then start it with `phoecord launch`.
 cli-uninstall-done = PhoeCord is removed. Restart Discord without `phoecord launch`.
 cli-uninstall-incomplete = some steps could not be undone; they stay in install.log, run `phoecord uninstall` again
-cli-setup-steps = { $count } new install step(s) recorded in install.log
+cli-setup-steps =
+    { $count ->
+        [one] { $count } new install step recorded in install.log
+       *[other] { $count } new install steps recorded in install.log
+    }
 cli-uninstall-removed = removed  { $what }
 cli-uninstall-failed = failed   { $what }: { $why }
 cli-paths-config = config
@@ -87,7 +91,6 @@ cli-arg-accept-terms = Skip the terms prompt: you have read TERMS.md and accept 
 cli-uninstall-stopped = stopped the old PhoeCord proxy (process { $pid })
 cli-uninstall-stop-failed = could not stop a running old PhoeCord proxy: { $why }
 cli-arg-channel = Which Discord to start: phoenix, the only client PhoeCord starts
-cli-err-channel-not-installed = Discord { $channel } is not installed
 cli-err-phoenix-not-installed = Discord Phoenix is not installed. Install it with: phoecord phoenix install (or the Install tab of the PhoeCord app). PhoeCord looks for it in %LOCALAPPDATA%\DiscordPhoenix\app; if yours is elsewhere: phoecord launch -- C:\path\to\Discord.exe
 cli-err-phoenix-build-missing = Discord Phoenix build { $version } is not on this PC, so nothing was started. Builds here: { $builds }. Pass one of them to --build, or --build latest for the newest of the release.
 cli-err-phoenix-client-missing = there is no Discord Phoenix in { $dir }, so nothing was started. Pass the folder of a Phoenix install or of a build in DiscordPhoenix\phoecord-builds.
@@ -172,7 +175,7 @@ gui-removing-title = Removing PhoeCord
 gui-removing-sub = Undoing every step PhoeCord made.
 gui-removed-title = PhoeCord is removed
 gui-removed-partly-title = PhoeCord is partly removed
-gui-removed-sub = Removed { $count } item(s). Your themes and settings file stay; delete the data folder by hand if you want them gone.
+gui-removed-sub = Items removed: { $count }. Your themes and settings file stay; delete the data folder by hand if you want them gone.
 gui-removed-failed-title = Some steps could not be undone
 gui-removed-failed = They stay recorded, so Uninstall can retry them. Close Discord and try again.
 gui-uninstall-title = Uninstall PhoeCord?
@@ -1051,7 +1054,7 @@ gui-profiles-remove = Remove
 gui-profiles-remove-confirm = Delete { $name }? Its sign-in and settings go with it.
 gui-profiles-remove-yes = Delete
 gui-profiles-cancel = Keep
-gui-profiles-added = { $name } is ready. Sign in in its window.
+gui-profiles-added = { $name } is ready. Sign in there.
 gui-profiles-removed = { $name } is deleted.
 gui-profiles-shortcut-done = Shortcut made: Discord (PhoeCord, { $name }).
 gui-profiles-bad-name = Use up to 32 letters, digits, spaces, - and _.

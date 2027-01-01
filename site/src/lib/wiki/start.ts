@@ -92,6 +92,7 @@ export const PAGE: TPage = {
             [["Icon packs", "Наборы иконок", "Simge paketleri"], ["yes", "да", "evet"], ["yes", "да", "evet"], ["no", "нет", "hayır"]],
             [["Animated background", "Анимированный фон", "Hareketli arka plan"], ["yes", "да", "evet"], ["a still picture only", "только неподвижная картинка", "yalnızca hareketsiz resim"], ["a still picture only", "только неподвижная картинка", "yalnızca hareketsiz resim"]],
             [["The **{gui-logs-collect}** button", "Кнопка **{gui-logs-collect}**", "**{gui-logs-collect}** düğmesi"], ["yes", "да", "evet"], ["no", "нет", "hayır"], ["yes", "да", "evet"]],
+            [["Fingerprint lock (Windows Hello / Touch ID)", "Замок по отпечатку (Windows Hello / Touch ID)", "Parmak izi kilidi (Windows Hello / Touch ID)"], ["yes", "да", "evet"], ["no", "нет", "hayır"], ["yes", "да", "evet"]],
             [["Discord opens at startup through PhoeCord", "Discord открывается при запуске системы через PhoeCord", "Sistem açılışında Discord PhoeCord üzerinden açılır"], ["yes", "да", "evet"], ["no", "нет", "hayır"], ["no", "нет", "hayır"]],
           ],
         } },

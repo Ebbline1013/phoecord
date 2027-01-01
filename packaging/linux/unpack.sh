@@ -10,7 +10,9 @@ mkdir -p "$to/LICENSES"
 # A file that is there already and the same is left alone; a changed one is put in place by a
 # rename, so a running PhoeCord keeps its old file instead of stopping the copy.
 put() {
-    [ -f "$from/$1" ] || return 0
+    # A missing payload file is a broken package, not a file to skip quietly:
+    # the entry points would then run a stale copy or fail with no reason.
+    [ -f "$from/$1" ] || { echo "unpack: $from/$1 is missing" >&2; return 1; }
     if cmp -s "$from/$1" "$to/$1"; then return 0; fi
     cp "$from/$1" "$to/$1.$$"
     chmod "$2" "$to/$1.$$"

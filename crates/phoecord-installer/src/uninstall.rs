@@ -79,6 +79,16 @@ fn remove_link(path: &Path) -> std::io::Result<()> {
 /// Links inside a folder are removed as links, never followed into what they point at, so a
 /// folder that was replaced by a link to the user's own files loses only the link.
 pub(crate) fn remove_tree(path: &Path) -> std::io::Result<()> {
+    remove_tree_inner(path, 0)
+}
+
+fn remove_tree_inner(path: &Path, depth: usize) -> std::io::Result<()> {
+    if depth > 128 {
+        return Err(std::io::Error::other(format!(
+            "{} is nested too deep to remove",
+            path.display()
+        )));
+    }
     let meta = std::fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() {
         return remove_link(path);
@@ -95,7 +105,7 @@ pub(crate) fn remove_tree(path: &Path) -> std::io::Result<()> {
                 continue;
             }
         };
-        if let Err(e) = remove_tree(&entry.path()) {
+        if let Err(e) = remove_tree_inner(&entry.path(), depth + 1) {
             first_err.get_or_insert(e);
         }
     }
@@ -121,14 +131,23 @@ fn remove_file(path: &Path) -> Result<Outcome> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(Outcome::Removed),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Outcome::Kept(Kept::AlreadyGone)),
-        // A logged "file" that is really a folder: the macOS launcher `.app` bundle. Remove it whole.
-        Err(_) if path.is_dir() => match remove_tree(path) {
-            Ok(()) => Ok(Outcome::Removed),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Ok(Outcome::Kept(Kept::AlreadyGone))
+        // A logged "file" that is really a folder: the macOS launcher `.app`
+        // bundle, removed whole. Any other folder wearing a file's name
+        // (terms-accepted, a signature .toml) is not emptied recursively.
+        Err(_)
+            if path.is_dir()
+                && path
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("app")) =>
+        {
+            match remove_tree(path) {
+                Ok(()) => Ok(Outcome::Removed),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Ok(Outcome::Kept(Kept::AlreadyGone))
+                }
+                Err(e) => Err(e.into()),
             }
-            Err(e) => Err(e.into()),
-        },
+        }
         Err(e) => Err(e.into()),
     }
 }
@@ -588,8 +607,19 @@ fn step_refusal(env: &Env, step: &Step) -> Option<String> {
                 .map(file_name)
                 .unwrap_or_default()
                 .to_ascii_lowercase();
+            // In a channel folder beside the loader folder (`%LOCALAPPDATA%`),
+            // where copies were actually made: a crafted log naming a
+            // `version.dll` under any `app-*` folder on the disk, with that
+            // file's own hash recorded, must not have it deleted.
+            let in_place = path
+                .parent()
+                .and_then(Path::parent)
+                .and_then(Path::parent)
+                .zip(env.loader_dir.parent())
+                .is_some_and(|(local, want)| normal_parts(local, os) == normal_parts(want, os));
             let allowed = file_name(path).eq_ignore_ascii_case(crate::loader::DLL_NAME)
                 && (folder.starts_with("app-") || folder.starts_with("phoenix-"))
+                && in_place
                 && is_hex(sha256, 32..=32);
             if allowed {
                 None
@@ -871,10 +901,13 @@ fn phoecord_exes(env: &Env, entries: &[Entry]) -> Vec<PathBuf> {
             Step::LaunchAgent { plist, .. } => {
                 let text = read_small(plist);
                 let after = text.split("<array>").nth(1).unwrap_or("");
+                // Only PhoeCord's own program: a crafted plist naming some
+                // other program must not have that process stopped.
                 add(after
                     .split_once("<string>")
                     .and_then(|(_, r)| r.split_once("</string>"))
-                    .map(|(exe, _)| PathBuf::from(exe)));
+                    .map(|(exe, _)| PathBuf::from(exe))
+                    .filter(|exe| runs_phoecord(&exe.display().to_string())));
             }
             Step::File { path } if path.extension().is_some_and(|x| x == "service") => {
                 let text = read_small(path);
@@ -882,7 +915,8 @@ fn phoecord_exes(env: &Env, entries: &[Entry]) -> Vec<PathBuf> {
                     .lines()
                     .find_map(|l| l.strip_prefix("ExecStart=\""))
                     .and_then(|l| l.split_once('"'))
-                    .map(|(exe, _)| PathBuf::from(exe)));
+                    .map(|(exe, _)| PathBuf::from(exe))
+                    .filter(|exe| runs_phoecord(&exe.display().to_string())));
             }
             _ => {}
         }
@@ -1477,10 +1511,7 @@ mod tests {
     fn removes_ca_files_made_by_launch_and_keeps_the_users_config() {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Linux, t.path());
-        // An old version made the CA before `setup` ran, so the log never claimed it.
         std::fs::create_dir_all(&e.data_dir).unwrap();
-        std::fs::write(e.data_dir.join("ca.pem"), b"x").unwrap();
-        std::fs::write(e.data_dir.join("ca.key"), b"x").unwrap();
         std::fs::write(e.data_dir.join("config.toml"), b"x").unwrap();
         // What a running PhoeCord leaves: none of it is in the log.
         for f in [
@@ -1503,6 +1534,12 @@ mod tests {
         std::fs::create_dir_all(e.data_dir.join("themes")).unwrap();
         let sys = FakeSystem::default();
         install(&e, &sys).unwrap();
+        // An old version's CA pair, made after `setup` ran (setup itself
+        // takes a pair that is already there off, `cleanup_legacy_proxy`),
+        // so the log never claimed the files: uninstall sweeps and reports
+        // them as files, apart from the trust-store step below.
+        std::fs::write(e.data_dir.join("ca.pem"), b"x").unwrap();
+        std::fs::write(e.data_dir.join("ca.key"), b"x").unwrap();
         // The old version's log, naming the CA it trusted: setup alone logs
         // nothing here (the folder was already there), so without this there
         // is no `install.log` to remove or report.
@@ -1537,6 +1574,15 @@ mod tests {
                 r.removed
             );
         }
+        // And the CA comes out of the trust stores too, reported as its own
+        // step, not instead of the `ca.pem` file above.
+        assert!(
+            r.removed
+                .iter()
+                .any(|s| matches!(s, Step::CaTrusted { .. })),
+            "CA trust not reported: {:?}",
+            r.removed
+        );
         assert!(!e.data_dir.join("updates").exists());
         assert!(!e.data_dir.join("themes").exists(), "empty");
         // The user's config and plugin packages stay.
@@ -1898,5 +1944,15 @@ mod tests {
         assert!(mine.join("keep.txt").is_file());
         assert!(e.data_dir.join("cache").symlink_metadata().is_err());
         assert!(!updates.exists());
+    }
+
+    #[test]
+    fn a_folder_wearing_a_logged_files_name_is_not_emptied() {
+        let t = tempfile::tempdir().unwrap();
+        let folder = t.path().join("terms-accepted");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("keep.txt"), "keep").unwrap();
+        assert!(remove_file(&folder).is_err());
+        assert!(folder.join("keep.txt").exists());
     }
 }

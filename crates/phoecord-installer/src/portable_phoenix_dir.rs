@@ -55,6 +55,11 @@ fn marks(text: &str, dir: &Path, pc: Option<&str>) -> bool {
     path.is_some_and(|p| Path::new(p) == dir) && on.is_some() && on == pc
 }
 
+/// The marker's text, capped and never through a link.
+fn marker_text(marker: &Path) -> Option<String> {
+    String::from_utf8(crate::shortcut::read_capped(marker, 4096)?).ok()
+}
+
 /// Whether `dir` is a plain folder with nothing in it but [`OWN`] folders. `false` when it cannot be
 /// read.
 fn only_own(dir: &Path) -> bool {
@@ -88,7 +93,14 @@ fn remove_both(dir: &Path, marker: &Path) -> Result<bool> {
             dir.display()
         );
     }
-    std::fs::remove_file(marker).with_context(|| format!("deleting {}", marker.display()))?;
+    // Already gone is the state wanted, not a failure that keeps the
+    // leftover reported at every start.
+    match std::fs::remove_file(marker) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).with_context(|| format!("deleting {}", marker.display()));
+        }
+        _ => {}
+    }
     Ok(ours)
 }
 
@@ -118,7 +130,7 @@ fn cleanup_leftover_on(
     let Some(_lock) = lock(data) else {
         return Ok(false);
     };
-    if std::fs::read_to_string(&marker).is_ok_and(|t| marks(&t, real, pc)) {
+    if marker_text(&marker).is_some_and(|t| marks(&t, real, pc)) {
         return remove_both(real, &marker);
     }
     std::fs::remove_file(&marker).ok();
@@ -181,7 +193,7 @@ impl Guard {
         let marker = marker_path(data);
         if marker.exists() {
             let running = running.unwrap_or_else(crate::update::discord_running);
-            if !running && std::fs::read_to_string(&marker).is_ok_and(|t| marks(&t, real, pc)) {
+            if !running && marker_text(&marker).is_some_and(|t| marks(&t, real, pc)) {
                 remove_both(real, &marker)?;
             } else if !running {
                 // Another PC's marker, or a damaged one: only the marker goes.
@@ -191,9 +203,10 @@ impl Guard {
         if real.exists() {
             return Ok(None);
         }
-        std::fs::write(
+        // Replaced whole, never written through a link planted at the marker.
+        crate::shortcut::write_file_replace(
             &marker,
-            format!("{}\n{}\n", real.display(), pc.unwrap_or_default()),
+            format!("{}\n{}\n", real.display(), pc.unwrap_or_default()).as_bytes(),
         )
         .with_context(|| format!("writing {}", marker.display()))?;
         Ok(Some(Guard {

@@ -192,7 +192,8 @@ impl App {
             vec![
                 Button::new(&look, Kind::Primary)
                     .icon(icon::DOWNLOAD_SIMPLE)
-                    .busy(state.busy),
+                    .busy(state.busy)
+                    .enabled(!state.url.trim().is_empty()),
                 Button::new(&cancel, Kind::Ghost),
             ],
         );
@@ -233,19 +234,23 @@ impl App {
         if hit == Some(0) && !state.installing {
             state.installing = true;
             let dir = self.backend.mode.paths().data.join("themes");
-            let (text, tone, sound) = match link::install(&dir, found) {
+            let (text, tone, sound, installed) = match link::install(&dir, found) {
                 Ok(_) => {
                     let text = self.tr.f("gui-pt-installed", &[("name", &found.name)]);
-                    (text, Tone::Ok, Sfx::Success)
+                    (text, Tone::Ok, Sfx::Success, true)
                 }
                 Err(e) => {
                     let text = e.text(&|key, args| self.tr.f(key, args));
-                    (text, Tone::Danger, Sfx::Error)
+                    (text, Tone::Danger, Sfx::Error, false)
                 }
             };
             self.sounds.play(sound);
             self.themes.cards.stale();
             self.toast(&ui.ctx().clone(), text, tone);
+            state.installing = false;
+            // A failed install keeps the dialog (and the fetched theme)
+            // so it can be retried without fetching the link again.
+            return !installed;
         }
         hit.is_none()
     }

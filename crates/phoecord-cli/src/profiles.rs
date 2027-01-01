@@ -44,7 +44,7 @@ pub fn enter(args: &[String]) {
     // itself a moment later, so the main profile is not launched by mistake.
     let asked = profile::from_args(args).ok().flatten();
     let inherited = std::env::var_os(profile::ENV).is_some();
-    let restarting = args.iter().any(|a| a == "--after-exit");
+    let restarting = restarting(args);
     let name = asked.or_else(|| restarting.then(profile::current).flatten());
     if name.is_none() && !inherited {
         return;
@@ -77,6 +77,57 @@ pub fn enter(args: &[String]) {
             None => {}
         }
     }
+}
+
+/// Whether this command line is the restart a profile's client asked for: a
+/// `launch` carrying `--after-exit`. The token anywhere else (another command,
+/// another option's value, after `--`) is not a restart, so a command that
+/// inherited a profile's variables still gets the main folders back.
+fn restarting(args: &[String]) -> bool {
+    // Options of `launch` (and the global `--lang`) that take the next word as
+    // their value: that word is never the restart flag.
+    const TAKES_VALUE: &[&str] = &[
+        "--lang",
+        "--channel",
+        "--also-inject",
+        "--build",
+        "--release",
+        "--profile",
+        "--client",
+        "--after-exit",
+    ];
+    let mut words = args.iter().skip(1).peekable();
+    // The subcommand: the first word that is not a global option or its value.
+    let mut launch = false;
+    while let Some(word) = words.next() {
+        if word == "--" {
+            return false;
+        }
+        if word == "--lang" {
+            words.next();
+            continue;
+        }
+        if word.starts_with('-') {
+            continue;
+        }
+        launch = word == "launch";
+        break;
+    }
+    if !launch {
+        return false;
+    }
+    while let Some(word) = words.next() {
+        if word == "--" {
+            return false;
+        }
+        if word == "--after-exit" || word.starts_with("--after-exit=") {
+            return true;
+        }
+        if TAKES_VALUE.contains(&word.as_str()) {
+            words.next();
+        }
+    }
+    false
 }
 
 /// `launch --profile <name>`: the profile must be the one this process entered ([`enter`]).
@@ -181,4 +232,36 @@ pub fn remove(name: &str, yes: bool, l: &Localizer) -> Result<()> {
     profiles::remove_shortcut(&env()?, name)?;
     println!("{}", tf(l, "cli-profile-removed", &[("name", name)]));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restarting;
+
+    #[test]
+    fn only_a_launch_after_exit_is_a_restart() {
+        let v = |a: &[&str]| restarting(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(v(&["phoecord", "launch", "--after-exit", "42"]));
+        assert!(v(&[
+            "phoecord",
+            "--lang",
+            "ja",
+            "launch",
+            "--after-exit=42"
+        ]));
+        assert!(v(&[
+            "phoecord",
+            "launch",
+            "--client",
+            "x",
+            "--after-exit",
+            "42"
+        ]));
+        // Another command, a value, and after `--`: not a restart.
+        assert!(!v(&["phoecord", "log", "--after-exit"]));
+        assert!(!v(&["phoecord", "launch", "--build", "--after-exit"]));
+        assert!(!v(&["phoecord", "launch", "--", "--after-exit", "42"]));
+        assert!(!v(&["phoecord", "--lang", "launch", "log"]));
+        assert!(!v(&["phoecord"]));
+    }
 }

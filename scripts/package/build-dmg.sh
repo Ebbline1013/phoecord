@@ -34,7 +34,9 @@ else
   echo "dmg: built without the Finder window styling (no background picture)"
 fi
 
-dmg="$(ls "$out"/*.dmg 2>/dev/null | head -n1 || true)"
+# This version's .dmg, not whichever stale one an older build left in $out.
+version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' "$root/Cargo.toml" | head -n1)
+dmg="$(ls "$out"/PhoeCord_"$version"_*.dmg "$out"/phoecord-installer_"$version"_*.dmg 2>/dev/null | head -n1 || true)"
 [ -n "$dmg" ] || { echo "dmg: no .dmg in $out" >&2; exit 1; }
 hdiutil verify "$dmg" -quiet
 echo "dmg: $dmg is valid"

@@ -329,13 +329,16 @@ fn prepare(
 
 /// Whether the element rules read `name: value`, and it cannot make a part unusable.
 fn kept(name: &str, value: &str, palette: &BTreeMap<String, String>) -> bool {
-    if !PROPS.contains(&name) || value.contains('\'') {
+    // A value that came out of a `var()` fallback can hold what a declaration
+    // itself could not (`;`, braces): written into the theme it would end
+    // this rule and start one of its own, for an element no part names.
+    if !PROPS.contains(&name) || value.contains(['\'', ';', '{', '}']) {
         return false;
     }
     match name {
         "display" => value == "none",
         // A part faded out on the web comes back on a hover that is not carried over.
-        "opacity" => value.parse::<f32>().is_ok_and(|o| o >= 0.3),
+        "opacity" => value.parse::<f32>().is_ok_and(|o| (0.3..=1.0).contains(&o)),
         _ => {
             let sheet = Elements::parse(&[format!("#x {{ {name}: {value}; }}")], palette);
             sheet.problems.is_empty() && !sheet.dark.rules.is_empty()
@@ -547,6 +550,27 @@ mod tests {
         assert!(sheet.problems.is_empty(), "{:?}", sheet.problems);
         assert_eq!(sheet.dark.rules.len(), 5);
         assert_eq!(sheet.light.rules.len(), 4, "the dark rule is not light's");
+    }
+
+    #[test]
+    fn a_var_fallback_cannot_end_the_rule_and_start_another() {
+        // The fallback is read as one value, so it can hold what a
+        // declaration could not: it must not reach the theme as CSS.
+        let r = run(
+            "[class*=\"chat_\"] { color: var(--missing, #fff; } #sidebar-nav { display: none; } .x { color: #000); opacity: 2; }",
+        );
+        assert!(!r.css.contains("#sidebar-nav"), "{}", r.css);
+        assert!(!r.css.contains("opacity"), "{}", r.css);
+        let sheet = Elements::parse(&[r.css], &BTreeMap::new());
+        assert!(
+            sheet
+                .dark
+                .rules
+                .iter()
+                .all(|rule| rule.selector != "#sidebar-nav"),
+            "{:?}",
+            sheet.dark.rules
+        );
     }
 
     #[test]

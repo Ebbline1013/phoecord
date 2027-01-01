@@ -108,11 +108,38 @@ pub fn default_source(env: &Env) -> PathBuf {
 
 /// SHA-256 (lower-case hex) of the file at `path`; `None` when there is no file.
 pub fn file_sha256(path: &Path) -> Result<Option<String>> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(crate::system::sha256_hex(&bytes))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    use sha2::Digest as _;
+    use std::io::Read as _;
+    // Streamed with a cap: the file is a loader DLL, and a planted huge
+    // file (or an endless device) at its place must not be read whole into
+    // memory by `uninstall`. Over the cap it is simply not ours.
+    const CAP: u64 = 256 << 20;
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    if file.metadata().is_ok_and(|m| !m.is_file() || m.len() > CAP) {
+        return Ok(Some(String::new()));
     }
+    let mut hash = sha2::Sha256::new();
+    let mut buf = vec![0u8; 64 << 10];
+    let mut read = 0u64;
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                read += n as u64;
+                if read > CAP {
+                    return Ok(Some(String::new()));
+                }
+                hash.update(&buf[..n]);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+    Ok(Some(crate::system::hex_of(&hash.finalize())))
 }
 
 /// Whether `entries` record that PhoeCord wrote content with hash `sha256` to `path` (an older

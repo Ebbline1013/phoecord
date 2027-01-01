@@ -45,11 +45,10 @@ const USED_LOCATORS: &[&str] = &[
 ];
 
 /// Runs the used desktop locators on `ix` and the targets.
-pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
+pub fn desktop(ix: &Index<'_>) -> (Vec<Line>, Targets) {
     let mut lines: Vec<Line> = Vec::new();
     let mut report = |name: &str, found: Found<String>| lines.push((name.to_owned(), found));
     let at = |addr: usize| format!("{addr:#x}");
-    let _ = image;
     report(
         "host allocator",
         crate::targets::guard("allocator", || {
@@ -69,11 +68,17 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
                     .map_err(|_| e)
             }),
     );
-    let gpui = locate::gpui::gpui(ix);
+    // Guarded like the registered locators below: a panic in one is that
+    // locator's miss, not the whole check dying with no report at all.
+    let gpui = crate::targets::guard("gpui builders", || locate::gpui::gpui(ix));
     let layouts = gpui
         .as_ref()
         .map_err(|_| "needs the builders".to_owned())
-        .and_then(|gpui| locate::gpui_layout::gpui_layouts(ix, gpui));
+        .and_then(|gpui| {
+            crate::targets::guard("gpui layouts", || {
+                locate::gpui_layout::gpui_layouts(ix, gpui)
+            })
+        });
     report(
         "gpui layouts",
         layouts
@@ -94,7 +99,11 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
             .ok()
             .zip(layouts.as_ref().ok())
             .ok_or_else(|| "needs the GPUI builders and layouts".to_owned())
-            .and_then(|(gpui, layout)| locate::gpui::hover_style(ix, gpui, layout))
+            .and_then(|(gpui, layout)| {
+                crate::targets::guard("hover style", || {
+                    locate::gpui::hover_style(ix, gpui, layout)
+                })
+            })
             .map(|hover| {
                 let init = hover.default.map_or_else(|| "inlined".to_owned(), at);
                 format!("slot +{:#x}, initializer {init}", hover.slot)
@@ -105,7 +114,11 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
         layouts
             .as_ref()
             .map_err(|_| "needs the layouts".to_owned())
-            .and_then(|l| locate::image::img_builders(ix, l.div.interactivity_size))
+            .and_then(|l| {
+                crate::targets::guard("img builders", || {
+                    locate::image::img_builders(ix, l.div.interactivity_size)
+                })
+            })
             .map(|img| format!("{img:x?}")),
     );
     report(
@@ -116,7 +129,9 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
                 let layouts = layouts
                     .as_ref()
                     .map_err(|_| "needs the layouts".to_owned())?;
-                locate::modal::modal(ix, gpui.div_into_any, &layouts.div)
+                crate::targets::guard("native modal", || {
+                    locate::modal::modal(ix, gpui.div_into_any, &layouts.div)
+                })
             })
             .map(|found| modal_line(&found)),
     );
@@ -204,6 +219,18 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
         } else {
             required.push(line);
         }
+    }
+    if !targets
+        .view_renders
+        .iter()
+        .any(|(name, _)| name == "app_render")
+    {
+        // The builders missed, so no view was even asked for: that is the
+        // app render missing, not a check with nothing required of it.
+        required.push((
+            "view app_render".to_owned(),
+            Err("not located (the GPUI builders missed)".to_owned()),
+        ));
     }
     for (name, found) in &targets.view_renders {
         let mut line = (format!("view {name}"), hex(found));
@@ -331,6 +358,27 @@ mod runtime_tests {
             assert!(!elsewhere(name, x86::Abi::SysV, true));
             assert!(!elsewhere(name, x86::Abi::Win64, false));
         }
+    }
+
+    #[test]
+    fn every_used_locator_is_registered_once() {
+        // A renamed or mistyped name here would silently drop that locator
+        // from the check instead of failing it.
+        for name in USED_LOCATORS {
+            assert_eq!(
+                LOCATORS.iter().filter(|l| l.name == *name).count(),
+                1,
+                "{name} is not registered exactly once"
+            );
+        }
+        let mut names: Vec<&str> = LOCATORS.iter().map(|l| l.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(
+            names.len(),
+            LOCATORS.len(),
+            "a locator name is registered twice"
+        );
     }
 
     #[test]

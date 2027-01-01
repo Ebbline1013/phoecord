@@ -246,8 +246,9 @@ pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Puts what `change` makes of the file at `path` (`None`: there is none) in its place, through a
-/// temporary file, so a process that ends meanwhile leaves the old file, never half a new one. On
-/// Windows two processes doing so at once take turns, and neither loses what the other wrote.
+/// temporary file, so a process that ends meanwhile leaves the old file, never half a new one. Two
+/// processes doing so at once take turns (a lock beside the file), and neither loses what the
+/// other wrote.
 pub(crate) fn change_whole(
     path: &Path,
     change: impl Fn(Option<&[u8]>) -> io::Result<Vec<u8>>,
@@ -345,6 +346,10 @@ pub(crate) fn create_temporary(
 /// must replace the name, never write through to whatever a planted link points at.
 /// The temporary file goes away again when the rename fails.
 pub(crate) fn rename_replacing(tmp: &Path, path: &Path) -> io::Result<()> {
+    // On Unix the rename itself replaces a link as itself, atomically; removing
+    // it first would only open a gap where the name is gone (and, if the rename
+    // then failed, gone for good). Windows keeps the removal.
+    #[cfg(not(unix))]
     if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         std::fs::remove_file(path)?;
     }
@@ -381,6 +386,33 @@ fn change_once(
             .truncate(false)
             .share_mode(0)
             .open(&lock)?
+    };
+    // The same turn-taking on Unix, with `flock` on the lock file: the loader
+    // inside the client and the launcher change the same caches there too, and
+    // without it each read-change-rename could save over the other's change.
+    #[cfg(unix)]
+    let _lock = {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".lock");
+        let lock = std::path::PathBuf::from(name);
+        if std::fs::symlink_metadata(&lock).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the cache lock is a link",
+            ));
+        }
+        let file = std::fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock)?;
+        use std::os::fd::AsRawFd;
+        // SAFETY: `file` is open for the whole change; `flock` touches no
+        // memory of ours, and the lock is let go when the file closes.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        file
     };
     let (tmp, mut file) = create_temporary(path, false)?;
     let done = (|| {
@@ -431,10 +463,10 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        // The file and the planted one, and on Windows the lock `change_once` holds
+        // The file and the planted one, and the lock `change_once` holds
         // beside it while it works, which stays for the next change.
         let mut want = vec!["locators.json", "locators.json.tmp"];
-        #[cfg(windows)]
+        #[cfg(any(windows, unix))]
         want.push("locators.json.lock");
         want.sort_unstable();
         assert_eq!(left, want);
@@ -458,7 +490,7 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"keep me");
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     #[test]
     fn changes_at_the_same_time_are_all_kept() {
         let t = tempfile::tempdir().unwrap();

@@ -44,7 +44,7 @@ pub fn run(exe: &Path, addresses: bool, l10n: &Localizer) -> Result<()> {
         anyhow::bail!(tf(l10n, "cli-sigs-not-windows", &[("path", &path)]));
     };
     let ix = Index::new(image, isa);
-    let (mut found, targets) = check::desktop(image, &ix);
+    let (mut found, targets) = check::desktop(&ix);
     let mut elsewhere = check::take_elsewhere(image, &mut found);
     for line in lines(&found, addresses, l10n) {
         println!("{line}");

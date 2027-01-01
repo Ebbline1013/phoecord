@@ -38,7 +38,7 @@ export const PAGE: TPage = {
     ] },
     { id: "crates", title: ["The parts of the code", "Части кода", "Kodun bölümleri"], blocks: [
         { p: [
-          `\`phoecord-core\` (config, API types), \`phoecord-transport\`, \`phoecord-loader\` (the in-process part), \`phoecord-sigs\` (the locators), \`phoecord-installer\` and \`-installer-gui\`, \`phoecord-i18n\`, \`phoecord-cli\`. Where every file lives: [CODE_MAP.md](${DOCS}/CODE_MAP.md); the design: [ARCHITECTURE.md](${DOCS}/ARCHITECTURE.md).`,
+          `\`phoecord-core\` (shared helpers, the fingerprint lock), \`phoecord-transport\`, \`phoecord-loader\` (the in-process part), \`phoecord-sigs\` (the locators), \`phoecord-installer\` and \`-installer-gui\`, \`phoecord-i18n\`, \`phoecord-cli\`. Where every file lives: [CODE_MAP.md](${DOCS}/CODE_MAP.md); the design: [ARCHITECTURE.md](${DOCS}/ARCHITECTURE.md).`,
           `\`phoecord-core\` (конфиг, типы API), \`phoecord-transport\`, \`phoecord-loader\` (часть внутри процесса), \`phoecord-sigs\` (локаторы), \`phoecord-installer\` и \`-installer-gui\`, \`phoecord-i18n\`, \`phoecord-cli\`. Где что лежит: [CODE_MAP.md](${DOCS}/CODE_MAP.md); устройство: [ARCHITECTURE.md](${DOCS}/ARCHITECTURE.md).`,
           `\`phoecord-core\` (yapılandırma, API türleri), \`phoecord-transport\`, \`phoecord-loader\` (süreç içi kısım), \`phoecord-sigs\` (bulucular), \`phoecord-installer\` ve \`-installer-gui\`, \`phoecord-i18n\`, \`phoecord-cli\`. Her dosyanın yeri: [CODE_MAP.md](${DOCS}/CODE_MAP.md); tasarım: [ARCHITECTURE.md](${DOCS}/ARCHITECTURE.md).`,
         ] },

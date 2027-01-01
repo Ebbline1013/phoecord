@@ -77,6 +77,7 @@ ${StrLoc}
 !define ESTIMATEDSIZE "{{estimated_size}}"
 ; PhoeCord: the loader is built as phoecord_loader.dll next to the window binary.
 !searchreplace PHOECORDLOADERSRC "${MAINBINARYSRCPATH}" "phoecord-installer.exe" "phoecord_loader.dll"
+!searchreplace PHOECORDCLISRC "${MAINBINARYSRCPATH}" "phoecord-installer.exe" "phoecord.exe"
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
@@ -196,7 +197,9 @@ Function PageReinstall
     ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "UninstallString"
     ${StrCase} $R1 $R0 "L"
     ${StrLoc} $R0 $R1 "msiexec" ">"
-    StrCmp $R0 0 0 wix_done
+    ; PhoeCord: a quoted path ("C:\Windows\System32\msiexec.exe" /X...) has the word past
+    ; position 0; only "not found" (empty) means this is not a WiX install.
+    StrCmp $R0 "" wix_done
     StrCpy $R7 "wix"
     StrCpy $R6 "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1"
     Goto compare_version
@@ -307,10 +310,15 @@ Function PageLeaveReinstall
     ClearErrors
 
     ${If} $R7 == "wix"
+      StrCpy $4 $INSTDIR
       ReadRegStr $R1 HKLM "$R6" "UninstallString"
       ExecWait '$R1' $0
     ${Else}
       ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+      ; PhoeCord: the old install's folder, not $INSTDIR: the directory page has not run
+      ; yet, and $INSTDIR may already point somewhere else. Without a recorded folder
+      ; `_?=` would be empty and the uninstaller would copy itself out and return at once.
+      ${IfThen} $4 == "" ${|} StrCpy $4 $INSTDIR ${|}
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ; PhoeCord: /UPDATE tells our uninstaller this is the first half of an upgrade, so it
       ; keeps what `phoecord setup` did (CA, autostart, loader copies).
@@ -322,7 +330,7 @@ Function PageLeaveReinstall
     ${IfThen} ${Errors} ${|} StrCpy $0 2 ${|} ; ExecWait failed, set fake exit code
 
     ${If} $0 <> 0
-    ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ${OrIf} ${FileExists} "$4\${MAINBINARYNAME}.exe"
       ${If} $0 = 1 ; User aborted uninstaller?
         StrCmp $R5 "2" 0 +2 ; Is the existing install the same version?
           Quit ; ...yes, already installed, we are done
@@ -334,7 +342,8 @@ Function PageLeaveReinstall
       StrCpy $0 $R1 1
       ${IfThen} $0 == '"' ${|} StrCpy $R1 $R1 -1 1 ${|} ; Strip quotes from UninstallString
       Delete $R1
-      RMDir $INSTDIR
+      ; PhoeCord: the old folder (see above), never a fresh $INSTDIR the user picked.
+      RMDir $4
     ${EndIf}
   reinst_done:
 FunctionEnd
@@ -452,9 +461,8 @@ LangString phoecordSetupRunning ${LANG_ENGLISH} "${PRODUCTNAME} is being install
   ${GetOptions} $CMDLINE "/WARMCLIENT" $R0
   ${IfNot} ${Errors}
     InitPluginsDir
-    {{#each binaries}}
-      File /a "/oname=$PLUGINSDIR\warm-{{this}}" "{{@key}}"
-    {{/each}}
+    ; PhoeCord: only phoecord.exe is run; unpacking the window too doubled the wait.
+    File /a "/oname=$PLUGINSDIR\warm-phoecord.exe" "${PHOECORDCLISRC}"
     nsExec::Exec '"$PLUGINSDIR\warm-phoecord.exe" warm-client'
     Pop $R0
     Quit
@@ -469,9 +477,22 @@ LangString phoecordSetupRunning ${LANG_ENGLISH} "${PRODUCTNAME} is being install
 !macro PhoeCordOneSetup
   System::Call 'kernel32::CreateMutex(p 0, i 1, t "PhoeCordSetup") p .r1 ?e'
   Pop $0
+  ; PhoeCord: no handle and no ERROR_ALREADY_EXISTS means the lock itself failed; two
+  ; setups replacing each other's files is worse than not starting.
+  ${If} $1 = 0
+  ${AndIf} $0 <> 183
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
   ${If} $0 = 183 ; ERROR_ALREADY_EXISTS
     ${If} ${Silent}
       System::Call 'kernel32::WaitForSingleObject(p r1, i 120000) i .r0'
+      ; PhoeCord: 258 is WAIT_TIMEOUT, -1 WAIT_FAILED: the first setup is still going
+      ; (or the wait broke), so this one must not pretend the update landed.
+      ${If} $0 <> 0
+        SetErrorLevel 3
+        Quit
+      ${EndIf}
       ClearErrors
       ${GetOptions} $CMDLINE "/R" $R0
       ${IfNot} ${Errors}
@@ -538,6 +559,15 @@ Section EarlyChecks
   ; Abort silent installer if downgrades is disabled
   !if "${ALLOWDOWNGRADES}" == "false"
   IfSilent 0 silent_downgrades_done
+    ; PhoeCord: compare here, not from $R0: a silent run never shows the reinstall
+    ; page that sets $R0, so the check below used to compare an empty register and
+    ; let every silent downgrade through.
+    ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+    ${If} $R0 == ""
+      Goto silent_downgrades_done
+    ${EndIf}
+    nsis_tauri_utils::SemverCompare "${VERSION}" $R0
+    Pop $R0
     ; If downgrading
     ${If} $R0 == -1
       System::Call 'kernel32::AttachConsole(i -1)i.r0'
@@ -697,6 +727,9 @@ SectionEnd
     ClearErrors
     FileOpen $R1 "${FILE}" a
     ${If} ${Errors}
+      ; PhoeCord: GetTempFileName needs the folder there (an uninstall of a partial
+      ; install may have no loader\ left); without it the rename target was empty.
+      CreateDirectory "$INSTDIR\loader"
       GetTempFileName $R1 "$INSTDIR\loader"
       Delete $R1
       Rename "${FILE}" $R1
@@ -818,6 +851,11 @@ Section Install
   WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"
   WriteRegStr SHCTX "${UNINSTKEY}" "InstallLocation" "$\"$INSTDIR$\""
   WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+  ; PhoeCord: this fork's own page (not the upstream site), and the quiet form
+  ; Windows and management tools look for.
+  WriteRegStr SHCTX "${UNINSTKEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
+  WriteRegStr SHCTX "${UNINSTKEY}" "URLInfoAbout" "https://github.com/Ebbline1013/phoecord"
+  WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "https://github.com/Ebbline1013/phoecord/issues"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoModify" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoRepair" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "EstimatedSize" "${ESTIMATEDSIZE}"
@@ -846,6 +884,24 @@ Section Install
       Call CreateStartMenuShortcut
   shortcuts_done:
 
+  ; PhoeCord: `/NS` and `/NODESKTOP` must also bind the rewrite below. They used to
+  ; stop only the block above, and the unconditional rewrite then put both
+  ; shortcuts back, so an update with `/NS` still created them.
+  StrCpy $R8 0
+  StrCpy $R9 0
+  ClearErrors
+  ${GetOptions} $CMDLINE "/NS" $R0
+  ${IfNot} ${Errors}
+    StrCpy $R8 1
+    StrCpy $R9 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $CMDLINE "/NODESKTOP" $R0
+  ${IfNot} ${Errors}
+    StrCpy $R9 1
+  ${EndIf}
+  ClearErrors
+
   ; PhoeCord: an older install must not stay the one the Start menu opens. The page above
   ; can be skipped (or its folder changed), which left a stale "PhoeCord" shortcut pointing
   ; at the old copy beside the new one, so the current user's shortcut is always rewritten
@@ -853,13 +909,15 @@ Section Install
   ; install is removed where this process may (without administrator rights those deletes
   ; simply fail and the per-user shortcut still wins the Start menu search).
   SetShellVarContext current
-  CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-  ApplicationID::Set "$SMPROGRAMS\${PRODUCTNAME}.lnk" "${IDENTIFIER}"
-  ${If} "$AppStartMenuFolder" != ""
-  ${AndIf} "$AppStartMenuFolder" != "${PRODUCTNAME}"
-    CreateDirectory "$SMPROGRAMS\${PRODUCTNAME}"
-    CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    ApplicationID::Set "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk" "${IDENTIFIER}"
+  ${If} $R8 != 1
+    CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    ApplicationID::Set "$SMPROGRAMS\${PRODUCTNAME}.lnk" "${IDENTIFIER}"
+    ${If} "$AppStartMenuFolder" != ""
+    ${AndIf} "$AppStartMenuFolder" != "${PRODUCTNAME}"
+      CreateDirectory "$SMPROGRAMS\${PRODUCTNAME}"
+      CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+      ApplicationID::Set "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk" "${IDENTIFIER}"
+    ${EndIf}
   ${EndIf}
   SetShellVarContext all
   Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
@@ -873,7 +931,16 @@ Section Install
     ${EndIf}
   ${EndIf}
   SetShellVarContext current
+  ; PhoeCord: only a silent/passive run puts the desktop shortcut back (and never
+  ; with `/NS` or `/NODESKTOP`). In the GUI the finish page's checkbox decides;
+  ; recreating it here, before that page, overrode an unchecked box.
+  StrCpy $R1 0
+  IfSilent 0 +2
+    StrCpy $R1 1
+  ${IfThen} $PassiveMode == 1 ${|} StrCpy $R1 1 ${|}
   ${If} $R0 == 1
+  ${AndIf} $R9 != 1
+  ${AndIf} $R1 == 1
     Call CreateDesktopShortcut
   ${EndIf}
   ReadRegStr $R0 HKLM "${MANUPRODUCTKEY}" ""
@@ -919,6 +986,11 @@ Function .onInstFailed
 FunctionEnd
 
 Function un.onInit
+  ; PhoeCord: `/P` in the uninstaller too, or CheckIfAppIsRunning asks with a
+  ; message box in a passive uninstall.
+  ${GetOptions} $CMDLINE "/P" $PassiveMode
+  IfErrors +2 0
+    StrCpy $PassiveMode 1
   !insertmacro SetContext
 
   !if "${INSTALLMODE}" == "both"
@@ -1006,6 +1078,12 @@ Section Uninstall
   !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
   Delete "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
   RMDir "$SMPROGRAMS\$AppStartMenuFolder"
+  ; PhoeCord: the shortcuts the install always rewrites (top level, and the
+  ; product folder when another folder was chosen) stayed behind, pointing at
+  ; the removed copy.
+  Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  Delete "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk"
+  RMDir "$SMPROGRAMS\${PRODUCTNAME}"
 
   ; Remove desktop shortcuts
   Delete "$DESKTOP\${PRODUCTNAME}.lnk"
@@ -1019,7 +1097,19 @@ Section Uninstall
     DeleteRegKey HKCU "${UNINSTKEY}"
   !endif
 
-  DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
+  ; PhoeCord: the stored language is "Installer Language 2" now (the old name
+  ; alone was deleted, so the choice survived an uninstall), and the product
+  ; key itself held the install folder a later setup would restore into a
+  ; folder that no longer exists. An upgrade's `/UPDATE` uninstall keeps both:
+  ; the new setup has already read them and writes them again.
+  ClearErrors
+  ${GetOptions} $CMDLINE "/UPDATE" $R0
+  ${If} ${Errors}
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language 2"
+    DeleteRegKey HKCU "${MANUPRODUCTKEY}"
+  ${EndIf}
+  ClearErrors
 
   ; Delete app data
   {{#if appdata_paths}}

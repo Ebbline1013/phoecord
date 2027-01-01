@@ -163,6 +163,16 @@ pub fn normalize(link: &str) -> Result<String, LinkError> {
         return Err(LinkError::Link);
     }
     let host = host.to_ascii_lowercase();
+    // One spelling of a host: no trailing dot, no port that https already
+    // means, so `github.com.:443` is the GitHub page it names.
+    let host = host
+        .strip_suffix(":443")
+        .unwrap_or(&host)
+        .trim_end_matches('.')
+        .to_string();
+    if host.is_empty() {
+        return Err(LinkError::Link);
+    }
     let bare = path.split('?').next().unwrap_or_default();
     let steps: Vec<&str> = bare.split('/').skip(1).collect();
     Ok(match (host.as_str(), steps.as_slice()) {
@@ -351,7 +361,14 @@ fn read_css(url: &str, css: &str) -> Result<Preview, LinkError> {
             .chain(read.rules.dropped)
             .collect(),
         lost_vars: read.unsupported.into_iter().chain(read.bad).collect(),
-        lost_imports: css.matches("@import").count(),
+        lost_imports: css
+            .lines()
+            .filter(|line| {
+                line.trim_start()
+                    .get(..7)
+                    .is_some_and(|word| word.eq_ignore_ascii_case("@import"))
+            })
+            .count(),
         lost_files: Vec::new(),
     })
 }
@@ -667,14 +684,14 @@ fn picture_host(text: &str) -> Option<String> {
 fn held_reason(
     was: Option<&str>,
     known: &[String],
-    preview: &Preview,
+    picture: Option<&str>,
     lost: &[String],
 ) -> Option<String> {
-    if preview.picture.as_deref() != was {
+    if picture != was {
         return Some(format!(
             "the background picture moved from {} to {}",
             was.unwrap_or("no picture"),
-            preview.picture.as_deref().unwrap_or("no picture")
+            picture.unwrap_or("no picture")
         ));
     }
     let added: Vec<&String> = lost.iter().filter(|file| !known.contains(file)).collect();
@@ -833,6 +850,12 @@ fn now() -> u64 {
 /// preview that still names them. Either alone would lose the other half:
 /// an update by itself naming a local file for the first time is held by
 /// this list, and what is recorded at install is what it is compared to.
+/// The picture host of what would be saved: the preview's, or the one its
+/// text names (a CSS theme's preview names none, whatever its rules became).
+fn saved_picture(preview: &Preview, text: &str) -> Option<String> {
+    preview.picture.clone().or_else(|| picture_host(text))
+}
+
 fn saved_text(preview: &Preview) -> (String, Vec<String>) {
     let (text, named) = without_local_files(&preview.text);
     let mut local = preview.lost_files.clone();
@@ -857,7 +880,7 @@ pub fn install(dir: &Path, preview: &Preview) -> Result<String, LinkError> {
         hash: themes::digest(text.as_bytes()),
         auto: false,
         checked: now(),
-        picture: preview.picture.clone().or_else(|| picture_host(&text)),
+        picture: saved_picture(preview, &text),
         local,
         held: None,
     };
@@ -958,7 +981,8 @@ pub fn update(
             .picture
             .clone()
             .or_else(|| picture_host(&String::from_utf8_lossy(&old)));
-        if let Some(reason) = held_reason(was.as_deref(), &link.local, &preview, &lost) {
+        let picture = saved_picture(&preview, &text);
+        if let Some(reason) = held_reason(was.as_deref(), &link.local, picture.as_deref(), &lost) {
             let kept = reason.clone();
             change(dir, |links| {
                 if let Some(link) = links.get_mut(id).filter(|l| l.url == preview.url) {
@@ -984,7 +1008,7 @@ pub fn update(
         change(dir, |links| {
             if let Some(link) = links.get_mut(id).filter(|l| l.url == preview.url) {
                 link.hash = hash;
-                link.picture = preview.picture.clone();
+                link.picture = saved_picture(&preview, &text);
                 link.local = lost.clone();
                 link.held = None;
             }
@@ -1006,7 +1030,7 @@ pub fn update(
             change(dir, |links| {
                 if let Some(link) = links.get_mut(id).filter(|l| l.url == preview.url) {
                     link.hash = hash;
-                    link.picture = preview.picture.clone();
+                    link.picture = saved_picture(&preview, &text);
                     link.local = lost.clone();
                     link.held = None;
                 }
@@ -1026,7 +1050,7 @@ pub fn update(
     change(dir, |links| {
         if let Some(link) = links.get_mut(id).filter(|link| link.url == preview.url) {
             link.hash = hash;
-            link.picture = preview.picture.clone();
+            link.picture = saved_picture(&preview, &text);
             link.local = lost;
             link.held = None;
         }
@@ -1063,6 +1087,46 @@ mod tests {
         let dir = t.path().join("themes");
         let active = t.path().join("theme.toml");
         (t, dir, active)
+    }
+
+    #[test]
+    fn a_css_themes_picture_host_is_read_from_its_text() {
+        // A CSS preview names no picture; the text it became may. The
+        // record and the held check read the host from there, so an
+        // update that moves the picture is still held.
+        let preview = Preview {
+            url: "https://example.com/t.css".into(),
+            name: "x".into(),
+            author: None,
+            bytes: 0,
+            text: String::new(),
+            css: true,
+            colours: 0,
+            rules: 0,
+            picture: None,
+            lost_vars: Vec::new(),
+            lost_imports: 0,
+            lost_files: Vec::new(),
+            lost_entries: Vec::new(),
+        };
+        let text = "[background]\nimage = \"https://cdn.example.com/a.png\"\n";
+        assert_eq!(
+            saved_picture(&preview, text).as_deref(),
+            Some("cdn.example.com")
+        );
+        assert!(
+            held_reason(
+                Some("old.example.com"),
+                &[],
+                saved_picture(&preview, text).as_deref(),
+                &[]
+            )
+            .is_some()
+        );
+        assert_eq!(
+            normalize("https://github.com.:443/a/b/blob/main/t.css").as_deref(),
+            Ok("https://raw.githubusercontent.com/a/b/main/t.css")
+        );
     }
 
     #[test]

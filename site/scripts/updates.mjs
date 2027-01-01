@@ -1,8 +1,8 @@
 // Puts the files of the latest release beside the built site, under the same paths as on GitHub:
 //   dist/releases/download/<tag>/<file>
 //   dist/releases/latest/download/SHA256SUMS[.minisig]
-// PhoeCord's updater looks here when GitHub can't be reached (crates/phoecord-installer/src/update.rs,
-// `mirror_url`), and the download page links to them. Run after `astro build`:
+// The download page links to them. (The app updater does not: `mirror_url` is None in this fork,
+// so an upstream release can never be offered over it.) Run after `astro build`:
 //
 //   node scripts/updates.mjs
 //
@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MIRRORED, MIRRORED_OPTIONAL } from "../src/lib/mirror.ts";
 
-const LATEST = "https://api.github.com/repos/Nanda070/phoecord/releases/latest";
+const LATEST = "https://api.github.com/repos/Ebbline1013/phoecord/releases/latest";
 const SUMS = ["SHA256SUMS", "SHA256SUMS.minisig"];
 
 const headers = { Accept: "application/vnd.github+json" };

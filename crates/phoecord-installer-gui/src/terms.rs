@@ -32,10 +32,12 @@ pub fn blocks(md: &str) -> Vec<Block> {
         {
             continue;
         }
-        if let Some(h) = l.strip_prefix("# ") {
+        if l.trim() == "---" || l.trim() == "***" {
+            flush(&mut para, &mut out);
+        } else if let Some(h) = l.strip_prefix("# ") {
             flush(&mut para, &mut out);
             out.push(Block::Title(h.trim().into()));
-        } else if let Some(h) = l.strip_prefix("## ") {
+        } else if let Some(h) = l.strip_prefix("## ").or_else(|| l.strip_prefix("### ")) {
             flush(&mut para, &mut out);
             out.push(Block::Heading(h.trim().into()));
         } else if let Some(b) = l.strip_prefix("- ") {
@@ -74,13 +76,25 @@ pub fn inline(s: &str) -> Vec<(String, bool, bool)> {
     while let Some(ch) = chars.next() {
         match ch {
             '*' if !code && chars.peek() == Some(&'*') => {
-                chars.next();
-                push(&mut cur, &mut out, bold, code);
-                bold = !bold;
+                // An unmatched ** is text, not a style that swallows the
+                // rest of the paragraph.
+                let rest: String = chars.clone().collect();
+                if bold || rest[1..].contains("**") {
+                    chars.next();
+                    push(&mut cur, &mut out, bold, code);
+                    bold = !bold;
+                } else {
+                    cur.push(ch);
+                }
             }
             '`' => {
-                push(&mut cur, &mut out, bold, code);
-                code = !code;
+                let rest: String = chars.clone().collect();
+                if code || rest.contains('`') {
+                    push(&mut cur, &mut out, bold, code);
+                    code = !code;
+                } else {
+                    cur.push(ch);
+                }
             }
             '[' if !code => {
                 // [text](link) -> text
@@ -253,6 +267,20 @@ mod tests {
                 "text blocks overlap: {pair:?} in {rows:?}"
             );
         }
+    }
+
+    #[test]
+    fn unmatched_markers_stay_text() {
+        let plain: String = inline("a **b and `c").into_iter().map(|r| r.0).collect();
+        assert_eq!(plain, "a **b and `c");
+        assert_eq!(
+            blocks("# T\n\n---\n\n### Sub\n\nbody"),
+            vec![
+                Block::Title("T".into()),
+                Block::Heading("Sub".into()),
+                Block::Para("body".into())
+            ]
+        );
     }
 
     #[test]

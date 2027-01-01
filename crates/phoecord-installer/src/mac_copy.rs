@@ -48,7 +48,8 @@ impl Stamp {
     /// The stamp of the bundle `app` whose executable is `exe`.
     pub fn of(app: &Path, exe: &Path) -> Result<Stamp> {
         let meta = std::fs::metadata(exe).with_context(|| format!("reading {}", exe.display()))?;
-        let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
+        let plist = crate::discord_build::read_regular_string(&app.join("Contents/Info.plist"))
+            .unwrap_or_default();
         let version = crate::discord_build::plist_string(&plist, "CFBundleVersion")
             .or_else(|| crate::discord_build::plist_string(&plist, "CFBundleShortVersionString"))
             .unwrap_or_default();
@@ -116,8 +117,7 @@ pub fn is_current(copy_dir: &Path, bundle: &Path, copy_exe: &Path, stamp: &Stamp
     bundle.is_dir()
         && std::fs::metadata(copy_exe).is_ok_and(|m| m.is_file() && m.len() == stamp.exe_len)
         && bundle.join("Contents/Info.plist").is_file()
-        && std::fs::read_to_string(copy_dir.join(STAMP))
-            .ok()
+        && crate::discord_build::read_regular_string(&copy_dir.join(STAMP))
             .and_then(|t| Stamp::parse(&t))
             .is_some_and(|s| &s == stamp)
         && signature_ok(bundle)
@@ -202,6 +202,11 @@ pub fn ensure(data: &Path, exe: &Path) -> Result<PathBuf> {
         name.to_string_lossy(),
         std::process::id()
     ));
+    // A leftover at the fresh name (a stopped start, a planted link) is
+    // removed as itself first: ditto must never copy into its target.
+    if std::fs::symlink_metadata(&fresh).is_ok() {
+        let _ = crate::uninstall::remove_tree(&fresh);
+    }
     if let Err(e) = run(Command::new("/usr/bin/ditto").arg(&app).arg(&fresh)) {
         // A full disk: half a copy must not keep it full.
         let _ = std::fs::remove_dir_all(&fresh);
@@ -229,10 +234,26 @@ pub fn ensure(data: &Path, exe: &Path) -> Result<PathBuf> {
         let _ = std::fs::remove_dir_all(&fresh);
         return Err(e.context("re-signing the copy of Phoenix"));
     }
-    let _ = std::fs::remove_dir_all(&bundle);
-    std::fs::rename(&fresh, &bundle)
-        .with_context(|| format!("moving the copy to {}", bundle.display()))?;
-    std::fs::write(copy_dir.join(STAMP), stamp.to_text())
+    // The old copy moves aside first and is only deleted once the new one
+    // is in place: a failed rename must not leave no copy at all.
+    let aside = copy_dir.join(format!(
+        "{}.old-{}",
+        name.to_string_lossy(),
+        crate::discord_build::random_token()
+    ));
+    let had_old =
+        std::fs::symlink_metadata(&bundle).is_ok() && std::fs::rename(&bundle, &aside).is_ok();
+    if let Err(e) = std::fs::rename(&fresh, &bundle) {
+        if had_old {
+            let _ = std::fs::rename(&aside, &bundle);
+        }
+        let _ = crate::uninstall::remove_tree(&fresh);
+        return Err(e).with_context(|| format!("moving the copy to {}", bundle.display()));
+    }
+    if had_old {
+        let _ = crate::uninstall::remove_tree(&aside);
+    }
+    crate::discord_build::write_atomic(&copy_dir.join(STAMP), stamp.to_text().as_bytes())
         .with_context(|| format!("writing {}", copy_dir.join(STAMP).display()))?;
     Ok(copy_exe)
 }
@@ -249,7 +270,8 @@ fn set_bundle_id(bundle: &Path, id: &str) -> Result<()> {
 /// when the copy carries that certificate's bundle id, else ad hoc.
 #[cfg(target_os = "macos")]
 fn sign_again(bundle: &Path) -> Result<()> {
-    let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap_or_default();
+    let plist = crate::discord_build::read_regular_string(&bundle.join("Contents/Info.plist"))
+        .unwrap_or_default();
     let id_now = crate::discord_build::plist_string(&plist, "CFBundleIdentifier");
     if let Some(copy_dir) = bundle.parent()
         && let Some(id) = crate::mac_sign::identity(copy_dir)
@@ -604,10 +626,15 @@ mod tests {
             "{info}"
         );
         assert!(!info.contains("runtime"), "{info}");
-        // Unchanged source: the same copy, not made again.
-        let marker = copy.with_file_name("marker");
-        std::fs::write(&marker, "x").unwrap();
+        // Unchanged source: the same copy, not made again. Told by the
+        // executable's inode, not by a marker file inside the bundle: an
+        // added file breaks the signature's seal, so `is_current` would
+        // rightly make the copy again and the marker would be gone. A
+        // remade copy is built beside the old one before it replaces it,
+        // so its executable cannot reuse the old one's inode.
+        use std::os::unix::fs::MetadataExt as _;
+        let ino = std::fs::metadata(&copy).unwrap().ino();
         assert_eq!(ensure(&data, &exe).unwrap(), copy);
-        assert!(marker.is_file());
+        assert_eq!(std::fs::metadata(&copy).unwrap().ino(), ino);
     }
 }

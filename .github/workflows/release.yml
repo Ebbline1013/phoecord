@@ -44,6 +44,7 @@ jobs:
   version:
     name: tag matches Cargo.toml
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -117,6 +118,7 @@ jobs:
     name: Defender's word on the files
     needs: installers
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -138,6 +140,7 @@ jobs:
     name: SHA256SUMS
     needs: [installers, defender]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -194,6 +197,7 @@ jobs:
     needs: checksums
     if: github.ref_type == 'tag' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -229,11 +233,11 @@ jobs:
           - **Windows:** `PhoeCord_<version>_x64-setup.exe`.
           - **Mac with Apple Silicon (M1 and newer):** `PhoeCord_<version>_aarch64.dmg`. Intel Macs: build from source, no release build (since 0.10.1).
           - **Debian, Ubuntu, Mint:** `PhoeCord_<version>_amd64.deb` (`sudo apt install ./PhoeCord_<version>_amd64.deb`).
-          - **Fedora, openSUSE:** `PhoeCord_<version>_x86_64.rpm` (`sudo rpm --import https://phoecord.dev/phoecord-rpm.asc` once, then `sudo dnf install ./PhoeCord_<version>_x86_64.rpm`). Without the key: `sudo rpm -U --nosignature ./PhoeCord_<version>_x86_64.rpm`.
+          - **Fedora, openSUSE:** `PhoeCord_<version>_x86_64.rpm` (`sudo rpm --import https://raw.githubusercontent.com/Ebbline1013/phoecord/main/packaging/phoecord-rpm.asc` once, then `sudo dnf install ./PhoeCord_<version>_x86_64.rpm`). Without the key: `sudo rpm -U --nosignature ./PhoeCord_<version>_x86_64.rpm`.
           - **Any Linux, one file:** `PhoeCord_<version>_x86_64.AppImage` (`chmod +x` it and run it), or `PhoeCord_<version>_x86_64.flatpak` (`flatpak install --user ./PhoeCord_<version>_x86_64.flatpak`). PhoeCord runs outside the Flatpak's sandbox. An AppImage updates itself; a Flatpak you update by installing the new file.
           - **Linux on ARM64 (Raspberry Pi 4 and 5, ARM laptops):** `PhoeCord_<version>_arm64.deb` or `PhoeCord_<version>_aarch64.rpm`, installed the same way (`PhoeCord_<version>_aarch64.AppImage` and `.flatpak` too). Discord does not ship Phoenix for Linux on ARM64 yet: until it does, PhoeCord has no client there to start.
           - `phoecord-*` archives: the command-line tool, for advanced users and other Linux distributions. Most people want one of the files above.
-          - `phoecord-<version>-windows-x86_64.zip`: for PhoeCord Portable's launcher, not for people.
+          - `phoecord-v<version>-windows-x86_64.zip`: for PhoeCord Portable's launcher, not for people.
 
           ## Updating
 
@@ -241,13 +245,13 @@ jobs:
 
           ## Before you install
 
-          These builds have no publisher certificate (the Mac app is signed with PhoeCord's own certificate, which macOS does not know). Check them against `SHA256SUMS` before you run them. `SHA256SUMS` itself is signed with PhoeCord's minisign release key: with [minisign](https://jedisct1.github.io/minisign/) installed, `minisign -Vm SHA256SUMS -p update-key-2.pub` (the key is `crates/phoecord-installer/update-key-2.pub` in the repository; 0.10.4 and older use `update-key.pub`) must print "Signature and comment signature verified" and `phoecord <version>`.
+          These builds have no publisher certificate (the Mac app's signature is not one macOS knows: PhoeCord's own certificate when the release secrets hold it, ad hoc otherwise). Check them against `SHA256SUMS` before you run them. `SHA256SUMS` itself is signed with PhoeCord's minisign release key: with [minisign](https://jedisct1.github.io/minisign/) installed, `minisign -Vm SHA256SUMS -p update-key-2.pub` (the key is `crates/phoecord-installer/update-key-2.pub` in the repository; 0.10.4 and older use `update-key.pub`) must print "Signature and comment signature verified" and `phoecord <version>`.
 
           - **Windows:** SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**. Verify a file with `Get-FileHash .\<file> -Algorithm SHA256` and compare it with the line in `SHA256SUMS`.
           - **macOS:** Gatekeeper blocks the app on first start. Press **Done**, open System Settings, Privacy and Security, scroll to the message about PhoeCord and choose **Open Anyway** (on macOS 13 and 14 you can also right-click the app, choose **Open**, then **Open** again). As a last resort, run `xattr -dr com.apple.quarantine /Applications/PhoeCord.app` in Terminal.
           - **Linux and anything else:** put the files and `SHA256SUMS` in one folder and run `sha256sum -c SHA256SUMS --ignore-missing`.
           NOTE
-          } | sed 's/^          //' > notes.md
+          } | sed -e 's/^          //' -e "s/<version>/$version/g" > notes.md
           if grep -q '[^[:space:]]' changelog-section.md; then echo "AUTO_NOTES=" >> "$GITHUB_ENV"; else echo "AUTO_NOTES=--generate-notes" >> "$GITHUB_ENV"; fi
       - name: Create the release
         env:

@@ -17,9 +17,9 @@ export const PAGE: TPage = {
   sections: [
     { id: "build", title: ["Building from source", "Сборка из исходников", "Kaynak koddan derleme"], blocks: [
         { code: [
-          "git clone https://github.com/nanda070/phoecord && cd phoecord\ncargo run                       # Rust 1.88+\nbash scripts/check.sh           # all checks\n# Windows: powershell -File scripts/check.ps1",
-          "git clone https://github.com/nanda070/phoecord && cd phoecord\ncargo run                       # Rust 1.88+\nbash scripts/check.sh           # все проверки\n# Windows: powershell -File scripts/check.ps1",
-          "git clone https://github.com/nanda070/phoecord && cd phoecord\ncargo run                       # Rust 1.88+\nbash scripts/check.sh           # bütün denetimler\n# Windows: powershell -File scripts/check.ps1",
+          "git clone https://github.com/Ebbline1013/phoecord && cd phoecord\ncargo run                       # Rust 1.88+\nbash scripts/check.sh           # all checks\n# Windows: powershell -File scripts/check.ps1",
+          "git clone https://github.com/Ebbline1013/phoecord && cd phoecord\ncargo run                       # Rust 1.88+\nbash scripts/check.sh           # все проверки\n# Windows: powershell -File scripts/check.ps1",
+          "git clone https://github.com/Ebbline1013/phoecord && cd phoecord\ncargo run                       # Rust 1.88+\nbash scripts/check.sh           # bütün denetimler\n# Windows: powershell -File scripts/check.ps1",
         ] },
         { p: [
           "**Intel Mac:** releases since 0.10.1 have no Intel build. Build it yourself with the commands above; the `x86_64-apple-darwin` target still compiles.",
@@ -40,7 +40,7 @@ export const PAGE: TPage = {
             `Dallar ve pull request'lerle çalış: [CONTRIBUTING.md](${REPO}/blob/main/CONTRIBUTING.md). Temalar, testler, test verileri, belgeler ve araştırma herkese açık.`,
           ],
           [
-            "Every pull request is assigned to Nanda070 and goes through their review. Changes to the loader and the installer always need the owner's review.",
+            "Every pull request goes through this fork's owner's review. Changes to the loader and the installer always need the owner's review. (Upstream assigns Nanda070 automatically; that workflow does not run in this fork.)",
             "Каждый pull request назначается на Nanda070 и проходит его проверку. Изменения в загрузчике и установщике всегда требуют проверки владельца.",
             "Her pull request Nanda070'e atanır ve onun incelemesinden geçer. Yükleyici ve kurulum programındaki değişiklikler her zaman proje sahibinin incelemesini gerektirir.",
           ],

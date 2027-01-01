@@ -192,6 +192,9 @@ pub struct Theme {
     /// The folder `[elements]`' `file` and its `@font-face` `url()`s resolve against: the theme
     /// file's own.
     pub elements_dir: Option<PathBuf>,
+    /// The `[elements]` `file` that was read, by its real path, so the live
+    /// reload can watch it too: editing it alone reloads the theme.
+    pub elements_file: Option<PathBuf>,
     /// What the rules were read from, for the user's own over them ([`quick`]).
     pub source: Arc<Source>,
 }
@@ -246,7 +249,11 @@ fn read_elements(
     palette: &BTreeMap<String, String>,
     row: Option<bool>,
     problems: &mut Vec<Problem>,
-) -> (Option<Arc<elements::Elements>>, Vec<String>) {
+) -> (
+    Option<Arc<elements::Elements>>,
+    Vec<String>,
+    Option<PathBuf>,
+) {
     let mut problem = |reason: String| {
         problems.push(Problem {
             key: "elements".into(),
@@ -263,6 +270,7 @@ fn read_elements(
     // first line is on in theme.toml.
     let mut texts = Vec::new();
     let mut sources: Vec<(Option<String>, usize)> = Vec::new();
+    let mut elements_file = None;
     match table.get("file") {
         None => {}
         Some(toml::Value::String(name)) if is_network_path(name) => {
@@ -283,6 +291,7 @@ fn read_elements(
             match found {
                 Some(path) => match read_capped_text(&path, MAX_THEME_BYTES) {
                     Ok(css) => {
+                        elements_file = Some(path.clone());
                         texts.push(css);
                         sources.push((Some(name.trim().to_owned()), 0));
                     }
@@ -321,7 +330,7 @@ fn read_elements(
         }
     }
     if texts.is_empty() {
-        return (None, texts);
+        return (None, texts, elements_file);
     }
     let read = elements::Elements::parse(&texts, palette);
     for p in read.problems.iter().take(MOST_ELEMENT_PROBLEMS) {
@@ -331,7 +340,11 @@ fn read_elements(
             None => format!("line {}: {}", p.line + offset, p.why),
         });
     }
-    ((!read.is_empty()).then(|| Arc::new(read)), texts)
+    (
+        (!read.is_empty()).then(|| Arc::new(read)),
+        texts,
+        elements_file,
+    )
 }
 
 /// The line of `theme.toml` that `[elements]`' `css` text starts on, counted from 1: the line
@@ -463,7 +476,11 @@ pub enum Picture {
 /// out: the client's stack would fetch a loopback or private picture a theme names, and tell
 /// that program the user is there. A name is not looked up here; `localhost` is refused by name.
 pub fn is_picture_link(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
+    let Some(rest) = url
+        .get(..8)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("https://"))
+        .and_then(|_| url.get(8..))
+    else {
         return false;
     };
     if url.len() > 2048
@@ -499,11 +516,33 @@ pub fn is_picture_link(url: &str) -> bool {
     }) {
         return false;
     }
-    if host.is_empty() || host.contains('%') {
+    // A name in another script is refused rather than guessed at: the
+    // client's stack may fold it (full-width letters, `。` for a dot) into
+    // a name of this computer. A real one is written in punycode.
+    if host.is_empty() || host.contains('%') || !host.is_ascii() {
         return false;
     }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return public_ip(ip);
+    }
     let name = host.trim_end_matches('.').to_ascii_lowercase();
-    if name == "localhost" || name.ends_with(".localhost") {
+    // Names of this computer or its network, however the resolver would
+    // find them: `localhost`, a bare host name (a search domain's), and
+    // the suffixes home and office networks use.
+    if name == "localhost"
+        || !name.contains('.')
+        || [
+            ".localhost",
+            ".local",
+            ".lan",
+            ".home",
+            ".internal",
+            ".intranet",
+            ".corp",
+        ]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
+    {
         return false;
     }
     match host.parse::<std::net::IpAddr>() {
@@ -555,7 +594,7 @@ fn public_ip(ip: std::net::IpAddr) -> bool {
             None => {
                 let s = ip.segments();
                 s[0] & 0xe000 == 0x2000
-                    && !(s[0] == 0x2001 && (s[1] == 0 || s[1] == 0xdb8))
+                    && !(s[0] == 0x2001 && (s[1] < 0x200 || s[1] == 0xdb8))
                     && !ip.is_loopback()
                     && !ip.is_multicast()
                     && !ip.is_unspecified()
@@ -648,7 +687,11 @@ impl Background {
     ) -> Option<Picture> {
         let image = match image {
             None => return None,
-            Some(toml::Value::String(s)) if s.trim().starts_with("https://") => {
+            Some(toml::Value::String(s))
+                if s.trim()
+                    .get(..8)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://")) =>
+            {
                 let url = s.trim();
                 if !is_picture_link(url) {
                     problem("image", "not a link the client loads (https, no spaces)");
@@ -853,8 +896,8 @@ impl Theme {
             Some(toml::Value::Table(t)) => Background::from_table(t, base, &mut problems),
             Some(_) => return Err(ThemeError::Format("`background` must be a table".into())),
         };
-        let (elements, texts) = match table.get("elements") {
-            None => (None, Vec::new()),
+        let (elements, texts, elements_file) = match table.get("elements") {
+            None => (None, Vec::new(), None),
             Some(toml::Value::Table(t)) => {
                 read_elements(t, text, base, &palette, server_row(), &mut problems)
             }
@@ -872,6 +915,7 @@ impl Theme {
                 veil: None,
                 elements,
                 elements_dir,
+                elements_file,
                 source: Arc::new(Source { texts, palette }),
             },
             problems,
@@ -946,6 +990,16 @@ pub struct ThemeWatcher {
     path: PathBuf,
     /// Modification time and length last seen; `None` before the first look or while missing.
     seen: Option<(SystemTime, u64)>,
+    /// The files the loaded theme reads beside itself (its `[elements]`
+    /// file, its background picture), with their stamps: editing one of
+    /// those alone reloads the theme too.
+    deps: Vec<(PathBuf, Option<(SystemTime, u64)>)>,
+}
+
+fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|m| Some((m.modified().ok()?, m.len())))
 }
 
 /// What [`ThemeWatcher::poll`] found.
@@ -963,6 +1017,7 @@ impl ThemeWatcher {
         ThemeWatcher {
             path: path.into(),
             seen: None,
+            deps: Vec::new(),
         }
     }
 
@@ -974,25 +1029,47 @@ impl ThemeWatcher {
     pub fn follow(&mut self, path: PathBuf) {
         self.path = path;
         self.seen = Some((SystemTime::UNIX_EPOCH, u64::MAX));
+        self.deps.clear();
     }
 
     /// Look at the file once (call every [`POLL_INTERVAL`]); `None` when nothing changed.
     pub fn poll(&mut self) -> Option<Change> {
-        let stamp = std::fs::metadata(&self.path)
-            .ok()
-            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        let stamp = stamp_of(&self.path);
+        let deps_changed = self.deps.iter().any(|(path, seen)| stamp_of(path) != *seen);
         match (stamp, self.seen) {
             (None, None) => None,
             (None, Some(_)) => {
                 self.seen = None;
+                self.deps.clear();
                 Some(Change::Removed)
             }
-            (Some(now), Some(before)) if now == before => None,
+            (Some(now), Some(before)) if now == before && !deps_changed => None,
             (Some(now), _) => {
-                self.seen = Some(now);
-                Some(Change::Loaded(
-                    Theme::load(&self.path).map_err(|e| e.to_string()),
-                ))
+                let loaded = Theme::load(&self.path).map_err(|e| e.to_string());
+                // The stamp is kept only for a theme that was read: one caught
+                // mid-write (or otherwise unreadable for now) is looked at
+                // again on the next poll, not marked seen unread.
+                if loaded.is_ok() {
+                    self.seen = Some(now);
+                }
+                if let Ok((theme, _)) = &loaded {
+                    let mut deps: Vec<PathBuf> = theme.elements_file.iter().cloned().collect();
+                    if let Some(Background {
+                        image: Some(Picture::File(file)),
+                        ..
+                    }) = &theme.background
+                    {
+                        deps.push(file.clone());
+                    }
+                    self.deps = deps
+                        .into_iter()
+                        .map(|path| {
+                            let stamp = stamp_of(&path);
+                            (path, stamp)
+                        })
+                        .collect();
+                }
+                Some(Change::Loaded(loaded))
             }
         }
     }
@@ -1412,6 +1489,12 @@ mod tests {
         }
         std::fs::write(&path, "colors = 7 # broken while typing\n").unwrap();
         assert!(matches!(w.poll(), Some(Change::Loaded(Err(_)))));
+        // Not marked seen: the same unreadable file is tried again, so one
+        // caught mid-write is picked up once it can be read.
+        assert!(matches!(w.poll(), Some(Change::Loaded(Err(_)))));
+        std::fs::write(&path, "name = \"Fixed\"\n").unwrap();
+        assert!(matches!(w.poll(), Some(Change::Loaded(Ok((t, _)))) if t.name == "Fixed"));
+        assert!(w.poll().is_none(), "read at last: seen now");
 
         std::fs::remove_file(&path).unwrap();
         assert!(matches!(w.poll(), Some(Change::Removed)));
@@ -1461,6 +1544,8 @@ mod tests {
             Some(Picture::Url("https://example.com/a.jpg".into()))
         );
         assert!(is_picture_link("https://1.1.1.1/a.jpg"));
+        assert!(is_picture_link("https://[2606:4700:4700::1111]/a.jpg"));
+        assert!(is_picture_link("HTTPS://example.com/a.jpg"));
         for bad in [
             "https://",
             "https://a b.jpg",
@@ -1475,6 +1560,11 @@ mod tests {
             "https://0x7f000001/a.jpg",
             "https://0177.0.0.1/a.jpg",
             "https://example.com:99999/a.jpg",
+            "https://intranet/a.jpg",
+            "https://nas.local/a.jpg",
+            "https://server.lan/a.jpg",
+            "https://db.internal/a.jpg",
+            "https://[2001:20::1]/a.jpg",
         ] {
             let text = format!("[background]\nimage = \"{bad}\"\n");
             let (theme, problems) = Theme::from_toml(&text, "t").unwrap();

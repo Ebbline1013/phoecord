@@ -84,7 +84,11 @@ pub struct Segment<'a> {
 impl Segment<'_> {
     #[must_use]
     pub fn contains(&self, addr: usize) -> bool {
-        (self.addr..self.addr + self.bytes.len()).contains(&addr)
+        // Checked: a crafted segment near the top of the address space must
+        // not overflow the end (a panic in debug, a wrapped range in release
+        // that contains addresses it does not hold).
+        addr.checked_sub(self.addr)
+            .is_some_and(|offset| offset < self.bytes.len())
     }
 }
 
@@ -232,7 +236,13 @@ impl FunctionStarts {
             let mut starts = Vec::new();
             let (mut at, mut delta, mut shift) = (self.text, 0usize, 0u32);
             for &byte in bytes {
-                delta |= usize::from(byte & 0x7F).checked_shl(shift).unwrap_or(0);
+                // A delta too wide for an address, or one that walks off the
+                // top of it, is a malformed table: no starts at all, rather
+                // than wrapped ones a check could mistake for functions.
+                let Some(part) = usize::from(byte & 0x7F).checked_shl(shift) else {
+                    return Vec::new();
+                };
+                delta |= part;
                 shift += 7;
                 if byte & 0x80 != 0 {
                     continue;
@@ -241,7 +251,10 @@ impl FunctionStarts {
                 if delta == 0 {
                     break;
                 }
-                at = at.wrapping_add(delta);
+                let Some(next) = at.checked_add(delta) else {
+                    return Vec::new();
+                };
+                at = next;
                 starts.push(at);
                 (delta, shift) = (0, 0);
             }
@@ -652,11 +665,14 @@ impl Image<'_> {
             .iter()
             .find(|segment| segment.contains(addr))?;
         let offset = addr - segment.addr;
-        segment.bytes.get(offset..offset + len)
+        segment.bytes.get(offset..offset.checked_add(len)?)
     }
 
     #[must_use]
     pub fn read_usize(&self, addr: usize) -> Option<usize> {
+        if !matches!(self.pointer_width, 4 | 8) {
+            return None;
+        }
         let bytes = self.read(addr, self.pointer_width)?;
         let mut word = [0u8; 8];
         word[..bytes.len()].copy_from_slice(bytes);
@@ -697,11 +713,23 @@ impl Image<'_> {
         } else if let Some(hdr) = self.eh_frame_hdr {
             let word = |at: usize| Some(i32::from_ne_bytes(self.read(at, 4)?.try_into().ok()?));
             let field = |at: usize| word(at).and_then(|rel| hdr.checked_add_signed(rel as isize));
-            let count = word(hdr + 8).and_then(|count| usize::try_from(count).ok());
-            for index in 0..count.unwrap_or(0) {
-                let (Some(start), Some(fde)) =
-                    (field(hdr + 12 + index * 8), field(hdr + 16 + index * 8))
-                else {
+            // Bounded by the table that is actually mapped: a crafted count
+            // near `u32::MAX` otherwise loops for minutes over entries that
+            // are not there.
+            let mapped = self
+                .segments
+                .iter()
+                .find(|segment| segment.contains(hdr))
+                .map_or(0, |segment| {
+                    segment.bytes.len().saturating_sub(hdr - segment.addr + 12) / 8
+                });
+            let count = word(hdr + 8)
+                .and_then(|count| usize::try_from(count).ok())
+                .unwrap_or(0)
+                .min(mapped);
+            for index in 0..count {
+                let entry = hdr + 12 + index * 8;
+                let (Some(start), Some(fde)) = (field(entry), field(entry + 4)) else {
                     continue;
                 };
                 if let Some(end) = self
@@ -832,9 +860,16 @@ impl Image<'_> {
         let word = |at: usize| Some(i32::from_ne_bytes(self.read(at, 4)?.try_into().ok()?));
         let field = |at: usize| word(at).and_then(|rel| hdr.checked_add_signed(rel as isize));
         let count = usize::try_from(word(hdr + 8)?).ok()?;
-        let start = |index: usize| field(hdr + 12 + index * 8);
+        let start = |index: usize| {
+            hdr.checked_add(12)
+                .and_then(|base| base.checked_add(index.checked_mul(8)?))
+                .and_then(field)
+        };
         let index = last_at_or_below(count, start, addr)?;
-        Some((start(index)?, field(hdr + 16 + index * 8)?))
+        let fde_at = hdr
+            .checked_add(16)
+            .and_then(|base| base.checked_add(index.checked_mul(8)?))?;
+        Some((start(index)?, field(fde_at)?))
     }
 
     /// The `pc_range` of the FDE at `fde`, in the pointer encoding its CIE's

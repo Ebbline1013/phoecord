@@ -178,13 +178,15 @@ fn copy_dir_inner(from: &Path, to: &Path, depth: u32, budget: &mut (u64, u64)) -
         let kind = entry
             .file_type()
             .with_context(|| format!("reading {}", entry.path().display()))?;
+        // Folders count against the budget too: a tree of empty folders
+        // alone must not be walked without bound.
+        if budget.0 == 0 {
+            anyhow::bail!("the themes hold more than {COPY_MAX_FILES} files");
+        }
+        budget.0 -= 1;
         if kind.is_dir() {
             copy_dir_inner(&entry.path(), &target, depth + 1, budget)?;
         } else if kind.is_file() {
-            if budget.0 == 0 {
-                anyhow::bail!("the themes hold more than {COPY_MAX_FILES} files");
-            }
-            budget.0 -= 1;
             copy_file_capped(&entry.path(), &target, &mut budget.1)?;
         }
         // A link is not followed: a theme folder linking outside itself (or in a
@@ -216,8 +218,26 @@ fn copy_file_capped(from: &Path, to: &Path, budget: &mut u64) -> Result<()> {
         anyhow::bail!("{} grew past the copy limit while copying", from.display());
     }
     *budget -= copied;
+    // The file's own mode, masked: a private theme file must not come out
+    // world-readable, and an executable helper keeps its bit.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = meta.permissions().mode() & 0o777;
+        let _ = dst.set_permissions(std::fs::Permissions::from_mode(mode));
+    }
     dst.flush()
         .with_context(|| format!("writing {}", to.display()))
+}
+
+/// The mark written into a profile folder just before it is renamed aside
+/// for removal, so finishing an interrupted removal only ever deletes a
+/// folder PhoeCord itself put there.
+const REMOVING_MARK: &str = ".phoecord-removing";
+
+fn removing_marked(gone: &Path) -> bool {
+    std::fs::symlink_metadata(gone.join(REMOVING_MARK))
+        .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
 }
 
 /// Removes profile `name` and everything in it, its sign-in data included. A profile whose
@@ -235,8 +255,10 @@ pub fn remove(main_data: &Path, name: &str) -> Result<(), ProfileError> {
     if !exists(main_data, name) {
         // A removal that got the rename done and then failed deleting: the profile is
         // already unlisted, but its data is still here. Finishing that removal is
-        // this call's job, not "missing" for ever.
-        if std::fs::symlink_metadata(&gone).is_ok() {
+        // this call's job, not "missing" for ever. Only a folder carrying the
+        // removing mark is finished: the `.removing-` name is predictable, and
+        // a folder somebody else put there is not PhoeCord's to delete whole.
+        if removing_marked(&gone) {
             remove_tree(&gone)?;
             return Ok(());
         }
@@ -251,8 +273,18 @@ pub fn remove(main_data: &Path, name: &str) -> Result<(), ProfileError> {
         return Ok(());
     }
     if std::fs::symlink_metadata(&gone).is_ok() {
+        if !removing_marked(&gone) {
+            return Err(ProfileError::Other(anyhow::anyhow!(
+                "{} is in the way of removing the profile and is not PhoeCord's; \
+                 move it aside and try again",
+                gone.display()
+            )));
+        }
         remove_tree(&gone)?;
     }
+    // The mark goes in before the rename, so a removal cut off after it can
+    // be told from a folder that merely wears the predictable name.
+    let _ = shortcut::write_file_replace(&dir.join(REMOVING_MARK), b"");
     std::fs::rename(&dir, &gone).map_err(|_| ProfileError::Running)?;
     remove_tree(&gone)?;
     Ok(())
@@ -365,10 +397,12 @@ pub fn remove_shortcut(env: &Env, name: &str) -> Result<()> {
         return Ok(());
     };
     // A link at the shortcut's place is unlinked, never emptied through.
-    let done = if shortcut::is_symlink(&file) || !file.is_dir() {
-        std::fs::remove_file(&file)
-    } else {
+    // Only the macOS bundle is a folder PhoeCord made; a folder wearing a
+    // `.lnk`/`.desktop` name is not removed whole.
+    let done = if env.os == Os::MacOs && !shortcut::is_symlink(&file) && file.is_dir() {
         remove_tree(&file).map_err(|e| std::io::Error::other(e.to_string()))
+    } else {
+        std::fs::remove_file(&file)
     };
     match done {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -474,5 +508,32 @@ mod tests {
         assert!(own.phoenix.no_tray);
         assert_eq!(own.language.as_deref(), Some("ja"));
         assert!(!sync(&main, &mut own));
+    }
+
+    #[test]
+    fn an_unmarked_removing_folder_is_not_deleted() {
+        let t = tempfile::tempdir().unwrap();
+        let gone = t
+            .path()
+            .join(profile::DIR)
+            .join(format!(".removing-{}", profile::tag("work")));
+        std::fs::create_dir_all(&gone).unwrap();
+        std::fs::write(gone.join("keep.txt"), "keep").unwrap();
+        assert!(matches!(
+            remove(t.path(), "work"),
+            Err(ProfileError::Missing)
+        ));
+        assert!(gone.join("keep.txt").exists());
+    }
+
+    #[test]
+    fn a_folder_wearing_a_shortcut_name_is_not_removed_whole() {
+        let t = tempfile::tempdir().unwrap();
+        let e = crate::system::fake::env(Os::Linux, t.path());
+        let file = shortcut_path(&e, "work").unwrap();
+        std::fs::create_dir_all(&file).unwrap();
+        std::fs::write(file.join("keep.txt"), "keep").unwrap();
+        assert!(remove_shortcut(&e, "work").is_err());
+        assert!(file.join("keep.txt").exists());
     }
 }

@@ -87,11 +87,14 @@ fn is_channel_folder(name: &str) -> bool {
 /// (PhoeCord's own shortcuts included).
 #[must_use]
 pub fn discord_of(link: &Link) -> Option<PathBuf> {
-    if !link
-        .args
-        .split_whitespace()
-        .any(|w| w.eq_ignore_ascii_case(PROCESS_START))
-    {
+    // `--processStart Discord.exe` and the `--processStart=Discord.exe`
+    // spelling Discord also writes.
+    if !link.args.split_whitespace().any(|w| {
+        w.eq_ignore_ascii_case(PROCESS_START)
+            || w.get(..PROCESS_START.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(PROCESS_START))
+                && w[PROCESS_START.len()..].starts_with('=')
+    }) {
         return None;
     }
     let file = link
@@ -206,7 +209,7 @@ fn route_all(
             if !lnk
                 .extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
-                || !std::fs::read(&lnk).is_ok_and(|b| may_be_discords(&b))
+                || !shortcut::read_capped(&lnk, 1 << 20).is_some_and(|b| may_be_discords(&b))
             {
                 continue;
             }
@@ -256,7 +259,8 @@ pub fn enable(
         return Ok(Vec::new());
     }
     std::fs::create_dir_all(&env.data_dir)?;
-    std::fs::write(on_path(env), b"")?;
+    // Replaced whole, never written through a link planted at the mark.
+    shortcut::write_file_replace(&on_path(env), b"")?;
     route_all(env, sys, log, listed, desktop)
 }
 
@@ -283,14 +287,23 @@ pub fn enforce(
 /// Puts one routed shortcut back: only while it still starts PhoeCord, so one Discord wrote again
 /// (or the user changed) is left as it is. A shortcut that is gone counts as done.
 pub(crate) fn restore_one(env: &Env, sys: &dyn System, path: &Path, was: &Link) -> Result<()> {
-    if !path.exists() {
+    // A link at the shortcut's place is not the shortcut PhoeCord routed:
+    // writing through it would rewrite whatever it points at.
+    if shortcut::is_symlink(path) || !path.exists() {
         return Ok(());
     }
     let now = sys.shortcut_read(path)?;
+    // Ours is the routed form: PhoeCord's program started with `launch`.
+    // A shortcut the user made to PhoeCord for something else stays theirs.
     let ours = now
         .target
         .as_os_str()
-        .eq_ignore_ascii_case(env.phoecord_exe.as_os_str());
+        .eq_ignore_ascii_case(env.phoecord_exe.as_os_str())
+        && now
+            .args
+            .split_whitespace()
+            .next()
+            .is_some_and(|first| first.eq_ignore_ascii_case("launch"));
     if ours {
         sys.shortcut_write(path, was)?;
     }
@@ -518,5 +531,16 @@ mod tests {
         enable(&e, &sys, &log, &[], None).unwrap();
         assert_eq!(sys.link(&start).unwrap(), own);
         assert!(log.read().unwrap().is_empty());
+    }
+
+    #[test]
+    fn process_start_equals_form_is_recognised() {
+        let link = Link {
+            target: PathBuf::from("C:/Users/x/AppData/Local/Discord/Update.exe"),
+            args: "--processStart=Discord.exe".into(),
+            icon: String::new(),
+            show: 1,
+        };
+        assert!(discord_of(&link).is_some());
     }
 }

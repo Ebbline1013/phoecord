@@ -36,10 +36,11 @@ cp "$rel/phoecord.exe" "$stage/"
 cp "$rel/phoecord-installer.exe" "$stage/"
 mkdir "$stage/loader"
 cp "$rel/phoecord_loader.dll" "$stage/loader/version.dll"
+# Required, not best-effort: a zip without the terms/licences must not ship.
 for f in LICENSE NOTICE docs/TERMS.md docs/TERMS.ru.md docs/TERMS.ja.md; do
-  if [ -f "$f" ]; then cp "$f" "$stage/"; fi
+  cp "$f" "$stage/"
 done
-if [ -d LICENSES ]; then cp -R LICENSES "$stage/"; fi
+cp -R LICENSES "$stage/"
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -62,7 +63,8 @@ fi
 "$py" - "$out/$name" <<'PY'
 import sys, zipfile
 names = zipfile.ZipFile(sys.argv[1]).namelist()
-for need in ("phoecord.exe", "phoecord-installer.exe", "loader/version.dll"):
+for need in ("phoecord.exe", "phoecord-installer.exe", "loader/version.dll",
+             "LICENSE", "NOTICE", "TERMS.md", "TERMS.ru.md", "TERMS.ja.md"):
     if need not in names:
         sys.exit(f"::error::{need} is not in {sys.argv[1]}")
 if "version.dll" in names:

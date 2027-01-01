@@ -325,36 +325,59 @@ fn animation(path: &Path) -> Option<Moving> {
         .with_guessed_format()
         .ok()?
         .format()?;
+    let bytes = std::fs::metadata(path).ok()?.len();
     let file = || File::open(path).ok().map(BufReader::new);
     let two = |frames: Frames| frames.take(2).filter(Result::is_ok).count() == 2;
-    let (ext, size, moves) = match format {
+    // The size is judged from the header, before any frame is decoded, and the
+    // decoder itself is capped: a small file claiming enormous dimensions must
+    // not be decoded whole just to learn whether it moves (the loader's own
+    // reader, `backdrop::movie`, holds the same limits).
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_ANIMATION_PIXELS * 4 * 4);
+    let over = |size: (u32, u32)| {
+        bytes > MAX_PICTURE || u64::from(size.0) * u64::from(size.1) > MAX_ANIMATION_PIXELS
+    };
+    let (ext, moves) = match format {
         ImageFormat::Gif => {
-            let d = GifDecoder::new(file()?).ok()?;
-            ("gif", d.dimensions(), two(d.into_frames()))
+            let mut d = GifDecoder::new(file()?).ok()?;
+            if over(d.dimensions()) {
+                // A GIF says whether it moves only in its frames, and decoding
+                // one to find out is what the size check is here to avoid.
+                return Some(Moving::TooLarge);
+            }
+            d.set_limits(limits).ok()?;
+            ("gif", two(d.into_frames()))
         }
         ImageFormat::WebP => {
-            let d = WebPDecoder::new(file()?).ok()?;
+            let mut d = WebPDecoder::new(file()?).ok()?;
             let size = d.dimensions();
-            ("webp", size, d.has_animation() && two(d.into_frames()))
+            if !d.has_animation() {
+                return Some(Moving::No);
+            }
+            if over(size) {
+                return Some(Moving::TooLarge);
+            }
+            d.set_limits(limits).ok()?;
+            ("webp", two(d.into_frames()))
         }
         ImageFormat::Png => {
-            let d = PngDecoder::new(file()?).ok()?;
+            let d = PngDecoder::with_limits(file()?, limits).ok()?;
             let size = d.dimensions();
-            let moves = d.is_apng().ok()? && two(d.apng().ok()?.into_frames());
+            if !d.is_apng().ok()? {
+                return Some(Moving::No);
+            }
+            if over(size) {
+                return Some(Moving::TooLarge);
+            }
             // An APNG is a PNG to the client.
-            ("png", size, moves)
+            ("png", two(d.apng().ok()?.into_frames()))
         }
         _ => return None,
     };
-    if !moves {
-        return Some(Moving::No);
-    }
-    let bytes = std::fs::metadata(path).ok()?.len();
-    let pixels = u64::from(size.0) * u64::from(size.1);
-    Some(if bytes > MAX_PICTURE || pixels > MAX_ANIMATION_PIXELS {
-        Moving::TooLarge
-    } else {
+    Some(if moves {
         Moving::Plays(ext)
+    } else {
+        Moving::No
     })
 }
 
@@ -803,6 +826,21 @@ mod tests {
         gif(&path, 2);
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_len(MAX_PICTURE + 1).unwrap();
+        assert_eq!(moving(&path), Moving::TooLarge);
+    }
+
+    #[test]
+    fn a_picture_claiming_enormous_dimensions_is_not_decoded_to_judge_it() {
+        // A header alone, claiming 10000x10000 with no frame behind it: judged
+        // too large from the dimensions, without a decode that could allocate
+        // for the claimed size (or fail for the missing frame and say `No`).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("huge.gif");
+        let mut bytes = b"GIF89a".to_vec();
+        bytes.extend_from_slice(&10000u16.to_le_bytes());
+        bytes.extend_from_slice(&10000u16.to_le_bytes());
+        bytes.extend_from_slice(&[0, 0, 0, b';']);
+        std::fs::write(&path, bytes).unwrap();
         assert_eq!(moving(&path), Moving::TooLarge);
     }
 

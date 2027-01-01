@@ -367,7 +367,14 @@ fn elements(
         ElementsAction::Reset => control.reset = control.reset.wrapping_add(1),
         ElementsAction::Dump | ElementsAction::Tree => {}
     }
-    control.dump = next_serial(control);
+    // A dump already on disk must never answer this request: if the control
+    // file was reset or lost, its serial alone would ask for the very serial
+    // that stale dump carries, and it would be taken for a fresh answer.
+    let stale = std::fs::read(rec::dump_path(data))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Dump>(&bytes).ok())
+        .map(|dump| dump.serial);
+    control.dump = next_serial(control, stale);
     rec::write_json(&control_path, &control).with_context(|| {
         tf(
             l10n,
@@ -377,6 +384,11 @@ fn elements(
     })?;
     let dump_path = rec::dump_path(data);
     let Some(dump) = wait_for(&dump_path, control.dump) else {
+        // `--out` asked for a file: no answer means no file, which is a
+        // failure, not a quiet success without the file that was asked for.
+        if out.is_some() {
+            anyhow::bail!(l10n.t("cli-elements-no-answer"));
+        }
         // The switch is kept in the control file for the next start; only a dump needs an answer.
         match action {
             ElementsAction::Dump | ElementsAction::Tree => {
@@ -436,9 +448,14 @@ fn elements(
     Ok(())
 }
 
-/// A serial no dump on disk answers yet: one past the control file's, skipping zero.
-fn next_serial(control: Control) -> u64 {
-    control.dump.wrapping_add(1).max(1)
+/// A serial no dump on disk answers yet: one past the control file's, skipping
+/// zero and the serial of the dump already on disk (`stale`).
+fn next_serial(control: Control, stale: Option<u64>) -> u64 {
+    let mut next = control.dump.wrapping_add(1).max(1);
+    if stale == Some(next) {
+        next = next.wrapping_add(1).max(1);
+    }
+    next
 }
 
 /// The dump that answers `serial`, once the loader writes it, or `None` after [`ANSWER`].
@@ -512,12 +529,17 @@ mod tests {
     #[test]
     fn a_dump_is_asked_for_by_a_new_nonzero_serial() {
         let control = Control::default();
-        assert_eq!(next_serial(control), 1);
+        assert_eq!(next_serial(control, None), 1);
+        // The control file was reset but a dump answering 1 is still there:
+        // asking for 1 would take that stale dump for the answer.
+        assert_eq!(next_serial(control, Some(1)), 2);
+        assert_eq!(next_serial(control, Some(2)), 1);
         let control = Control {
             dump: u64::MAX,
             ..Control::default()
         };
-        assert_eq!(next_serial(control), 1);
+        assert_eq!(next_serial(control, None), 1);
+        assert_eq!(next_serial(control, Some(1)), 2);
     }
 
     #[test]

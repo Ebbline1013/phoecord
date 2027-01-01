@@ -188,6 +188,13 @@ pub(crate) fn slug(name: &str) -> String {
         })
         .collect();
     let s = s.trim_matches('-');
+    // A file name has a length: a long theme name is cut to fit one
+    // (180 bytes of slug, the suffixes save_new adds stay inside 255).
+    let mut end = s.len().min(180);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    let s = s[..end].trim_end_matches('-');
     if s.is_empty() {
         "theme".to_string()
     } else if WINDOWS_RESERVED.contains(&s) {

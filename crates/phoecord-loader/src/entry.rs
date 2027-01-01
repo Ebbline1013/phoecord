@@ -160,16 +160,7 @@ fn is_phoenix_host() -> bool {
     version::is_phoenix_host(&String::from_utf16_lossy(&buf[..n as usize]))
 }
 
-/// A path as the log may show it: its length and extension, never the path itself (it
-/// holds the user's name and folders, and the log is what gets sent for support).
-fn path_for_log(path: &std::path::Path) -> String {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().into_owned())
-        .filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
-        .map_or_else(String::new, |e| format!(", .{e}"));
-    format!("<path: {} chars{ext}>", path.as_os_str().len())
-}
+use crate::log::path_for_log;
 
 /// The launcher `phoecord launch` named in the environment, as a canonical absolute path
 /// to a regular file; `None` when it named nothing usable. A relative path would be
@@ -271,8 +262,12 @@ fn mark_failed(log: &Logger, what: &str) {
 
 unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     // A panic must never unwind into the client's process.
-    if panic::catch_unwind(run).is_err() {
-        mark_failed(&Logger::from_env(), "the loader worker panicked");
+    if let Err(payload) = panic::catch_unwind(run) {
+        let why = crate::log::panic_reason(&*payload);
+        mark_failed(
+            &Logger::from_env(),
+            &format!("the loader worker panicked: {why}"),
+        );
     }
     0
 }
@@ -448,7 +443,7 @@ fn analyze(log: &Logger) {
     #[cfg(target_arch = "x86_64")]
     if version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref())
         == version::ClientKind::Phoenix
-        && !crate::hooks::skip::skipped("patches")
+        && !crate::hooks::skip::skipped("message_alerts")
     {
         install_message_alerts(
             log,
@@ -462,7 +457,7 @@ fn analyze(log: &Logger) {
     // clear the layer's picture sits under opaque white (`backdrop::clear`).
     let frame_clear = version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref())
         == version::ClientKind::Phoenix
-        && !crate::hooks::skip::skipped("patches")
+        && !crate::hooks::skip::skipped("backdrop")
         && install_frame_clear(log);
     // The theme's palette goes in as soon as the structural result names `ManaTheme` (#1160): it
     // needs nothing the signature table, the view wraps or the settings page find, and installed
@@ -470,7 +465,7 @@ fn analyze(log: &Logger) {
     // remap and background picture follow at the old place ([`install_theme_late`]).
     let early_theme = (version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref())
         == version::ClientKind::Phoenix
-        && !crate::hooks::skip::skipped("patches"))
+        && !crate::hooks::skip::skipped("theme"))
     .then(|| install_theme_early(log))
     .flatten();
     let text = pristine.as_deref().unwrap_or(text);
@@ -490,10 +485,14 @@ fn analyze(log: &Logger) {
     if kind == version::ClientKind::Phoenix {
         use crate::hooks::skip::skipped;
         let patches = !skipped("patches");
-        patched |= install_view_wraps(log, sigs, text, &v);
         if patches {
-            patched |= install_settings_page(log, sigs, text, &v);
-            patched |= install_theme_late(log, early_theme);
+            patched |= install_view_wraps(log, sigs, text, &v);
+            if !skipped("settings") {
+                patched |= install_settings_page(log, sigs, text, &v);
+            }
+            if !skipped("theme") {
+                patched |= install_theme_late(log, early_theme);
+            }
         }
         // The element ID recorder waits for `phoecord theme elements record on`; nothing is
         // hooked until then.
@@ -514,7 +513,9 @@ fn analyze(log: &Logger) {
             );
             #[cfg(target_arch = "x86_64")]
             crate::hooks::element_rules::start(log, base, image_len() as usize);
-            crate::hooks::icon_pack::start(log, base);
+            if !skipped("icon_pack") {
+                crate::hooks::icon_pack::start(log, base);
+            }
         }
     } else {
         log.log("Electron client: the native UI hooks do not apply");

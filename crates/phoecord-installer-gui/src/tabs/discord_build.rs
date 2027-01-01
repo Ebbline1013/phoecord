@@ -126,7 +126,9 @@ impl App {
                 self.discord_release_choice(ui, release);
                 if let Step::Failed(f) = &step {
                     let e = self.dbuild_fail(f, 230 << 20);
-                    widgets::text(ui, e, theme::regular(theme::T_CAPTION), color::DANGER);
+                    if !e.is_empty() {
+                        widgets::text(ui, e, theme::regular(theme::T_CAPTION), color::DANGER);
+                    }
                 }
                 ui.add_space(theme::S3);
                 let name = self.tr.t(&format!("gui-dbuild-channel-{}", release.name()));
@@ -214,6 +216,7 @@ impl App {
                             let cancel = self.tr.t("gui-dbuild-cancel");
                             if Button::new(&cancel, Kind::Ghost)
                                 .icon(icon::X)
+                                .busy(self.discord.cancelling)
                                 .show(ui)
                                 .clicked()
                             {
@@ -238,7 +241,19 @@ impl App {
         const CHOICES: [PhoenixRelease; 2] = [PhoenixRelease::Stable, PhoenixRelease::Canary];
         let labels = CHOICES.map(|r| self.tr.t(&format!("gui-dbuild-channel-{}", r.name())));
         let selected = CHOICES.iter().position(|r| *r == release).unwrap_or(0);
-        if let Some(i) = widgets::tabs(ui, Id::new("dbuild-release"), &labels, selected, 14.0)
+        // Not while a download of the other release is running: switching
+        // then would point the row (and the pin) at a release the running
+        // job is not fetching.
+        let locked = matches!(
+            self.discord.step,
+            Step::Downloading { .. } | Step::Unpacking
+        ) || self.discord.removing.is_some();
+        let picked = ui
+            .add_enabled_ui(!locked, |ui| {
+                widgets::tabs(ui, Id::new("dbuild-release"), &labels, selected, 14.0)
+            })
+            .inner;
+        if let Some(i) = picked
             && i != selected
             && let Err(e) = self.save_config(|c| {
                 c.phoenix.release = CHOICES[i];
@@ -347,7 +362,8 @@ impl App {
                 let t = self.tr.t("gui-dbuild-here-start");
                 if Button::new(&t, Kind::Ghost)
                     .icon(icon::PLAY)
-                    .enabled(removing.is_none())
+                    .enabled(removing.is_none() && !self.launching)
+                    .busy(self.launching)
                     .show(ui)
                     .clicked()
                 {
@@ -388,6 +404,7 @@ impl App {
             );
         }
         if let Some(build) = start {
+            self.launching = true;
             self.backend
                 .launch_build(phoecord_installer::Channel::Phoenix, Some(build));
         }
@@ -456,19 +473,23 @@ impl App {
         if let Step::Failed(f) = step {
             let size = found.latest.as_ref().map_or(0, |d| d.size);
             let e = self.dbuild_fail(f, size);
-            ui.add_space(theme::S2);
-            ui.horizontal_top(|ui| {
-                widgets::text(ui, icon::WARNING_CIRCLE, theme::icon(15.0), color::DANGER);
-                ui.vertical(|ui| {
-                    ui.set_max_width(600.0f32.min(ui.available_width()));
-                    widgets::text(
-                        ui,
-                        e.as_str(),
-                        theme::regular(theme::T_CAPTION),
-                        color::DANGER,
-                    );
+            // Cancelled has no words: no empty error line (the update
+            // button below is the way to resume).
+            if !e.is_empty() {
+                ui.add_space(theme::S2);
+                ui.horizontal_top(|ui| {
+                    widgets::text(ui, icon::WARNING_CIRCLE, theme::icon(15.0), color::DANGER);
+                    ui.vertical(|ui| {
+                        ui.set_max_width(600.0f32.min(ui.available_width()));
+                        widgets::text(
+                            ui,
+                            e.as_str(),
+                            theme::regular(theme::T_CAPTION),
+                            color::DANGER,
+                        );
+                    });
                 });
-            });
+            }
         }
         if let Some(d) = found.newer() {
             ui.add_space(theme::S3);

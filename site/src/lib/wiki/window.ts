@@ -79,7 +79,7 @@ export const PAGE: TPage = {
         { table: {
           head: [["Setting", "Настройка", "Ayar"], ["What it does", "Что делает", "Ne yapar"]],
           rows: [
-            ["{gui-settings-lang}", ["The language of this window and PhoeCord's messages: English, Russian, Polish, Spanish, Turkish, Indonesian or Japanese.", "Язык этого окна и сообщений PhoeCord: английский, русский, польский, испанский, турецкий, индонезийский или японский.", "Bu pencerenin ve PhoeCord mesajlarının dili: İngilizce, Rusça, Lehçe, İspanyolca, Türkçe, Endonezce veya Japonca."]],
+            ["{gui-settings-lang}", ["The language of this window and PhoeCord's messages: English, Russian, Polish, Spanish, Turkish, Indonesian, Arabic or Japanese.", "Язык этого окна и сообщений PhoeCord: английский, русский, польский, испанский, турецкий, индонезийский, арабский или японский.", "Bu pencerenin ve PhoeCord mesajlarının dili: İngilizce, Rusça, Lehçe, İspanyolca, Türkçe, Endonezce, Arapça veya Japonca."]],
             ["{gui-settings-motion}", ["Turns off the window's animations.", "Отключает анимации в окне.", "Penceredeki animasyonları kapatır."]],
             ["{gui-settings-sounds}", ["The theme editor's click and success sounds.", "Звуки щелчков и успеха в редакторе тем.", "Tema düzenleyicinin tıklama ve başarı sesleri."]],
             ["{gui-settings-gate-only}", ["When Discord Phoenix starts without PhoeCord's themes and settings page: [more](/wiki/launch#gate-only).", "Когда Discord Phoenix запускается без тем и страницы настроек PhoeCord: [подробнее](/wiki/launch#gate-only).", "Discord Phoenix'in ne zaman PhoeCord temaları ve ayar sayfası olmadan başlayacağı: [ayrıntı](/wiki/launch#gate-only)."]],
@@ -107,7 +107,7 @@ export const PAGE: TPage = {
       title: "PhoeCord Portable",
       blocks: [
         { p: [
-          "A separate download for Windows that keeps PhoeCord, its settings, Discord Phoenix and your sign-in in one folder, for example on a USB stick: [phoecord-portable](https://github.com/phoecord/phoecord-portable). A file `portable.txt` beside the program or one folder up is what makes it portable.",
+          "Portable mode keeps PhoeCord, its settings, Discord Phoenix and your sign-in in one folder, for example on a USB stick: a file `portable.txt` beside the program or one folder up is what makes it portable. There is no portable download of this fork; the upstream [phoecord-portable](https://github.com/phoecord/phoecord-portable) carries the upstream build.",
           "Отдельная загрузка для Windows: PhoeCord, его настройки, Discord Phoenix и ваш вход лежат в одной папке, например на флешке: [phoecord-portable](https://github.com/phoecord/phoecord-portable). Портативным его делает файл `portable.txt` рядом с программой или на папку выше.",
           "Windows için ayrı bir indirme: PhoeCord'u, ayarlarını, Discord Phoenix'i ve oturumunu tek bir klasörde, örneğin bir USB bellekte tutar: [phoecord-portable](https://github.com/phoecord/phoecord-portable). Onu taşınabilir yapan, programın yanındaki veya bir üst klasördeki `portable.txt` dosyasıdır.",
         ] },

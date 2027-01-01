@@ -177,10 +177,17 @@ struct TextPart {
     text: Option<String>,
 }
 
-/// A file's contents; `None` when there is none.
-fn read_part(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-    match std::fs::read(path) {
-        Ok(b) => Ok(Some(b)),
+/// A file's contents, at most `most` bytes of them (one more is read to
+/// tell, and kept, so a longer file still differs from anything wanted);
+/// `None` when there is none. Never the whole of a huge file.
+fn read_part(path: &Path, most: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    match std::fs::File::open(path) {
+        Ok(file) => {
+            let mut bytes = Vec::new();
+            file.take(most + 1).read_to_end(&mut bytes)?;
+            Ok(Some(bytes))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -213,7 +220,9 @@ pub fn export(
     quick_css_file: &Path,
 ) -> Result<Exported, BackupError> {
     let mut theme_left_out = false;
-    let theme = match read_part(theme_file).map_err(|e| BackupError::Io(e.to_string()))? {
+    let theme = match read_part(theme_file, MAX_THEME as u64)
+        .map_err(|e| BackupError::Io(e.to_string()))?
+    {
         None => Some(TextPart {
             toml: None,
             text: None,
@@ -233,7 +242,9 @@ pub fn export(
         },
     };
     let mut quick_css_left_out = false;
-    let quick_css = match read_part(quick_css_file).map_err(|e| BackupError::Io(e.to_string()))? {
+    let quick_css = match read_part(quick_css_file, MAX_THEME as u64)
+        .map_err(|e| BackupError::Io(e.to_string()))?
+    {
         None => Some(TextPart {
             toml: None,
             text: None,
@@ -269,7 +280,13 @@ pub fn export(
                 tables.insert(name.into(), toml::Value::Table(toml::Table::new()));
             }
             Some(toml::Value::Table(table)) => {
-                tables.insert(name.into(), toml::Value::Table(table.clone()));
+                let mut table = table.clone();
+                // The video is a path of this computer: it neither leaves
+                // in a backup nor is set by one (see `Plan::apply`).
+                if name == "background_effect" {
+                    table.remove("video");
+                }
+                tables.insert(name.into(), toml::Value::Table(table));
             }
             // Something else under the table's name is not this page's to carry, and not
             // an empty table either: carrying it as empty would clear the other install's
@@ -319,13 +336,9 @@ pub fn export_file(
 
 /// `bytes` at `path`, never half written.
 fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = std::path::PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    // The core's atomic write, not a fixed `<path>.tmp`: a link planted
+    // there would be written through.
+    phoecord_core::atomic::write(path, bytes)
 }
 
 /// One thing a restore overwrites.
@@ -389,9 +402,19 @@ impl Plan {
         for name in TABLES {
             match own.tables.get(name).and_then(|t| t.as_table()) {
                 Some(table) if !table.is_empty() => {
-                    config
-                        .extra
-                        .insert(name.into(), toml::Value::Table(table.clone()));
+                    let mut table = table.clone();
+                    if name == "background_effect" {
+                        table.remove("video");
+                        if let Some(video) = config
+                            .extra
+                            .get(name)
+                            .and_then(|t| t.as_table())
+                            .and_then(|t| t.get("video"))
+                        {
+                            table.insert("video".into(), video.clone());
+                        }
+                    }
+                    config.extra.insert(name.into(), toml::Value::Table(table));
                 }
                 // An empty table clears the setting, but only a table: a value of another
                 // kind under the name is not the setting, and stays.
@@ -498,7 +521,8 @@ pub fn plan(
         out.needs_restart = after.phoenix.no_expiry != config.phoenix.no_expiry
             || after.phoenix.no_tray != config.phoenix.no_tray;
     }
-    let current = read_part(theme_file).map_err(|e| BackupError::Io(e.to_string()))?;
+    let current =
+        read_part(theme_file, MAX_THEME as u64).map_err(|e| BackupError::Io(e.to_string()))?;
     match &out.theme {
         Some(Some((name, text))) if current.as_deref() != Some(text.as_bytes()) => {
             changes.push(Change::Theme(name.clone()));
@@ -508,7 +532,8 @@ pub fn plan(
         Some(None) if current.is_some() => changes.push(Change::ThemeNone),
         _ => {}
     }
-    let current_css = read_part(quick_css_file).map_err(|e| BackupError::Io(e.to_string()))?;
+    let current_css =
+        read_part(quick_css_file, MAX_THEME as u64).map_err(|e| BackupError::Io(e.to_string()))?;
     let wanted_css = out
         .quick_css
         .as_ref()
@@ -611,7 +636,7 @@ fn restore_quick_css(plan: &Plan, paths: &Paths) -> Result<(), String> {
         return Ok(());
     };
     let file = crate::theme::quick::path(&paths.config);
-    let current = read_part(&file).map_err(|e| e.to_string())?;
+    let current = read_part(&file, MAX_THEME as u64).map_err(|e| e.to_string())?;
     let wanted = part.as_ref().map(|text| text.as_bytes());
     if current.as_deref() == wanted {
         return Ok(());
@@ -627,7 +652,7 @@ fn restore_theme(plan: &Plan, paths: &Paths) -> Result<(), String> {
         return Ok(());
     };
     let active = themes_page::active_file(paths);
-    let current = read_part(&active).map_err(|e| e.to_string())?;
+    let current = read_part(&active, crate::theme::MAX_THEME_BYTES).map_err(|e| e.to_string())?;
     let wanted = theme.as_ref().map(|(_, text)| text.as_bytes());
     if current.as_deref() == wanted {
         return Ok(());
@@ -635,6 +660,12 @@ fn restore_theme(plan: &Plan, paths: &Paths) -> Result<(), String> {
     let dir = themes_page::folder(paths);
     themes::seed(&dir).map_err(|e| e.to_string())?;
     if let Some(old) = current {
+        if old.len() as u64 > crate::theme::MAX_THEME_BYTES {
+            return Err(format!(
+                "{} is too big to keep; move it away and import again",
+                active.display()
+            ));
+        }
         // Never lose a theme: one edited by hand may exist nowhere else.
         let old = String::from_utf8(old).map_err(|_| {
             format!(
@@ -662,7 +693,11 @@ fn keep(dir: &Path, active: &Path, name: &str, text: &str) -> Result<(), String>
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "toml") && p != active)
-        .any(|p| std::fs::read(p).is_ok_and(|b| b == text.as_bytes()));
+        .any(|p| {
+            std::fs::metadata(&p).is_ok_and(|m| m.len() == text.len() as u64)
+                && crate::theme::read_capped(&p, crate::theme::MAX_THEME_BYTES)
+                    .is_ok_and(|b| b == text.as_bytes())
+        });
     if !there {
         themes::save_new(dir, name, text).map_err(|e| e.to_string())?;
     }
@@ -730,6 +765,28 @@ mode = "time"
 [update]
 auto = false
 "#;
+
+    #[test]
+    fn a_backup_never_carries_or_sets_the_video_path() {
+        let source = Install::new(
+            "[background_effect]\nkind = \"video\"\nvideo = \"C:\\\\Users\\\\me\\\\a.mp4\"\n",
+        );
+        let text = source.export().text;
+        assert!(!text.contains("a.mp4"), "{text}");
+        // Nor does a made-up backup set one, and the one already here stays.
+        let target =
+            Install::new("[background_effect]\nkind = \"video\"\nvideo = \"D:\\\\mine.mp4\"\n");
+        let plan = target
+            .plan(
+                "format = \"phoecord-backup\"\nversion = 1\n[phoecord.tables.background_effect]\nkind = \"video\"\n\
+                 video = \"C:\\\\evil.mp4\"\n",
+            )
+            .unwrap();
+        file_restore(&target.paths, &plan).unwrap();
+        let config = target.config();
+        let table = config.extra["background_effect"].as_table().unwrap();
+        assert_eq!(table["video"].as_str(), Some("D:\\mine.mp4"));
+    }
 
     #[test]
     fn a_backup_holds_the_settings_the_theme_and_the_quick_css() {

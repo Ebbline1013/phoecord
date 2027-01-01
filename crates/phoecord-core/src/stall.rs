@@ -169,13 +169,17 @@ fn pump(mut reader: Box<dyn Read + Send>, slot: Slot) -> mpsc::Receiver<Piece> {
         let _slot = slot;
         loop {
             let mut buf = vec![0u8; CHUNK];
-            let piece = match reader.read(&mut buf) {
-                Ok(0) => Piece::End,
-                Ok(n) => {
-                    buf.truncate(n);
-                    Piece::Data(buf)
+            let piece = loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break Piece::End,
+                    Ok(n) => {
+                        buf.truncate(n);
+                        break Piece::Data(buf);
+                    }
+                    // A signal interrupting the read is not the connection breaking.
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => break Piece::Broke(e.to_string()),
                 }
-                Err(e) => Piece::Broke(e.to_string()),
             };
             let last = !matches!(piece, Piece::Data(_));
             if tx.send(piece).is_err() || last {
@@ -252,6 +256,9 @@ fn attempt(
         .ok_or(Failure::TooManyStalled(limiter.cap))?;
     let opened = open(*got).map_err(Failure::Open)?;
     if opened.already_complete {
+        if opened.total.is_some_and(|total| total > limit) {
+            return Err(Failure::TooLarge(limit));
+        }
         // HTTP 416: what is held is the whole body, unless the server's total says otherwise.
         return match opened.total {
             Some(total) if total != *got => Err(Failure::Read(format!(
@@ -290,17 +297,19 @@ fn attempt(
                     }
                 }
                 if let Some(total) = total
-                    && *got + chunk.len() as u64 > total
+                    && (*got).saturating_add(chunk.len() as u64) > total
                 {
                     return Err(Failure::Read(format!(
                         "the body runs past the {total} bytes the server said"
                     )));
                 }
-                *got += chunk.len() as u64;
-                if *got > limit {
+                if (*got).saturating_add(chunk.len() as u64) > limit {
                     return Err(Failure::TooLarge(limit));
                 }
+                // Counted only once the sink has it, so a retry resumes from
+                // bytes that were actually written.
                 sink(chunk).map_err(Failure::Sink)?;
+                *got += chunk.len() as u64;
             }
             Ok(Piece::End) => {
                 if skip > 0 {
@@ -697,6 +706,46 @@ mod tests {
         let n = download_under(
             &limiter,
             |_| Ok(Opened::body(Box::new(Cursor::new(body(10))), false)),
+            100,
+            Duration::from_secs(1),
+            1,
+            |_| {},
+            |c| {
+                out.extend_from_slice(c);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(n, 10);
+        assert_eq!(out, body(10));
+    }
+
+    #[test]
+    fn an_interrupted_read_is_not_a_broken_connection() {
+        struct Flaky {
+            data: Cursor<Vec<u8>>,
+            interrupted: bool,
+        }
+        impl Read for Flaky {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if !self.interrupted {
+                    self.interrupted = true;
+                    return Err(io::Error::from(io::ErrorKind::Interrupted));
+                }
+                self.data.read(buf)
+            }
+        }
+        let mut out = Vec::new();
+        let n = download(
+            |_| {
+                Ok(Opened::body(
+                    Box::new(Flaky {
+                        data: Cursor::new(body(10)),
+                        interrupted: false,
+                    }),
+                    false,
+                ))
+            },
             100,
             Duration::from_secs(1),
             1,

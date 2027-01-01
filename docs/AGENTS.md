@@ -41,7 +41,7 @@ A large document starts with a line `Checked against code: <sha>, <date>.` Whoev
 - Remove or edit [`LICENSE`](../LICENSE), [`NOTICE`](../NOTICE) or the notices in [`LICENSES/`](../LICENSES/).
 - Use `unsafe` outside the loader (`crates/phoecord-loader`) when there is a safe way, or without a `// SAFETY:` comment.
 - Write tests that touch the network or need a Discord token.
-- Merge into `main` yourself. Only the owners merge.
+- Merge into `main` yourself. Only the repository owner merges.
 
 ## Checks before merging
 
@@ -49,4 +49,4 @@ A large document starts with a line `Checked against code: <sha>, <date>.` Whoev
 bash scripts/check.sh            # Windows: powershell -File scripts/check.ps1
 ```
 
-It runs, in order and stopping at the first failure: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `python scripts/gen_decisions.py --check`, `python scripts/check_i18n.py`. CI runs the same on Linux, Windows and macOS. Put the result in the PR's "Checks" section or link the green CI run.
+It runs, in order and stopping at the first failure: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `python scripts/gen_decisions.py --check`, `python scripts/check_code_map.py`, `python scripts/check_i18n.py`. GitHub Actions runs the same on Linux, Windows and macOS. Put the result in the PR's "Checks" section or link the green CI run.

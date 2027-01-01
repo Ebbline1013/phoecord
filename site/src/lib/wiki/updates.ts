@@ -66,7 +66,7 @@ export const PAGE: TPage = {
         ] },
         { ul: [
           ["**In it:** your settings, the active theme and PhoeCord's language.", "**Внутри:** ваши настройки, действующая тема и язык PhoeCord.", "**İçinde:** ayarların, etkin tema ve PhoeCord'un dili."],
-          ["**Never in it:** tokens and API keys. Also not: your other themes, Quick CSS and icon packs.", "**Чего там нет никогда:** токенов и ключей API. Нет и других ваших тем, быстрого CSS и наборов иконок.", "**İçinde asla olmayanlar:** token'lar ve API anahtarları. Diğer temaların, hızlı CSS ve simge paketleri de yoktur."],
+          ["**Never in it:** tokens, the fingerprint lock and `also_inject`. Also not: your other themes, Quick CSS and icon packs.", "**Чего там нет никогда:** токенов, замка по отпечатку и `also_inject`. Нет и других ваших тем, быстрого CSS и наборов иконок.", "**İçinde asla olmayanlar:** token'lar, parmak izi kilidi ve `also_inject`. Diğer temaların, hızlı CSS ve simge paketleri de yoktur."],
           ["**On import** a setting that the file does not mention goes back to its default.", "**При импорте** настройка, о которой в файле ничего нет, возвращается к значению по умолчанию.", "**İçe aktarırken** dosyada geçmeyen bir ayar varsayılanına döner."],
         ] },
         { p: ["To move everything to another computer: [Moving your settings](/guides/move-settings).", "Перенести всё на другой компьютер: [Перенос настроек](/guides/move-settings).", "Her şeyi başka bir bilgisayara taşımak: [Ayarlarını taşımak](/guides/move-settings)."] },

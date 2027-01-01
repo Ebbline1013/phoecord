@@ -103,11 +103,14 @@ impl<'a> Pe<'a> {
         let opt_size = u16_at(data, pe + 20)? as usize;
         let opt = pe + 24;
         let magic = u16_at(data, opt)?;
+        // The directories read below (0, 2, 3) must lie inside the optional
+        // header the file claims, not in the section table after a short one.
         let (dirs, image_base) = match magic {
             // PE32+: ImageBase is an 8-byte field at offset 24 of the optional header.
-            0x20b => (opt + 112, u64_at(data, opt + 24)?),
+            0x20b if opt_size >= 112 + 4 * 8 => (opt + 112, u64_at(data, opt + 24)?),
             // PE32: ImageBase is a 4-byte field at offset 28.
-            0x10b => (opt + 96, u32_at(data, opt + 28)? as u64),
+            0x10b if opt_size >= 96 + 4 * 8 => (opt + 96, u32_at(data, opt + 28)? as u64),
+            0x20b | 0x10b => return Err(PeError("optional header too short")),
             _ => return Err(PeError("unknown optional header")),
         };
         let dir = |i: usize| -> Result<(u32, u32), PeError> {
@@ -189,6 +192,12 @@ impl<'a> Pe<'a> {
         }
         let e = self.rva_to_offset(rva).ok_or(PeError("bad export rva"))?;
         let count = u32_at(self.data, e + 24)? as usize;
+        // The count is the file's word: cap it by what the names table could
+        // hold in this data, so a corrupt count is an error, not a huge
+        // allocation attempted on its say-so.
+        if count > self.data.len() / 4 {
+            return Err(PeError("export count past the data"));
+        }
         let names = self
             .rva_to_offset(u32_at(self.data, e + 32)?)
             .ok_or(PeError("bad names rva"))?;

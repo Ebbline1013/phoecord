@@ -10,27 +10,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Nanda070/phoecord/releases/latest"><img src="https://img.shields.io/github/v/release/Nanda070/phoecord?style=flat-square&color=ff8a1f&label=release" alt="Latest release" /></a>
-  <a href="https://github.com/Nanda070/phoecord/releases"><img src="https://img.shields.io/github/downloads/Nanda070/phoecord/total?style=flat-square&color=ff4d1a&label=downloads" alt="Total downloads" /></a>
+  <a href="https://github.com/Ebbline1013/phoecord/releases/latest"><img src="https://img.shields.io/github/v/release/Ebbline1013/phoecord?style=flat-square&color=ff8a1f&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/Ebbline1013/phoecord/releases"><img src="https://img.shields.io/github/downloads/Ebbline1013/phoecord/total?style=flat-square&color=ff4d1a&label=downloads" alt="Total downloads" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-3da639?style=flat-square" alt="GPL-3.0" /></a>
   <a href="https://discord.gg/dV3pVd2aDY"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord server" /></a>
 </p>
 
 <p align="center">
-  <a href="https://phoecord.dev/download"><b>⬇ Download PhoeCord</b></a> ·
-  <a href="https://github.com/Nanda070/phoecord/releases/latest">Releases</a>
+  <a href="https://github.com/Ebbline1013/phoecord/releases/latest"><b>⬇ Download PhoeCord</b></a> ·
+  <a href="https://github.com/Ebbline1013/phoecord/releases/latest">Releases</a>
 </p>
 
 <p align="center">
-  <a href="https://phoecord.dev">Website</a> ·
-  <a href="https://phoecord.dev/wiki">Wiki</a> ·
-  <a href="https://github.com/phoecord/phoecord-portable">Portable</a> ·
-  <a href="https://discord.gg/dV3pVd2aDY">Discord</a> ·
+  <a href="https://discord.gg/dV3pVd2aDY">Upstream Discord</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 ---
+
+This is the **Ebbline1013 fork** of [Nanda070/phoecord](https://github.com/Nanda070/phoecord): themes and Quick CSS, PhoeCord's settings page, the Japanese localization and an optional fingerprint lock, with the plugin system, the traffic proxy, Electron/Android support and the iPhone relay removed. Downloads and self-updates come from this repository only; the upstream project's site (phoecord.dev) and releases describe the upstream build, not this one.
 
 ## Highlights
 
@@ -39,7 +38,8 @@
 - **Phoenix only**: Windows, Linux and macOS with Apple Silicon. There is no support for Discord's Electron client, Android or iPhone, and no proxy: PhoeCord never sits in your traffic.
 - **Structural locators**: hooks are found from the client's own code, not from fixed addresses, so a Discord update is meant to break at most the on-screen layer, not the client; a build PhoeCord does not recognise starts without its layer rather than guessing.
 - **Private**: no telemetry, no account, no local certificate authority.
-- **Signed updates**: installed copies update themselves and check every file before installing.
+- **Fingerprint lock** (off by default, Windows and macOS): opening Discord through PhoeCord asks for Windows Hello or Touch ID first (a PIN or the password works too, as the OS allows). It guards PhoeCord's shortcut, not Discord's data: starting Phoenix directly, or editing `config.toml` by hand, still gets in. Linux cannot turn it on yet.
+- **Signed updates**: installed copies update themselves from this repository and check every file before installing.
 
 ## How it works
 
@@ -47,11 +47,11 @@ Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable
 
 ## Install
 
-Download the installer for Windows, Linux or macOS from **[phoecord.dev/download](https://phoecord.dev/download)** or the [latest release](https://github.com/Nanda070/phoecord/releases/latest), run it, then open Discord with the **Discord Phoenix (PhoeCord)** shortcut. Installed copies update themselves.
+Download the installer for Windows, Linux or macOS from the [latest release](https://github.com/Ebbline1013/phoecord/releases/latest) of this repository, run it, then open Discord with the **Discord Phoenix (PhoeCord)** shortcut. Installed copies update themselves from this repository.
 
-**NixOS (x86_64):** `nix run github:Nanda070/phoecord -- --help`, or add the flake to your configuration: [`docs/NIXOS.md`](docs/NIXOS.md). Built in CI, not yet tried on a real NixOS system.
+**NixOS (x86_64):** `nix run github:Ebbline1013/phoecord -- --help`, or add the flake to your configuration: [`docs/NIXOS.md`](docs/NIXOS.md). Built in CI, not yet tried on a real NixOS system.
 
-Which Discord builds work: [Requirements](https://phoecord.dev/wiki#requirements).
+Which Discord builds work: see `site/src/lib/builds.ts` and the [runbook](docs/RUNBOOK.md).
 
 ## Themes
 
@@ -59,21 +59,21 @@ The built-in themes: Default, High Contrast, Light, Midnight, ClearVision, syste
 
 ## Community
 
-Questions, themes and release news: **[discord.gg/dV3pVd2aDY](https://discord.gg/dV3pVd2aDY)**. Bugs and feature requests go to [Issues](https://github.com/Nanda070/phoecord/issues); vulnerabilities and leaks privately, see [`SECURITY.md`](SECURITY.md).
+Bugs and feature requests for this fork go to [Issues](https://github.com/Ebbline1013/phoecord/issues); vulnerabilities and leaks privately, see [`SECURITY.md`](SECURITY.md). The upstream project's community is **[discord.gg/dV3pVd2aDY](https://discord.gg/dV3pVd2aDY)**; it does not support this fork.
 
 ## Around PhoeCord
 
-The rest lives in the [phoecord](https://github.com/phoecord) organization:
+Upstream, in the [phoecord](https://github.com/phoecord) organization (these carry the upstream build, with its plugin system; this fork has no portable download):
 
 | | |
 |:---|:---|
-| [phoecord-portable](https://github.com/phoecord/phoecord-portable) | Discord Phoenix with PhoeCord in one folder, no installer (Windows) |
-| [phoecord-bot](https://github.com/phoecord/phoecord-bot) | The bot of our Discord server |
+| [phoecord-portable](https://github.com/phoecord/phoecord-portable) | Upstream Discord Phoenix with upstream PhoeCord in one folder, no installer (Windows) |
+| [phoecord-bot](https://github.com/phoecord/phoecord-bot) | The bot of the upstream Discord server |
 
 ## Build
 
 ```bash
-git clone https://github.com/nanda070/phoecord && cd phoecord
+git clone https://github.com/Ebbline1013/phoecord && cd phoecord
 cargo run                       # Rust 1.88+
 bash scripts/check.sh           # all checks (Windows: powershell -File scripts/check.ps1)
 ```
@@ -108,7 +108,7 @@ Branches, commits and PRs: [`CONTRIBUTING.md`](CONTRIBUTING.md). Rules for peopl
 </p>
 <!-- contributors:end -->
 
-Everyone with a merged commit, from GitHub's contributors list ([graph](https://github.com/Nanda070/phoecord/graphs/contributors)); refreshed by itself: the [Contributors workflow](.github/workflows/contributors.yml) reruns `scripts/update_contributors.py` after each merge and once a day, and merges the change once CI is green. Want to join? See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Everyone with a merged commit upstream, from the upstream contributors list ([graph](https://github.com/Nanda070/phoecord/graphs/contributors)). The [Contributors workflow](.github/workflows/contributors.yml) that refreshed this block runs in the upstream repository only, so the block is a snapshot. Want to join? See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 Also thanks to [mKonic](https://github.com/mKonic) for the Linux port (menus, settings, clipboard, frame scripts and more, #929-#947) and [VitzS7](https://github.com/VitzS7) for Linux 2.0.101652 menus and settings (#948, closed as a duplicate of work that landed the same day).
 

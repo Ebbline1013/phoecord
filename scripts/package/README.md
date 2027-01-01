@@ -23,8 +23,9 @@ Both binaries go in: the window (`phoecord-installer`) and the command line (`ph
 because the window looks for `phoecord` next to itself. `LICENSE`, `NOTICE` and `LICENSES/` travel
 with every package (the installers take them from `[package.metadata.packager]` /
 `[package.metadata.generate-rpm]`), and the terms of use (`TERMS.md`, `TERMS.ru.md`, `TERMS.ja.md`)
-go into the AppImage, the Flatpak, the Windows zip and the command-line archives
-(`linux-payload.sh`, `windows-zip.sh`, the pack action); the window also carries the terms in the
+go into every package (the installers through the same metadata, the AppImage and Flatpak
+through `linux-payload.sh`, the Windows zip through `windows-zip.sh`, the command-line
+archives through the pack action); the window also carries the terms in the
 binary and shows them before anything is installed.
 
 ## Build locally
@@ -55,10 +56,12 @@ binary (`phoecord-installer_…`) and cargo-generate-rpm writes `phoecord-<versi
 `name-files.sh` renames them to `PhoeCord_…` like the `.dmg`. The NSIS template is a marked copy of
 cargo-packager's (every change says `PhoeCord:`): compare it with the upstream file when bumping
 cargo-packager. The
-Russian strings of cargo-packager's own NSIS pages come from
-`crates/phoecord-installer-gui/assets/installer/nsis/Russian.nsh` (UTF-8 with BOM, same keys as
-cargo-packager's `English.nsh`; check them when bumping cargo-packager). CI builds the same on every PR that touches the installer and
-on `v*` tags (`.github/workflows/package.yml`) and keeps them as workflow artifacts.
+Custom strings of cargo-packager's own NSIS pages (Russian, Polish, Spanish, Turkish,
+Indonesian, Arabic, Japanese) come from `crates/phoecord-installer-gui/assets/installer/nsis/*.nsh`
+(UTF-8 with BOM, same keys as cargo-packager's `English.nsh`; check them when bumping
+cargo-packager). Actions builds the same on PRs that touch how the packages are made (the
+paths in `.github/workflows/package.yml`), on every push to main through `release.yml`, and
+on `v*` tags, and keeps them as workflow artifacts.
 
 ## Artwork
 

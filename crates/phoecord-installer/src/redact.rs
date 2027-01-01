@@ -46,6 +46,12 @@ impl Redactor {
                 rule(r"[A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,7}\.[A-Za-z0-9_-]{25,}"),
                 "<token>",
             ),
+            // A bare `Bearer <token>` / `Basic <base64>` outside a header
+            // line (a quoted request, a debug print) is a credential too.
+            (
+                rule(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}"),
+                "$1 <hidden>",
+            ),
             // Headers: the rest of the line.
             (
                 rule(
@@ -152,6 +158,24 @@ impl Redactor {
         for (re, to) in &self.rules {
             out = re.replace_all(&out, *to).into_owned();
         }
+        // Card numbers (13-19 digits, grouped or plain) that pass the Luhn
+        // check: hidden before the snowflake rule can label one an id. A
+        // number that fails Luhn is left to the other rules.
+        out = rule(r"\b(?:\d(?:[ -]?\d){12,15}|\d{4}(?:[ -]\d{4}){3}(?:[ -]\d{1,3})?)\b")
+            .replace_all(&out, |caps: &Captures| {
+                let text = &caps[0];
+                let digits: Vec<u32> = text.chars().filter_map(|c| c.to_digit(10)).collect();
+                let luhn = digits.iter().rev().enumerate().fold(0u32, |sum, (i, d)| {
+                    let d = if i % 2 == 1 { d * 2 } else { *d };
+                    sum + if d > 9 { d - 9 } else { d }
+                });
+                if (13..=19).contains(&digits.len()) && luhn % 10 == 0 {
+                    "<card>".to_string()
+                } else {
+                    text.to_string()
+                }
+            })
+            .into_owned();
         // Someone else's home folder (a path from a build machine or another account).
         out = rule(r"(/Users/|/home/)[^/\s\x22']+")
             .replace_all(&out, "$1<user>")
@@ -377,5 +401,16 @@ mod tests {
             clean("https://example.com/cb?x=1#frag"),
             "https://example.com/cb?<query>"
         );
+    }
+
+    #[test]
+    fn bare_credentials_and_cards_are_hidden() {
+        let out = clean("auth Bearer abcdefghijklmnopqrstuvwxyz0123456789 end");
+        assert!(!out.contains("abcdefghijklmnopqrstuvwxyz"), "{out}");
+        let out = clean("Basic dXNlcjpwYXNzd29yZA== end");
+        assert!(!out.contains("dXNlcjpwYXNzd29yZA"), "{out}");
+        let out = clean("card 4242 4242 4242 4242 end");
+        assert!(out.contains("<card>"), "{out}");
+        assert!(!out.contains("4242"), "{out}");
     }
 }

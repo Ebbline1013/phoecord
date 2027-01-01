@@ -5,7 +5,7 @@
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::io::{Read as _, Write as _};
+use std::io::{Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "install.log";
@@ -322,10 +322,20 @@ impl InstallLog {
     }
 
     fn ends_mid_line(&self) -> bool {
-        let mut bytes = Vec::new();
-        std::fs::File::open(&self.path)
-            .and_then(|mut f| f.read_to_end(&mut bytes))
-            .is_ok_and(|_| bytes.last().is_some_and(|b| *b != b'\n'))
+        // Only the last byte is wanted; the whole log is never read for it.
+        let Ok(mut f) = std::fs::File::open(&self.path) else {
+            return false;
+        };
+        let Ok(len) = f.metadata().map(|m| m.len()) else {
+            return false;
+        };
+        if len == 0 {
+            return false;
+        }
+        let mut last = [0u8; 1];
+        f.seek(std::io::SeekFrom::Start(len - 1)).is_ok()
+            && f.read_exact(&mut last).is_ok()
+            && last[0] != b'\n'
     }
 
     /// Replace the log with `entries`, whole or not at all; an empty list deletes the file.
@@ -337,6 +347,16 @@ impl InstallLog {
     }
 
     fn rewrite_locked(&self, entries: &[Entry]) -> Result<()> {
+        // As in `read` and `record`: a link in the log's place is refused,
+        // never replaced through (the atomic write follows a final link).
+        if !entries.is_empty()
+            && self
+                .path
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_symlink() || !m.is_file())
+        {
+            anyhow::bail!("{} is not a regular file", self.path.display());
+        }
         if entries.is_empty() {
             return match std::fs::remove_file(&self.path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -377,8 +397,19 @@ pub(crate) fn create_dir_logged(log: &InstallLog, dir: &Path) -> Result<()> {
     // Create first, log after: the log itself lives in the data folder that may be one of these.
     let mut made = Vec::new();
     for p in missing {
-        std::fs::create_dir(p).with_context(|| format!("creating {}", p.display()))?;
-        made.push(p);
+        match std::fs::create_dir(p) {
+            Ok(()) => made.push(p),
+            // Another PhoeCord made it between the check and here: the
+            // folder being there is the state wanted, and it is still
+            // logged so uninstall can remove it when it empties.
+            Err(e)
+                if e.kind() == std::io::ErrorKind::AlreadyExists
+                    && p.symlink_metadata().is_ok_and(|m| m.is_dir()) =>
+            {
+                made.push(p);
+            }
+            Err(e) => return Err(e).with_context(|| format!("creating {}", p.display())),
+        }
     }
     for p in made {
         log.record(Step::Dir {
@@ -460,5 +491,33 @@ mod tests {
         zeros.extend([0; 40]);
         std::fs::write(log.path(), zeros).unwrap();
         assert_eq!(log.read().unwrap().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rewrite_refuses_a_link_in_the_logs_place() {
+        let t = tempfile::tempdir().unwrap();
+        let log = InstallLog::in_dir(t.path());
+        let victim = t.path().join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, log.path()).unwrap();
+        let entry = Entry {
+            ts: 1,
+            step: Step::SystemdUnit {
+                unit: "phoecord.service".into(),
+            },
+        };
+        assert!(log.rewrite(&[entry]).is_err());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+    }
+
+    #[test]
+    fn create_dir_logged_tolerates_an_existing_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let log = InstallLog::in_dir(t.path());
+        let dir = t.path().join("a").join("b");
+        create_dir_logged(&log, &dir).unwrap();
+        create_dir_logged(&log, &dir).unwrap();
+        assert!(dir.is_dir());
     }
 }

@@ -153,10 +153,12 @@ pub fn install_target_with_progress(
 
 /// What the removed proxy left behind, taken off at setup instead of only at uninstall:
 /// its sign-in Run value (which starts an old `phoecord run`, whose first act is the
-/// "local CA is not in your trust store" dialog), the CA in the OS trust stores, and the
-/// `ca.pem`/`ca.key` pair in the data folder. Only when the install log or the data
-/// folder shows an older PhoeCord was here, so a fresh setup touches nothing. Best
-/// effort: a piece that cannot be removed is logged, never a failed install.
+/// "local CA is not in your trust store" dialog), the CA in the OS trust stores, the
+/// `ca.pem`/`ca.key` pair in the data folder, and the flow service with its driver,
+/// which can keep steering connections at the old proxy (and its now-untrusted CA) long
+/// after the proxy itself is gone. Only when the install log or the data folder shows
+/// an older PhoeCord was here, so a fresh setup touches nothing. Best effort: a piece
+/// that cannot be removed is logged, never a failed install.
 fn cleanup_legacy_proxy(env: &Env, sys: &dyn System, entries: &[Entry]) {
     use crate::log::Step;
     if env.portable {
@@ -194,6 +196,13 @@ fn cleanup_legacy_proxy(env: &Env, sys: &dyn System, entries: &[Entry]) {
     }
     if let Err(e) = sys.untrust_ca() {
         tracing::warn!("legacy proxy: taking the old CA out of the trust stores: {e:#}");
+    }
+    // Nothing installed is not an error and asks nothing; a flow service that is there
+    // asks for administrator rights once, here, instead of intercepting forever.
+    if env.os == Os::Windows
+        && let Err(e) = sys.remove_flow()
+    {
+        tracing::warn!("legacy proxy: removing the old flow service: {e:#}");
     }
     for path in ca_files {
         if let Err(e) = std::fs::remove_file(&path) {
@@ -413,6 +422,7 @@ mod tests {
         })
         .unwrap();
         let sys = FakeSystem::default();
+        *sys.flow.borrow_mut() = Some(t.path().join("PhoeCord Flow"));
         sys.run_values.borrow_mut().extend([
             (
                 "PhoeCord".to_string(),
@@ -431,5 +441,9 @@ mod tests {
             .collect();
         assert_eq!(names, ["Steam"]);
         assert!(sys.calls().contains(&"untrust_ca".to_string()));
+        // The flow service and its driver go too, not only at uninstall: left behind,
+        // they can keep steering connections at the old proxy and its untrusted CA.
+        assert!(sys.calls().contains(&"remove_flow".to_string()));
+        assert!(sys.flow.borrow().is_none());
     }
 }

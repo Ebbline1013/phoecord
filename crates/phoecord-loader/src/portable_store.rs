@@ -433,6 +433,7 @@ mod tests {
         let mut s = Store::default();
         s.write(cred("t.com.discord.libdiscord.storage", b"secret"));
         let dir = std::env::temp_dir().join(format!("phoecord-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("nested").join("credentials.bin");
         s.save(&path).unwrap();
         assert_eq!(Store::load(&path).unwrap(), s);

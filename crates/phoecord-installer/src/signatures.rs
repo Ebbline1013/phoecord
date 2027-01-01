@@ -139,6 +139,15 @@ pub fn install(log: &InstallLog, source: &Path, target: &Path) -> Result<Vec<Ins
             .to_owned();
         checked.push((name, text, builds));
     }
+    // A folder wearing a signature file's name would fail its rename half
+    // way through, after earlier files were already replaced: refuse the
+    // whole install before anything is staged.
+    for (name, ..) in &checked {
+        let path = target.join(name);
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+            bail!("{} is a folder, not a signature file", path.display());
+        }
+    }
     if let Some(data) = log.path().parent() {
         create_dir_logged(log, data)?;
     }
@@ -257,12 +266,15 @@ pub fn list(dir: &Path) -> Result<Vec<Present>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", dir.display())),
     };
+    // Sorted before the cap, so the files listed are the first ones in the
+    // loader's order, not an arbitrary subset of the folder's entries.
     let mut paths: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "toml"))
-        .take(MAX_FILES)
+        .take(MAX_FILES * 16)
         .collect();
     paths.sort();
+    paths.truncate(MAX_FILES);
     Ok(paths
         .into_iter()
         .map(|path| {
@@ -401,5 +413,16 @@ rust_alloc = { aob = \"55\" }
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].builds, Ok(vec!["1.0.0.1".to_string()]));
         assert!(files[1].builds.is_err());
+    }
+
+    #[test]
+    fn a_folder_at_a_signature_files_place_refuses_the_install() {
+        let w = world();
+        std::fs::create_dir_all(&w.source).unwrap();
+        std::fs::write(w.source.join("discord.toml"), NEW).unwrap();
+        std::fs::create_dir_all(w.target.join("discord.toml")).unwrap();
+        std::fs::write(w.target.join("discord.toml").join("keep.txt"), "keep").unwrap();
+        assert!(install(&w.log, &w.source, &w.target).is_err());
+        assert!(w.target.join("discord.toml").join("keep.txt").exists());
     }
 }

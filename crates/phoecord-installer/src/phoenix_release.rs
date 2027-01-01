@@ -189,7 +189,12 @@ pub fn passes_check(exe: &Path, signatures: &Path) -> bool {
             .any(|(key, _)| key.split('+').next() == Some(version.as_str()))
     });
     let checked = table
-        .then(|| fs::read(exe).ok())
+        .then(|| {
+            // Streamed in by the check either way; an implausibly large
+            // file is not read whole into memory for it.
+            let meta = fs::metadata(exe).ok()?;
+            (meta.is_file() && meta.len() <= 1 << 30).then(|| fs::read(exe).ok())?
+        })
         .flatten()
         .and_then(|bytes| phoecord_loader::check::check(&bytes, signatures).ok());
     match checked {
@@ -516,7 +521,7 @@ pub fn data_for(
     let own = discord_build::beside_builds(app)
         .into_iter()
         .filter(|(v, exe)| release_of(exe, v) == release)
-        .filter_map(|(_, exe)| Some(exe.parent()?.join(DATA_DIR)))
+        .filter_map(|(_, exe)| discord_build::beside_dir_of(app, &exe).map(|d| d.join(DATA_DIR)))
         .find(|d| fs::symlink_metadata(d).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()));
     if let Some(own) = own {
         let moved = root

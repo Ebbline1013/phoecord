@@ -23,7 +23,9 @@
 //! Only a client a `phoecord launch` started is changed: without [`crate::choice::ENV_LAUNCHER`]
 //! the restart goes through PowerShell as before. **Not run on Phoenix** (2.5.1).
 
-use crate::choice::{ENV_CACHE, ENV_LAUNCHER, ENV_MODE, ENV_SIGNATURES_HASH};
+use crate::choice::{
+    ENV_BUILD, ENV_CACHE, ENV_GATE_ONLY, ENV_LAUNCHER, ENV_MODE, ENV_SIGNATURES_HASH,
+};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -47,16 +49,24 @@ pub(crate) fn restart_var(name: &str, var: &str) -> bool {
     })
 }
 
-/// The variables a relaunch does not pass on: the restart script's own and every
-/// `PHOECORD_*` variable, which the first launch set for the loader (the new launch sets
-/// its own; one carried over could point it at another cache, launcher, build or
-/// portable root than the one it decided on). The proxy variables go too when the
-/// launch set them.
+/// The variables a relaunch does not pass on: the restart script's own and the
+/// `PHOECORD_*` variables the first launch set for the loader (the new launch sets
+/// its own; one carried over could point it at another cache, launcher or portable
+/// root than the one it decided on). Two stay: [`ENV_GATE_ONLY`] and [`ENV_BUILD`]
+/// are how the next launch knows this one was gate-only / on a kept build
+/// (`choice`), and the launcher reads them from its own environment. The proxy
+/// variables go too when the launch set them.
 fn dropped(name: &str, proxy: bool) -> bool {
     let restart = [RESTART_PID, RESTART_EXECUTABLE, RESTART_ARGUMENTS];
     let named = [ENV_MODE, ENV_CACHE, ENV_SIGNATURES_HASH, ENV_LAUNCHER];
     let proxy_vars = ["HTTPS_PROXY", "NO_PROXY"];
     let upper = name.to_ascii_uppercase();
+    if [ENV_GATE_ONLY, ENV_BUILD]
+        .iter()
+        .any(|v| v.eq_ignore_ascii_case(name))
+    {
+        return false;
+    }
     restart.iter().any(|v| restart_var(name, v))
         || upper.starts_with("ZED_RESTART_")
         || upper.starts_with("GPUI_RESTART_")
@@ -77,19 +87,28 @@ fn exe_key(path: &Path) -> Option<String> {
         Err(_) => path.to_string_lossy().into_owned(),
     };
     let text = text.replace('/', "\\");
-    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
-    let absolute = text.starts_with("\\")
-        || (text.len() >= 3 && text.as_bytes()[0].is_ascii_alphabetic() && &text[1..3] == ":\\");
-    if !absolute {
+    // `\\?\UNC\server\share\…` is the canonical spelling of `\\server\share\…`.
+    let text = match text.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_string(),
+    };
+    let drive = text.len() >= 3 && text.as_bytes()[0].is_ascii_alphabetic() && &text[1..3] == ":\\";
+    let unc = text.starts_with("\\");
+    // `\\?\Volume{GUID}\…` canonicalises to itself on both sides; its root is
+    // the volume component.
+    let volume = text.starts_with(r"Volume{");
+    if !drive && !unc && !volume {
         return None;
     }
+    // How many leading components are the root, which `..` may not climb past:
+    // the drive, the UNC server and share, or the volume.
+    let root = if unc { 2 } else { 1 };
     let mut parts: Vec<&str> = Vec::new();
     for part in text.split('\\') {
         match part {
             "" | "." => {}
             ".." => {
-                // The drive or the UNC share cannot be climbed past.
-                if parts.len() <= 1 {
+                if parts.len() <= root {
                     return None;
                 }
                 parts.pop();
@@ -97,10 +116,10 @@ fn exe_key(path: &Path) -> Option<String> {
             _ => parts.push(part),
         }
     }
-    if parts.len() < 2 {
+    if parts.len() <= root {
         return None;
     }
-    Some(parts.join("\\").to_ascii_lowercase())
+    Some(parts.join("\\").to_lowercase())
 }
 
 /// Whether `named` is the very executable `own` is, by canonical path.
@@ -852,6 +871,7 @@ mod tests {
             (ENV_MODE, "proxy"),
             (ENV_LAUNCHER, "C:\\phoecord.exe"),
             ("PHOECORD_GATE_ONLY", "1"),
+            ("PHOECORD_BUILD", "2.0.1"),
             ("PHOECORD_PORTABLE_ROOT", "D:\\Phoe"),
             ("phoecord_anything", "x"),
             ("HTTPS_PROXY", "http://127.0.0.1:18463"),
@@ -868,11 +888,35 @@ mod tests {
             p.folder.as_deref(),
             Some(Path::new("C:\\Users\\U\\AppData\\Local\\PhoeCord"))
         );
-        assert_eq!(p.env, vars(&[("=C:", "C:\\x"), ("PATH", "x")]));
+        // Gate-only and the kept build pass on; every other PHOECORD_* goes.
+        assert_eq!(
+            p.env,
+            vars(&[
+                ("=C:", "C:\\x"),
+                ("PATH", "x"),
+                ("PHOECORD_GATE_ONLY", "1"),
+                ("PHOECORD_BUILD", "2.0.1"),
+            ])
+        );
         assert_eq!(p.dropped_arguments, Some("--foo".len()));
 
         // In-process: no proxy variables were set by the launch, any the user has stay.
         let p = plan(&mine, l, 42, false, own).unwrap();
         assert!(p.env.iter().any(|(n, _)| n == "HTTPS_PROXY"));
+    }
+
+    #[test]
+    fn exe_keys_agree_across_unc_spellings_and_case() {
+        let plain = Path::new(r"\\server\share\DiscordPhoenix\app\Discord.exe");
+        let canonical = Path::new(r"\\?\UNC\server\share\discordphoenix\APP\DISCORD.EXE");
+        assert!(is_own_exe(plain, canonical));
+        // `..` may not climb past the share, nor past the drive.
+        assert_eq!(exe_key(Path::new(r"\\server\share\..\Discord.exe")), None);
+        assert_eq!(exe_key(Path::new(r"C:\..\Discord.exe")), None);
+        // Non-ASCII case folds too, as Windows folds it.
+        assert!(is_own_exe(
+            Path::new("C:\\Users\\Äpfel\\Discord.exe"),
+            Path::new("c:\\users\\äpfel\\discord.exe"),
+        ));
     }
 }

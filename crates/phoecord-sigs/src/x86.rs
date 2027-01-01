@@ -159,7 +159,11 @@ pub enum Abi {
 impl Abi {
     #[must_use]
     pub const fn of(image: &Image<'_>) -> Self {
-        if image.pdata.is_some() {
+        // By format, not by `.pdata`: a PE whose exception directory is
+        // missing or unreadable is still Win64, and reading it as System V
+        // made the Windows-only targets optional and the macOS-only ones
+        // required for a Windows image.
+        if matches!(image.format, crate::image::Format::Pe) {
             Self::Win64
         } else {
             Self::SysV

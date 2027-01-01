@@ -403,14 +403,27 @@ impl ReadyMemo {
     /// The most exes kept; the oldest go first.
     const KEEP: usize = 8;
 
+    /// The largest memo read: eight entries are a few KB, so one far past this
+    /// is not held whole; it counts as empty and the check simply runs again.
+    const MAX_BYTES: u64 = 1 << 20;
+
     fn load(path: &Path) -> ReadyMemo {
-        ReadyMemo::parse(std::fs::read(path).ok().as_deref())
+        ReadyMemo::parse(
+            crate::search::read_up_to(path, Self::MAX_BYTES)
+                .ok()
+                .filter(|b| b.len() as u64 <= Self::MAX_BYTES)
+                .as_deref(),
+        )
     }
 
     fn parse(bytes: Option<&[u8]>) -> ReadyMemo {
-        bytes
+        let mut memo: ReadyMemo = bytes
+            .filter(|b| b.len() as u64 <= Self::MAX_BYTES)
             .and_then(|b| serde_json::from_slice(b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let extra = memo.entries.len().saturating_sub(64);
+        memo.entries.drain(..extra);
+        memo
     }
 
     /// Changes the file at `path` as it is now, as [`crate::structural::Cache::change`] does.

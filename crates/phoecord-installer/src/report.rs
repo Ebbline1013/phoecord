@@ -352,7 +352,9 @@ fn mask_phoenix_log(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
         match serde_json::from_str::<serde_json::Value>(line) {
-            Ok(mut v) if v.is_object() => {
+            // Any JSON value, not only an object: an array line can hold
+            // objects with secret fields just the same.
+            Ok(mut v) if v.is_object() || v.is_array() => {
                 hide_secret_fields(&mut v);
                 out += &v.to_string();
             }
@@ -383,9 +385,14 @@ fn stage_listed(src: &Sources, dir: &Path, now: SystemTime) -> Result<Vec<String
             anyhow::bail!("not a report file name: {name}");
         }
         let path = dir.join(name);
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
+        }
+        let mut file = opts
             .open(&path)
             .with_context(|| format!("writing {}", path.display()))?;
         use std::io::Write as _;
@@ -440,7 +447,16 @@ fn stage_listed(src: &Sources, dir: &Path, now: SystemTime) -> Result<Vec<String
 /// refused: the report's masked logs must not land wherever it points.
 fn make_private_dir(dir: &Path) -> Result<()> {
     match dir.symlink_metadata() {
-        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => return Ok(()),
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+            // An existing folder is tightened too: accepted as it was, a
+            // world-readable staging folder would expose the masked logs.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+            }
+            return Ok(());
+        }
         Ok(_) => anyhow::bail!("{} is not a plain folder", dir.display()),
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             return Err(e).with_context(|| format!("checking {}", dir.display()));
@@ -491,8 +507,16 @@ fn write_zip(dir: &Path, zip: &Path, names: &[String]) -> Result<()> {
         }
         let mut bytes = Vec::new();
         std::fs::File::open(&path)
-            .and_then(|f| f.take((TAIL + 1024 * 1024) as u64).read_to_end(&mut bytes))
+            .and_then(|f| {
+                f.take((TAIL + 1024 * 1024 + 1) as u64)
+                    .read_to_end(&mut bytes)
+            })
             .with_context(|| format!("reading {}", path.display()))?;
+        // Over the cap is an error, never a silently truncated file in the
+        // zip that looks whole.
+        if bytes.len() > TAIL + 1024 * 1024 {
+            anyhow::bail!("{} grew past the report limit", path.display());
+        }
         w.start_file(format!("{top}/{name}"), opts)?;
         w.write_all(&bytes)?;
     }
@@ -851,5 +875,12 @@ mod tests {
                 "libdiscord.2.log"
             ]
         );
+    }
+
+    #[test]
+    fn array_log_lines_have_secret_fields_hidden() {
+        let out = mask_phoenix_log(r#"[{"token":"abc123","ok":1}]"#);
+        assert!(!out.contains("abc123"), "{out}");
+        assert!(out.contains("<hidden>"), "{out}");
     }
 }

@@ -154,6 +154,7 @@ runs:
         test -f /usr/lib/phoecord-installer/libphoecord_loader.so
         # The updater tells a .deb install from an .rpm one by this file.
         test -f /var/lib/dpkg/info/phoecord.list
+        test -f /usr/lib/phoecord-installer/TERMS.ja.md
         sudo apt-get remove -y phoecord
         docker run --rm -v "$PWD/target/packages:/p:ro" fedora:41 bash -euc "
           dnf install -y /p/$(basename "$rpm") >/dev/null
@@ -162,6 +163,7 @@ runs:
           test -f /usr/share/applications/phoecord-installer.desktop
           test -f /usr/lib/phoecord-installer/libphoecord_loader.so
           rpm -q --recommends phoecord | grep -qx nss-tools
+          test -f /usr/share/licenses/phoecord/TERMS.ja.md
           command -v certutil
           dnf remove -y phoecord >/dev/null
         "
@@ -193,6 +195,9 @@ runs:
         if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
         find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.flatpak' \) \
           -exec $sum {} + | sed 's#\./##' | tee SHA256SUMS-${{ inputs.os }}.txt
+        # An empty list means the installer for this OS never appeared; the
+        # artifact upload below would still succeed on the checksum file alone.
+        test -s SHA256SUMS-${{ inputs.os }}.txt
     # The files without an installer: the zip for PhoeCord Portable, the command-line archives.
     - name: Archive
       shell: bash
@@ -214,10 +219,12 @@ runs:
         cp target/release/phoecord "dist/$base/"
         # The Linux loader `phoecord launch` preloads into Phoenix, beside the binary.
         if [ "$RUNNER_OS" = Linux ]; then cp target/release/libphoecord_loader.so "dist/$base/"; fi
+        # The licences and terms travel with every archive: missing is a build
+        # error, not a silently thinner archive.
         for f in LICENSE NOTICE docs/TERMS.md docs/TERMS.ru.md docs/TERMS.ja.md; do
-          if [ -f "$f" ]; then cp "$f" "dist/$base/"; fi
+          cp "$f" "dist/$base/"
         done
-        if [ -d LICENSES ]; then cp -R LICENSES "dist/$base/"; fi
+        cp -R LICENSES "dist/$base/"
         tar -czf "out/$base.tar.gz" -C dist "$base"
         ls -l out
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

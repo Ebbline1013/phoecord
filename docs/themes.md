@@ -206,7 +206,7 @@ css = '''
 - A bad declaration, rule or at-rule is skipped and reported in the loader log as
   `elements: line <n>: <why>` (the line in `theme.toml`), or `elements: <file>: line <n>: <why>`.
 - `phoecord theme elements on|dump|off` records the IDs to write selectors with
-  ([RUNBOOK](RUNBOOK.md) §3i).
+  ([RUNBOOK](RUNBOOK.md) §4).
 
 ## Quick CSS
 
@@ -225,8 +225,7 @@ to GitHub's page of a file (`/blob/`) or to a gist becomes the link of the file 
 - First the name, the author, the size and what does not carry over are shown; nothing is saved
   until you agree. The CLI asks too, unless `--yes`; `--apply` also makes the theme the active one.
 - Limits: `https` only (redirects too, at most four), 2 MB, 30 seconds, text only. A link or a
-  redirect to an address of your own network is refused. With an upstream proxy set, links are not
-  fetched past it.
+  redirect to an address of your own network is refused.
 - The link is kept in `.links.json` in the themes folder. **Check for updates** fetches it again;
   a theme updates by itself (once a day) only when its own switch is on. A theme you edited is not
   overwritten by itself, and when you ask for the update your version is kept as a copy.

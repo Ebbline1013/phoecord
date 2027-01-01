@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const REPO = "Nanda070/phoecord";
+const REPO = "Ebbline1013/phoecord";
 const OUT = fileURLToPath(new URL("../public/contributors.json", import.meta.url));
 
 function token() {

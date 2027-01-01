@@ -25,11 +25,20 @@ pub fn import_slot(image: &[u8], dll: &str, func: &str) -> Option<u32> {
     }
     // Optional header starts at nt + 24; data directory 1 (imports) at +120 within it.
     let dir = u32_at(image, nt + 24 + 120)? as usize;
+    let dir_size = u32_at(image, nt + 24 + 124)? as usize;
     if dir == 0 {
         return None;
     }
+    // Walk only the descriptors the directory claims (or the image, when it
+    // claims none): one descriptor whose name does not read is skipped, not
+    // the end of the search — the wanted DLL may be described after it.
+    let end = if dir_size >= 20 {
+        dir.saturating_add(dir_size).min(image.len())
+    } else {
+        image.len()
+    };
     let mut desc = dir;
-    loop {
+    while desc + 20 <= end {
         let (int, name, iat) = (
             u32_at(image, desc)?,
             u32_at(image, desc + 12)?,
@@ -38,23 +47,27 @@ pub fn import_slot(image: &[u8], dll: &str, func: &str) -> Option<u32> {
         if name == 0 && iat == 0 {
             return None;
         }
-        if cstr(image, name as usize)?.eq_ignore_ascii_case(dll.as_bytes()) {
+        if cstr(image, name as usize).is_some_and(|n| n.eq_ignore_ascii_case(dll.as_bytes())) {
             // Without an INT the IAT holds the names until bound; we read the INT when present.
             let names = if int != 0 { int } else { iat } as usize;
             for i in 0.. {
-                let entry = u64_at(image, names + 8 * i)?;
+                let Some(entry) = u64_at(image, names + 8 * i) else {
+                    break;
+                };
                 if entry == 0 {
                     break;
                 }
                 if entry >> 63 == 0
-                    && cstr(image, (entry & 0x7fff_ffff) as usize + 2)? == func.as_bytes()
+                    && cstr(image, (entry & 0x7fff_ffff) as usize + 2)
+                        .is_some_and(|n| n == func.as_bytes())
                 {
-                    return Some(iat + 8 * i as u32);
+                    return iat.checked_add(u32::try_from(8 * i).ok()?);
                 }
             }
         }
         desc += 20;
     }
+    None
 }
 
 #[cfg(test)]

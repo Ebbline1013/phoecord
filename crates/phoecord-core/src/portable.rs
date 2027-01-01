@@ -72,14 +72,19 @@ fn norm(p: &Path) -> String {
         None => (s, false),
     };
     let mut parts: Vec<&str> = Vec::new();
-    for (index, part) in s.split('\\').enumerate() {
+    let split: Vec<&str> = s.split('\\').collect();
+    let last_non_empty = split.iter().rposition(|part| !part.is_empty());
+    for (index, part) in split.iter().enumerate() {
+        let part = *part;
         // The drive (`D:`, and drive-relative `D:foo`) keeps its colon; any other colon
         // starts a stream name.
         let drive = index == 0
             && part.len() >= 2
             && part.as_bytes()[0].is_ascii_alphabetic()
             && part.as_bytes()[1] == b':';
-        let part = if drive || verbatim {
+        // A stream suffix names a file, so it folds only on the last part:
+        // `D:\\Phoe:stream\\x` is not inside `D:\\Phoe`, it is not a folder at all.
+        let part = if drive || verbatim || Some(index) != last_non_empty {
             part
         } else {
             part.split(':').next().unwrap_or(part)
@@ -125,7 +130,9 @@ fn norm(p: &Path) -> String {
         }
     }
     let mut out = parts.join("\\").to_lowercase();
-    if s.starts_with('\\') && !out.is_empty() {
+    if s.starts_with('\\') {
+        // The root itself (`\`, `\\`) keeps its separator, or it would compare
+        // as the empty path and hold nothing.
         out.insert(0, '\\');
     }
     out
@@ -156,9 +163,9 @@ pub fn is_within(path: &Path, dir: &Path) -> bool {
         }
     }
     !dir_text.is_empty()
-        && path_text
-            .strip_prefix(&dir_text)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+        && path_text.strip_prefix(&dir_text).is_some_and(|rest| {
+            rest.is_empty() || rest.starts_with('\\') || dir_text.ends_with('\\')
+        })
 }
 
 /// `p` in [`norm`]'s form, with the longest part of it that exists canonicalized: links and
@@ -357,7 +364,7 @@ impl Portable {
     /// The folders everything of this portable run is in: the root; for a root that is a whole
     /// drive (a stick), PhoeCord's own folders on it, as other programs may be there too.
     pub fn own_dirs(&self) -> Vec<PathBuf> {
-        if norm(&self.root).ends_with(':') {
+        if norm(&self.root).ends_with(':') || norm(&self.root) == "\\" {
             vec![self.root.join("app"), self.phoenix_local(), self.data()]
         } else {
             vec![self.root.clone()]
@@ -418,10 +425,13 @@ pub struct SkipLog {
 impl SkipLog {
     /// `true` the first time `what` is noted here, `false` after.
     pub fn first(&self, what: &str) -> bool {
-        match self.said.lock() {
-            Ok(mut said) => said.insert(what.to_string()),
-            Err(_) => false,
-        }
+        // A poisoned lock still holds the set; recovering it keeps the
+        // said-once promise instead of silencing every later line.
+        let mut said = self
+            .said
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        said.insert(what.to_string())
     }
 }
 
@@ -786,5 +796,21 @@ mod tests {
             assert!(d.is_dir(), "{}", d.display());
         }
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_root_separator_holds_and_a_stream_folder_does_not() {
+        assert!(is_within(Path::new(r"\Phoe\data"), Path::new(r"\")));
+        assert!(is_within(
+            Path::new(r"D:\Phoe\data:stream"),
+            Path::new(r"D:\Phoe")
+        ));
+        assert!(!is_within(
+            Path::new(r"D:\Phoe:stream\x"),
+            Path::new(r"D:\Phoe")
+        ));
+        let p = Portable::at(r"\");
+        assert!(p.holds(Path::new(r"\data\local")));
+        assert!(!p.holds(Path::new(r"\Opera\opera.exe")));
     }
 }

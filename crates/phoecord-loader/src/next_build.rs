@@ -24,8 +24,11 @@ fn version_in(name: &str) -> Vec<u64> {
     name.get("phoenix-".len()..)
         .unwrap_or_default()
         .split('.')
-        .filter_map(|n| n.parse().ok())
-        .collect()
+        // Every part must be a number: dropping a non-numeric one would
+        // shift the rest and compare a different version than named.
+        .map(|n| n.parse().ok())
+        .collect::<Option<Vec<u64>>>()
+        .unwrap_or_default()
 }
 
 /// The exe of the newest build beside `running` (`…\Discord\phoenix-x\Discord.exe`), when it is

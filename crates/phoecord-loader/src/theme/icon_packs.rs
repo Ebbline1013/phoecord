@@ -259,8 +259,12 @@ impl Files for Alone<'_> {
         vec![MANIFEST.to_owned()]
     }
 
-    fn get(&mut self, name: &str, _: u64) -> Result<Vec<u8>, (String, u64)> {
+    fn get(&mut self, name: &str, most: u64) -> Result<Vec<u8>, (String, u64)> {
         match name == MANIFEST {
+            true if self.0.len() as u64 > most => Err((
+                format!("larger than {} KB", most / 1024),
+                self.0.len() as u64,
+            )),
             true => Ok(self.0.to_vec()),
             false => Err(("not in the manifest; install the pack's zip".to_owned(), 0)),
         }
@@ -427,13 +431,13 @@ pub fn from_path(path: &Path) -> Result<Pack, PackError> {
 /// The zip a user's link means: GitHub's page of a repository is the zip of its default branch.
 fn zip_link(url: &str) -> Option<String> {
     let path = url.strip_prefix("https://github.com/")?;
+    let path = path.split(['?', '#']).next().unwrap_or_default();
     let steps: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     match steps.as_slice() {
-        [owner, repo] if !repo.is_empty() => {
+        [owner, repo] if !owner.is_empty() && !repo.is_empty() => {
             let repo = repo.trim_end_matches(".git");
-            Some(format!(
-                "https://github.com/{owner}/{repo}/archive/HEAD.zip"
-            ))
+            (!repo.is_empty())
+                .then(|| format!("https://github.com/{owner}/{repo}/archive/HEAD.zip"))
         }
         _ => None,
     }
@@ -518,7 +522,12 @@ pub fn install(dir: &Path, pack: &Pack) -> Result<String, PackError> {
         })
     })();
     take_away(&stage);
-    take_away(&old);
+    // The earlier pack is taken away only once the new one stands: when
+    // the rename failed and putting it back failed too, it is still in
+    // `old`, and deleting it would lose the pack that was there.
+    if written.is_ok() {
+        take_away(&old);
+    }
     written?;
     Ok(id)
 }
@@ -578,7 +587,12 @@ pub fn list(dir: &Path) -> Vec<Installed> {
                     "" => id.clone(),
                     name => name.chars().filter(|c| !c.is_control()).take(80).collect(),
                 },
-                author: manifest.author.chars().take(80).collect(),
+                author: manifest
+                    .author
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(80)
+                    .collect(),
                 icons,
                 id,
             })

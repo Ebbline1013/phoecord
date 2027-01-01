@@ -127,10 +127,18 @@ impl CheckCache {
     /// The cache at `path`; empty when there is none or it does not parse (a broken cache only
     /// costs one check, never a launch).
     pub fn load(path: &Path) -> CheckCache {
-        let mut cache: CheckCache = crate::search::read_up_to(path, Self::MAX_BYTES)
-            .ok()
+        Self::parse(
+            crate::search::read_up_to(path, Self::MAX_BYTES)
+                .ok()
+                .filter(|b| b.len() as u64 <= Self::MAX_BYTES)
+                .as_deref(),
+        )
+    }
+
+    fn parse(bytes: Option<&[u8]>) -> CheckCache {
+        let mut cache: CheckCache = bytes
             .filter(|b| b.len() as u64 <= Self::MAX_BYTES)
-            .and_then(|b| serde_json::from_slice(&b).ok())
+            .and_then(|b| serde_json::from_slice(b).ok())
             .unwrap_or_default();
         cache.builds.truncate(Self::MAX_BUILDS);
         for verdict in &mut cache.builds {
@@ -196,9 +204,14 @@ impl CheckCache {
 /// phoenix` goes gate-only until the signature folder's hash changes. `text_hash` is the running
 /// build's, `signatures_hash` the one the launcher passed in [`ENV_SIGNATURES_HASH`].
 pub fn mark_failed(cache: &Path, text_hash: &str, signatures_hash: &str) -> io::Result<()> {
-    let mut c = CheckCache::load(cache);
-    c.mark_failed(text_hash, signatures_hash);
-    c.save(cache)
+    // Through the same locked change as every other cache: the launcher may
+    // be recording a verdict in this file at the same moment, and a plain
+    // load-save here would save over it (or it over this mark).
+    crate::search::change_whole(cache, |old| {
+        let mut c = CheckCache::parse(old);
+        c.mark_failed(text_hash, signatures_hash);
+        Ok(serde_json::to_vec_pretty(&c)?)
+    })
 }
 
 #[cfg(test)]
@@ -277,6 +290,7 @@ mod tests {
     #[test]
     fn the_file_round_trips_and_a_broken_one_is_empty() {
         let dir = std::env::temp_dir().join(format!("phoecord-choice-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
         let path = dir.join("sub").join(CACHE_FILE);
         assert_eq!(CheckCache::load(&path), CheckCache::default());
         mark_failed(&path, "t1", "s1").unwrap();

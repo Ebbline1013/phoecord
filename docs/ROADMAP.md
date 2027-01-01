@@ -15,9 +15,9 @@ service and safe mode were removed; the phases below that built them are history
 | **3. After v1.0** | from 04.12.2026; 3.1.2, 3.1.3 and Linux (3.4.1–3.4.5) shipped in `1.0.0` | PDSTheme in the setup; the site's redesign (3.3); Discord Phoenix on Linux (3.4, proxy-only in 1.0.0); the `1.x` plugins (3.2) and macOS (P.89, P.92, P.93, closed) are in `docs/phase-2-plugins/`. Open: the new Canary on macOS (3.5.1) | `1.0` (themes tab, saving as a PhoeCord theme, Linux), then `1.x` |
 | **4. Users' wishes** | 25.12.2026 ✅ | Safe mode, new chat and voice tools, themes by link, Quick CSS, icon packs, animated backgrounds; PhoeCord's badges | `1.6.0`, `1.6.1` |
 
-Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`). What each release brought is on [GitHub](https://github.com/Nanda070/phoecord/releases) and, in detail, in [`docs/CHANGELOG.md`](CHANGELOG.md).
+Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`). What each upstream release brought is on [GitHub](https://github.com/Nanda070/phoecord/releases) and, in detail, in [`docs/CHANGELOG.md`](CHANGELOG.md); this fork's releases are in [this repository](https://github.com/Ebbline1013/phoecord/releases).
 
-**Where things stand (30.12.2026, release 1.6.25):**
+**Where upstream stood (30.12.2026, release 1.6.25; this fork is 1.7.0, unreleased at the time of writing):**
 
 | Plan | Tasks | Open |
 |:---|:---|:---|

@@ -38,7 +38,7 @@ if ((Get-Content $pub | Where-Object { $_.Trim() }).Count -lt 2) {
 }
 if (-not (Test-Path $SecretKey)) { throw "secret key not found: $SecretKey" }
 
-$info = gh release view $Tag --json 'isDraft,assets' | ConvertFrom-Json
+$info = gh release view $Tag --repo Ebbline1013/phoecord --json 'isDraft,assets' | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw "no release $Tag" }
 if (-not $info.isDraft) { throw "$Tag is already published; signing must happen before it is" }
 $names = @($info.assets | ForEach-Object { $_.name })
@@ -67,7 +67,7 @@ $dir = Join-Path ([System.IO.Path]::GetTempPath()) "phoecord-sign-$Tag"
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
 New-Item -ItemType Directory $dir | Out-Null
 Write-Host "downloading $($names.Count) files of $Tag to $dir"
-gh release download $Tag --dir $dir
+gh release download $Tag --repo Ebbline1013/phoecord --dir $dir
 if ($LASTEXITCODE -ne 0) { throw 'download failed' }
 
 $sums = Join-Path $dir 'SHA256SUMS'
@@ -98,14 +98,14 @@ if ($LASTEXITCODE -ne 0) { throw 'minisign -S failed' }
 & $minisign -V -p $pub -m $sums -x $sig
 if ($LASTEXITCODE -ne 0) { throw "the signature does not verify with $pub (wrong secret key?)" }
 
-gh release upload $Tag $sig
+gh release upload $Tag $sig --repo Ebbline1013/phoecord
 if ($LASTEXITCODE -ne 0) { throw 'upload failed' }
-gh release edit $Tag --draft=false
+gh release edit $Tag --draft=false --repo Ebbline1013/phoecord
 if ($LASTEXITCODE -ne 0) { throw 'publishing failed; the signature is uploaded, publish the draft by hand' }
 Remove-Item -Recurse -Force $dir
 Write-Host "$Tag signed and published"
 # The site's download buttons come from the latest release at build time (pages.yml); rebuild it
 # now instead of waiting for the daily run. A failure here leaves the release published.
-gh workflow run pages.yml --ref main
+gh workflow run pages.yml --ref main --repo Ebbline1013/phoecord
 if ($LASTEXITCODE -ne 0) { Write-Warning 'could not start the site rebuild: run the Website workflow by hand' }
 else { Write-Host 'site rebuild started (Website workflow)' }

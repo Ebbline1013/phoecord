@@ -310,13 +310,18 @@ impl App {
         let next = self.tr.t("gui-onboard-next");
         let skip = self.tr.t("gui-onboard-skip");
         let ready = has_clients && self.selected.is_some();
-        let (_, go, skipped) = self.bottom_bar(
+        let (back, go, skipped) = self.bottom_bar(
             ui,
             bar,
-            false,
+            true,
             Button::new(&next, Kind::Primary).enabled(ready),
             Some(Button::new(&skip, Kind::Ghost)),
         );
+        if back {
+            // The terms step forwards by itself once accepted, so going
+            // back past it lands on the welcome screen.
+            self.onboard_to(&ctx, if self.terms_needed { TERMS } else { WELCOME });
+        }
         if go {
             self.onboard_to(&ctx, DONE);
         }
@@ -401,7 +406,9 @@ impl App {
             ui,
             bar,
             true,
-            Button::new(&install, Kind::Primary).icon(icon::DOWNLOAD_SIMPLE),
+            Button::new(&install, Kind::Primary)
+                .icon(icon::DOWNLOAD_SIMPLE)
+                .enabled(self.selected.is_some()),
             Some(Button::new(&later, Kind::Ghost)),
         );
         if back {
@@ -419,8 +426,13 @@ impl App {
     /// Leave the onboarding for the Install tab, starting the install when asked to.
     pub fn finish_onboarding(&mut self, ctx: &egui::Context, install: bool) {
         self.onboarding = None;
-        // Not fatal: without the marker the onboarding shows again on the next start.
-        let _ = mark_done(&self.backend.mode.paths().data);
+        // Not fatal, but not silent either: without the marker the
+        // onboarding shows again on the next start, and the user should
+        // know why before that happens.
+        if let Err(e) = mark_done(&self.backend.mode.paths().data) {
+            let t = self.tr.f("gui-err-io", &[("why", &e.to_string())]);
+            self.toast(ctx, t, crate::widgets::Tone::Danger);
+        }
         self.go(ctx, Tab::Install);
         motion::forget(ctx, Id::new("tab-enter"));
         if install {

@@ -462,11 +462,19 @@ impl SignatureSet {
     /// digits of the `.text` hash), then plain `"<version>"`. Returns the matching key too.
     pub fn select(&self, v: &ClientVersion) -> Option<(&str, &[Signature])> {
         let version = v.file_version.as_deref()?;
-        let by_hash = self.builds.iter().find(|(k, _)| {
-            k.split_once('+').is_some_and(|(ver, h)| {
-                ver == version && h.len() >= 8 && v.text_hash.starts_with(&h.to_ascii_lowercase())
+        // The longest matching hash prefix wins: a table keyed by more of the
+        // hash names this build more exactly than a shorter prefix of it.
+        let by_hash = self
+            .builds
+            .iter()
+            .filter(|(k, _)| {
+                k.split_once('+').is_some_and(|(ver, h)| {
+                    ver == version
+                        && h.len() >= 8
+                        && v.text_hash.starts_with(&h.to_ascii_lowercase())
+                })
             })
-        });
+            .max_by_key(|(k, _)| k.len());
         by_hash
             .or_else(|| self.builds.get_key_value(version))
             .map(|(k, s)| (k.as_str(), s.as_slice()))
@@ -645,6 +653,7 @@ mod tests {
     #[test]
     fn load_dir_skips_bad_files() {
         let dir = std::env::temp_dir().join(format!("phoecord-sig-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.toml"), TOML).unwrap();
         std::fs::write(dir.join("b.toml"), "garbage [").unwrap();

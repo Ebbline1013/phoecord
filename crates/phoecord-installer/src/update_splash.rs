@@ -124,11 +124,17 @@ fn dir(data: &Path) -> PathBuf {
 
 /// Reads [`END_FILE`]; `None` when it is missing or unreadable.
 pub fn read_end(data: &Path) -> Option<Outcome> {
-    let ended: Ended =
-        serde_json::from_slice(&std::fs::read(dir(data).join(END_FILE)).ok()?).ok()?;
+    let ended: Ended = serde_json::from_slice(&crate::shortcut::read_capped(
+        &dir(data).join(END_FILE),
+        64 << 10,
+    )?)
+    .ok()?;
     if !ended.id.is_empty() {
-        let up: Started =
-            serde_json::from_slice(&std::fs::read(dir(data).join(START_FILE)).ok()?).ok()?;
+        let up: Started = serde_json::from_slice(&crate::shortcut::read_capped(
+            &dir(data).join(START_FILE),
+            64 << 10,
+        )?)
+        .ok()?;
         if up.id != ended.id {
             return None;
         }
@@ -159,7 +165,7 @@ pub fn finish(data: &Path, now: u64, outcome: &Outcome) {
         id: up.id,
     };
     if let Ok(bytes) = serde_json::to_vec(&ended) {
-        let _ = phoecord_core::atomic::write(&file, &bytes);
+        let _ = crate::shortcut::write_file_replace(&file, &bytes);
     }
 }
 
@@ -172,10 +178,26 @@ fn temp_dir() -> PathBuf {
 /// copies of earlier runs (a copy that still runs is locked and stays). Returns the copy.
 pub fn copy_for_run(window: &Path, pid: u32) -> Result<PathBuf> {
     let dir = temp_dir();
+    // The folder's name is predictable in a shared temp folder: a link
+    // planted there must never have its target emptied and run from. The
+    // link itself goes, and a fresh folder is made in its place.
+    if crate::shortcut::is_symlink(&dir) {
+        let _ = std::fs::remove_file(&dir);
+    }
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    if crate::shortcut::is_symlink(&dir) {
+        anyhow::bail!("{} is a symbolic link", dir.display());
+    }
     if let Ok(old) = std::fs::read_dir(&dir) {
         for e in old.flatten() {
-            let _ = std::fs::remove_file(e.path());
+            // Only earlier splash copies, and only plain files or links:
+            // anything else in the folder is not ours to delete.
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("phoecord-splash-")
+                && e.file_type().is_ok_and(|kind| !kind.is_dir())
+            {
+                let _ = std::fs::remove_file(e.path());
+            }
         }
     }
     let name = format!(
@@ -186,8 +208,25 @@ pub fn copy_for_run(window: &Path, pid: u32) -> Result<PathBuf> {
         std::env::consts::EXE_SUFFIX
     );
     let copy = dir.join(name);
-    std::fs::copy(window, &copy)
-        .with_context(|| format!("copying {} to {}", window.display(), copy.display()))?;
+    // Made exclusively and written by hand: `fs::copy` would follow a link
+    // planted at the copy's name and overwrite its target.
+    let copied = (|| -> std::io::Result<()> {
+        let mut from = std::fs::File::open(window)?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o755);
+        }
+        let mut to = opts.open(&copy)?;
+        std::io::copy(&mut from, &mut to)?;
+        to.sync_all()
+    })();
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&copy);
+    }
+    copied.with_context(|| format!("copying {} to {}", window.display(), copy.display()))?;
     Ok(copy)
 }
 
@@ -221,14 +260,17 @@ pub fn mark_started(data: &Path, version: &str, now: u64) -> Result<()> {
                 .map_or(0, |d| d.as_nanos())
         ),
     };
-    phoecord_core::atomic::write(&d.join(START_FILE), &serde_json::to_vec(&started)?)?;
+    crate::shortcut::write_file_replace(&d.join(START_FILE), &serde_json::to_vec(&started)?)?;
     Ok(())
 }
 
 /// The splash that is up now (started less than [`FRESH_SECS`] before `now`), if any.
 pub fn current(data: &Path, now: u64) -> Option<Started> {
-    let s =
-        serde_json::from_slice::<Started>(&std::fs::read(dir(data).join(START_FILE)).ok()?).ok()?;
+    let s = serde_json::from_slice::<Started>(&crate::shortcut::read_capped(
+        &dir(data).join(START_FILE),
+        64 << 10,
+    )?)
+    .ok()?;
     // Fresh for its own kind (the preparing splash is done in half a minute, not
     // three), and not from the future.
     (s.at <= now && now - s.at < max_secs(&s.version)).then_some(s)
@@ -243,17 +285,19 @@ const WINDOW_FRESH_SECS: u64 = 5;
 pub fn touch_window(data: &Path, now: u64) {
     let d = dir(data);
     if std::fs::create_dir_all(&d).is_ok() {
-        let _ = std::fs::write(d.join(WINDOW_FILE), now.to_string());
+        let _ =
+            crate::shortcut::write_file_replace(&d.join(WINDOW_FILE), now.to_string().as_bytes());
     }
 }
 
 /// Whether a PhoeCord window is open now: it touched [`WINDOW_FILE`] a moment ago, or (macOS) a
 /// `phoecord-installer` process runs (the splash's own copy has another name).
 pub fn window_open(data: &Path, now: u64) -> bool {
-    let alive = std::fs::read_to_string(dir(data).join(WINDOW_FILE))
-        .ok()
+    let alive = crate::shortcut::read_capped(&dir(data).join(WINDOW_FILE), 64)
+        .and_then(|b| String::from_utf8(b).ok())
         .and_then(|s| s.trim().parse::<u64>().ok())
-        .is_some_and(|at| now.saturating_sub(at) < WINDOW_FRESH_SECS);
+        // A time in the future is not a window that just touched the file.
+        .is_some_and(|at| at <= now && now - at < WINDOW_FRESH_SECS);
     alive || process_running()
 }
 

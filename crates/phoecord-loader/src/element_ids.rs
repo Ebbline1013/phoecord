@@ -949,6 +949,7 @@ mod tests {
     #[test]
     fn the_control_file_reads_as_not_recording_when_missing_or_broken() {
         let dir = std::env::temp_dir().join(format!("phoecord-eid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(read_control(&dir), Control::default());
         std::fs::write(control_path(&dir), b"{not json").unwrap();

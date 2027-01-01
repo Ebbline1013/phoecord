@@ -515,9 +515,26 @@ impl Host {
         self.working.fetch_add(1, Ordering::AcqRel);
         let done = Done(self.clone());
         // Without a thread the closure, and `done` in it, is dropped: the page is free again.
+        // A panic in the work is said on the page and in the log, not swallowed:
+        // the click did something, and it failed.
         let started = std::thread::Builder::new()
             .name("phoecord-settings".into())
-            .spawn(move || work(&done.0))
+            .spawn(move || {
+                let host = done.0.clone();
+                if let Err(payload) =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&done.0)))
+                {
+                    let why = crate::log::panic_reason(&*payload);
+                    (host.log)(&format!("settings page: background work panicked: {why}"));
+                    let tr = host.strings();
+                    let line = text_or(
+                        &tr,
+                        "phoenix-section-failed",
+                        "That did not work. The log says why.",
+                    );
+                    host.tell(true, vec![line]);
+                }
+            })
             .is_ok();
         if !started {
             self.tell_busy();

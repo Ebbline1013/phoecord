@@ -74,6 +74,9 @@ pub enum Outcome {
 pub fn command(env: &Env, t: &Target) -> String {
     // A quote or control character in the path never ends the quoted program early.
     let exe = shortcut::strip_controls(&env.phoecord_exe.display().to_string()).replace('"', "");
+    // A trailing backslash would escape the closing quote.
+    let trailing = exe.len() - exe.trim_end_matches('\\').len();
+    let exe = format!("{exe}{}", "\\".repeat(trailing));
     format!("\"{exe}\" {}", shortcut::target_arguments(t))
 }
 
@@ -161,9 +164,31 @@ pub fn is_discord_value(name: &str, value: &str) -> bool {
     // Discord's own is `<channel folder>\Update.exe --processStart ...`.
     let value = value.trim_start();
     let program = match value.strip_prefix('"') {
-        Some(rest) => rest.split('"').next().unwrap_or_default(),
-        None => value.split_whitespace().next().unwrap_or_default(),
+        Some(rest) => rest.split('"').next().unwrap_or_default().to_string(),
+        None => {
+            // Unquoted, the path may still hold spaces (`C:\Users\John
+            // Smith\...\Discord\Update.exe --processStart ...`): the program
+            // ends at the `\Update.exe` boundary, not at the first space.
+            let lower = value.to_ascii_lowercase();
+            let mut found = None;
+            for (at, _) in lower.match_indices("update.exe") {
+                let before_ok = at > 0 && matches!(lower.as_bytes()[at - 1], b'\\' | b'/');
+                let after = &value[at + "update.exe".len()..];
+                if before_ok && (after.is_empty() || after.starts_with(char::is_whitespace)) {
+                    found = Some(value[..at + "update.exe".len()].to_string());
+                    break;
+                }
+            }
+            found.unwrap_or_else(|| {
+                value
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+        }
     };
+    let program = program.as_str();
     let mut parts = program.rsplit(['\\', '/']);
     let file = parts.next().unwrap_or_default();
     let folder = parts.next().unwrap_or_default();
@@ -512,27 +537,52 @@ fn enable_with(
         name: VALUE_NAME.into(),
         value: command(env, t),
     };
-    // Another install picked before: forget its line, the value is overwritten below.
-    log.update(|entries| {
-        if entries
-            .iter()
-            .any(|e| matches!(&e.step, Step::DiscordRunKey { .. }) && e.step != step)
-        {
-            entries.retain(|e| !matches!(e.step, Step::DiscordRunKey { .. }));
-            Ok(true)
-        } else {
-            Ok(false)
-        }
-    })?;
+    // Log the new value before writing it, and only forget another
+    // install's line once the write landed: a failed write must not leave
+    // the registry holding a value no log line names, or uninstall would
+    // never remove it.
+    log.record(step.clone())?;
     if let Step::DiscordRunKey { name, value } = &step {
         sys.run_key_set(name, value)?;
     }
-    log.record(step)?;
+    log.update(|entries| {
+        let before = entries.len();
+        entries.retain(|e| !matches!(e.step, Step::DiscordRunKey { .. }) || e.step == step);
+        Ok(entries.len() != before)
+    })?;
     let taken = suppress_states(env, sys, log)?;
     follow_minimized(sys, log)?;
     if keep_disabled {
         let states: Vec<_> = taken.iter().map(|(n, b)| (n.clone(), b.clone())).collect();
-        if let Some(bytes) = state_to_keep(t.channel, &states) {
+        // A first enable cut off after Discord's value was taken away (its
+        // disabled state logged with the removal) but before PhoeCord's own
+        // state was set: the logged state is applied now, unless PhoeCord's
+        // entry already has a state of its own (the user's later choice).
+        let logged_state = || {
+            let own = own_value_of(t.channel);
+            let has_own = sys
+                .startup_approved_list()
+                .ok()
+                .is_some_and(|l| approved_of(&l, VALUE_NAME).is_some());
+            if has_own {
+                return None;
+            }
+            log.read()
+                .ok()?
+                .into_iter()
+                .rev()
+                .find_map(|e| match e.step {
+                    Step::DiscordRunKeyRemoved {
+                        name,
+                        approved: Some(approved),
+                        ..
+                    } if name.eq_ignore_ascii_case(own) => {
+                        bytes_of(&approved).filter(|b| is_disabled_state(b))
+                    }
+                    _ => None,
+                })
+        };
+        if let Some(bytes) = state_to_keep(t.channel, &states).or_else(logged_state) {
             let approved = hex_of(&bytes);
             let step = Step::DiscordRunKeyDisabledKept {
                 name: VALUE_NAME.into(),
@@ -654,6 +704,11 @@ fn switch_off_setting(log: &InstallLog, path: &Path) -> Result<()> {
         anyhow::bail!("{} is a link; not rewriting through it", path.display());
     }
     let Some(text) = read_settings(path) else {
+        // Missing is fine; present but unreadable (too large, not text) is
+        // told, not silently taken for "already off".
+        if std::fs::symlink_metadata(path).is_ok() {
+            anyhow::bail!("{} could not be read as Discord's settings", path.display());
+        }
         return Ok(());
     };
     let Some(new) = open_on_startup_off(&text) else {
@@ -663,7 +718,33 @@ fn switch_off_setting(log: &InstallLog, path: &Path) -> Result<()> {
     log.record(Step::DiscordOpenOnStartup {
         path: path.to_path_buf(),
     })?;
-    write_atomic(path, &new)
+    write_settings_unless_changed(path, &text, &new, true)
+}
+
+/// Writes `new` over Discord's settings only while the file still holds
+/// `before`: Discord rewrites the file itself, and a change that landed
+/// between the read and here must not be overwritten with a stale copy.
+/// One retry on the fresh text; `off` says which way the flip goes.
+fn write_settings_unless_changed(path: &Path, before: &str, new: &str, off: bool) -> Result<()> {
+    if read_settings(path).as_deref() == Some(before) {
+        return write_atomic(path, new);
+    }
+    let Some(fresh) = read_settings(path) else {
+        anyhow::bail!("{} changed while it was being rewritten", path.display());
+    };
+    let redone = if off {
+        open_on_startup_off(&fresh)
+    } else {
+        open_on_startup_on(&fresh)
+    };
+    match redone {
+        Some(text) if read_settings(path).as_deref() == Some(fresh.as_str()) => {
+            write_atomic(path, &text)
+        }
+        // Already in the wanted state, or changed again: leave Discord's
+        // newest file alone rather than clobbering it.
+        _ => Ok(()),
+    }
 }
 
 fn write_atomic(path: &Path, text: &str) -> Result<()> {
@@ -679,10 +760,15 @@ pub(crate) fn restore_setting(path: &Path) -> Result<()> {
         anyhow::bail!("{} is a link; not rewriting through it", path.display());
     }
     let Some(text) = read_settings(path) else {
+        // Present but unreadable: an error, so the log line stays and the
+        // restore is retried instead of the setting staying off for good.
+        if std::fs::symlink_metadata(path).is_ok() {
+            anyhow::bail!("{} could not be read as Discord's settings", path.display());
+        }
         return Ok(());
     };
     match open_on_startup_on(&text) {
-        Some(new) => write_atomic(path, &new),
+        Some(new) => write_settings_unless_changed(path, &text, &new, false),
         None => Ok(()),
     }
 }
@@ -1208,5 +1294,17 @@ mod tests {
         now.sort();
         want.sort();
         assert_eq!(now, want);
+    }
+
+    #[test]
+    fn unquoted_discord_value_with_spaces_is_recognised() {
+        assert!(is_discord_value(
+            "Discord",
+            r"C:\Users\John Smith\AppData\Local\Discord\Update.exe --processStart Discord.exe"
+        ));
+        assert!(!is_discord_value(
+            "Discord",
+            r"C:\Users\John Smith\evil.exe --processStart Discord.exe"
+        ));
     }
 }

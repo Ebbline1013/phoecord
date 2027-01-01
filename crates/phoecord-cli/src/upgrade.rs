@@ -15,22 +15,32 @@ use std::path::PathBuf;
 /// (a setup that failed must not hold the user's click up a second time).
 pub const ENV_RESUMED: &str = "PHOECORD_RESUMED";
 
-/// The installer window, next to this binary.
-pub(crate) fn window_exe() -> PathBuf {
-    let exe = std::env::current_exe().unwrap_or_default();
-    exe.with_file_name(format!(
-        "phoecord-installer{}",
-        std::env::consts::EXE_SUFFIX
-    ))
+/// This binary's own path, when the OS will say and it is absolute. A relative
+/// stand-in would be looked up in the working folder or `PATH`, and the update
+/// kind would be read off whatever sits there: no path, no update.
+fn own_exe() -> Option<PathBuf> {
+    std::env::current_exe().ok().filter(|exe| exe.is_absolute())
 }
 
-fn updater<'a>(paths: &Paths, fetch: &'a dyn update::Fetch) -> Updater<'a> {
-    let exe = std::env::current_exe().unwrap_or_default();
-    Updater::system(&paths.data, &exe, fetch)
+/// The installer window, next to this binary.
+pub(crate) fn window_exe() -> Option<PathBuf> {
+    Some(own_exe()?.with_file_name(format!(
+        "phoecord-installer{}",
+        std::env::consts::EXE_SUFFIX
+    )))
+}
+
+fn updater<'a>(paths: &Paths, fetch: &'a dyn update::Fetch) -> Option<Updater<'a>> {
+    Some(Updater::system(&paths.data, &own_exe()?, fetch))
 }
 
 fn auto_enabled(paths: &Paths) -> bool {
-    Config::load(&paths.config).map_or(true, |c| update::auto_enabled(&c.extra))
+    // No config yet: the default (on). A config that is there but cannot be
+    // read may be the one that turned auto-update off: fail closed, not on.
+    if !paths.config.exists() {
+        return true;
+    }
+    Config::load(&paths.config).map_or(false, |c| update::auto_enabled(&c.extra))
 }
 
 /// Records an update that went in; one line about it. The window and Discord's toast tell the
@@ -71,7 +81,9 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
         return false;
     }
     let fetch = HttpFetch;
-    let u = updater(paths, &fetch);
+    let Some(u) = updater(paths, &fetch) else {
+        return false;
+    };
     say_applied(&u, l10n);
     if just_resumed(std::env::var(ENV_RESUMED).ok().as_deref(), update::now()) {
         return false;
@@ -108,7 +120,10 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
         }
         _ => return false,
     };
-    let Some(actions) = update::plan(&u.kind, &file, Who::Launch, &window_exe()) else {
+    let Some(window) = window_exe() else {
+        return false;
+    };
+    let Some(actions) = update::plan(&u.kind, &file, Who::Launch, &window) else {
         return false;
     };
     let Some(lock) = u.lock(&p) else {
@@ -132,7 +147,7 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
     if matches!(u.kind, update::Kind::Nsis)
         && let Err(e) = update_splash::start(
             &paths.data,
-            &window_exe(),
+            &window,
             &p.version,
             l10n.language(),
             update::now(),
@@ -247,13 +262,17 @@ pub fn spawn_launch_check(paths: &Paths) -> std::thread::JoinHandle<()> {
             return;
         }
         let fetch = HttpFetch;
-        let u = updater(&paths, &fetch);
+        let Some(u) = updater(&paths, &fetch) else {
+            return;
+        };
         if !update::launch_check_due(auto_enabled(&paths), &u.state(), update::now()) {
             return;
         }
         let began = std::time::Instant::now();
         let quick = update::LaunchFetch::new();
-        let q = updater(&paths, &quick);
+        let Some(q) = updater(&paths, &quick) else {
+            return;
+        };
         match q.check(update::now(), false) {
             Ok(Checked::Ready(p)) => {
                 tracing::info!("PhoeCord {} is downloaded", p.version);
@@ -319,7 +338,13 @@ pub fn resume_launch(paths: &Paths, l10n: &Localizer) -> Result<()> {
 /// `phoecord upgrade`: check now (ignoring the hourly limit) and download a newer release.
 pub fn run(paths: &Paths, l10n: &Localizer) -> Result<()> {
     let fetch = HttpFetch;
-    let u = updater(paths, &fetch);
+    let Some(u) = updater(paths, &fetch) else {
+        anyhow::bail!(tf(
+            l10n,
+            "cli-upgrade-check-failed",
+            &[("why", "the running program's own path is unavailable")]
+        ));
+    };
     if let Some(a) = u.settle()? {
         println!(
             "{}",
@@ -394,6 +419,21 @@ pub fn stop(l10n: &Localizer) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unreadable_config_does_not_turn_auto_update_on() {
+        let t = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: t.path().join("config.toml"),
+            data: t.path().to_path_buf(),
+        };
+        assert!(auto_enabled(&paths), "no config yet: the default");
+        std::fs::write(&paths.config, "this is [not toml").unwrap();
+        assert!(
+            !auto_enabled(&paths),
+            "a config that cannot be read may hold auto = false"
+        );
+    }
 
     #[test]
     fn only_the_launch_an_update_started_skips_the_next_update() {

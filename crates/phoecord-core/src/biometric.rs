@@ -43,7 +43,41 @@ pub fn availability() -> Result<(), String> {
 /// blocks until they answer. Call it on a thread of PhoeCord's own, never on a UI thread
 /// that has to keep drawing: the prompt is the OS's, but this call waits for it.
 pub fn verify(reason: &str) -> Outcome {
-    imp::verify(reason)
+    imp::verify(&sanitize_reason(reason))
+}
+
+/// The prompt text as the OS can show it: one line, no NUL or control
+/// characters (which truncate or garble the system prompt), bounded, and
+/// never empty (an empty reason is an invalid argument to LocalAuthentication
+/// and a blank Hello prompt).
+fn sanitize_reason(reason: &str) -> String {
+    let cleaned: String = reason
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        return "Verify it's you".to_string();
+    }
+    cleaned.chars().take(200).collect()
+}
+
+/// What a LocalAuthentication `LAError` code means here, kept outside the macOS
+/// module so the mapping is tested on every platform.
+#[cfg(any(target_os = "macos", test))]
+fn la_outcome(success: bool, code: isize) -> Outcome {
+    match (success, code) {
+        (true, _) => Outcome::Verified,
+        // userCancel, userFallback (chose another way, which this policy then
+        // does not offer), systemCancel, appCancel.
+        (false, -2 | -3 | -4 | -9) => Outcome::Cancelled,
+        // passcodeNotSet, biometryNotAvailable, biometryNotEnrolled,
+        // biometryLockout, notInteractive (no UI session to ask in).
+        (false, -8..=-5 | -1004) => {
+            Outcome::Unavailable(format!("Touch ID is not available (error {code})"))
+        }
+        (false, _) => Outcome::Failed(format!("Touch ID did not pass (error {code})")),
+    }
 }
 
 #[cfg(windows)]
@@ -65,8 +99,23 @@ mod imp {
     /// Runs `work` on a fresh thread with a WinRT apartment of its own: the caller may be
     /// the loader inside Phoenix, whose threads and apartment are the client's, and the
     /// prompt must not depend on either.
-    fn on_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-        std::thread::spawn(work).join().ok()
+    fn on_thread<T: Send + 'static>(
+        work: impl FnOnce() -> T + Send + 'static,
+        patience: std::time::Duration,
+    ) -> Option<T> {
+        // Spawned through the builder so a thread that cannot be made is a
+        // failed verification, not a panic in the caller; waited on with a
+        // limit so a prompt that never answers cannot hang the launch for
+        // ever (the thread and its prompt are left behind, and a late answer
+        // goes nowhere).
+        let (sender, answers) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("phoecord-hello".into())
+            .spawn(move || {
+                let _ = sender.send(work());
+            })
+            .ok()?;
+        answers.recv_timeout(patience).ok()
     }
 
     struct Apartment;
@@ -147,49 +196,57 @@ mod imp {
     }
 
     pub fn availability() -> Result<(), String> {
-        on_thread(|| {
-            let _apartment = Apartment::init()?;
-            let operation = UserConsentVerifier::CheckAvailabilityAsync()
-                .map_err(|e| format!("Windows Hello could not be asked: {e}"))?;
-            match operation.join() {
-                Ok(UserConsentVerifierAvailability::Available) => Ok(()),
-                Ok(other) => Err(format!("Windows Hello is not available: {other:?}")),
-                Err(e) => Err(format!("Windows Hello could not be asked: {e}")),
-            }
-        })
+        on_thread(
+            || {
+                let _apartment = Apartment::init()?;
+                let operation = UserConsentVerifier::CheckAvailabilityAsync()
+                    .map_err(|e| format!("Windows Hello could not be asked: {e}"))?;
+                match operation.join() {
+                    Ok(UserConsentVerifierAvailability::Available) => Ok(()),
+                    Ok(other) => Err(format!("Windows Hello is not available: {other:?}")),
+                    Err(e) => Err(format!("Windows Hello could not be asked: {e}")),
+                }
+            },
+            std::time::Duration::from_secs(30),
+        )
         .unwrap_or_else(|| Err("the Windows Hello check did not run".to_string()))
     }
 
     pub fn verify(reason: &str) -> Outcome {
         let reason = reason.to_string();
-        on_thread(move || {
-            let _apartment = match Apartment::init() {
-                Ok(apartment) => apartment,
-                Err(why) => return Outcome::Failed(why),
-            };
-            let Some(owner) = Owner::new() else {
-                return Outcome::Failed("no window for the Windows Hello prompt".to_string());
-            };
-            let interop = match windows::core::factory::<
-                UserConsentVerifier,
-                IUserConsentVerifierInterop,
-            >() {
-                Ok(interop) => interop,
-                Err(e) => return Outcome::Failed(format!("Windows Hello is missing: {e}")),
-            };
-            let message = HSTRING::from(reason.as_str());
-            // SAFETY: the window is ours and lives until the operation answers; the
-            // message is a valid HSTRING for the call.
-            let operation = unsafe {
-                interop.RequestVerificationForWindowAsync::<
+        on_thread(
+            move || {
+                let _apartment = match Apartment::init() {
+                    Ok(apartment) => apartment,
+                    Err(why) => return Outcome::Failed(why),
+                };
+                let Some(owner) = Owner::new() else {
+                    return Outcome::Failed("no window for the Windows Hello prompt".to_string());
+                };
+                let interop = match windows::core::factory::<
+                    UserConsentVerifier,
+                    IUserConsentVerifierInterop,
+                >() {
+                    Ok(interop) => interop,
+                    Err(e) => return Outcome::Failed(format!("Windows Hello is missing: {e}")),
+                };
+                let message = HSTRING::from(reason.as_str());
+                // SAFETY: the window is ours and lives until the operation answers; the
+                // message is a valid HSTRING for the call.
+                let operation = unsafe {
+                    interop.RequestVerificationForWindowAsync::<
                     windows_future::IAsyncOperation<UserConsentVerificationResult>,
                 >(owner.0, &message)
-            };
-            match operation.and_then(|operation| operation.join()) {
-                Ok(result) => outcome(result),
-                Err(e) => Outcome::Failed(format!("Windows Hello failed: {e}")),
-            }
-        })
+                };
+                match operation.and_then(|operation| operation.join()) {
+                    Ok(result) => outcome(result),
+                    Err(e) => Outcome::Failed(format!("Windows Hello failed: {e}")),
+                }
+            },
+            // As long as the macOS prompt is given; after that the launch is
+            // refused rather than left waiting on a prompt nobody answers.
+            std::time::Duration::from_secs(5 * 60),
+        )
         .unwrap_or_else(|| Outcome::Failed("the Windows Hello prompt did not run".to_string()))
     }
 
@@ -305,20 +362,6 @@ mod imp {
         }
     }
 
-    /// What an `LAError` code means here. The codes are LocalAuthentication's.
-    fn outcome(success: bool, code: isize) -> Outcome {
-        match (success, code) {
-            (true, _) => Outcome::Verified,
-            // userCancel, systemCancel, appCancel.
-            (false, -2 | -4 | -9) => Outcome::Cancelled,
-            // passcodeNotSet, biometryNotAvailable, biometryNotEnrolled.
-            (false, -7..=-5) => {
-                Outcome::Unavailable(format!("Touch ID is not available (error {code})"))
-            }
-            (false, _) => Outcome::Failed(format!("Touch ID did not pass (error {code})")),
-        }
-    }
-
     /// A new `LAContext`, or null when the class is not there. The caller releases it.
     unsafe fn context() -> Id {
         // SAFETY: the class and selectors are LocalAuthentication's own; a missing class
@@ -392,7 +435,7 @@ mod imp {
             if !ok {
                 send!(context, c"release" -> ());
                 objc_autoreleasePoolPop(pool);
-                return outcome(false, code);
+                return crate::biometric::la_outcome(false, code);
             }
             let (sender, answers) = channel::<(bool, isize)>();
             let block = Box::new(Block {
@@ -406,18 +449,32 @@ mod imp {
             let block = Box::into_raw(block);
             let text = send!(objc_getClass(c"NSString".as_ptr()),
                 c"stringWithUTF8String:" -> Id, reason.as_ptr() => *const c_char);
+            if text.is_null() {
+                // A nil reason is an exception inside LocalAuthentication, not
+                // an error answer; refuse before asking.
+                drop(Box::from_raw((*block).sender as *mut Sender<(bool, isize)>));
+                drop(Box::from_raw(block));
+                send!(context, c"release" -> ());
+                objc_autoreleasePoolPop(pool);
+                return Outcome::Failed("Touch ID could not be asked".to_string());
+            }
             send!(context, c"evaluatePolicy:localizedReason:reply:" -> (),
                 POLICY => isize, text => Id, block => *mut Block);
-            let answer = answers.recv_timeout(PATIENCE);
-            send!(context, c"release" -> ());
-            objc_autoreleasePoolPop(pool);
-            match answer {
+            match answers.recv_timeout(PATIENCE) {
                 Ok((success, code)) => {
+                    send!(context, c"release" -> ());
+                    objc_autoreleasePoolPop(pool);
                     // The reply took the sender; the block itself is ours again.
                     drop(Box::from_raw(block));
-                    outcome(success, code)
+                    crate::biometric::la_outcome(success, code)
                 }
-                Err(_) => Outcome::Cancelled,
+                Err(_) => {
+                    // The evaluation may still be in flight: the block, its
+                    // sender, the context and the pool are all leaked, so a
+                    // late reply writes into memory that is still there and
+                    // the context it answers for still exists.
+                    Outcome::Cancelled
+                }
             }
         }
     }
@@ -428,10 +485,16 @@ mod imp {
 
         #[test]
         fn codes_map_to_outcomes() {
-            assert!(outcome(true, 0).is_verified());
-            assert_eq!(outcome(false, -2), Outcome::Cancelled);
-            assert!(matches!(outcome(false, -7), Outcome::Unavailable(_)));
-            assert!(matches!(outcome(false, -1), Outcome::Failed(_)));
+            assert!(crate::biometric::la_outcome(true, 0).is_verified());
+            assert_eq!(crate::biometric::la_outcome(false, -2), Outcome::Cancelled);
+            assert!(matches!(
+                crate::biometric::la_outcome(false, -7),
+                Outcome::Unavailable(_)
+            ));
+            assert!(matches!(
+                crate::biometric::la_outcome(false, -1),
+                Outcome::Failed(_)
+            ));
         }
     }
 }
@@ -461,6 +524,30 @@ mod tests {
         assert!(!Outcome::Cancelled.is_verified());
         assert!(!Outcome::Unavailable("x".into()).is_verified());
         assert!(!Outcome::Failed("x".into()).is_verified());
+    }
+
+    #[test]
+    fn the_reason_is_one_bounded_line_and_never_empty() {
+        assert_eq!(sanitize_reason(""), "Verify it's you");
+        assert_eq!(sanitize_reason("  \n\0 "), "Verify it's you");
+        assert_eq!(sanitize_reason(" open\nDiscord\0now "), "open Discord now");
+        assert_eq!(sanitize_reason(&"x".repeat(500)).chars().count(), 200);
+    }
+
+    #[test]
+    fn la_codes_map_to_outcomes() {
+        assert!(la_outcome(true, 0).is_verified());
+        assert_eq!(la_outcome(false, -2), Outcome::Cancelled);
+        assert_eq!(la_outcome(false, -3), Outcome::Cancelled);
+        assert_eq!(la_outcome(false, -9), Outcome::Cancelled);
+        for code in [-5, -6, -7, -8, -1004] {
+            assert!(
+                matches!(la_outcome(false, code), Outcome::Unavailable(_)),
+                "{code}"
+            );
+        }
+        assert!(matches!(la_outcome(false, -1), Outcome::Failed(_)));
+        assert!(matches!(la_outcome(false, -10), Outcome::Failed(_)));
     }
 
     #[cfg(not(any(windows, target_os = "macos")))]

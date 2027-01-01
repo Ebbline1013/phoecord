@@ -120,12 +120,22 @@ fn is_symlink(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
 
-/// The bytes of a regular file that is not a symlink.
+/// The most a small recorded file (a marker, a journal, packaging, a plist) may hold.
+/// Anything bigger is not one of ours, and reading it whole would let a planted file
+/// (or a device) exhaust memory on every launch.
+const READ_REGULAR_LIMIT: u64 = 16 * 1024 * 1024;
+
+/// The bytes of a regular file that is not a symlink, at most [`READ_REGULAR_LIMIT`].
 fn read_regular(path: &Path) -> Option<Vec<u8>> {
     let meta = fs::symlink_metadata(path).ok()?;
-    (meta.is_file() && !meta.file_type().is_symlink())
-        .then(|| fs::read(path).ok())
-        .flatten()
+    if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > READ_REGULAR_LIMIT {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(READ_REGULAR_LIMIT + 1).read_to_end(&mut bytes))
+        .ok()?;
+    (bytes.len() as u64 <= READ_REGULAR_LIMIT).then_some(bytes)
 }
 
 pub(crate) fn read_regular_string(path: &Path) -> Option<String> {
@@ -299,8 +309,10 @@ impl Drop for BuildLock {
             #[cfg(unix)]
             crate::apply_lock::unlock(&file);
             drop(file);
-            #[cfg(windows)]
-            let _ = fs::remove_file(&self.path);
+            // The file stays, on Windows too: deleting it here races the next
+            // process, which may already hold the just-closed file open; removing
+            // it under that holder lets a third process create a fresh file and
+            // hold the "same" lock at once. Uninstall removes the leftovers.
         }
     }
 }
@@ -363,13 +375,19 @@ fn net(text: String) -> anyhow::Error {
 }
 
 /// The real network, through the same client as PhoeCord's own updates: `https://` only, no
-/// redirects (Discord's download host answers ranges itself).
+/// proxy from the environment (it would resolve and connect in our place, past the host
+/// checks here), no redirects (Discord's download host answers ranges itself).
 pub struct HttpRange;
 
 impl HttpRange {
-    fn agent(redirects: u32) -> ureq::Agent {
+    fn config(redirects: u32) -> ureq::config::Config {
         ureq::Agent::config_builder()
             .https_only(true)
+            .proxy(None)
+            // The OS trust store, as for updates (`crate::update::tls_config`): with
+            // ureq's bundled roots, a locally trusted interceptor made Discord's
+            // manifest fail with `UnknownIssuer` while the browser opened it fine.
+            .tls_config(crate::update::tls_config())
             .http_status_as_error(false)
             .max_redirects(redirects)
             .timeout_resolve(Some(Duration::from_secs(10)))
@@ -380,7 +398,10 @@ impl HttpRange {
             .timeout_global(Some(Duration::from_secs(120)))
             .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
             .build()
-            .into()
+    }
+
+    fn agent(redirects: u32) -> ureq::Agent {
+        Self::config(redirects).into()
     }
 }
 
@@ -485,6 +506,9 @@ impl Http for HttpRange {
     }
 
     fn range(&self, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
+        if end < start {
+            bail!("a range that ends before it starts: {start}-{end}");
+        }
         if !supported::url_allowed(url) {
             bail!("not Discord's download host: {url}");
         }
@@ -496,6 +520,18 @@ impl Http for HttpRange {
         // A server that ignores the range would send the whole file.
         if resp.status().as_u16() != 206 {
             bail!("the server answered {} to a range request", resp.status());
+        }
+        // And a 206 for some other range would splice the wrong bytes into the
+        // package: the answer must start where the request did.
+        let range_start = resp
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().strip_prefix("bytes "))
+            .and_then(|v| v.split('-').next())
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        if range_start != Some(start) {
+            bail!("the server answered a range request from {start} with another range");
         }
         resp.body_mut()
             .with_config()
@@ -730,7 +766,15 @@ pub fn restore_moved_data(local: &Path, roaming: &Path) -> io::Result<Vec<String
     let mut restored = Vec::new();
     for name in MOVED_FILES {
         let (here, there) = (local.join(name), roaming.join(name));
-        if here.is_file() || !there.is_file() {
+        // A link is never read through or taken for the restored file: what it
+        // points at is not Discord's account file, and an endless target would
+        // fill the disk.
+        let there_meta = fs::symlink_metadata(&there);
+        if here.is_file()
+            || !there_meta
+                .as_ref()
+                .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink() && m.len() <= 64 << 20)
+        {
             continue;
         }
         // Without the mark only the accounts file says it was moved; a lone session file is
@@ -743,9 +787,13 @@ pub fn restore_moved_data(local: &Path, roaming: &Path) -> io::Result<Vec<String
         // truncated file that every later run takes for the restored one.
         let tmp = local.join(format!(".{name}.phoecord-tmp-{}", random_token()));
         let copied = (|| -> io::Result<()> {
-            let mut from = File::open(&there)?;
+            let mut from = File::open(&there)?.take((64 << 20) + 1);
             let mut to = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-            io::copy(&mut from, &mut to)?;
+            if io::copy(&mut from, &mut to)? > 64 << 20 {
+                return Err(io::Error::other(
+                    "the moved account file is implausibly large",
+                ));
+            }
             to.sync_all()?;
             drop(to);
             if is_symlink(&here) {
@@ -771,19 +819,21 @@ pub fn restore_moved_data(local: &Path, roaming: &Path) -> io::Result<Vec<String
 /// settings 2.0.x moved out. Returns how many keys went back; a file that is not a JSON object is
 /// left alone.
 fn merge_moved_prefs(local: &Path, roaming: &Path) -> io::Result<usize> {
-    let Ok(bytes) = fs::read(roaming) else {
+    let Some(bytes) = read_regular(roaming) else {
         return Ok(0);
     };
     let Ok(serde_json::Value::Object(moved)) = serde_json::from_slice(&bytes) else {
         return Ok(0);
     };
-    let mut prefs = match fs::read(local) {
-        Ok(b) => match serde_json::from_slice(&b) {
+    let mut prefs = match read_regular(local) {
+        Some(b) => match serde_json::from_slice(&b) {
             Ok(serde_json::Value::Object(map)) => map,
             _ => return Ok(0),
         },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => serde_json::Map::new(),
-        Err(e) => return Err(e),
+        // Missing (or a link, or implausibly large): start from nothing only
+        // when it is really not there; anything else is left alone.
+        None if fs::symlink_metadata(local).is_err() => serde_json::Map::new(),
+        None => return Ok(0),
     };
     let mut added = 0;
     for (key, value) in moved {
@@ -1004,6 +1054,23 @@ fn same_drive(staged: &Path, dir: &Path) -> bool {
 /// Copies the folder `from` into the existing folder `to`. Links are refused, never copied
 /// or followed: a staged build holds none, so one appearing means it was tampered with.
 fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+    // A staged build is bounded by the unpack caps; a copy that meets more
+    // than that was tampered with, and copying it whole could fill the disk.
+    let mut budget = (MAX_FILES, MAX_UNPACKED);
+    copy_tree_inner(from, to, 0, &mut budget)
+}
+
+fn copy_tree_inner(
+    from: &Path,
+    to: &Path,
+    depth: usize,
+    budget: &mut (usize, u64),
+) -> io::Result<()> {
+    if depth > 64 {
+        return Err(io::Error::other(
+            "the staged build is nested implausibly deep",
+        ));
+    }
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let (src, dest) = (entry.path(), to.join(entry.file_name()));
@@ -1016,7 +1083,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
         }
         if kind.is_dir() {
             fs::create_dir(&dest)?;
-            copy_tree(&src, &dest)?;
+            copy_tree_inner(&src, &dest, depth + 1, budget)?;
             continue;
         }
         if !kind.is_file() {
@@ -1025,12 +1092,33 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
                 src.display()
             )));
         }
-        let mut input = File::open(&src)?;
+        budget.0 = budget
+            .0
+            .checked_sub(1)
+            .ok_or_else(|| io::Error::other("the staged build holds implausibly many files"))?;
+        let size = fs::metadata(&src)?.len();
+        budget.1 = budget
+            .1
+            .checked_sub(size)
+            .ok_or_else(|| io::Error::other("the staged build is implausibly large"))?;
+        let mut input = File::open(&src)?.take(size + 1);
         let mut output = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&dest)?;
-        io::copy(&mut input, &mut output)?;
+        if io::copy(&mut input, &mut output)? > size {
+            return Err(io::Error::other("a staged file grew while it was copied"));
+        }
+        // The mode the package carried, without setuid/setgid/sticky bits a
+        // tampered tree could plant, and always owner-readable so the copy
+        // can be verified and removed again.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&src)?.permissions().mode();
+            output.set_permissions(fs::Permissions::from_mode((mode & 0o755) | 0o400))?;
+        }
+        #[cfg(not(unix))]
         output.set_permissions(fs::metadata(&src)?.permissions())?;
     }
     Ok(())
@@ -1136,7 +1224,7 @@ fn tree_measure(dir: &Path) -> Option<(usize, u64)> {
         .collect::<io::Result<Vec<_>>>()
         .ok()?
         .into_iter()
-        .sum();
+        .fold(0u64, u64::saturating_add);
     Some((files.len(), bytes))
 }
 
@@ -1163,7 +1251,7 @@ fn tree_digest_measure(
     for rel in &files {
         let path = dir.join(rel);
         let meta = fs::symlink_metadata(&path)?;
-        bytes += meta.len();
+        bytes = bytes.saturating_add(meta.len());
         if meta.file_type().is_symlink() {
             hash.update(b"link\0");
             hash.update(rel.to_string_lossy().as_bytes());
@@ -1415,11 +1503,15 @@ fn floor_key(channel: Option<Release>) -> &'static str {
 /// The highest version of `channel` ever installed beside `app`, when one is recorded.
 pub(crate) fn version_floor(app: &Path, channel: Option<Release>) -> Option<String> {
     let text = read_regular_string(&floor_path(app))?;
-    text.lines().find_map(|line| {
-        let (key, version) = line.split_once(' ')?;
-        (key == floor_key(channel) && supported::parts(version).is_some())
-            .then(|| version.to_string())
-    })
+    // Duplicate keys (a hand-edited or half-merged file): the highest wins, so
+    // an old line left above a newer one cannot lower the floor.
+    text.lines()
+        .filter_map(|line| {
+            let (key, version) = line.split_once(' ')?;
+            (key == floor_key(channel) && supported::parts(version).is_some())
+                .then(|| version.to_string())
+        })
+        .max_by_key(|v| supported::parts(v))
 }
 
 /// Records `version` as reached beside `app`, when it is higher than what is recorded.
@@ -1428,17 +1520,28 @@ pub(crate) fn raise_floor(app: &Path, channel: Option<Release>, version: &str) {
     let Some(parts) = supported::parts(version) else {
         return;
     };
-    let mut lines: Vec<(String, String)> = read_regular_string(&floor_path(app))
-        .map(|text| {
-            text.lines()
-                .filter_map(|line| {
-                    let (key, recorded) = line.split_once(' ')?;
-                    supported::parts(recorded)?;
-                    Some((key.to_string(), recorded.to_string()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut lines: Vec<(String, String)> = Vec::new();
+    if let Some(text) = read_regular_string(&floor_path(app)) {
+        for line in text.lines() {
+            let Some((key, recorded)) = line.split_once(' ') else {
+                continue;
+            };
+            if supported::parts(recorded).is_none() {
+                continue;
+            }
+            // One line per key, the highest recorded: duplicates collapse.
+            match lines.iter_mut().find(|(name, _)| name == key) {
+                Some((_, old))
+                    if supported::parts(old)
+                        .is_some_and(|o| supported::parts(recorded).is_some_and(|n| o < n)) =>
+                {
+                    *old = recorded.to_string();
+                }
+                Some(_) => {}
+                None => lines.push((key.to_string(), recorded.to_string())),
+            }
+        }
+    }
     let key = floor_key(channel);
     match lines.iter_mut().find(|(name, _)| name == key) {
         Some((_, recorded)) => {
@@ -1562,6 +1665,11 @@ fn staged_before(data_dir: &Path, distro: &Distro) -> Option<PathBuf> {
 
 /// The staged `version` went in (or is not wanted): removes what is left of it.
 pub(crate) fn forget_staged(data_dir: &Path, version: &str) {
+    // The version names a folder to remove whole: anything that is not a
+    // dotted version could name a folder outside staging.
+    if supported::parts(version).is_none() {
+        return;
+    }
     let _ = remove_any(&staging_dir(data_dir).join(version));
     let _ = fs::remove_file(chosen_marker(data_dir, version));
     let _ = fs::remove_file(legacy_chosen_marker(data_dir, version));
@@ -1777,6 +1885,16 @@ pub fn download(
     if is_symlink(&done_path) {
         let _ = fs::remove_file(&done_path);
     }
+    // A folder (or anything that is not a plain file) where the finished
+    // package goes is not ours to remove whole at the end of the download.
+    if let Ok(meta) = fs::symlink_metadata(&done_path)
+        && !meta.is_file()
+    {
+        return Err(Error::Io(format!(
+            "{} is not a package file",
+            done_path.display()
+        )));
+    }
     // A whole package an earlier run had no room to unpack: checked again below, not fetched again.
     if done_path.is_file() {
         let part = new_part_path(dir, &distro.version);
@@ -1961,8 +2079,15 @@ pub fn download(
         let _ = fs::remove_file(&part);
         return Err(Error::HashMismatch);
     }
-    if fs::symlink_metadata(&done_path).is_ok() {
-        remove_any(&done_path)?;
+    // Only a file or a link is replaced here, never a folder tree.
+    if let Ok(meta) = fs::symlink_metadata(&done_path) {
+        if meta.is_dir() && !meta.file_type().is_symlink() {
+            return Err(Error::Io(format!(
+                "{} is a folder, not a package file",
+                done_path.display()
+            )));
+        }
+        fs::remove_file(&done_path)?;
     }
     fs::rename(&part, &done_path)?;
     Ok(done_path)
@@ -2225,7 +2350,7 @@ pub fn unpack(package: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), Erro
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = entry.header().mode().unwrap_or(0o644) & 0o755;
+            let mode = (entry.header().mode().unwrap_or(0o644) & 0o755) | 0o400;
             _out.set_permissions(fs::Permissions::from_mode(mode))?;
         }
     }
@@ -2461,7 +2586,7 @@ pub fn installed_version(app: &Path, exe: &Path) -> Option<String> {
         return Some(v.to_string());
     }
     let json: serde_json::Value =
-        serde_json::from_slice(&fs::read(app.join(PACKAGING)).ok()?).ok()?;
+        serde_json::from_slice(&read_regular(&app.join(PACKAGING))?).ok()?;
     let text = match json.get("version")? {
         serde_json::Value::String(s) => s.clone(),
         serde_json::Value::Array(a) => a
@@ -2495,7 +2620,7 @@ pub fn mac_bundle_client(app: &Path) -> Option<PathBuf> {
 /// build ([`mac_bundle_client`] says how one is told from Electron Discord).
 pub fn mac_phoenix_exe(bundle: &Path) -> Option<PathBuf> {
     let contents = bundle.join("Contents");
-    let plist = fs::read_to_string(contents.join("Info.plist")).ok()?;
+    let plist = read_regular_string(&contents.join("Info.plist"))?;
     let id = plist_string(&plist, "CFBundleIdentifier")?;
     let phoenix = id == "com.discord.DesktopGpui" || id.starts_with("com.hnc.Discord");
     if !phoenix
@@ -2516,7 +2641,7 @@ pub fn mac_phoenix_exe(bundle: &Path) -> Option<PathBuf> {
 #[must_use]
 pub fn mac_bundle_version(exe: &Path) -> Option<String> {
     let contents = exe.parent()?.parent()?;
-    let plist = fs::read_to_string(contents.join("Info.plist")).ok()?;
+    let plist = read_regular_string(&contents.join("Info.plist"))?;
     plist_string(&plist, "CFBundleVersion").filter(|v| !v.is_empty())
 }
 
@@ -2535,7 +2660,7 @@ pub fn plist_string(text: &str, key: &str) -> Option<String> {
 /// The executable `discord-packaging.json` names, when it is a bare file name in `app`.
 fn packaged(app: &Path) -> Option<PathBuf> {
     let json: serde_json::Value =
-        serde_json::from_slice(&fs::read(app.join(PACKAGING)).ok()?).ok()?;
+        serde_json::from_slice(&read_regular(&app.join(PACKAGING))?).ok()?;
     let name = json.get("runtime_executable")?.as_str()?;
     let exe = app.join(name);
     (Path::new(name).file_name() == Some(name.as_ref()) && exe.is_file()).then_some(exe)
@@ -2788,7 +2913,10 @@ fn recover_swap(app: &Path) -> Result<bool> {
         let rel = Path::new(rel);
         // The journal is a local file, but a path in it must still stay inside both folders.
         if rel.as_os_str().is_empty()
-            || !rel.components().all(|c| matches!(c, Component::Normal(_)))
+            || reserved_rel(rel)
+            || !rel
+                .components()
+                .all(|c| matches!(c, Component::Normal(n) if plain_name(&n.to_string_lossy())))
         {
             stuck.push(rel.display().to_string());
             continue;
@@ -2895,6 +3023,7 @@ fn swap(staged: &Path, app: &Path) -> Result<()> {
     let journal = write_journal(staged, app, &files)?;
     // Each moved file, where it went, and the copy it moved aside.
     let mut moved = Vec::<(PathBuf, PathBuf, Option<PathBuf>)>::new();
+    let mut stale_copies = Vec::<PathBuf>::new();
     let result = files.iter().try_for_each(|rel| -> io::Result<()> {
         let from = staged.join(rel);
         let dest = app.join(rel);
@@ -2911,6 +3040,10 @@ fn swap(staged: &Path, app: &Path) -> Result<()> {
         let stale = fs::symlink_metadata(&old_path)
             .is_ok()
             .then_some(old_path.clone());
+        // Only a copy moved aside by this swap may be put back on failure. A
+        // stale copy from an earlier finished swap is cleaned up after this
+        // one succeeds; putting it back where nothing was installed would
+        // resurrect an old file as if it were the installed one.
         let old = if fs::symlink_metadata(&dest).is_ok() {
             if stale.is_some() {
                 fs::remove_file(&old_path)?;
@@ -2918,7 +3051,7 @@ fn swap(staged: &Path, app: &Path) -> Result<()> {
             fs::rename(&dest, &old_path)?;
             Some(old_path)
         } else {
-            stale
+            None
         };
         if let Err(err) = fs::rename(&from, &dest) {
             if let Some(old) = &old
@@ -2927,6 +3060,11 @@ fn swap(staged: &Path, app: &Path) -> Result<()> {
                 let _ = fs::rename(old, &dest);
             }
             return Err(err);
+        }
+        if old.is_none()
+            && let Some(stale) = stale
+        {
+            stale_copies.push(stale);
         }
         moved.push((from, dest, old));
         Ok(())
@@ -2964,21 +3102,37 @@ fn swap(staged: &Path, app: &Path) -> Result<()> {
         })?;
     }
     // A helper Discord left running keeps its old copy until it exits.
-    for old in moved.into_iter().filter_map(|(_, _, old)| old) {
+    for old in moved
+        .into_iter()
+        .filter_map(|(_, _, old)| old)
+        .chain(stale_copies)
+    {
         let _ = fs::remove_file(old);
     }
     Ok(())
 }
 
-/// The files under `dir`, relative to it.
+/// The files under `dir`, relative to it. A tree nested or populated beyond
+/// what a build can hold is refused instead of recursing (and allocating)
+/// without bound on a tampered folder.
 fn walk(dir: &Path, rel: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
+    walk_inner(dir, rel, files, 0)
+}
+
+fn walk_inner(dir: &Path, rel: &Path, files: &mut Vec<PathBuf>, depth: usize) -> io::Result<()> {
+    if depth > 64 || files.len() > MAX_FILES {
+        return Err(io::Error::other("the build tree is implausibly large"));
+    }
     for entry in fs::read_dir(dir.join(rel))? {
         let entry = entry?;
         let path = rel.join(entry.file_name());
         if entry.file_type()?.is_dir() {
-            walk(dir, &path, files)?;
+            walk_inner(dir, &path, files, depth + 1)?;
         } else {
             files.push(path);
+            if files.len() > MAX_FILES {
+                return Err(io::Error::other("the build tree is implausibly large"));
+            }
         }
     }
     Ok(())
@@ -2991,14 +3145,30 @@ fn walk_all(
     files: &mut Vec<PathBuf>,
     dirs: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
+    walk_all_inner(dir, rel, files, dirs, 0)
+}
+
+fn walk_all_inner(
+    dir: &Path,
+    rel: &Path,
+    files: &mut Vec<PathBuf>,
+    dirs: &mut Vec<PathBuf>,
+    depth: usize,
+) -> io::Result<()> {
+    if depth > 64 || files.len() + dirs.len() > MAX_FILES {
+        return Err(io::Error::other("the build tree is implausibly large"));
+    }
     for entry in fs::read_dir(dir.join(rel))? {
         let entry = entry?;
         let path = rel.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             dirs.push(path.clone());
-            walk_all(dir, &path, files, dirs)?;
+            walk_all_inner(dir, &path, files, dirs, depth + 1)?;
         } else {
             files.push(path);
+        }
+        if files.len() + dirs.len() > MAX_FILES {
+            return Err(io::Error::other("the build tree is implausibly large"));
         }
     }
     Ok(())
@@ -3016,6 +3186,20 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn discords_manifest_is_fetched_directly_with_the_os_trust_store() {
+        // No environment proxy (an old PhoeCord proxy left in `HTTPS_PROXY` answered
+        // TLS with its own CA), and roots from the OS store, not ureq's bundled ones:
+        // either one alone made the manifest die with `UnknownIssuer`.
+        let config = HttpRange::config(0);
+        assert!(config.https_only());
+        assert!(config.proxy().is_none());
+        assert!(matches!(
+            config.tls_config().root_certs(),
+            ureq::tls::RootCerts::PlatformVerifier
+        ));
+    }
 
     /// Serves `body` by ranges; can fail the first `fail` range calls, stop serving after
     /// `stop_after` calls (sets the cancel flag), and logs every range asked for.
@@ -4505,5 +4689,65 @@ mod linux_tests {
             unpack(&pkg, &t.path().join("out3"), &AtomicBool::new(false)),
             Err(Error::Unpack(_))
         ));
+    }
+
+    #[test]
+    fn floor_takes_the_highest_of_duplicate_keys() {
+        let t = tempfile::tempdir().unwrap();
+        let app = t.path().join("DiscordPhoenix").join("app");
+        std::fs::create_dir_all(app.parent().unwrap()).unwrap();
+        std::fs::write(
+            t.path().join("DiscordPhoenix").join(VERSION_FLOOR),
+            "stable 2.0.100\nstable 2.0.200\nstable 2.0.150\n",
+        )
+        .unwrap();
+        assert_eq!(
+            version_floor(&app, Some(Release::Stable)).as_deref(),
+            Some("2.0.200")
+        );
+        raise_floor(&app, Some(Release::Stable), "2.0.180");
+        assert_eq!(
+            version_floor(&app, Some(Release::Stable)).as_deref(),
+            Some("2.0.200")
+        );
+    }
+
+    #[test]
+    fn forget_staged_refuses_a_traversing_version() {
+        let t = tempfile::tempdir().unwrap();
+        let victim = t.path().join("victim");
+        std::fs::create_dir_all(&victim).unwrap();
+        std::fs::write(victim.join("keep.txt"), "keep").unwrap();
+        forget_staged(t.path(), "../victim");
+        assert!(victim.join("keep.txt").exists());
+    }
+
+    #[test]
+    fn read_regular_refuses_oversized_files() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("big");
+        std::fs::write(&f, vec![b'x'; (READ_REGULAR_LIMIT + 1) as usize]).unwrap();
+        assert!(read_regular(&f).is_none());
+    }
+
+    #[test]
+    fn swap_failure_does_not_resurrect_a_stale_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let staged = t.path().join("staged");
+        let app = t.path().join("app");
+        std::fs::create_dir_all(&staged).unwrap();
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(staged.join("a.txt"), "new a").unwrap();
+        std::fs::write(staged.join("b.txt"), "new b").unwrap();
+        // A stale moved-aside copy of a file that is not installed, and a
+        // folder where b.txt must land so the swap fails after a.txt moved.
+        std::fs::write(app.join(format!("a.txt{OLD_SUFFIX}")), "stale a").unwrap();
+        std::fs::create_dir_all(app.join("b.txt")).unwrap();
+        assert!(swap(&staged, &app).is_err());
+        assert!(!app.join("a.txt").exists(), "stale copy resurrected");
+        assert_eq!(
+            std::fs::read_to_string(staged.join("a.txt")).unwrap(),
+            "new a"
+        );
     }
 }

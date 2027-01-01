@@ -81,8 +81,12 @@ fn constructor() {
     if let Err(e) = std::thread::Builder::new()
         .name("phoecord-loader".into())
         .spawn(move || {
-            if std::panic::catch_unwind(|| worker(gate_only)).is_err() {
-                mark_failed(&Logger::from_env(), "the loader worker panicked");
+            if let Err(payload) = std::panic::catch_unwind(|| worker(gate_only)) {
+                let why = crate::log::panic_reason(&*payload);
+                mark_failed(
+                    &Logger::from_env(),
+                    &format!("the loader worker panicked: {why}"),
+                );
             }
         })
     {
@@ -101,7 +105,7 @@ fn worker(gate_only: bool) {
     log.log(&format!(
         "phoecord-loader {} started in {} (Linux, LD_PRELOAD; constructor {} ms ago)",
         env!("CARGO_PKG_VERSION"),
-        exe.display(),
+        crate::log::path_for_log(&exe),
         STARTED.get().map_or(0, |t| t.elapsed().as_millis())
     ));
     if gate_only {
@@ -125,7 +129,7 @@ fn analyze(log: &Logger) {
     };
     log.log(&format!(
         "image: {} loaded at {:#x}",
-        running.exe.display(),
+        crate::log::path_for_log(&running.exe),
         running.bias
     ));
     let started = Instant::now();
@@ -185,7 +189,9 @@ fn analyze(log: &Logger) {
         let len = range.len();
         crate::hooks::element_ids::start(log, running.bias, len, v.file_version.clone());
         crate::hooks::element_rules::start(log, running.bias, len);
-        crate::hooks::icon_pack::start(log, running.bias);
+        if !crate::hooks::skip::skipped("icon_pack") {
+            crate::hooks::icon_pack::start(log, running.bias);
+        }
     }
     let ui = install_ui(log, &scan, running.bias);
     log.log(if ui {
@@ -331,6 +337,10 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
         let _ = set.roll_back(before);
         return false;
     }
+    // The theme is prepared even when no hook of it went in (its live reload
+    // still runs), so `theme.is_some()` alone is not a hook on the screen:
+    // what counts is a hook this call actually added.
+    let any_hook = set.len() > before;
     let started = Instant::now();
     // `install_since` takes out what this call added when installing fails, as everywhere.
     let installed = set.install_since(before);
@@ -358,7 +368,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
                 log.log("settings page: hooked (render, title; the sidebar's list call next)");
                 crate::worker::start_linux_settings(log, s);
             }
-            true
+            any_hook
         }
         Err(e) => {
             log.log(&format!(

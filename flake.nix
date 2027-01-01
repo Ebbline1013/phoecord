@@ -13,7 +13,7 @@
       version = (lib.importTOML ./Cargo.toml).workspace.package.version;
       meta = {
         description = "Themes and Quick CSS for Discord Phoenix";
-        homepage = "https://phoecord.dev";
+        homepage = "https://github.com/Ebbline1013/phoecord";
         license = lib.licenses.gpl3Plus;
         platforms = [ system ];
         mainProgram = "phoecord";
@@ -141,7 +141,9 @@
           apps=$out/share/applications
           mkdir -p $apps $out/share/icons/hicolor/256x256/apps $out/share/licenses/phoecord
           assets=${self}/crates/phoecord-installer-gui/assets
-          cp $assets/linux/phoecord-installer.desktop $apps/
+          # Absolute Exec: a desktop session's PATH need not hold the Nix profile.
+          sed "s|^Exec=phoecord-installer$|Exec=$out/bin/phoecord-installer|" \
+            $assets/linux/phoecord-installer.desktop > $apps/phoecord-installer.desktop
           cp $assets/icon/icon-256.png $out/share/icons/hicolor/256x256/apps/phoecord-installer.png
           cp -r ${self}/LICENSE ${self}/NOTICE ${self}/LICENSES ${self}/docs/TERMS.md ${self}/docs/TERMS.ru.md ${self}/docs/TERMS.ja.md $out/share/licenses/phoecord/
           # Discord Phoenix through PhoeCord, inside the FHS environment.
@@ -149,7 +151,7 @@
           [Desktop Entry]
           Type=Application
           Name=Discord Phoenix (PhoeCord, Nix)
-          Exec=phoecord launch --channel phoenix
+          Exec=$out/bin/phoecord launch --channel phoenix
           Icon=phoecord-installer
           Terminal=false
           Categories=Network;InstantMessaging;

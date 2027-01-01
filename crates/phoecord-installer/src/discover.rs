@@ -85,23 +85,27 @@ impl Roots {
     /// The real machine's folders.
     pub fn system() -> Roots {
         let home = dirs::home_dir();
+        // Portable mode never looks in the PC's own folders, on any OS: the
+        // stick's Phoenix only, so a host install is neither found nor
+        // touched by a portable run.
+        let portable = phoecord_core::portable::current().is_some();
         Roots {
             // Portable mode looks for Phoenix in `<root>\phoenix` only, never in the PC's folders.
             local_app_data: match phoecord_core::portable::current() {
                 Some(p) => Some(p.phoenix_local()),
                 None => dirs::data_local_dir(),
             },
-            config_dirs: if cfg!(target_os = "linux") {
+            config_dirs: if cfg!(target_os = "linux") && !portable {
                 dirs::config_dir().into_iter().collect()
             } else {
                 Vec::new()
             },
             flatpak_config_dirs: match &home {
-                Some(h) if cfg!(target_os = "linux") => vec![h.join(FLATPAK_CONFIG)],
+                Some(h) if cfg!(target_os = "linux") && !portable => vec![h.join(FLATPAK_CONFIG)],
                 _ => Vec::new(),
             },
             mac_support_dirs: match &home {
-                Some(h) if cfg!(target_os = "macos") => {
+                Some(h) if cfg!(target_os = "macos") && !portable => {
                     vec![h.join("Library/Application Support")]
                 }
                 _ => Vec::new(),
@@ -141,9 +145,17 @@ fn order(c: &Client) -> (u8, bool, usize, PathBuf) {
         .parent()
         .and_then(Path::file_name)
         .and_then(|n| {
-            WINDOWS_CHANNEL_DIRS
-                .iter()
-                .position(|d| d.eq_ignore_ascii_case(&n.to_string_lossy()))
+            let name = n.to_string_lossy();
+            // Both spellings of a channel folder rank the same: `DiscordPTB`
+            // on Windows, `discordptb` on Linux and macOS, Development last.
+            [
+                "discord",
+                "discordptb",
+                "discordcanary",
+                "discorddevelopment",
+            ]
+            .iter()
+            .position(|d| d.eq_ignore_ascii_case(&name))
         })
         .unwrap_or(WINDOWS_CHANNEL_DIRS.len());
     (
@@ -254,18 +266,23 @@ pub fn clients_at(dir: &Path) -> Vec<Client> {
         .unwrap_or_default();
     // PhoeCord's Phoenix folder: `DiscordPhoenix/app`, or `DiscordPhoenix` itself.
     let parent_name = dir.parent().and_then(Path::file_name);
-    if name == PHOENIX_APP
-        && (parent_name == Some(PHOENIX_DIR.as_ref())
-            || parent_name == Some(LINUX_PHOENIX_DIR.as_ref()))
-    {
+    let parent_is_phoenix = parent_name.is_some_and(|p| {
+        p.eq_ignore_ascii_case(PHOENIX_DIR) || p.eq_ignore_ascii_case(LINUX_PHOENIX_DIR)
+    });
+    if name.eq_ignore_ascii_case(PHOENIX_APP) && parent_is_phoenix {
         return phoenix_at(dir).into_iter().collect();
     }
-    if name == PHOENIX_DIR || name == LINUX_PHOENIX_DIR {
+    if name.eq_ignore_ascii_case(PHOENIX_DIR) || name.eq_ignore_ascii_case(LINUX_PHOENIX_DIR) {
         return phoenix_at(&dir.join(PHOENIX_APP)).into_iter().collect();
     }
     // A channel's data folder (`Discord`, `~/Library/Application Support/discord`): its newest
-    // Phoenix.
-    if WINDOWS_CHANNEL_DIRS.contains(&name.as_str()) || LINUX_CONFIG_DIRS.contains(&name.as_str()) {
+    // Phoenix. Case does not matter: the folder may be `discordphoenix`-style
+    // lower case on a case-insensitive file system.
+    if WINDOWS_CHANNEL_DIRS
+        .iter()
+        .chain(LINUX_CONFIG_DIRS.iter())
+        .any(|d| d.eq_ignore_ascii_case(&name))
+    {
         return early_access_in(dir).into_iter().collect();
     }
     // One early-access build: `Discord/phoenix-x.y.z`.
@@ -510,9 +527,14 @@ pub fn early_access_in(discord_dir: &Path) -> Option<Client> {
             if client.version.is_none() {
                 client.version = Some(name["phoenix-".len()..].to_string());
             }
-            Some(client)
+            // The folder's own version decides which build is newest: the
+            // executable's file version can lag or lead the folder Discord
+            // put it in, and picking by it could start an older build.
+            let folder_version = name["phoenix-".len()..].to_string();
+            Some((version_key(&folder_version), client))
         })
-        .max_by_key(|c| c.version.as_deref().map(version_key))
+        .max_by_key(|(key, _)| key.clone())
+        .map(|(_, client)| client)
 }
 
 /// Where Discord's early access installs Phoenix: `%LOCALAPPDATA%\Discord`.
@@ -664,8 +686,8 @@ mod tests {
         let exe = discord
             .join(format!("phoenix-{version}"))
             .join("Discord.exe");
-        fs::create_dir_all(exe.parent().unwrap()).unwrap();
-        fs::write(&exe, crate::pe_version::fake_pe(exe_version)).unwrap();
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, crate::pe_version::fake_pe(exe_version)).unwrap();
         exe
     }
 
@@ -1290,5 +1312,36 @@ mod linux_phoenix_tests {
                 PathBuf::from("/x/phoecord-phoenix/app")
             }
         );
+    }
+
+    #[test]
+    fn the_newest_early_access_folder_wins_over_exe_versions() {
+        let t = tempfile::tempdir().unwrap();
+        let discord = t.path().join("Discord");
+        let make = |version: &str, exe_version: (u16, u16, u16, u16)| {
+            let exe = discord
+                .join(format!("phoenix-{version}"))
+                .join("Discord.exe");
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::write(&exe, crate::pe_version::fake_pe(Some(exe_version))).unwrap();
+            exe
+        };
+        // The older folder's exe claims the higher file version.
+        make("2.0.100", (2, 0, 999, 0));
+        let newest = make("2.0.200", (2, 0, 100, 0));
+        let got = early_access_in(&discord).unwrap();
+        assert_eq!(got.exe, newest);
+    }
+
+    #[test]
+    fn a_lowercase_channel_folder_is_recognised() {
+        let t = tempfile::tempdir().unwrap();
+        let discord = t.path().join("discordphoenix");
+        let exe = discord.join("app").join("Discord.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, crate::pe_version::fake_pe(Some((2, 0, 100, 0)))).unwrap();
+        let got = clients_at(&discord);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].exe, exe);
     }
 }

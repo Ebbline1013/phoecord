@@ -11,8 +11,11 @@
     <p>PhoeCord runs outside the Flatpak sandbox: it has to start your own Discord.</p>
   </description>
   <launchable type="desktop-id">dev.phoecord.PhoeCord.desktop</launchable>
-  <url type="homepage">https://phoecord.dev</url>
-  <url type="bugtracker">https://github.com/Nanda070/phoecord/issues</url>
+  <url type="homepage">https://github.com/Ebbline1013/phoecord</url>
+  <url type="bugtracker">https://github.com/Ebbline1013/phoecord/issues</url>
+  <releases>
+    <release version="1.7.0" date="2027-01-01"/>
+  </releases>
   <developer id="dev.phoecord">
     <name>Cheterin Group</name>
   </developer>

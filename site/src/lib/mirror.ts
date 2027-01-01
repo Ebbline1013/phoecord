@@ -1,5 +1,6 @@
-// The files of the latest release that phoecord.dev has itself, for people whose network does not
-// let them through to GitHub. scripts/updates.mjs puts them there.
+// The files of the latest release that this site has itself, for people whose network does not
+// let them through to GitHub. scripts/updates.mjs puts them there. (The app updater has no
+// mirror in this fork; this is only the download page's second row of links.)
 
 /** One file each: the four installers and the Linux archive. */
 export const MIRRORED = [/_x64-setup\.exe$/, /_aarch64\.dmg$/, /_amd64\.deb$/, /_x86_64\.rpm$/, /-linux-x86_64\.tar\.gz$/];

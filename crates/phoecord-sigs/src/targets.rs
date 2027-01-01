@@ -1302,9 +1302,12 @@ fn nav_line(n: &Found<NavSlot>) -> Result<String, String> {
 
 /// [`crate::locate::server_row::nodes`] as RVAs from `base`.
 impl Targets {
-    /// Whether everything a full start rests on was found: the transport (`send`, the allocator,
-    /// the gateway's frames and `send_text`, the frame requests, `ClientState`) and the struct
-    /// layouts the settings surface reads. A build where this holds starts with every hook
+    /// Whether everything a full start rests on was found: the allocator, the
+    /// frame requests, the theme global, the overlay render, and the switch-row
+    /// and settings-page layouts the settings surface reads. (The transport,
+    /// gateway and `ClientState` fields are kept for cache compatibility and
+    /// no longer located, so they are not part of this.) A build where this
+    /// holds starts with every hook
     /// (`[phoenix] gate_only = "auto"`), each of which still turns off alone when its own target
     /// misses.
     #[must_use]

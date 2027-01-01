@@ -33,7 +33,10 @@ fn path(env: &Env) -> PathBuf {
 
 /// The accepted version, or `None` when nothing (or something unreadable) is stored.
 pub fn accepted(env: &Env) -> Option<u32> {
-    std::fs::read_to_string(path(env)).ok()?.trim().parse().ok()
+    // Capped and never through a link: a planted endless file must not hang
+    // or exhaust every start that asks.
+    let bytes = crate::shortcut::read_capped(&path(env), 64)?;
+    std::str::from_utf8(&bytes).ok()?.trim().parse().ok()
 }
 
 /// True when nothing is stored or the stored version is lower than [`TERMS_VERSION`].
@@ -46,7 +49,8 @@ pub fn accept(env: &Env, version: u32) -> Result<()> {
     let log = InstallLog::in_dir(&env.data_dir);
     create_dir_logged(&log, &env.data_dir)?;
     let p = path(env);
-    std::fs::write(&p, format!("{version}\n"))
+    // Replaced whole, never written through a link planted at the file.
+    crate::shortcut::write_file_replace(&p, format!("{version}\n").as_bytes())
         .with_context(|| format!("writing {}", p.display()))?;
     log.record(Step::File { path: p })?;
     Ok(())
@@ -115,5 +119,20 @@ mod tests {
         let r = crate::uninstall::uninstall_all(&e, &FakeSystem::default()).unwrap();
         assert!(r.is_clean());
         assert!(!path(&e).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_terms_file_is_never_followed() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Linux, t.path());
+        std::fs::create_dir_all(&e.data_dir).unwrap();
+        let victim = t.path().join("victim");
+        std::fs::write(&victim, "99\n").unwrap();
+        std::os::unix::fs::symlink(&victim, path(&e)).unwrap();
+        assert_eq!(accepted(&e), None);
+        accept(&e, TERMS_VERSION).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "99\n");
+        assert_eq!(accepted(&e), Some(TERMS_VERSION));
     }
 }

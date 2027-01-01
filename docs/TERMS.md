@@ -14,14 +14,15 @@ Modifying the Discord client is against Discord's Terms of Service. Discord may 
 
 ## 3. No warranty, no liability
 
-PhoeCord is provided "as is". The developers are not liable for any loss or damage from using it. The exact wording is in sections 15 and 16 of the GPL-3.0-or-later in the [`LICENSE`](https://github.com/Nanda070/phoecord/blob/main/LICENSE) file.
+PhoeCord is provided "as is". The developers are not liable for any loss or damage from using it. The exact wording is in sections 15 and 16 of the GPL-3.0-or-later in the [`LICENSE`](https://github.com/Ebbline1013/phoecord/blob/main/LICENSE) file.
 
 ## 4. What PhoeCord does on your computer
 
 - It works **inside Discord Phoenix only** (Windows, Linux, macOS with Apple Silicon): themes, Quick CSS and PhoeCord's own settings page. It does not support Discord's Electron client, Android or iPhone.
 - It **never sits in your traffic**: no proxy, no local certificate authority, nothing added to your trust store.
 - It can **start at startup**, if you leave that on.
-- It **updates itself**, if you leave that on. At most once an hour it contacts `api.github.com` and GitHub's download servers, or PhoeCord's own site `phoecord.dev` when GitHub can't be reached (GitHub, which also hosts the site, sees your IP address; nothing about you or your Discord account is sent) and downloads the installer for this system, `SHA256SUMS` and `SHA256SUMS.minisig`. It installs only if `SHA256SUMS` is signed with the owner's offline minisign key (the public key is built into PhoeCord) for that same version and the installer's SHA-256 matches; otherwise nothing is installed. The update is installed when you start Discord with PhoeCord's shortcut while no Discord is open, when the PhoeCord window starts, or in the background once Discord is closed, never in the middle of a session; on Linux the window asks for your password. Turn it off in Settings in the window or with `[update] auto = false` in `config.toml`; `phoecord upgrade` checks by hand. CLI archives and source builds are never updated automatically.
+- It **updates itself**, if you leave that on. At most once an hour it contacts `api.github.com` and GitHub's download servers (this fork's repository only; there is no mirror, and the upstream project's site and releases are never used. GitHub sees your IP address; nothing about you or your Discord account is sent) and downloads the installer for this system, `SHA256SUMS` and `SHA256SUMS.minisig`. It installs only if `SHA256SUMS` is signed with the owner's offline minisign key (the public key is built into PhoeCord) for that same version and the installer's SHA-256 matches; otherwise nothing is installed. The update is installed when you start Discord with PhoeCord's shortcut while no Discord is open, when the PhoeCord window starts, or in the background once Discord is closed, never in the middle of a session; on Linux the window asks for your password. Turn it off in Settings in the window or with `[update] auto = false` in `config.toml`; `phoecord upgrade` checks by hand. CLI archives and source builds are never updated automatically.
+- An optional **fingerprint lock** (off by default, on PhoeCord's settings page inside Discord): with it on, opening Discord through PhoeCord first asks the operating system to verify you (Windows Hello or Touch ID; a PIN or the password works too, as the OS allows), and turning it on or off asks once there. No biometric data reaches PhoeCord. It guards PhoeCord's shortcut only: starting Phoenix directly, or editing `config.toml` by hand, still gets in, and nothing is encrypted. It cannot be turned on where no verification is available (Linux, for now).
 - There is **no telemetry**. PhoeCord has no account and collects nothing about you for its developers.
 - It **contacts other sites**, and each of them sees your IP address. None of them gets your Discord token. On its own PhoeCord asks Discord for new builds of Phoenix, and the site of a theme or an icon pack you installed for its updates and pictures.
 
@@ -33,8 +34,8 @@ Releases are not code-signed (the binaries have no publisher certificate), so yo
 
 ## 6. Where to report
 
-- Any problem, bug or question: [GitHub Issues](https://github.com/Nanda070/phoecord/issues).
-- A leak of personal data or secrets, or a vulnerability: **privately** to `nandak070` on Discord, as described in [`SECURITY.md`](https://github.com/Nanda070/phoecord/blob/main/SECURITY.md). Never in a public issue.
+- Any problem, bug or question: [GitHub Issues](https://github.com/Ebbline1013/phoecord/issues).
+- A leak of personal data or secrets, or a vulnerability: **privately**, as described in [`SECURITY.md`](https://github.com/Ebbline1013/phoecord/blob/main/SECURITY.md). Never in a public issue.
 
 ## 7. Changes
 

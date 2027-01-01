@@ -80,9 +80,42 @@ pub fn default_log_path() -> Option<PathBuf> {
     log_path(phoecord_core::portable::local_app_data())
 }
 
-/// One line: `[<unix seconds>.<millis>] [pid <pid>] <message>`.
+/// A path as the log may show it: its length and extension, never the path
+/// itself (it holds the user's name and folders, and the log is what gets
+/// sent for support). Every entry point uses this one form.
+pub fn path_for_log(path: &Path) -> String {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map_or_else(String::new, |e| format!(", .{e}"));
+    format!("<path: {} bytes{ext}>", path.as_os_str().len())
+}
+
+/// A panic payload as one loggable reason, capped: the worker's catch sites
+/// log this instead of a bare "panicked", so a support log says why.
+pub fn panic_reason(payload: &(dyn std::any::Any + Send)) -> String {
+    let text = if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "a panic with no message".to_string()
+    };
+    text.chars().take(512).collect()
+}
+
+/// One line: `[<unix seconds>.<millis>] [pid <pid>] <message>`. The message is
+/// kept to that one line (control characters become spaces, so an error text
+/// holding a newline cannot forge another session's line) and capped, so one
+/// huge message cannot crowd the log's kept sessions out.
 pub fn format_line(now: SystemTime, pid: u32, msg: &str) -> String {
     let d = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let msg: String = msg
+        .chars()
+        .take(8192)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     format!(
         "[{}.{:03}] [pid {pid}] {msg}\n",
         d.as_secs(),
@@ -317,6 +350,7 @@ mod tests {
     #[test]
     fn appends_and_creates_folders() {
         let dir = std::env::temp_dir().join(format!("phoecord-log-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
         let path = dir.join("PhoeCord").join("loader.log");
         let log = Logger::new(Some(path.clone()));
         log.log("one");

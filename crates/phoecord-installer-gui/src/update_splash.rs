@@ -246,7 +246,7 @@ impl eframe::App for Splash {
                 if body.drag_started() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
-                if close_button(ui, area) {
+                if close_button(ui, area, &self.tr.t("gui-close")) {
                     proto::clear(&self.data);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -255,12 +255,14 @@ impl eframe::App for Splash {
 }
 
 /// A small cross in the top right corner; true when it is clicked.
-fn close_button(ui: &mut egui::Ui, area: Rect) -> bool {
+fn close_button(ui: &mut egui::Ui, area: Rect, label: &str) -> bool {
     let r = Rect::from_min_size(
         pos2(area.right() - 34.0, area.top() + 6.0),
         vec2(28.0, 28.0),
     );
     let resp = ui.interact(r, egui::Id::new("splash-close"), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    crate::widgets::focus_ring(ui, &resp, r, theme::R_CONTROL);
     let col = if resp.hovered() {
         color::TEXT
     } else {

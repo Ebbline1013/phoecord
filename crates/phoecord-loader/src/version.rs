@@ -143,6 +143,11 @@ pub fn file_text(image: &[u8], exe: &std::path::Path) -> std::io::Result<Vec<u8>
     let sect = pe
         .section(".text")
         .ok_or_else(|| bad(&VersionError::NoTextSection))?;
+    // The size is the header's word: a `.text` past any real client's is a
+    // corrupt header, not an allocation to attempt.
+    if sect.virtual_size > (1 << 30) {
+        return Err(bad(&VersionError::NoTextSection));
+    }
     let mut text = vec![0u8; sect.virtual_size as usize];
     let want = sect.raw_size.min(sect.virtual_size) as usize;
     let mut f = std::fs::File::open(exe)?;

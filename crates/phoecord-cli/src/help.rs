@@ -150,7 +150,9 @@ pub fn lang_from_args(args: &[String]) -> Option<String> {
             return it.next().cloned();
         }
         if let Some(v) = a.strip_prefix("--lang=") {
-            return Some(v.to_string());
+            // An empty code is no choice, not an unsupported language to warn
+            // about in English before the UI language is even known.
+            return (!v.is_empty()).then(|| v.to_string());
         }
     }
     None
@@ -235,5 +237,6 @@ mod tests {
         assert_eq!(v(&["phoecord", "launch", "--lang=ru"]), Some("ru".into()));
         assert_eq!(v(&["phoecord", "launch", "--", "--lang", "ru"]), None);
         assert_eq!(v(&["phoecord"]), None);
+        assert_eq!(v(&["phoecord", "--lang="]), None);
     }
 }

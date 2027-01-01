@@ -34,7 +34,7 @@ pub mod color {
     /// Secondary text (6.9:1 on BG).
     pub const MUTED: Color32 = Color32::from_rgb(0xA8, 0x94, 0x9A);
     /// Disabled text only.
-    pub const FAINT: Color32 = Color32::from_rgb(0x74, 0x63, 0x68);
+    pub const FAINT: Color32 = Color32::from_rgb(0x91, 0x7C, 0x82);
 
     /// The one accent: primary buttons. White text on it is 7.6:1.
     pub const ACCENT: Color32 = Color32::from_rgb(0xA3, 0x18, 0x2F);
@@ -201,7 +201,15 @@ fn read_font_candidate(path: &Path) -> Option<Vec<u8>> {
     if !meta.is_file() || !(MIN_FONT_BYTES..=MAX_FONT_BYTES).contains(&meta.len()) {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
+    // Read at most one byte past the cap: a file that grows between the
+    // stat above and the read must not be read whole into memory first.
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_FONT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
     let len = u64::try_from(bytes.len()).ok()?;
     (MIN_FONT_BYTES..=MAX_FONT_BYTES)
         .contains(&len)
@@ -801,6 +809,10 @@ mod tests {
         for bg in [color::BG, color::SURFACE, color::RAISED, color::SELECTED] {
             assert!(contrast(color::TEXT, bg) >= 7.0, "{bg:?}");
             assert!(contrast(color::MUTED, bg) >= 4.5, "{bg:?}");
+            // FAINT carries placeholder text, not only disabled labels.
+            assert!(contrast(color::FAINT, bg) >= 4.5, "{bg:?}");
+            assert!(contrast(color::ROSE, bg) >= 4.5, "{bg:?}");
+            assert!(contrast(color::DANGER, bg) >= 4.5, "{bg:?}");
         }
         assert!(contrast(Color32::WHITE, color::ACCENT) >= 4.5);
         assert!(contrast(Color32::WHITE, color::ACCENT_HOVER) >= 4.5);

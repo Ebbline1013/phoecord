@@ -9,7 +9,7 @@ is the whole of this document. One version is supported: the latest release and 
 
 | Version | Supported |
 |:---|:---|
-| The [latest release](https://github.com/Nanda070/phoecord/releases/latest) and `main` | yes |
+| The [latest release](https://github.com/Ebbline1013/phoecord/releases/latest) and `main` | yes |
 | Anything older | no: update to the latest release (installed copies do it themselves) |
 
 PhoeCord has no telemetry and no account. The only things it contacts on its own are
@@ -38,8 +38,11 @@ What that means for safety:
   as foreign: it is refused, never overwritten.
 - **`also_inject` is a deliberate exception, and it is yours to guard.** If
   `config.toml` lists libraries under `[phoenix] also_inject`, `phoecord launch`
-  loads each of them into Phoenix next to the loader, with the client's rights and
-  no signature or hash check: that is what the setting is for. It follows that
+  loads each of them into Phoenix next to the loader, with the client's rights.
+  Each DLL is pinned by SHA-256 in `[phoenix] also_inject_hashes` when it is added
+  (or first seen), and a file at that path whose hash no longer matches is refused
+  and Discord is not started; deleting its hash line accepts the new file. That
+  catches a swapped file, not a config somebody else wrote with matching hashes. It follows that
   whoever can write your `config.toml` (a shared portable folder, a config somebody
   sent you, another program running as you) can put code inside Discord at the next
   launch. Treat a config you did not write as a program, check `also_inject` in one
@@ -115,7 +118,7 @@ An installed PhoeCord updates itself from this repository's GitHub Releases:
 
 | | |
 |:---|:---|
-| **What it contacts** | At most once an hour: `api.github.com` (the release list; `github.com` when that is rate-limited) and, when a newer release is out, GitHub's download servers for one installer, `SHA256SUMS` and its signature `SHA256SUMS.minisig`. Where GitHub cannot be reached, the latest release's same files on `phoecord.dev`. Nothing about you or your Discord account is sent |
+| **What it contacts** | At most once an hour: `api.github.com` (the release list; `github.com` when that is rate-limited) and, when a newer release is out, GitHub's download servers for one installer, `SHA256SUMS` and its signature `SHA256SUMS.minisig`. There is no mirror: the upstream project's site carries upstream releases, which this fork never offers. Nothing about you or your Discord account is sent |
 | **What it accepts** | Only a published release (no drafts, no prereleases, no `-` tags) newer than the running one, only the installer for your kind of install, and only when `SHA256SUMS` carries PhoeCord's minisign signature for that version (checked with the public keys compiled into PhoeCord: `crates/phoecord-installer/update-key-2.pub`, used since 1.0.0, and `update-key.pub`, used up to 0.10.4) and the installer's SHA-256 matches its line in it. Anything missing, unsigned or different is refused and nothing is installed |
 | **When it installs** | At the next start of the PhoeCord window while no Discord is open, before `phoecord launch` starts the client when none is open, or in the background once Discord is closed. The "Update now" button in the window installs at once. The file is hashed again just before it runs |
 | **Who can ship an update** | Only whoever holds the owner's offline signing key. CI never sees it: a release is built as a draft and published only after signing (`scripts/sign-release.ps1`). A compromised GitHub account or release cannot ship an update without the key |
@@ -146,10 +149,10 @@ as Discord installed it; PhoeCord downloads nothing for it.
 
 | What | Where |
 |:---|:---|
-| Any problem: a bug, a crash, a broken theme, a question, an idea | [Issues](https://github.com/Nanda070/phoecord/issues) of this repository |
-| A **leak of personal data or other secret information** (tokens, messages, IDs), or a vulnerability that could cause one | **Privately only:** [DM `nandak070` on Discord](https://discord.com/users/1219803151180370021) (user ID `1219803151180370021`) |
+| Any problem: a bug, a crash, a broken theme, a question, an idea | [Issues](https://github.com/Ebbline1013/phoecord/issues) of this repository |
+| A **leak of personal data or other secret information** (tokens, messages, IDs), or a vulnerability that could cause one | **Privately only:** through this repository's [Security tab](https://github.com/Ebbline1013/phoecord/security) (private vulnerability reporting), never a public issue. A flaw that is also in the upstream project can be reported to upstream as well, but a fork-only flaw (the fingerprint lock, the Japanese localization, the removed systems) belongs here |
 
-**Never put a leak or a vulnerability into a public issue, a pull request or a public channel.** If you already did, tell Nanda in a DM at once so it can be removed and the secret rotated.
+**Never put a leak or a vulnerability into a public issue, a pull request or a public channel.** If you already did, report it privately at once so it can be removed and the secret rotated.
 
 In a private report, describe what you found, how to reproduce it and what it affects. We reply within 72 hours and agree on a fix timeline separately. Until it is fixed, do not disclose it.
 
@@ -173,5 +176,5 @@ In a private report, describe what you found, how to reproduce it and what it af
 - Never commit tokens, traffic dumps or `.env` files. Where secrets live:
   [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md#secrets).
 - Changes to the loader, the theme fetch, the updater and the Phoenix download are
-  reviewed by the owners.
-- A secret leaked? Tell Nanda right away.
+  reviewed by the repository owner.
+- A secret leaked? Tell the repository owner right away.

@@ -136,15 +136,18 @@ fn code_from<'a>(
         .find(|segment| {
             segment.executable
                 && segment.contains(addr)
-                && segment.addr + segment.bytes.len() - addr >= least
+                && segment.bytes.len() - (addr - segment.addr) >= least
         })
         .ok_or_else(|| format!("{name}: {addr:#x} is not in an executable segment"))
 }
 
-/// Whether the image carries a function table with exact ends (`.pdata`, `.eh_frame_hdr`),
-/// so "inside a listed function" and "in a gap between them" are both meaningful.
+/// Whether the image carries a function table that bounds its functions
+/// (`.pdata`, `.eh_frame_hdr`, or Mach-O `LC_FUNCTION_STARTS`, whose starts
+/// bound each function by the next), so "inside a listed function" and "in a
+/// gap between them" are both meaningful. Leaving function starts out let a
+/// code site anywhere executable pass on a Mach-O, inside no function at all.
 fn exact_table(image: &Image<'_>) -> bool {
-    image.pdata.is_some() || image.eh_frame_hdr.is_some()
+    image.pdata.is_some() || image.eh_frame_hdr.is_some() || image.function_starts.is_some()
 }
 
 fn function_entry(image: &Image<'_>, name: &str, addr: usize) -> Found<()> {
@@ -195,13 +198,18 @@ fn code_site(image: &Image<'_>, name: &str, addr: usize) -> Found<()> {
 
 fn vtable(image: &Image<'_>, name: &str, addr: usize) -> Found<()> {
     let width = image.pointer_width;
+    if !matches!(width, 4 | 8) {
+        // `is_multiple_of(0)` panics and a wider "pointer" is no image this
+        // check understands: refuse, never guess.
+        return Err(format!("{name}: {addr:#x} holds no whole vtable"));
+    }
     let segment = image
         .segments
         .iter()
         .find(|segment| !segment.executable && segment.contains(addr))
         .filter(|_| !image.is_code(addr))
         .ok_or_else(|| format!("{name}: {addr:#x} is not in a data segment"))?;
-    if !addr.is_multiple_of(width) || segment.addr + segment.bytes.len() - addr < 4 * width {
+    if !addr.is_multiple_of(width) || segment.bytes.len() - (addr - segment.addr) < 4 * width {
         return Err(format!("{name}: {addr:#x} holds no whole vtable"));
     }
     // `[drop, size, align, method..]`: the drop is a function entry, the size is the
@@ -227,7 +235,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        image::{DataHits, Format, Pdata, Segment},
+        image::{DataHits, Format, FunctionStarts, Pdata, Segment},
         index::Isa,
     };
 
@@ -337,6 +345,34 @@ mod tests {
         }
         // The same point is no function entry.
         assert!(check(&image, "element_div", ENTRY + 4).is_err());
+    }
+
+    #[test]
+    fn a_code_site_on_a_mach_o_must_lie_in_a_listed_function() {
+        // `LC_FUNCTION_STARTS` alone, no `.pdata`: the starts bound each
+        // function by the next, so a site in the gap after the last listed
+        // function's section end is in no function and is refused. (Before,
+        // only `.pdata`/`.eh_frame_hdr` counted, and any executable address
+        // passed as a code site on a Mach-O.)
+        let mut image = image();
+        image.pdata = None;
+        image.format = Format::MachO;
+        let starts_at = PDATA + 0x1000;
+        image.segments.push(Segment {
+            addr: starts_at,
+            // Deltas from TEXT: ENTRY (+0x100), SECOND (+0x100 more), end.
+            bytes: Cow::Owned(vec![0x80, 0x02, 0x80, 0x02, 0]),
+            executable: false,
+            writable: false,
+        });
+        image.function_starts = Some(FunctionStarts::new(starts_at, 5, TEXT));
+        assert!(check(&image, "element_click", ENTRY + 4).is_ok());
+        assert!(check(&image, "element_click", SECOND + 4).is_ok());
+        // Before the first listed function: inside none of them.
+        assert!(check(&image, "element_click", TEXT + 0x40).is_err());
+        // And an entry the starts do not list is refused, as before.
+        assert!(check(&image, "rust_alloc", LEAF).is_err());
+        assert!(check(&image, "rust_alloc", ENTRY).is_ok());
     }
 
     #[test]

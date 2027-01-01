@@ -45,10 +45,17 @@ pub fn language_options(tr: &Tr) -> Vec<(Option<&'static str>, String)> {
         let os = phoecord_i18n::detect_os_language();
         drawn(resolve_language(None, None, os.as_deref()).lang)
     });
-    let name = LANGUAGES
-        .iter()
-        .find(|&&(code, _)| code == system)
-        .map_or(system.as_str(), |&(_, name)| name);
+    // The same guard as the list entries below: on a Japanese OS whose
+    // Japanese font is not in the window yet, the system entry must not be
+    // the one place that still draws squares.
+    let name = if system == "ja" && !crate::theme::japanese_font_ready() {
+        "Japanese"
+    } else {
+        LANGUAGES
+            .iter()
+            .find(|&&(code, _)| code == system)
+            .map_or(system.as_str(), |&(_, name)| name)
+    };
     // The parentheses are the translation's, not assembled here: Japanese takes
     // full-width ones with no space (システム（日本語）).
     let mut out = vec![(None, tr.f("gui-settings-lang-system", &[("name", name)]))];
@@ -191,18 +198,42 @@ mod tests {
     /// Every `"gui-…"` literal in the window's sources.
     fn requested_keys() -> Vec<String> {
         let mut keys = Vec::new();
+        // Every source of the crate: a key asked for from a file left off
+        // this list (the cards, the splash, the backend) was never checked
+        // and could ship as its own key name.
         for src in [
             include_str!("app.rs"),
+            include_str!("backdrop.rs"),
+            include_str!("backend.rs"),
             include_str!("dialogs.rs"),
+            include_str!("discord_build.rs"),
+            include_str!("main.rs"),
+            include_str!("motion.rs"),
             include_str!("onboarding.rs"),
+            include_str!("pds/color.rs"),
+            include_str!("pds/css_template.rs"),
+            include_str!("pds/cssgen.rs"),
+            include_str!("pds/model.rs"),
+            include_str!("pds/phoecord_theme.rs"),
+            include_str!("pds/presets.rs"),
+            include_str!("portable_ui.rs"),
+            include_str!("sound.rs"),
+            include_str!("splash.rs"),
             include_str!("tabs/discord_build.rs"),
             include_str!("tabs/install.rs"),
             include_str!("tabs/logs.rs"),
+            include_str!("tabs/phoecord_themes.rs"),
             include_str!("tabs/profiles.rs"),
             include_str!("tabs/settings.rs"),
             include_str!("tabs/theme_link.rs"),
+            include_str!("tabs/theme_preview.rs"),
             include_str!("tabs/themes.rs"),
+            include_str!("terms.rs"),
+            include_str!("theme.rs"),
             include_str!("update.rs"),
+            include_str!("update_splash.rs"),
+            include_str!("widgets.rs"),
+            include_str!("window.rs"),
         ] {
             for part in src.split('"').skip(1).step_by(2) {
                 if part.starts_with("gui-")
@@ -222,6 +253,16 @@ mod tests {
         ] {
             keys.push(k.to_string());
             keys.push(format!("{k}-title"));
+        }
+        // Keys built with `format!`: the preset names and the release names.
+        for p in crate::pds::presets::PRESETS {
+            keys.push(format!("gui-theme-preset-{}", p.key));
+        }
+        for r in [
+            phoecord_installer::phoenix_release::PhoenixRelease::Stable,
+            phoecord_installer::phoenix_release::PhoenixRelease::Canary,
+        ] {
+            keys.push(format!("gui-dbuild-channel-{}", r.name()));
         }
         keys.sort();
         keys.dedup();

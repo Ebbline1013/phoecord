@@ -1,23 +1,23 @@
 # PhoeCord on NixOS
 
-A Nix flake for x86_64 Linux ([`flake.nix`](../flake.nix), issue #1601).
+A Nix flake for x86_64 Linux ([`flake.nix`](../flake.nix); upstream issue #1601).
 
-**Not tried on a real system.** It is built in CI on Ubuntu with Nix, where the command line starts inside its environment (`phoecord --version`). Nobody has yet opened the window, installed or started Discord, or seen the loader work in it on NixOS. If you try it, please say what happened in the issue.
+**Not tried on a real system.** It is built in CI on Ubuntu with Nix, where the command line starts inside its environment (`phoecord --version`). Nobody has yet opened the window, installed or started Discord, or seen the loader work in it on NixOS. If you try it, please say what happened in an issue of this repository.
 
 ## Run it, install it
 
 Flakes have to be switched on (`experimental-features = nix-command flakes`).
 
 ```bash
-nix run github:Nanda070/phoecord -- --help          # the command line
-nix profile install github:Nanda070/phoecord        # for one user, with menu entries
+nix run github:Ebbline1013/phoecord -- --help          # the command line
+nix profile install github:Ebbline1013/phoecord        # for one user, with menu entries
 ```
 
 In a system or home configuration:
 
 ```nix
 # flake.nix of your configuration
-inputs.phoecord.url = "github:Nanda070/phoecord";
+inputs.phoecord.url = "github:Ebbline1013/phoecord";
 
 # a NixOS module (Home Manager: home.packages)
 environment.systemPackages = [ inputs.phoecord.packages.${pkgs.system}.default ];

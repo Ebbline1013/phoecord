@@ -51,8 +51,8 @@ const en = {
   reborn: { title: "Set your Discord on fire", text: "Free and open source. The installer sets everything up and keeps PhoeCord up to date on its own." },
   homeGuides: { title: "Where to start", all: "All guides" },
   community: {
-    text: "Get help, share themes, follow development and vote on what comes next.",
-    button: "Join our Discord",
+    text: "The upstream project's community. This fork is supported through its GitHub issues.",
+    button: "Upstream Discord",
   },
   footer: {
     license: "Free and open source under GPL-3.0-or-later.",
@@ -79,13 +79,6 @@ const en = {
     cliText: "The release also has a plain CLI archive for every system. Or build from source:",
     uninstallTitle: "Removing it",
     uninstallText: "Uninstall from Installed apps (Windows), or press Uninstall in the PhoeCord window (or run phoecord uninstall) and then remove the app. This removes the shortcuts and the files PhoeCord added; your config.toml and themes stay.",
-    portable: {
-      title: "Portable (Windows)",
-      text: "Discord Phoenix with PhoeCord built in, in one folder: no installer, no admin rights. Its data stays in that folder. Run it from any folder or a USB stick; it updates PhoeCord and Phoenix by itself.",
-      button: "Download Portable (.zip)",
-      soon: "Coming soon",
-      repo: "PhoeCord Portable on GitHub",
-    },
     verify: "Every release is signed: SHA256SUMS comes with a minisign signature.",
   },
   faqPage: {
@@ -112,13 +105,13 @@ const en = {
   creditsPage: {
     group: "Cheterin Group",
     title: "Credits",
-    lead: "PhoeCord is part of Cheterin Group — a small development crew behind bots, Minecraft plugins, and open-source tools.",
+    lead: "This build is the Ebbline1013 fork of PhoeCord by Cheterin Group, a small development crew behind bots, Minecraft plugins, and open-source tools. The team below is upstream's.",
     team: "Team",
     helped: "Also helped",
     thanks: "Thanks",
     thanksLead: "PhoeCord stands on other people's open-source work.",
     contact: "Contact",
-    contactLead: "Questions about PhoeCord or the project — write to Nanda.",
+    contactLead: "Questions about this fork: open an issue in its repository. The contact below is upstream's.",
     security: "A vulnerability or a leak? Report it privately, as SECURITY.md says.",
     open: "Open",
     viewOnGithub: "View on GitHub",
@@ -169,8 +162,8 @@ const ru: typeof en = {
   reborn: { title: "Подожгите свой Discord", text: "Бесплатно и с открытым кодом. Установщик всё настроит и дальше сам будет обновлять PhoeCord." },
   homeGuides: { title: "С чего начать", all: "Все инструкции" },
   community: {
-    text: "Помощь, темы от других пользователей, новости разработки и голосования за то, что делать дальше.",
-    button: "Зайти в наш Discord",
+    text: "Сообщество исходного проекта. Этот форк поддерживается через его GitHub issues.",
+    button: "Discord исходного проекта",
   },
   footer: {
     license: "Бесплатно и с открытым кодом, GPL-3.0-or-later.",
@@ -197,13 +190,6 @@ const ru: typeof en = {
     cliText: "В релизе есть и обычный архив с CLI для каждой системы. Или соберите из исходников:",
     uninstallTitle: "Удаление",
     uninstallText: "Удалите через «Установленные приложения» (Windows) либо нажмите «Удалить» в окне PhoeCord (или выполните phoecord uninstall), затем удалите приложение. Уйдут ярлыки и файлы, которые добавил PhoeCord; ваш config.toml и темы останутся.",
-    portable: {
-      title: "Портативная версия (Windows)",
-      text: "Discord Phoenix со встроенным PhoeCord в одной папке: без установки и прав администратора. Данные лежат в этой же папке. Запускайте из любой папки или с флешки, PhoeCord и Phoenix обновляются сами.",
-      button: "Скачать Portable (.zip)",
-      soon: "Скоро",
-      repo: "PhoeCord Portable на GitHub",
-    },
     verify: "Каждый релиз подписан: к SHA256SUMS прилагается подпись minisign.",
   },
   faqPage: {
@@ -287,8 +273,8 @@ const tr: typeof en = {
   reborn: { title: "Discord'unu ateşe ver", text: "Ücretsiz ve açık kaynak. Kurulum programı her şeyi ayarlar, sonra PhoeCord kendini günceller." },
   homeGuides: { title: "Nereden başlamalı", all: "Tüm rehberler" },
   community: {
-    text: "Yardım al, tema paylaş, geliştirmeyi takip et, sırada ne olacağına oy ver.",
-    button: "Discord sunucumuza katıl",
+    text: "Asıl projenin topluluğu. Bu fork, GitHub issue'ları üzerinden desteklenir.",
+    button: "Asıl projenin Discord'u",
   },
   footer: {
     license: "Ücretsiz ve açık kaynak, GPL-3.0-or-later.",
@@ -315,13 +301,6 @@ const tr: typeof en = {
     cliText: "Sürümde her sistem için yalnızca komut satırı aracını içeren bir arşiv de var. Ya da kaynak koddan derle:",
     uninstallTitle: "Kaldırmak",
     uninstallText: "Windows'ta Yüklü uygulamalar'dan kaldır. Ya da PhoeCord penceresinde Kaldır düğmesine bas (veya phoecord uninstall çalıştır), sonra uygulamayı sil. Kısayollar ve PhoeCord'un eklediği dosyalar silinir; config.toml dosyan ve temaların kalır.",
-    portable: {
-      title: "Taşınabilir sürüm (Windows)",
-      text: "İçinde PhoeCord olan Discord Phoenix, tek klasörde: kurulum yok, yönetici izni gerekmez. Verileri o klasörde durur. İstediğin klasörden veya USB bellekten çalıştır; PhoeCord'u ve Phoenix'i kendisi günceller.",
-      button: "Portable'ı indir (.zip)",
-      soon: "Yakında",
-      repo: "GitHub'da PhoeCord Portable",
-    },
     verify: "Her sürüm imzalı: SHA256SUMS dosyası minisign imzasıyla gelir.",
   },
   faqPage: {

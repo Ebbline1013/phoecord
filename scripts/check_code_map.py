@@ -10,7 +10,7 @@ relative to `crates/<crate>/`, to `crates/` or to the repository. The check fail
 - the same first column stands in a table of one crate twice.
 
 Usage: python -I scripts/check_code_map.py
-Exit code 1 and a list of problems when a check fails. Not run by CI or scripts/check.sh yet.
+Exit code 1 and a list of problems when a check fails. Run by CI and scripts/check.sh.
 """
 
 import posixpath

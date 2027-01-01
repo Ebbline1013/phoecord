@@ -158,13 +158,57 @@ mod imp {
     fn env_block(
         base: impl IntoIterator<Item = (OsString, OsString)>,
         extra: &[(&str, &str)],
-    ) -> Vec<u16> {
-        let mut vars: BTreeMap<String, (OsString, OsString)> = BTreeMap::new();
-        let key = |n: &OsStr| n.to_string_lossy().to_uppercase();
+    ) -> io::Result<Vec<u16>> {
+        // The comparison key: upper-cased scalars, with an unpaired surrogate
+        // kept as itself past the scalar range, so two names that differ only
+        // there never collapse into one variable.
+        fn key(n: &OsStr) -> Vec<u32> {
+            let units: Vec<u16> = n.encode_wide().collect();
+            let mut out = Vec::new();
+            let mut i = 0;
+            while i < units.len() {
+                let u = units[i];
+                if (0xD800..0xDC00).contains(&u)
+                    && units
+                        .get(i + 1)
+                        .is_some_and(|v| (0xDC00..0xE000).contains(v))
+                {
+                    let c = 0x1_0000
+                        + ((u32::from(u) - 0xD800) << 10)
+                        + (u32::from(units[i + 1]) - 0xDC00);
+                    out.extend(
+                        char::from_u32(c)
+                            .into_iter()
+                            .flat_map(char::to_uppercase)
+                            .map(u32::from),
+                    );
+                    i += 2;
+                } else if (0xD800..0xE000).contains(&u) {
+                    out.push(0x11_0000 + u32::from(u));
+                    i += 1;
+                } else {
+                    out.extend(
+                        char::from_u32(u32::from(u))
+                            .into_iter()
+                            .flat_map(char::to_uppercase)
+                            .map(u32::from),
+                    );
+                    i += 1;
+                }
+            }
+            out
+        }
+        let mut vars: BTreeMap<Vec<u32>, (OsString, OsString)> = BTreeMap::new();
         for (n, v) in base {
             vars.insert(key(&n), (n, v));
         }
         for (n, v) in extra {
+            if n.is_empty() || n.contains(['=', '\0']) || v.contains('\0') {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "environment variable name or value cannot go in a block",
+                ));
+            }
             vars.insert(key(OsStr::new(n)), (OsString::from(n), OsString::from(v)));
         }
         let mut block = Vec::new();
@@ -178,7 +222,7 @@ mod imp {
             block.push(0);
         }
         block.push(0);
-        block
+        Ok(block)
     }
 
     /// Starts `exe` suspended, with `args` after it on the command line (each quoted). The
@@ -195,16 +239,36 @@ mod imp {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> io::Result<Suspended> {
-        spawn(exe, args, Some(env_block(std::env::vars_os(), env)))
+        spawn(exe, args, Some(env_block(std::env::vars_os(), env)?))
     }
 
     fn spawn(exe: &Path, args: &[&str], env: Option<Vec<u16>>) -> io::Result<Suspended> {
+        if args.iter().any(|a| a.contains('\0')) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "an argument holds a NUL",
+            ));
+        }
+        // Absolute, so `lpApplicationName`, the command line and the folder all
+        // name the same file however the caller spelled it; a bare name's
+        // parent is the empty string, which `CreateProcessW` refuses as a
+        // current directory.
+        let exe = std::path::absolute(exe)?;
         let exe_str = exe.to_str().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "exe path is not valid UTF-8")
         })?;
+        if exe_str.contains('\0') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "exe path holds a NUL",
+            ));
+        }
         let mut cmdline = wide(std::ffi::OsStr::new(&command_line(exe_str, args)));
         let app_name = wide(exe.as_os_str());
-        let cwd = exe.parent().map(|p| wide(p.as_os_str()));
+        let cwd = exe
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| wide(p.as_os_str()));
 
         // SAFETY: `STARTUPINFOW` is a plain C struct of integers and raw pointers; all-zero is
         // its documented empty value (only `cb` must be set, done next).
@@ -255,6 +319,14 @@ mod imp {
     /// touches the suspended thread's own memory or registers: only process-wide address space
     /// the thread has not looked at yet.
     pub fn queue_load_library(p: &Suspended, dll: &Path) -> io::Result<()> {
+        // Absolute only: a relative path would be searched for in the target's
+        // folders, in its order, and could load another DLL of that name.
+        if !dll.is_absolute() || dll.as_os_str().encode_wide().any(|u| u == 0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "dll path is not an absolute path",
+            ));
+        }
         let path = wide(dll.as_os_str());
         // UTF-16 code units -> bytes.
         let len = path
@@ -280,18 +352,19 @@ mod imp {
 
         // SAFETY: `remote` is exactly the region just allocated in `p.process`, large enough for
         // `len` bytes; `path.as_ptr()` is a local, valid buffer of `len` bytes for the duration of
-        // this call. `written` is unused by the caller, a valid out-pointer is not required.
+        // this call. `written` is a valid out-pointer for the call.
+        let mut written = 0usize;
         let wrote = unsafe {
-            WriteProcessMemory(
-                p.process,
-                remote,
-                path.as_ptr().cast(),
-                len,
-                ptr::null_mut(),
-            )
+            WriteProcessMemory(p.process, remote, path.as_ptr().cast(), len, &mut written)
         };
         if wrote == 0 {
             return Err(io::Error::last_os_error());
+        }
+        if written != len {
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "the dll path was only partly written into the target",
+            ));
         }
 
         // SAFETY: `kernel32.dll` is loaded (by the OS loader, before any user code runs) at the
@@ -517,13 +590,18 @@ mod imp {
                 (OsString::from("Path"), OsString::from(r"C:\bin")),
                 (OsString::from("https_proxy"), OsString::from("old")),
             ];
-            let block = env_block(base, &[("HTTPS_PROXY", "http://127.0.0.1:1"), ("A", "1")]);
+            let block =
+                env_block(base, &[("HTTPS_PROXY", "http://127.0.0.1:1"), ("A", "1")]).unwrap();
             let text = String::from_utf16(&block).unwrap();
             assert_eq!(
                 text,
                 "A=1\0HTTPS_PROXY=http://127.0.0.1:1\0Path=C:\\bin\0\0"
             );
-            assert_eq!(env_block([], &[]), [0, 0]);
+            assert_eq!(env_block([], &[]).unwrap(), [0, 0]);
+            // A name or value that cannot go in a block is refused, not cut short.
+            assert!(env_block([], &[("", "1")]).is_err());
+            assert!(env_block([], &[("A=B", "1")]).is_err());
+            assert!(env_block([], &[("A", "1\0x")]).is_err());
         }
 
         #[test]

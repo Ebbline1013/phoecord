@@ -411,6 +411,7 @@ pub(crate) fn memory_operand(insn: &iced_x86::Instruction) -> Option<(Reg, isize
 
 /// The constant a store writes: an immediate, or on arm64 the zero register or a register a
 /// `mov` set (`str wzr, [sp, #0x10]`, `mov w8, #1; str w8, [sp]`).
+#[cfg(desktop_locators)]
 pub(crate) fn stored_imm(
     ix: &Index<'_>,
     regs: &flow::Regs,

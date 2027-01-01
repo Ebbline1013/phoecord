@@ -152,7 +152,9 @@ pub fn parse_releases(json: &[u8]) -> Result<Vec<Release>> {
         serde_json::from_slice(json).context("the release list is not what GitHub sends")?;
     Ok(list
         .into_iter()
-        .filter(|r| !r.draft && !r.prerelease && !r.tag_name.contains('-'))
+        .filter(|r| {
+            !r.draft && !r.prerelease && !r.tag_name.contains('-') && !r.tag_name.contains('+')
+        })
         .filter_map(|r| {
             let version = Version::parse(r.tag_name.strip_prefix('v')?).ok()?;
             Some(Release {
@@ -276,14 +278,34 @@ pub fn asset_name(kind: &Kind, version: &Version, arch: &str) -> Option<String> 
 
 /// `name → lower-case hex` from a `sha256sum` listing (`<hex>  <name>` or `<hex> *<name>`).
 pub fn parse_sums(text: &str) -> BTreeMap<String, String> {
-    text.lines()
-        .filter_map(|l| {
-            let (hash, name) = l.trim().split_once(char::is_whitespace)?;
-            let name = name.trim_start().trim_start_matches('*');
-            let ok = hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit());
-            (ok && !name.is_empty()).then(|| (name.to_string(), hash.to_ascii_lowercase()))
-        })
-        .collect()
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut contradicted: std::collections::BTreeSet<String> = Default::default();
+    for line in text.lines() {
+        let Some((hash, name)) = line.trim().split_once(char::is_whitespace) else {
+            continue;
+        };
+        let name = name.trim_start().trim_start_matches('*');
+        let ok = hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit());
+        if !ok || name.is_empty() {
+            continue;
+        }
+        let hash = hash.to_ascii_lowercase();
+        match out.get(name) {
+            // The same name twice with two hashes: neither may be trusted,
+            // whichever line a reader would have taken.
+            Some(before) if *before != hash => {
+                contradicted.insert(name.to_string());
+            }
+            Some(_) => {}
+            None => {
+                out.insert(name.to_string(), hash);
+            }
+        }
+    }
+    for name in contradicted {
+        out.remove(&name);
+    }
+    out
 }
 
 /// Checks the owner's signature `sig` (a `.minisig` file) of `sums` with `key`, and that its trusted
@@ -506,10 +528,20 @@ fn ip_allowed(ip: std::net::IpAddr, allow_loopback: bool) -> bool {
             let s = v6.segments();
             !(v6.is_unspecified()
                 || v6.is_multicast()
-                // fc00::/7 unique local, fe80::/10 link local, 2001:db8::/32 documentation.
+                // fc00::/7 unique local, fe80::/10 link local, fec0::/10 site
+                // local (deprecated, still routed locally by some stacks),
+                // 2001:db8::/32 documentation.
                 || s[0] & 0xfe00 == 0xfc00
                 || s[0] & 0xffc0 == 0xfe80
-                || (s[0] == 0x2001 && s[1] == 0x0db8))
+                || s[0] & 0xffc0 == 0xfec0
+                || (s[0] == 0x2001 && s[1] == 0x0db8)
+                // Transition mechanisms that embed an IPv4 address a relay
+                // would connect to in our place: Teredo 2001::/32, 6to4
+                // 2002::/16, NAT64 64:ff9b::/96, IPv4-compatible ::/96.
+                || (s[0] == 0x2001 && s[1] == 0)
+                || s[0] == 0x2002
+                || (s[0] == 0x0064 && s[1] == 0xff9b)
+                || s[..6].iter().all(|seg| *seg == 0))
         }
     }
 }
@@ -530,9 +562,15 @@ impl ureq::unversioned::resolver::Resolver for GuardedResolver {
     ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
         let addrs = ureq::unversioned::resolver::DefaultResolver::default()
             .resolve(uri, config, timeout)?;
+        // Loopback answers are for the local mirror only: an allowlisted
+        // name resolving to this computer is refused even on an agent that
+        // may fetch the mirror, so one agent never widens the other.
+        let host_loopback = uri
+            .host()
+            .is_some_and(|h| h == "127.0.0.1" || h == "::1" || h == "[::1]" || h == "localhost");
         let mut kept = self.empty();
         for addr in addrs.iter() {
-            if ip_allowed(addr.ip(), self.allow_loopback) {
+            if ip_allowed(addr.ip(), self.allow_loopback && host_loopback) {
                 kept.push(*addr);
             }
         }
@@ -544,6 +582,19 @@ impl ureq::unversioned::resolver::Resolver for GuardedResolver {
         }
         Ok(kept)
     }
+}
+
+/// TLS for every request PhoeCord itself makes (updates, Discord's manifest and package):
+/// the operating system's verifier and trust store, the same roots the browser and Phoenix
+/// use, instead of ureq's bundled Mozilla roots. A machine whose traffic is inspected by
+/// something it trusts locally (an antivirus, a company proxy, an older PhoeCord's CA while
+/// it was still trusted) presents certificates those bundled roots have never heard of, so
+/// every fetch died with `UnknownIssuer` on a machine where everything else worked.
+/// Verification itself is unchanged: a certificate the OS does not trust is still refused.
+pub(crate) fn tls_config() -> ureq::tls::TlsConfig {
+    ureq::tls::TlsConfig::builder()
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build()
 }
 
 /// An agent for update requests: no proxy from the environment (it would resolve and
@@ -569,6 +620,7 @@ fn small_agent(url: &str, timeout: std::time::Duration) -> Result<ureq::Agent> {
         .max_redirects(0)
         .http_status_as_error(false)
         .proxy(None)
+        .tls_config(tls_config())
         .timeout_global(Some(timeout))
         // A blocked GitHub does not answer at all: found out soon, not after all of `timeout`.
         .timeout_resolve(Some(timeout.min(CONNECT)))
@@ -608,6 +660,14 @@ fn resolve_redirect(current: &str, location: &str) -> Option<String> {
     }
     if location.starts_with('/') {
         return Some(format!("{}://{}{location}", parts.scheme, parts.authority));
+    }
+    // A query-only reference (`?page=2`) keeps the whole current path.
+    if let Some(query) = location.strip_prefix('?') {
+        let path = parts.path.split('?').next().unwrap_or("/");
+        return Some(format!(
+            "{}://{}{path}?{query}",
+            parts.scheme, parts.authority
+        ));
     }
     // Relative to the folder of the current path, `.` and `..` folded without ever
     // climbing past the root.
@@ -754,6 +814,15 @@ pub(crate) fn describe(e: &ureq::Error) -> String {
             "timed out (the transfer was too slow)".into()
         }
         ureq::Error::Timeout(t) => format!("timed out: {t}"),
+        // The certificate chains to an issuer this computer does not trust: something
+        // between here and the server is answering TLS in its place (an old proxy left
+        // running, a filtering program), or the OS trust store is missing the root.
+        // Saying only `UnknownIssuer` leaves nothing to act on.
+        ureq::Error::Io(e) if e.to_string().contains("UnknownIssuer") => format!(
+            "{e} (the certificate is not trusted by this computer: a proxy or filtering \
+             program may be intercepting the connection, or an old PhoeCord proxy is \
+             still running)"
+        ),
         other => other.to_string(),
     }
 }
@@ -803,6 +872,7 @@ fn http_download_with(
         .max_redirects(0)
         .http_status_as_error(false)
         .proxy(None)
+        .tls_config(tls_config())
         .timeout_resolve(Some(std::time::Duration::from_secs(10)))
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
         .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
@@ -841,10 +911,12 @@ fn http_download_with(
                 return Err(format!("http status: {status}"));
             }
             let resumed = status == 206;
-            if resumed && range_start.is_some_and(|s| s != from) {
+            // A 206 that does not say where it starts cannot be spliced onto
+            // the bytes already held: it may start anywhere.
+            if resumed && range_start != Some(from) {
                 return Err(format!(
                     "the server continued at byte {}, not {from}",
-                    range_start.unwrap()
+                    range_start.map_or_else(|| "an unsaid place".into(), |s| s.to_string())
                 ));
             }
             // The whole body's size: `Content-Range`'s total, else `Content-Length`
@@ -1014,7 +1086,7 @@ fn write_random_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
 /// file (a fifo would hang the open, a device would not end) or over the limit.
 fn read_limited(path: &Path, limit: u64) -> Option<Vec<u8>> {
     use std::io::Read as _;
-    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
         return None;
     }
     let mut bytes = Vec::new();
@@ -1075,6 +1147,11 @@ fn pending_is_valid(p: &Pending, kind: &Kind, arch: &str) -> bool {
                 .is_ok_and(|v| v.pre.is_empty() && v.build.is_empty() && v.to_string() == p.from))
         && p.page.len() <= 2048
         && !p.page.bytes().any(|b| b <= b' ' || b == 0x7f)
+        // The page is handed to the browser: only a web page, never a
+        // `file:` or other scheme a hand-edited record could name.
+        && (!p.page.contains(':')
+            || p.page.starts_with("https://")
+            || p.page.starts_with("http://"))
 }
 
 /// [`pending_is_valid`] without knowing the install kind ([`execute`] is handed actions,
@@ -1124,16 +1201,28 @@ fn saved_sums_ok(dir: &Path, key: &str, p: &Pending) -> bool {
 fn hash_file(path: &Path) -> Option<String> {
     use sha2::Digest as _;
     use std::io::Read as _;
-    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+    // A link is not hashed through, and nothing past the asset limit is
+    // read: a planted huge file (or device) must not be hashed whole on
+    // every start.
+    if !std::fs::symlink_metadata(path)
+        .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink() && m.len() <= ASSET_LIMIT)
+    {
         return None;
     }
-    let mut f = std::fs::File::open(path).ok()?;
+    let mut f = std::fs::File::open(path).ok()?.take(ASSET_LIMIT + 1);
+    let mut read = 0u64;
     let mut hash = sha2::Sha256::new();
     let mut buf = vec![0u8; 64 << 10];
     loop {
         match f.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => hash.update(&buf[..n]),
+            Ok(n) => {
+                read += n as u64;
+                if read > ASSET_LIMIT {
+                    return None;
+                }
+                hash.update(&buf[..n]);
+            }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => return None,
         }
@@ -1256,9 +1345,13 @@ impl<'a> Updater<'a> {
         Updater {
             dir: data_dir.join(DIR),
             current: current_version(),
-            kind: appimage(exe, &|p| std::fs::read_to_string(p).ok(), &|p| p.is_file())
-                .filter(|_| Os::current() == Os::Linux)
-                .unwrap_or_else(|| detect(Os::current(), exe, &|p| p.exists())),
+            kind: appimage(
+                exe,
+                &|p| read_limited(p, 64 << 10).and_then(|b| String::from_utf8(b).ok()),
+                &|p| p.is_file(),
+            )
+            .filter(|_| Os::current() == Os::Linux)
+            .unwrap_or_else(|| detect(Os::current(), exe, &|p| p.exists())),
             arch: std::env::consts::ARCH.to_string(),
             url: releases_url(),
             site: site_url(),
@@ -1270,8 +1363,7 @@ impl<'a> Updater<'a> {
     }
 
     pub fn state(&self) -> State {
-        std::fs::read(self.dir.join(STATE_FILE))
-            .ok()
+        read_limited(&self.dir.join(STATE_FILE), 1 << 20)
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default()
     }
@@ -1521,7 +1613,7 @@ impl<'a> Updater<'a> {
         let comment = sig.trusted_comment().trim_end();
         let version = comment
             .strip_prefix("phoecord ")
-            .filter(|v| !v.contains('-'))
+            .filter(|v| !v.contains('-') && !v.contains('+'))
             .and_then(|v| Version::parse(v).ok())
             .ok_or_else(|| Refused::WrongRelease(comment.to_string()))?;
         let tag = format!("v{version}");
@@ -1659,8 +1751,18 @@ impl<'a> Updater<'a> {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with("PhoeCord_") && Some(name.as_str()) != keep && e.path().is_file() {
                 let _ = std::fs::remove_file(e.path());
-            } else if !applying && is_staging_dir(&name) && e.path().is_dir() {
+            } else if !applying
+                && is_staging_dir(&name)
+                && e.file_type().is_ok_and(|kind| kind.is_dir())
+            {
+                // `file_type` does not follow links: a link wearing a staging
+                // name loses only itself, never the tree it points at.
                 let _ = std::fs::remove_dir_all(e.path());
+            } else if !applying
+                && is_staging_dir(&name)
+                && e.file_type().is_ok_and(|kind| kind.is_symlink())
+            {
+                let _ = std::fs::remove_file(e.path());
             }
         }
     }
@@ -2349,6 +2451,28 @@ fn replace_app(dmg: &Path, app: &Path) -> Result<()> {
         cleanup(&mount, &new);
         return Err(e);
     }
+    // The bundle in the image must be a real folder, and the installed app
+    // must not be a link: swapping a link would move it aside and delete
+    // what it points at as the "old" copy.
+    if std::fs::symlink_metadata(app).is_ok_and(|m| m.file_type().is_symlink()) {
+        cleanup(&mount, &new);
+        bail!(
+            "{} is a symbolic link, not the installed app",
+            app.display()
+        );
+    }
+    if !std::fs::symlink_metadata(mount.join(name))
+        .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+    {
+        let _ = ok(Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-force", "-quiet"])
+            .arg(&mount));
+        cleanup(&mount, &new);
+        bail!(
+            "the update image holds no {} bundle",
+            name.to_string_lossy()
+        );
+    }
     let copied = ok(Command::new("/usr/bin/ditto")
         .arg(mount.join(name))
         .arg(&new));
@@ -2391,9 +2515,14 @@ pub fn auto_enabled(extra: &toml::Table) -> bool {
 
 /// Set `[update] auto` in the config's extra keys.
 pub fn set_auto(extra: &mut toml::Table, on: bool) {
+    // A hand-edited `update = "yes"` is replaced by the table, not silently
+    // left while the setting appears to have been saved.
     let t = extra
         .entry("update")
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if t.as_table().is_none() {
+        *t = toml::Value::Table(toml::Table::new());
+    }
     if let Some(t) = t.as_table_mut() {
         t.insert("auto".into(), on.into());
     }
@@ -2696,20 +2825,16 @@ pub fn discord_in(listing: &str) -> bool {
 /// `PATH` (the current folder first, on Windows) could answer whatever keeps an
 /// update from applying, or the opposite.
 fn tasklist_path() -> PathBuf {
-    for key in ["SystemRoot", "WINDIR"] {
-        if let Some(root) = std::env::var_os(key) {
-            let root = PathBuf::from(root);
-            let candidate = root.join("System32").join("tasklist.exe");
-            if root.is_absolute()
-                && !root
-                    .components()
-                    .any(|c| c == std::path::Component::ParentDir)
-                && candidate.is_file()
-            {
-                return candidate;
-            }
-        }
+    // The system folder from the operating system itself, never from an
+    // environment variable a parent process could point at a planted
+    // `tasklist.exe`.
+    #[cfg(windows)]
+    {
+        crate::system::windows_system32()
+            .map(|dir| dir.join("tasklist.exe"))
+            .unwrap_or_else(|_| PathBuf::from(r"C:\Windows\System32\tasklist.exe"))
     }
+    #[cfg(not(windows))]
     PathBuf::from(r"C:\Windows\System32\tasklist.exe")
 }
 
@@ -2775,9 +2900,20 @@ mod tests {
                 } else {
                     "200 OK"
                 };
+                // A real 206 names where it starts in `Content-Range`.
+                let range = if from > 0 {
+                    format!(
+                        "Content-Range: bytes {}-{}/{}\r\n",
+                        from,
+                        body.len() - 1,
+                        body.len()
+                    )
+                } else {
+                    String::new()
+                };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{range}Connection: close\r\n\r\n",
                     rest.len()
                 );
                 // The first request of a flaky server stops half way and hangs.
@@ -2866,6 +3002,37 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
+
+    #[test]
+    fn tls_is_verified_against_the_os_trust_store_not_bundled_roots() {
+        // Bundled Mozilla roots know nothing of a locally trusted interceptor, which
+        // made every fetch fail with `UnknownIssuer` on such a machine.
+        assert!(matches!(
+            tls_config().root_certs(),
+            ureq::tls::RootCerts::PlatformVerifier
+        ));
+        let agent = small_agent(
+            "https://api.github.com/repos/Ebbline1013/phoecord/releases",
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+        assert!(agent.config().proxy().is_none());
+        assert!(matches!(
+            agent.config().tls_config().root_certs(),
+            ureq::tls::RootCerts::PlatformVerifier
+        ));
+    }
+
+    #[test]
+    fn an_untrusted_issuer_is_explained_not_just_named() {
+        let e = ureq::Error::Io(std::io::Error::other(
+            "invalid peer certificate: UnknownIssuer",
+        ));
+        let text = describe(&e);
+        assert!(text.contains("UnknownIssuer"), "{text}");
+        assert!(text.contains("not trusted by this computer"), "{text}");
+        assert!(text.contains("old PhoeCord proxy"), "{text}");
+    }
 
     /// Answers from a map of URL → body; records every URL asked for.
     #[derive(Default)]
@@ -4441,5 +4608,97 @@ mod tests {
         )
         .unwrap();
         assert_eq!(got, body);
+    }
+
+    #[test]
+    fn contradicted_sums_names_are_dropped() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let sums = parse_sums(&format!(
+            "{a}  PhoeCord_x.exe\n{b}  PhoeCord_x.exe\n{a}  other.exe\n{a}  other.exe\n"
+        ));
+        assert!(!sums.contains_key("PhoeCord_x.exe"));
+        assert_eq!(sums.get("other.exe"), Some(&a));
+    }
+
+    #[test]
+    fn query_only_redirect_keeps_the_file() {
+        assert_eq!(
+            resolve_redirect("https://example.com/a/b.zip?old=1", "?new=2").as_deref(),
+            Some("https://example.com/a/b.zip?new=2")
+        );
+    }
+
+    #[test]
+    fn transition_ipv6_ranges_are_refused() {
+        for ip in [
+            "2001::1",
+            "2002:7f00:1::1",
+            "64:ff9b::7f00:1",
+            "fec0::1",
+            "::7f00:1",
+        ] {
+            assert!(!ip_allowed(ip.parse().unwrap(), false), "{ip}");
+        }
+        assert!(ip_allowed("2606:4700::1".parse().unwrap(), false));
+    }
+
+    #[test]
+    fn pending_page_must_be_a_web_page() {
+        let mut p = Pending {
+            version: "1.2.3".into(),
+            from: String::new(),
+            file: "PhoeCord_1.2.3_x64-setup.exe".into(),
+            sha256: "a".repeat(64),
+            page: "file:///etc/passwd".into(),
+            attempts: 0,
+        };
+        assert!(!pending_is_valid(&p, &Kind::Nsis, "x86_64"));
+        p.page = "https://example.com/releases".into();
+        assert!(pending_is_valid(&p, &Kind::Nsis, "x86_64"));
+    }
+
+    #[test]
+    fn set_auto_replaces_a_non_table() {
+        let mut extra = toml::Table::new();
+        extra.insert("update".into(), toml::Value::String("yes".into()));
+        set_auto(&mut extra, false);
+        assert!(!auto_enabled(&extra));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sweep_never_empties_a_staging_link_target() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("updates");
+        let victim = t.path().join("victim");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&victim).unwrap();
+        std::fs::write(victim.join("keep.txt"), "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, dir.join(format!(".apply-{}", "a".repeat(32))))
+            .unwrap();
+        struct NoFetch;
+        impl Fetch for NoFetch {
+            fn get(&self, _: &str, _: u64) -> Result<Vec<u8>> {
+                anyhow::bail!("no network in tests")
+            }
+        }
+        let updater = Updater {
+            dir,
+            current: Version::new(1, 0, 0),
+            kind: Kind::Portable,
+            arch: "x86_64".into(),
+            url: String::new(),
+            site: None,
+            mirror: None,
+            key: String::new(),
+            fetch: &NoFetch,
+            portable: false,
+        };
+        updater.sweep(None);
+        assert_eq!(
+            std::fs::read_to_string(victim.join("keep.txt")).unwrap(),
+            "keep"
+        );
     }
 }

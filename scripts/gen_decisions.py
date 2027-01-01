@@ -53,6 +53,9 @@ def build() -> str:
 
 
 def main() -> int:
+    if sys.argv[1:] not in ([], ["--check"]):
+        print("usage: python scripts/gen_decisions.py [--check]", file=sys.stderr)
+        return 2
     text = build()
     if "--check" in sys.argv:
         current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""

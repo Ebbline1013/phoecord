@@ -245,7 +245,16 @@ fn select_pids(
             }
         } else {
             let n = norm(cmd);
-            match exes.iter().find(|e| n.starts_with(e.as_str())) {
+            // The longest matching exe, ending at a word boundary: a shorter
+            // prefix must not claim a longer program's command line.
+            match exes
+                .iter()
+                .filter(|e| {
+                    n.starts_with(e.as_str())
+                        && n[e.len()..].chars().next().is_none_or(char::is_whitespace)
+                })
+                .max_by_key(|e| e.len())
+            {
                 Some(e) => (e.clone(), n[e.len()..].to_string()),
                 None => continue,
             }
@@ -473,6 +482,20 @@ pub(crate) fn tool_command(name: &str) -> Result<Command> {
     }
     #[cfg(not(windows))]
     cmd.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    // A preload planted in our own environment must not reach a system tool
+    // (or anything it starts): the tool is the system's, its libraries too.
+    for name in [
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "LD_AUDIT",
+        "DYLD_INSERT_LIBRARIES",
+        "DYLD_LIBRARY_PATH",
+        "DYLD_FRAMEWORK_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "DYLD_FALLBACK_FRAMEWORK_PATH",
+    ] {
+        cmd.env_remove(name);
+    }
     Ok(cmd)
 }
 
@@ -517,9 +540,10 @@ impl System for RealSystem {
         // PowerShell with UTF-8 output: `reg query` prints in the console code page, which would
         // mangle a user name with non-Latin letters in a path we are going to write back.
         let script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
-            $k = Get-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; \
-            foreach ($n in $k.GetValueNames()) { \
-              if ($k.GetValueKind($n) -eq 'String') { \"$n`t$($k.GetValue($n))\" } }";
+            $k = Get-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' \
+              -ErrorAction SilentlyContinue; \
+            if ($k) { foreach ($n in $k.GetValueNames()) { \
+              if ($k.GetValueKind($n) -eq 'String') { \"$n`t$($k.GetValue($n))\" } } }";
         let out = tool_command("powershell")?
             .args(["-NoProfile", "-Command", script])
             .output()
@@ -574,7 +598,20 @@ impl System for RealSystem {
     fn startup_approved_delete(&self, name: &str) -> Result<()> {
         host_write_now("StartupApproved")?;
         let name = checked_value_name(name)?;
-        run(tool_command("reg")?.args(["delete", APPROVED_KEY, "/v", name, "/f"]))
+        let reg = |args: &[&str]| run(tool_command("reg")?.args(args));
+        // Already gone (no state, or no key at all) is the state wanted.
+        gone_is_deleted(
+            reg(&["delete", APPROVED_KEY, "/v", name, "/f"]),
+            || reg(&["query", APPROVED_KEY, "/v", name]).is_ok(),
+            || {
+                reg(&["query", APPROVED_KEY]).is_ok()
+                    || reg(&[
+                        "query",
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer",
+                    ])
+                    .is_ok()
+            },
+        )
     }
 
     fn launchctl_unload(&self, plist: &Path) -> Result<()> {
@@ -665,10 +702,17 @@ impl System for RealSystem {
             if !list()?.contains(&proc) {
                 continue;
             }
-            if os == Os::Windows {
-                run(tool_command("taskkill")?.args(["/PID", &proc.pid.to_string(), "/F"]))?;
+            let killed = if os == Os::Windows {
+                run(tool_command("taskkill")?.args(["/PID", &proc.pid.to_string(), "/F"]))
             } else {
-                run(tool_command("kill")?.args(["--", &proc.pid.to_string()]))?;
+                run(tool_command("kill")?.args(["--", &proc.pid.to_string()]))
+            };
+            // It ended on its own between the check and the kill: that is
+            // the state wanted, not a failure that stops the uninstall.
+            if let Err(e) = killed
+                && list()?.contains(&proc)
+            {
+                return Err(e);
             }
             stopped.push(proc.pid);
         }
@@ -963,6 +1007,21 @@ pub mod fake {
         assert_eq!(
             select_phoecord_pids(ps, &[PathBuf::from("/home/u/bin/phoecord")], Os::Linux, 1),
             vec![7]
+        );
+    }
+
+    #[test]
+    fn tool_command_drops_preload_variables() {
+        let cmd = tool_command("ps").unwrap();
+        let removed: Vec<_> = cmd
+            .get_envs()
+            .filter(|(_, v)| v.is_none())
+            .map(|(k, _)| k.to_string_lossy().into_owned())
+            .collect();
+        assert!(removed.iter().any(|k| k == "LD_PRELOAD"), "{removed:?}");
+        assert!(
+            removed.iter().any(|k| k == "DYLD_INSERT_LIBRARIES"),
+            "{removed:?}"
         );
     }
 }

@@ -72,6 +72,7 @@ pub enum Flow {
     },
     Failed {
         channel: Option<Channel>,
+        repair: bool,
         phases: [PState; Phase::ALL.len()],
         error: String,
         failed: Option<Phase>,
@@ -126,6 +127,9 @@ pub struct App {
     /// What the running (or last) install makes a shortcut for, kept for "Try again" and "Open".
     pub install_target: Option<Target>,
     pub config: Config,
+    /// Why `config.toml` could not be read, while that lasts: shown once
+    /// per distinct failure instead of silently running on defaults.
+    config_error: Option<String>,
     /// The "Profiles" group of Settings.
     pub profiles: crate::tabs::profiles::State,
     /// "Open Discord" was clicked and its first seconds are being watched.
@@ -179,7 +183,10 @@ impl App {
         notes: Vec<crate::update::Note>,
     ) -> App {
         let paths = mode.paths();
-        let config = Config::load(&paths.config).unwrap_or_default();
+        let (config, config_error) = match Config::load(&paths.config) {
+            Ok(c) => (c, None),
+            Err(e) => (Config::default(), Some(format!("{e:#}"))),
+        };
         theme::set_font_choice(
             &cc.egui_ctx,
             theme::FontChoice::from_config(config.font.as_deref()),
@@ -221,6 +228,7 @@ impl App {
             selected: None,
             install_target: None,
             config,
+            config_error,
             profiles: Default::default(),
             launching: false,
             collecting_logs: false,
@@ -245,6 +253,10 @@ impl App {
             next_toast: 0,
         };
         app.reload_config();
+        if let Some(why) = app.config_error.clone() {
+            let t = app.tr.f("gui-err-io", &[("why", &why)]);
+            app.toast(&cc.egui_ctx, t, Tone::Danger);
+        }
         #[cfg(debug_assertions)]
         {
             if let Some(i) = crate::devshot::tab() {
@@ -390,8 +402,22 @@ impl App {
 
     /// Read `config.toml` again (the settings and themes tabs write it).
     pub fn reload_config(&mut self) {
-        if let Ok(c) = Config::load(&self.backend.mode.paths().config) {
-            self.config = c;
+        match Config::load(&self.backend.mode.paths().config) {
+            Ok(c) => {
+                self.config = c;
+                self.config_error = None;
+            }
+            Err(e) => {
+                // Keep the last good config, and say so once per distinct
+                // failure (this runs on every status refresh).
+                let why = format!("{e:#}");
+                if self.config_error.as_deref() != Some(why.as_str()) {
+                    self.config_error = Some(why.clone());
+                    let ctx = self.backend.ctx_clone();
+                    let t = self.tr.f("gui-err-io", &[("why", &why)]);
+                    self.toast(&ctx, t, Tone::Danger);
+                }
+            }
         }
     }
 
@@ -402,7 +428,13 @@ impl App {
             text: text.into(),
             tone,
             born: ctx.input(|i| i.time),
-            ttl: 4.0,
+            // Errors carry the reason and what to do next: four seconds
+            // is not long enough to read one, let alone copy it.
+            ttl: match tone {
+                Tone::Danger => 10.0,
+                Tone::Warn => 7.0,
+                _ => 4.0,
+            },
         });
         if self.toasts.len() > 3 {
             self.toasts.remove(0);
@@ -513,18 +545,22 @@ impl App {
                 }
             }
             Msg::InstallDone(r) => {
+                // A done-message for a job the window is no longer showing
+                // (a duplicate, or one overtaken by an uninstall) must not
+                // replace the current screen.
                 let (channel, repair, phases) = match &self.flow {
                     Flow::Installing {
                         channel,
                         repair,
                         phases,
                     } => (*channel, *repair, *phases),
-                    _ => (None, false, [PState::Waiting; Phase::ALL.len()]),
+                    _ => return,
                 };
                 self.flow = match r {
                     Ok(()) => Flow::Ready { channel, repair },
                     Err(error) => Flow::Failed {
                         channel,
+                        repair,
                         failed: phases
                             .iter()
                             .position(|p| *p == PState::Failed || *p == PState::Running)
@@ -541,12 +577,20 @@ impl App {
                 };
             }
             Msg::DiscordAutostart(r) | Msg::DiscordShortcuts(r) => {
+                // The answer is in: the switch must not stay busy towards
+                // a state that never arrived until its timeout.
+                for id in ["discord-autostart", "discord-shortcuts"] {
+                    ctx.data_mut(|d| d.remove::<(bool, f64)>(Id::new(("switch-pending", id))));
+                }
                 if let Err(e) = r {
                     let t = self.tr.f("gui-err-io", &[("why", &e)]);
                     self.toast(ctx, t, Tone::Danger);
                 }
             }
             Msg::UninstallDone(r) => {
+                if !matches!(self.flow, Flow::Uninstalling) {
+                    return;
+                }
                 self.flow = match r {
                     Ok(rep) => Flow::Removed(*rep),
                     Err(e) => Flow::RemoveFailed(e),
@@ -597,6 +641,7 @@ impl App {
                 }
             }
             "discord-build-download" | "discord-phoenix-install" => {
+                self.discord.cancelling = false;
                 self.discord.step = Step::Failed(Fail::Other(why));
             }
             "discord-build-remove" => {
@@ -856,6 +901,18 @@ impl App {
             if dn && sel + 1 < tabs.len() {
                 picked = Some(sel + 1);
             }
+            let (home, end) = ctx.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Home),
+                    i.key_pressed(egui::Key::End),
+                )
+            });
+            if home {
+                picked = Some(0);
+            }
+            if end {
+                picked = Some(tabs.len() - 1);
+            }
             if let Some(n) = picked {
                 ctx.memory_mut(|m| m.request_focus(id.with(n)));
             }
@@ -1053,7 +1110,7 @@ impl App {
                 ui.painter()
                     .rect_filled(r, 0.0, theme::fade(color::SCRIM, 0.72 * t));
             });
-        let width = 460.0f32.min(screen.width() - 48.0);
+        let width = 460.0f32.min((screen.width() - 48.0).max(0.0));
         egui::Area::new(Id::new("dialog-card"))
             .order(egui::Order::Tooltip)
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 14.0 * (1.0 - t)))
@@ -1067,8 +1124,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.set_width(width);
                         egui::ScrollArea::vertical()
-                            .max_height(screen.height() - 96.0)
-                            .min_scrolled_height(screen.height() - 96.0)
+                            .max_height((screen.height() - 96.0).max(0.0))
                             .show(ui, |ui| {
                                 ui.set_width(width);
                                 if self.dialog.is_some() {
@@ -1152,6 +1208,11 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::BG))
             .show(ctx, |ui| {
+                // Modal: while a dialog is open the screen behind it takes
+                // no clicks and no keyboard focus (Tab used to walk it).
+                if self.dialog.is_some() {
+                    ui.disable();
+                }
                 let full = ui.max_rect();
                 // The window's light: where it sits depends on the screen (backdrop.rs).
                 let light = match self.onboarding {

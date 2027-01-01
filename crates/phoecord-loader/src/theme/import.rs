@@ -557,18 +557,14 @@ pub fn import(css: &str) -> Imported {
         }
     };
     // A value resolved once is resolved the same way every time the file
-    // repeats it, and a declaration repeated with the value it last had
-    // changes nothing: neither is read again.
+    // repeats it, so it is not resolved again.
     let mut resolved: HashMap<String, String> = HashMap::new();
-    let mut last_seen: HashMap<(String, bool), String> = HashMap::new();
     // The colours set by their own names, which an older name does not replace.
     let direct: BTreeSet<&str> = decls.iter().filter_map(|(n, _, _)| field_for(n)).collect();
+    // Every declaration is read in order, repeats too: two variables can feed
+    // one field, so `--background-primary: #111` written again after
+    // `--bg-base-primary: #222` is the one that wins, as in CSS.
     for (name, raw, from_module) in &decls {
-        let key = (name.clone(), *from_module);
-        if last_seen.get(&key) == Some(raw) {
-            continue;
-        }
-        last_seen.insert(key, raw.clone());
         let field = field_for(name);
         if field.is_none() && (*from_module || (!colorish(raw) && !raw.contains("var("))) {
             continue;
@@ -612,7 +608,6 @@ pub fn import(css: &str) -> Imported {
             None => {}
         }
     }
-    last_seen.clear();
     for (name, raw, from_module) in &decls {
         if *from_module {
             continue;
@@ -627,11 +622,6 @@ pub fn import(css: &str) -> Imported {
         if fields.is_empty() {
             continue;
         }
-        let key = (name.clone(), false);
-        if last_seen.get(&key) == Some(raw) {
-            continue;
-        }
-        last_seen.insert(key, raw.clone());
         let value = match resolved.get(raw) {
             Some(value) => value.clone(),
             None => {
@@ -702,6 +692,20 @@ mod tests {
 }
 .theme-dark { --background-primary: #050505; --status-danger: banana; }
 "#;
+
+    #[test]
+    fn the_last_declaration_of_a_field_wins_even_when_it_repeats() {
+        // Two variables feed one field: writing the first again, with the
+        // value it had, is still the last word.
+        let r = import(
+            ":root { --background-primary: #111; --bg-base-primary: #222; \
+             --background-primary: #111; }",
+        );
+        assert_eq!(
+            r.colors.get("background-base-low").map(String::as_str),
+            Some("#111")
+        );
+    }
 
     #[test]
     fn maps_resolves_and_reports() {

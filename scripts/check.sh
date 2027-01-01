@@ -14,9 +14,9 @@ step() { printf '\n==> %s\n' "$*"; }
 step "cargo fmt --all --check"
 cargo fmt --all --check
 step "cargo clippy --workspace --all-targets --locked -- -D warnings"
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 step "cargo test --workspace --locked"
-cargo test --workspace
+cargo test --workspace --locked
 step "gen_decisions.py --check"
 "$PY" scripts/gen_decisions.py --check
 step "check_code_map.py"

@@ -85,10 +85,15 @@ extern "C" fn resolve_export(index: u32) -> usize {
     let Some(slot) = FORWARD_TABLE.get(index as usize) else {
         return unresolved as *const c_void as usize;
     };
-    let addr =
-        real_function(EXPORT_NAMES[index as usize]).unwrap_or(unresolved as *const c_void as usize);
-    slot.store(addr, Ordering::Release);
-    addr
+    // Only a resolved address is remembered: a failure (the real DLL not
+    // loadable yet) is tried again at the next call, not kept for good.
+    match real_function(EXPORT_NAMES[index as usize]) {
+        Some(addr) => {
+            slot.store(addr, Ordering::Release);
+            addr
+        }
+        None => unresolved as *const c_void as usize,
+    }
 }
 
 #[cfg(test)]

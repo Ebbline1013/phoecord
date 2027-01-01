@@ -4,7 +4,7 @@
 import type { Lang } from "../../i18n";
 import type { Block } from "../richtext.ts";
 
-export const REPO = "https://github.com/Nanda070/phoecord";
+export const REPO = "https://github.com/Ebbline1013/phoecord";
 export const DOCS = `${REPO}/blob/main/docs`;
 export const DC = "https://discord.gg/dV3pVd2aDY";
 

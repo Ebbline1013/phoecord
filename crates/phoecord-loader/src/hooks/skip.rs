@@ -11,9 +11,15 @@ pub fn names(list: &str, part: &str) -> bool {
     list.split(',').any(|one| one.trim() == part)
 }
 
+/// Whether `list` leaves `part` out: named itself, or covered by `patches`
+/// (every hook and byte patch but the background's `app_render`).
+pub fn names_part(list: &str, part: &str) -> bool {
+    names(list, part) || (part != "app_render" && names(list, "patches"))
+}
+
 /// Whether this launch leaves `part` out.
 pub fn skipped(part: &str) -> bool {
-    std::env::var(VAR).is_ok_and(|list| names(&list, part))
+    std::env::var(VAR).is_ok_and(|list| names_part(&list, part))
 }
 
 /// Parts that have not run on a Mac yet, by their [`names`]. They stay out there until a live
@@ -48,6 +54,11 @@ mod tests {
         assert!(names("app_render, patches", "patches"));
         assert!(!names("app_render", "render"));
         assert!(!names("", "patches"));
+        // `patches` covers every other part, but not the background's view.
+        assert!(names_part("patches", "settings"));
+        assert!(names_part("patches", "element_ids"));
+        assert!(!names_part("patches", "app_render"));
+        assert!(names_part("app_render", "app_render"));
     }
 
     #[test]

@@ -192,12 +192,20 @@ pub fn list(text: &str) -> impl Iterator<Item = &str> {
 
 /// The statements of `text`, which starts at byte `base` of its file, and where a block that is
 /// never closed starts.
+/// The most statements one text (or one block) is read as: a sheet holds at
+/// most 4096 rules and 65536 properties, so past this the rest is left out
+/// rather than held as a list of millions of tiny statements first.
+const MOST_STATEMENTS: usize = 70_000;
+
 pub fn statements(text: &str, base: usize) -> (Vec<Statement<'_>>, Option<usize>) {
     let mut found = Vec::new();
     let mut start = 0;
     let mut depth = 0usize;
     let mut open = 0;
     for (at, byte) in bare(text) {
+        if found.len() >= MOST_STATEMENTS {
+            return (found, None);
+        }
         match byte {
             b';' if depth == 0 => {
                 push(&mut found, text, base, start, at, None);
@@ -523,12 +531,33 @@ impl Declared {
 
 const MAX_VAR_DEPTH: usize = 16;
 const MAX_VAR_BYTES: usize = 16_384;
+/// The most expanded text one sheet's declarations may produce together:
+/// one variable of 16 KB read by tens of thousands of declarations is
+/// otherwise hundreds of megabytes of copying for values no property takes.
+const MAX_EXPANDED: usize = 4 * 1024 * 1024;
 
-/// Finds the first ASCII-case-insensitive `var(` call in `s`.
+/// Finds the first ASCII-case-insensitive `var(` call in `s` that is a call:
+/// not inside a quoted string (`content: "var(--x)"` is text), and not the
+/// tail of a longer function name (`myvar(--x)` is another function).
 fn find_var_call(s: &str) -> Option<usize> {
-    s.as_bytes()
-        .windows(4)
-        .position(|w| w.eq_ignore_ascii_case(b"var("))
+    let bytes = s.as_bytes();
+    let mut at = 0;
+    let mut unclosed = [0; 3];
+    while at + 4 <= bytes.len() {
+        if matches!(bytes[at], b'"' | b'\'') {
+            at = past(bytes, at, &mut unclosed);
+            continue;
+        }
+        if bytes[at..at + 4].eq_ignore_ascii_case(b"var(")
+            && !bytes[..at].last().is_some_and(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_') || !b.is_ascii()
+            })
+        {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
 }
 
 /// Why a `var()` has no value.
@@ -552,6 +581,8 @@ impl Unread {
 /// without a value has none, so `var()` takes its fallback.
 pub struct Vars<'a> {
     raw: &'a BTreeMap<String, String>,
+    /// Expanded bytes handed out so far, against [`MAX_EXPANDED`].
+    spent: usize,
     read: BTreeMap<String, Result<String, String>>,
     /// The least number of variables above it each was too deep under.
     deep: BTreeMap<String, usize>,
@@ -563,6 +594,7 @@ impl<'a> Vars<'a> {
     pub const fn new(raw: &'a BTreeMap<String, String>) -> Self {
         Self {
             raw,
+            spent: 0,
             read: BTreeMap::new(),
             deep: BTreeMap::new(),
             open: Vec::new(),
@@ -571,7 +603,12 @@ impl<'a> Vars<'a> {
 
     /// `text` with each `var(--name, fallback)` put in.
     pub fn expand(&mut self, text: &str) -> Result<String, String> {
-        self.text(text, 0).map_err(Unread::why)
+        let out = self.text(text, 0).map_err(Unread::why)?;
+        self.spent = self.spent.saturating_add(out.len());
+        if self.spent > MAX_EXPANDED {
+            return Err("the sheet's var() values together are too long".to_owned());
+        }
+        Ok(out)
     }
 
     fn value(&mut self, name: &str) -> Result<String, Unread> {
@@ -648,5 +685,41 @@ impl<'a> Vars<'a> {
         }
         out.push_str(rest);
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quoted_or_longer_named_var_is_not_expanded() {
+        let raw = BTreeMap::from([("--x".to_string(), "red".to_string())]);
+        let mut vars = Vars::new(&raw);
+        assert_eq!(vars.expand("\"var(--x)\"").unwrap(), "\"var(--x)\"");
+        assert_eq!(vars.expand("myvar(--x)").unwrap(), "myvar(--x)");
+        assert_eq!(vars.expand("var(--x)").unwrap(), "red");
+    }
+
+    #[test]
+    fn statements_stop_at_the_most() {
+        let css = "#a{}".repeat(MOST_STATEMENTS + 100);
+        let (found, unclosed) = statements(&css, 0);
+        assert_eq!(found.len(), MOST_STATEMENTS);
+        assert_eq!(unclosed, None);
+    }
+
+    #[test]
+    fn expanded_values_together_have_a_budget() {
+        let raw = BTreeMap::from([("--big".to_string(), "x".repeat(16_000))]);
+        let mut vars = Vars::new(&raw);
+        let mut refused = false;
+        for _ in 0..1_000 {
+            if vars.expand("var(--big)").is_err() {
+                refused = true;
+                break;
+            }
+        }
+        assert!(refused, "16 KB a thousand times is past the budget");
     }
 }

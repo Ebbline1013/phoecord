@@ -182,12 +182,19 @@ impl Watcher {
         let switched = std::mem::replace(&mut self.on, on) != on;
         // Switched with something in the file: that comes or goes, changed or not.
         let turned = switched && !(self.css.trim().is_empty() && self.failed.is_none());
-        if stamp == self.seen {
+        // The stamp alone would miss an edit that keeps the size and the
+        // modification time (a save within one tick, a restored file):
+        // the file is small, so it is read and compared every look.
+        if stamp == self.seen && stamp.is_none() && self.css.is_empty() && self.failed.is_none() {
             return turned;
         }
-        self.seen = stamp;
         let (css, failed) = match read(&self.path) {
-            Ok(css) => (css, None),
+            Ok(css) => {
+                // Kept only for a file that was read: one that could not be
+                // is tried again on the next look, not marked seen unread.
+                self.seen = stamp;
+                (css, None)
+            }
             Err(why) => (String::new(), Some(why)),
         };
         let changed = css != self.css || failed != self.failed;
@@ -283,6 +290,22 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_that_keeps_size_and_time_is_still_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("quick.css");
+        std::fs::write(&file, "#a { color: red; }").unwrap();
+        let mut watcher = Watcher::new(file.clone());
+        assert!(watcher.poll(true));
+        // Same length, and the stamp held is made current, as a save
+        // inside one modification tick would leave it.
+        std::fs::write(&file, "#a { color: tan; }").unwrap();
+        let meta = std::fs::metadata(&file).unwrap();
+        watcher.seen = Some((meta.modified().unwrap(), meta.len()));
+        assert!(watcher.poll(true), "the new text is read");
+        assert!(watcher.css.contains("tan"), "{}", watcher.css);
+    }
+
+    #[test]
     fn the_file_counts_only_while_it_is_on_and_only_when_it_changed() {
         let t = tempfile::tempdir().unwrap();
         let file = path(&t.path().join("config.toml"));
@@ -304,6 +327,11 @@ mod tests {
         std::fs::write(&file, vec![b' '; MAX_BYTES as usize + 1]).unwrap();
         assert!(w.poll(true));
         assert_eq!(w.over(&Theme::default()).1[0].line, 0);
+        // Not marked seen while it cannot be read: looked at again next time,
+        // and a file that reads again (here, gone) is seen then.
+        assert_ne!(w.seen.map(|stamp| stamp.1), Some(MAX_BYTES + 1));
+        assert!(!w.poll(true), "the same failure is nothing new");
+        assert_ne!(w.seen.map(|stamp| stamp.1), Some(MAX_BYTES + 1));
         std::fs::remove_file(&file).unwrap();
         assert!(w.poll(true));
         assert!(w.over(&Theme::default()).1.is_empty());

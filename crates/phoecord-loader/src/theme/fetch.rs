@@ -43,6 +43,8 @@ fn public_v4(ip: Ipv4Addr) -> bool {
         // Carrier NAT, protocol assignments, benchmarking.
         || (a == 100 && (64..128).contains(&b))
         || (a == 192 && b == 0 && c == 0)
+        // The deprecated 6to4 relay anycast range.
+        || (a == 192 && b == 88 && c == 99)
         || (a == 198 && (18..20).contains(&b)))
 }
 
@@ -59,9 +61,11 @@ fn public_v6(ip: Ipv6Addr) -> bool {
     if s[0] == 0x2002 {
         return public_v4(v4(s[1], s[2]));
     }
-    // Global unicast is `2000::/3`; Teredo and the documentation range are not used.
+    // Global unicast is `2000::/3`. Inside it, `2001::/23` is special-use
+    // (Teredo, benchmarking, AMT, ORCHID, …) and `2001:db8::/32` and
+    // `3fff::/20` are documentation: none of them is a host on the internet.
     s[0] & 0xe000 == 0x2000
-        && !(s[0] == 0x2001 && (s[1] == 0 || s[1] == 0xdb8))
+        && !(s[0] == 0x2001 && (s[1] < 0x200 || s[1] == 0xdb8))
         && !(s[0] == 0x3fff && s[1] < 0x1000)
 }
 
@@ -88,6 +92,27 @@ impl Resolver for Public {
     }
 }
 
+/// The fetch's client: `https` only, no proxy from the environment, and TLS verified
+/// against the operating system's trust store (the roots the browser uses) rather than
+/// ureq's bundled Mozilla roots, which know nothing of a locally trusted interceptor
+/// and refused such machines with `UnknownIssuer`. Verification is not weakened: a
+/// certificate the OS does not trust is still refused.
+fn config() -> Config {
+    Config::builder()
+        .https_only(true)
+        .timeout_global(Some(TIME))
+        .max_redirects(REDIRECTS)
+        .proxy(None)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .user_agent("PhoeCord")
+        .accept_encoding("identity")
+        .build()
+}
+
 /// What `url` holds, at most `most` bytes.
 pub fn get(url: &str, most: u64) -> Result<Vec<u8>, LinkError> {
     if !url.starts_with("https://") {
@@ -109,14 +134,7 @@ pub fn get(url: &str, most: u64) -> Result<Vec<u8>, LinkError> {
     {
         return Err(LinkError::Private);
     }
-    let config = Config::builder()
-        .https_only(true)
-        .timeout_global(Some(TIME))
-        .max_redirects(REDIRECTS)
-        .proxy(None)
-        .user_agent("PhoeCord")
-        .accept_encoding("identity")
-        .build();
+    let config = config();
     let agent = ureq::Agent::with_parts(config, DefaultConnector::default(), Public::default());
     let failed = |e: ureq::Error| match e {
         ureq::Error::Io(e) if e.to_string().contains(REFUSED) => LinkError::Private,
@@ -163,6 +181,9 @@ mod tests {
             "64:ff9b::10.0.0.1",
             "2002:7f00:1::",
             "2001:db8::1",
+            "2001:2::1",
+            "2001:20::1",
+            "192.88.99.1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
@@ -193,5 +214,16 @@ mod tests {
             get("https://me:pw@example.com/x.toml", 10),
             Err(LinkError::Link)
         );
+    }
+
+    #[test]
+    fn a_theme_fetch_uses_the_os_trust_store_and_no_proxy() {
+        let config = config();
+        assert!(config.https_only());
+        assert!(config.proxy().is_none());
+        assert!(matches!(
+            config.tls_config().root_certs(),
+            ureq::tls::RootCerts::PlatformVerifier
+        ));
     }
 }

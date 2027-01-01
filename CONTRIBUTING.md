@@ -36,7 +36,7 @@ Branch prefixes: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/` (example: `feat
    git push -u origin feat/my-feature
    ```
 
-   On GitHub: **Compare & pull request** → fill in the template. Every PR is assigned to **Nanda070** and requests Nanda070's review automatically (`.github/CODEOWNERS`, `.github/workflows/assign.yml`); nothing is merged without it.
+   On GitHub: **Compare & pull request** → fill in the template. The repository owner reviews and merges. (Upstream, every PR is assigned to Nanda070 by `.github/CODEOWNERS` and `.github/workflows/assign.yml`; the assign workflow runs in the upstream repository only.)
 
 5. **Review and merge are done by the owners.** They read **Files changed**, leave comments and **Approve**, then **Rebase and merge**: every commit of the branch lands in `main` under your name, so keep them clean (one logical change each, Conventional Commits, each one builds where it can). **Every PR keeps all its commits** (owner's ruling, 2026-11-29): a PR with 10 commits puts 10 commits in `main`, never 1; no PR is squash-merged, `wip`, `fix typo` and review-fixup commits included, so tidy them before review if you do not want them in `main`. Squash and merge is turned off in the repository settings (2026-11-29). The branch is deleted.
 
@@ -51,13 +51,13 @@ cargo test --workspace
 
 ## Before a Pull Request
 
-CI runs the same checks on Linux, Windows and macOS. Locally, in one command:
+GitHub Actions runs the same checks on Linux, Windows and macOS. Locally, in one command:
 
 ```bash
 bash scripts/check.sh            # Windows: powershell -File scripts/check.ps1
 ```
 
-It runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and checks that `docs/DECISIONS.md` is up to date and that every English string has a Russian translation.
+It runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and checks that `docs/DECISIONS.md` is up to date, that every source file has a `docs/CODE_MAP.md` row, and that every language carries every English string.
 
 ## Code rules
 
@@ -71,4 +71,4 @@ It runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and check
 
 - Discord tokens, traffic dumps with personal data, Discord client binaries or disassembled pieces of them.
 
-Problems go into [Issues](https://github.com/Nanda070/phoecord/issues). Leaks of personal data or secrets, and vulnerabilities, go privately, never into an issue: [DM `nandak070` on Discord](https://discord.com/users/1219803151180370021) (user ID `1219803151180370021`), see [`SECURITY.md`](SECURITY.md).
+Problems go into [Issues](https://github.com/Ebbline1013/phoecord/issues). Leaks of personal data or secrets, and vulnerabilities, go privately, never into an issue: see [`SECURITY.md`](SECURITY.md).

@@ -50,7 +50,7 @@ pub fn display_name(profile: Option<&str>) -> String {
 /// valid Unicode or holds a `"`, which cannot be quoted.
 pub fn relaunch_command(launcher: &Path, profile: Option<&str>) -> Option<String> {
     let path = launcher.to_str()?;
-    if path.contains('"') {
+    if path.contains(['"', '\0']) || profile.is_some_and(|n| n.contains(['"', '\0'])) {
         return None;
     }
     Some(match profile {
@@ -93,8 +93,9 @@ pub fn start(launcher: std::path::PathBuf) {
     let spawned = std::thread::Builder::new()
         .name("phoecord-taskbar".into())
         .spawn(move || {
-            // A panic must never unwind into the client's process.
-            let _ = std::panic::catch_unwind(move || {
+            // A panic must never unwind into the client's process; it is
+            // logged like every other outcome here, not swallowed.
+            let outcome = std::panic::catch_unwind(move || {
                 let log = crate::log::Logger::from_env();
                 match win::run(&launcher) {
                     Ok(()) => log.log(&format!(
@@ -104,6 +105,12 @@ pub fn start(launcher: std::path::PathBuf) {
                     Err(e) => log.log(&format!("taskbar: off ({e})")),
                 }
             });
+            if let Err(payload) = outcome {
+                crate::log::Logger::from_env().log(&format!(
+                    "taskbar: off (panicked: {})",
+                    crate::log::panic_reason(&*payload)
+                ));
+            }
         });
     if let Err(e) = spawned {
         crate::log::Logger::from_env().log(&format!("taskbar: off (thread not started: {e})"));

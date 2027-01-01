@@ -28,7 +28,21 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
   proxy's leftovers off (its sign-in Run value, the local CA in the trust stores, and
   `ca.pem`/`ca.key`), and the Windows setup always rewrites the Start menu "PhoeCord"
   shortcut to the new install and clears an older per-machine registration where it may.
+- The documentation and the site copy now point at this fork: download, update,
+  issue and clone links go to `Ebbline1013/phoecord` instead of the upstream
+  project (whose releases carry the plugin system this fork removed), the terms
+  of use no longer promise a phoecord.dev update mirror and describe the
+  fingerprint lock in all three languages, and the site no longer offers the
+  upstream portable download. The site's Content-Security-Policy now allows
+  GitHub's avatar host, so contributor avatars are not blocked.
 - Dependencies: `zbus` 5.19.2 and `zvariant` 5.15.2, past RUSTSEC-2026-0724, -0740 and -0741.
+- Fetching Phoenix (and updates, and themes from a link) no longer dies with
+  `invalid peer certificate: UnknownIssuer` on a machine whose traffic is inspected by
+  something it trusts locally: TLS is now verified against the operating system's trust
+  store, the same roots the browser and Phoenix use, instead of bundled Mozilla roots
+  that know nothing of a local CA. Discord's manifest also no longer goes through a
+  proxy left in the environment, and setup now removes the old Flow service and its
+  driver too, not only at uninstall. Certificate verification itself is unchanged.
 
 ## [1.6.25] - 2026-12-30
 

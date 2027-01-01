@@ -58,9 +58,13 @@ impl App {
             widgets::switch_busy(ui, target, label);
             return None;
         }
-        if pending.is_some() {
-            // Caught up, or given up on: the mark has done its work.
+        if let Some((target, since)) = pending {
             ui.ctx().data_mut(|d| d.remove::<(bool, f64)>(key));
+            if target != on && now - since >= SWITCH_PENDING_SECS {
+                // Given up on: say so instead of quietly flipping back.
+                let t = self.tr.t("gui-err-generic-title");
+                self.toast(ui.ctx(), t, Tone::Danger);
+            }
         }
         if widgets::switch(ui, on, label).clicked() {
             let target = !on;
@@ -293,7 +297,11 @@ impl App {
                 // A newer release is downloaded and checked: install it now.
                 let label = app.tr.t("gui-settings-update-now");
                 ui.add_space(theme::S1);
-                if Button::new(&label, Kind::Primary).show(ui).clicked() {
+                if Button::new(&label, Kind::Primary)
+                    .busy(app.update_installing)
+                    .show(ui)
+                    .clicked()
+                {
                     app.update_now(&ui.ctx().clone());
                 }
             }
@@ -405,8 +413,10 @@ impl App {
                 _ => None,
             };
             if let Some(p) = target {
-                let _ = std::fs::create_dir_all(&p);
-                if let Err(e) = crate::backend::open_path(&p) {
+                if let Err(e) = std::fs::create_dir_all(&p)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|()| crate::backend::open_path(&p))
+                {
                     let t = app.tr.f("gui-err-io", &[("why", &format!("{e:#}"))]);
                     app.toast(ui.ctx(), t, Tone::Danger);
                 }
@@ -707,12 +717,18 @@ impl App {
         let quit = self.tr.t("gui-terms-quit");
         let ready = self.terms_at_end;
         b.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if Button::new(&accept, Kind::Primary)
+            let accept_resp = Button::new(&accept, Kind::Primary)
                 .icon(icon::CHECK)
                 .enabled(ready)
-                .show(ui)
-                .clicked()
-            {
+                .show(ui);
+            if !ready {
+                // Also on narrow windows, where the caption beside it
+                // does not fit: hovering the dimmed button says why.
+                accept_resp
+                    .clone()
+                    .on_hover_text(self.tr.t("gui-terms-scroll"));
+            }
+            if accept_resp.clicked() {
                 match self.backend.mode.env().and_then(|env| {
                     phoecord_installer::terms::accept(
                         &env,

@@ -25,7 +25,7 @@ memchr = "2"
 phoecord-sigs = { path = "../phoecord-sigs", features = ["file"] }
 sha2 = "0.11"
 toml = "1.2"
-ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
 # Icon packs (`theme::icon_packs`): a zip, and icons written into the manifest.
 zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
 base64 = { version = "0.23", optional = true }
@@ -71,12 +71,10 @@ windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     # `MultiByteToWideChar`: an ANSI environment block a portable client passes on.
     "Win32_Globalization",
-    # A window class's background brush type.
+    # A window class's background brush type, and `ScreenToClient`.
     "Win32_Graphics_Gdi",
     # Whether a window is hidden by Windows.
     "Win32_Graphics_Dwm",
-    # `ScreenToClient`.
-    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Security_Authorization",
     # `CREDENTIALW`: portable mode's credential redirect (M8).
@@ -113,7 +111,6 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_Shell",
     # Showing a file in its folder.
     "Win32_UI_Shell_Common",
-    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }

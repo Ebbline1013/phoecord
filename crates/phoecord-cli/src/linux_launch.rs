@@ -55,18 +55,34 @@ pub fn full(
     phoecord_installer::phoenix::injected(client, &choice, cache, also)
 }
 
-/// `LD_PRELOAD` for a start: PhoeCord's loader first, then the user's other libraries, then what
-/// the variable already held (colon or space separated, as `ld.so` reads it).
+/// The preload variable for a start: PhoeCord's loader first, then the user's
+/// other libraries, then what the variable already held. `ld.so` splits
+/// `LD_PRELOAD` at colons and spaces; dyld splits `DYLD_INSERT_LIBRARIES` at
+/// colons only, so a space in a macOS path is part of the path, not a cut.
 pub fn preload(dll: &Path, also: &[PathBuf], existing: Option<&str>) -> String {
+    preload_split(dll, also, existing, cfg!(target_os = "linux"))
+}
+
+fn preload_split(
+    dll: &Path,
+    also: &[PathBuf],
+    existing: Option<&str>,
+    space_splits: bool,
+) -> String {
     let mut parts: Vec<String> = std::iter::once(dll)
         .chain(also.iter().map(PathBuf::as_path))
         .map(|p| p.display().to_string())
         .collect();
     // What the variable already held is kept only as absolute paths: a relative entry
     // would be searched for in the client's folder, which is not the caller's to offer.
-    for p in existing
-        .unwrap_or("")
-        .split([':', ' '])
+    let held = existing.unwrap_or("");
+    let entries: Vec<&str> = if space_splits {
+        held.split([':', ' ']).collect()
+    } else {
+        held.split(':').collect()
+    };
+    for p in entries
+        .into_iter()
         .filter(|p| p.starts_with('/') && !p.chars().any(char::is_control))
     {
         if !parts.iter().any(|q| q == p) {
@@ -94,8 +110,19 @@ pub fn preloadable(loader: &Path, data: &Path) -> PathBuf {
         // under a random name first, so a link planted at a guessable one is never
         // renamed into place pointing somewhere else.
         let target = std::fs::canonicalize(loader).unwrap_or_else(|_| loader.to_path_buf());
-        let mut done = Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+        // The link's folder may not exist yet on a first start: making it is
+        // the difference between the loader loading and a plain start.
+        let mut done = match std::fs::create_dir_all(data) {
+            Ok(()) => Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists)),
+            Err(e) => Err(e),
+        };
         for _ in 0..64 {
+            if done
+                .as_ref()
+                .is_err_and(|e| e.kind() != std::io::ErrorKind::AlreadyExists)
+            {
+                break;
+            }
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
@@ -188,13 +215,23 @@ fn bake_macos_restart_env(s: &Injected, existing: Option<&str>, launcher: Option
     }
 }
 
+/// What asking LaunchServices to start the copy came to. `Unknown` is kept
+/// apart from `NotStarted`: `open` said it started, so starting another copy
+/// directly would run two clients.
+#[cfg(target_os = "macos")]
+enum LaunchServices {
+    Started(u32),
+    NotStarted,
+    Unknown,
+}
+
 /// macOS: starts the copy in `s.exe` with `open -n`. The loader variables travel in
 /// the bundle's `LSEnvironment` ([`bake_macos_restart_env`]), the arguments through `--args`.
-/// Returns the new process id (found by its executable's path), or `None` when `open` fails or the
-/// process never shows up, so the caller falls back to a direct start.
 #[cfg(target_os = "macos")]
-fn open_through_launch_services(s: &Injected) -> Option<u32> {
-    let bundle = phoecord_installer::mac_copy::bundle_of(&s.exe)?;
+fn open_through_launch_services(s: &Injected) -> LaunchServices {
+    let Some(bundle) = phoecord_installer::mac_copy::bundle_of(&s.exe) else {
+        return LaunchServices::NotStarted;
+    };
     let exe = s.exe.to_string_lossy().into_owned();
     let before = pids_of(&exe);
     let status = helper("/usr/bin/open")
@@ -202,24 +239,44 @@ fn open_through_launch_services(s: &Injected) -> Option<u32> {
         .arg(&bundle)
         .arg("--args")
         .args(&s.args)
-        .status()
-        .ok()?;
-    if !status.success() {
-        return None;
+        .status();
+    match status {
+        Ok(status) if status.success() => {}
+        _ => return LaunchServices::NotStarted,
     }
     for _ in 0..100 {
         if let Some(pid) = pids_of(&exe).into_iter().find(|p| !before.contains(p)) {
-            return Some(pid);
+            return LaunchServices::Started(pid);
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    None
+    LaunchServices::Unknown
+}
+
+/// `text` as a literal `pgrep -f` pattern: a path's `.`, `+`, `(` and friends
+/// are not regex here, and unescaped they match the wrong command lines (or
+/// none, which once read as "the client never showed up").
+#[cfg(any(target_os = "macos", test))]
+fn literal_pattern(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(
+            c,
+            '.' | '+' | '*' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '^' | '$' | '|' | '\\'
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The ids of the processes whose command line holds `exe` (macOS).
 #[cfg(target_os = "macos")]
 fn pids_of(exe: &str) -> Vec<u32> {
-    let out = helper("/usr/bin/pgrep").args(["-f", "--", exe]).output();
+    let out = helper("/usr/bin/pgrep")
+        .args(["-f", "--", &literal_pattern(exe)])
+        .output();
     out.map(|o| {
         String::from_utf8_lossy(&o.stdout)
             .lines()
@@ -260,8 +317,16 @@ pub fn spawn(s: &Injected) -> Result<u32> {
         // Through LaunchServices, so the copy is its own responsible process: a child of
         // PhoeCord.app would make macOS ask for permissions in PhoeCord's name (Input Monitoring)
         // and deny its reads of Discord's data folder ("No Access" at start).
-        if let Some(pid) = open_through_launch_services(s) {
-            return Ok(pid);
+        match open_through_launch_services(s) {
+            LaunchServices::Started(pid) => return Ok(pid),
+            LaunchServices::NotStarted => {}
+            // `open` started it but its pid never showed: a direct start here
+            // would be a second client, so this start stops instead.
+            LaunchServices::Unknown => {
+                anyhow::bail!(
+                    "Discord Phoenix was started through LaunchServices but its process                      could not be found; not starting a second copy"
+                );
+            }
         }
     }
     let child = command(s, existing.as_deref(), launcher.as_deref())
@@ -366,6 +431,30 @@ mod tests {
                 Some("/c/x.so /d/y.so:/a/libphoecord_loader.so")
             ),
             "/a/libphoecord_loader.so:/b/mod.so:/c/x.so:/d/y.so"
+        );
+    }
+
+    #[test]
+    fn a_space_in_a_macos_preload_path_is_not_a_cut() {
+        let so = Path::new("/a/libphoecord_loader.dylib");
+        // dyld: colon-separated only, the space stays in the path.
+        assert_eq!(
+            preload_split(
+                so,
+                &[],
+                Some("/Applications/My App/lib.dylib:/c/y.dylib"),
+                false
+            ),
+            "/a/libphoecord_loader.dylib:/Applications/My App/lib.dylib:/c/y.dylib"
+        );
+        // ld.so: a space separates, as before.
+        assert_eq!(
+            preload_split(so, &[], Some("/c/x.so /d/y.so"), true),
+            "/a/libphoecord_loader.dylib:/c/x.so:/d/y.so"
+        );
+        assert_eq!(
+            literal_pattern("/Applications/My App (2)/Discord.app"),
+            r"/Applications/My App \(2\)/Discord\.app"
         );
     }
 

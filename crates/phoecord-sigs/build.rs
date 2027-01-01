@@ -12,18 +12,35 @@ fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo"));
     let root = manifest.join("src");
     println!("cargo:rerun-if-changed={}", root.display());
-    let mut files = Vec::new();
+    // The build script itself and the manifest (dependency versions, features)
+    // change what the locators compile to just as surely as a source file does.
+    for extra in ["build.rs", "Cargo.toml"] {
+        println!("cargo:rerun-if-changed={}", manifest.join(extra).display());
+    }
+    let mut files = vec![manifest.join("build.rs"), manifest.join("Cargo.toml")];
     collect(&root, &mut files);
     files.sort();
-    let hash = files.iter().fold(0xCBF2_9CE4_8422_2325_u64, |hash, path| {
+    let mut hash = files.iter().fold(0xCBF2_9CE4_8422_2325_u64, |hash, path| {
         let name = path
             .strip_prefix(&manifest)
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
-        let bytes = fs::read(path).unwrap_or_default();
+        // A file that cannot be read must fail the build, not hash as empty
+        // and let a cache from other code be reused.
+        let bytes = fs::read(path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
         fnv(fnv(hash, name.as_bytes()), &bytes)
     });
+    // The target and the enabled features pick which `cfg` branches compile:
+    // the same sources built for another OS, arch or feature set are different
+    // locator code and must not share a saved result.
+    let mut cfg: Vec<(String, String)> = env::vars()
+        .filter(|(name, _)| name.starts_with("CARGO_CFG_") || name.starts_with("CARGO_FEATURE_"))
+        .collect();
+    cfg.sort();
+    for (name, value) in cfg {
+        hash = fnv(fnv(hash, name.as_bytes()), value.as_bytes());
+    }
     println!("cargo:rustc-env=PHOECORD_SIGS_SOURCE={hash:016x}");
 }
 
@@ -47,9 +64,7 @@ fn aliases() {
 }
 
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
+    let entries = fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()));
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {

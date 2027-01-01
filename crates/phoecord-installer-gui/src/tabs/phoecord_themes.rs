@@ -25,6 +25,19 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+/// A file's bytes, at most `most` of them; `None` when it is not there,
+/// cannot be read, or is longer (never read whole to find out).
+fn read_capped(path: &Path, most: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(most + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= most).then_some(bytes)
+}
+
 /// How many colours a card's swatch strip shows.
 pub const SWATCH_COUNT: usize = 6;
 
@@ -168,7 +181,7 @@ fn holds_active(path: &Path, active: Option<&[u8]>) -> bool {
 pub fn cards(dir: &Path, active_file: &Path) -> Vec<Card> {
     let page = loader_themes::page(dir, active_file);
     let nothing_applied = !active_file.exists();
-    let active_bytes = std::fs::read(active_file).ok();
+    let active_bytes = read_capped(active_file, 8 * 1024 * 1024);
     let links = link::links(dir);
     let from_link = |id: &str| {
         links
@@ -292,9 +305,9 @@ pub fn apply(dir: &Path, id: &str, active_file: &Path) -> Result<(), loader_them
 /// reports nothing itself): the file is gone, or reads as a map without `id`, only then is the
 /// record really away. A file that cannot be read or parsed may still hold it.
 fn link_record_remains(dir: &Path, id: &str) -> bool {
-    match std::fs::read(dir.join(link::FILE)) {
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
-        Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
+    match read_capped(&dir.join(link::FILE), 4 * 1024 * 1024) {
+        None => dir.join(link::FILE).exists(),
+        Some(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
             Ok(serde_json::Value::Object(map)) => map.contains_key(id),
             _ => true,
         },
@@ -488,7 +501,7 @@ impl State {
         let slot: Loading = Default::default();
         self.loading = Some(slot.clone());
         let (dir, active_file, ctx) = (dir.to_path_buf(), active_file.to_path_buf(), ctx.clone());
-        std::thread::spawn(move || {
+        let spawned = std::thread::Builder::new().spawn(move || {
             // A panic in the worker must still answer, or the section would keep the old
             // cards and never look again until the folder changes.
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -500,6 +513,18 @@ impl State {
             }
             ctx.request_repaint();
         });
+        if spawned.is_err() {
+            // Answer as a failed read so the section does not wait on a
+            // worker that never started; the next fingerprint change
+            // (or `stale`) tries again.
+            if let Some(loading) = &self.loading
+                && let Ok(mut g) = loading.lock()
+            {
+                *g = Some((generation, None));
+            }
+            self.seen = None;
+            self.checked = None;
+        }
     }
 }
 
@@ -901,7 +926,7 @@ fn card_ui(
     // Name, credit, active mark.
     let text_top = strip.bottom() + theme::S2;
     let name_galley = p.layout_no_wrap(
-        card.name.clone(),
+        crate::dialogs::elide_text(p, &card.name, theme::semibold(theme::T_BODY), strip.width()),
         theme::semibold(theme::T_BODY),
         fade(color::TEXT),
     );
@@ -913,6 +938,7 @@ fn card_ui(
         (false, _, Some(host)) => tr.f("gui-pt-from", &[("host", host)]),
         (false, _, None) => tr.t("gui-pt-saved"),
     };
+    let sub = crate::dialogs::elide_text(p, &sub, theme::regular(theme::T_CAPTION), strip.width());
     p.text(
         pos2(strip.left(), name_pos.y + name_galley.size().y + 1.0),
         egui::Align2::LEFT_TOP,

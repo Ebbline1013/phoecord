@@ -71,8 +71,12 @@ fn constructor() {
     if let Err(e) = std::thread::Builder::new()
         .name("phoecord-loader".into())
         .spawn(move || {
-            if std::panic::catch_unwind(|| worker(gate_only)).is_err() {
-                mark_failed(&Logger::from_env(), "the loader worker panicked");
+            if let Err(payload) = std::panic::catch_unwind(|| worker(gate_only)) {
+                let why = crate::log::panic_reason(&*payload);
+                mark_failed(
+                    &Logger::from_env(),
+                    &format!("the loader worker panicked: {why}"),
+                );
             }
         })
     {
@@ -299,7 +303,7 @@ fn worker(gate_only: bool) {
     log.log(&format!(
         "phoecord-loader {} started in {} (macOS, DYLD_INSERT_LIBRARIES; constructor {} ms ago)",
         env!("CARGO_PKG_VERSION"),
-        exe.display(),
+        crate::log::path_for_log(&exe),
         STARTED.get().map_or(0, |t| t.elapsed().as_millis())
     ));
     if gate_only {
@@ -308,7 +312,10 @@ fn worker(gate_only: bool) {
     let Some(header) = main_header() else {
         return log.log("cannot find the client's image in dyld's list");
     };
-    log.log(&format!("image: {} loaded at {header:#x}", exe.display()));
+    log.log(&format!(
+        "image: {} loaded at {header:#x}",
+        crate::log::path_for_log(&exe)
+    ));
     let started = Instant::now();
     let data = crate::log::data_dir_from_env();
     let cache = data.as_deref().map(|d| d.join(locate::CACHE_FILE));
@@ -533,6 +540,9 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
         let _ = set.roll_back(before);
         return false;
     }
+    // As on Linux: the theme comes back even with no hook of it in (the live
+    // reload still runs), so count the hooks this call added, not its presence.
+    let any_hook = set.len() > before;
     let started = Instant::now();
     // `install_since` takes out what this call added when installing fails, as everywhere.
     match set.install_since(before) {
@@ -558,7 +568,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
                 log.log("settings page: hooked (render, title; the sidebar's list call next)");
                 crate::worker::start_macos_settings(log, settings);
             }
-            true
+            any_hook
         }
         Err(e) => {
             log.log(&format!(
@@ -621,7 +631,7 @@ fn prepare_theme(
     for p in problems {
         log.log(&format!(
             "{ID}: {}: {}: {}",
-            path.display(),
+            crate::log::path_for_log(&path),
             p.key,
             p.reason
         ));

@@ -8,7 +8,7 @@ import { CANARY, CANARY_FILES_ONLY, MACOS, STABLE, STABLE_OLDER, list } from "./
 export interface QA { id: string; q: string; a: string }
 export interface Category { id: string; title: string; items: QA[] }
 
-const REPO = "https://github.com/Nanda070/phoecord";
+const REPO = "https://github.com/Ebbline1013/phoecord";
 const DC = "https://discord.gg/dV3pVd2aDY";
 
 export const FAQ: Record<Lang, Category[]> = {
@@ -45,7 +45,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "who",
           q: "Who makes it?",
-          a: "PhoeCord is made by Cheterin Group, led by Nanda, with contributors on GitHub. See the [Credits](/credits) page.",
+          a: "This build is the Ebbline1013 fork of PhoeCord by Cheterin Group (led by Nanda), with the plugin system and proxy removed, Japanese localization and a fingerprint lock. Upstream authors are on the [Credits](/credits) page.",
         },
         {
           id: "official",
@@ -66,7 +66,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "Does PhoeCord collect my data? Is there telemetry?",
-          a: "No telemetry, no analytics, no accounts, and nothing is sent to the developers. PhoeCord itself connects to the internet for these things: its update check on GitHub, or on phoecord.dev where GitHub doesn't open (at most once an hour, you can turn it off), a newer Discord Phoenix build on Discord's servers when you start a Phoenix that PhoeCord installed (Windows), and a theme or an icon pack (and a theme's picture that is a link) from its site when you install one. The whole list: [what goes over the network](/wiki/privacy#network).",
+          a: "No telemetry, no analytics, no accounts, and nothing is sent to the developers. PhoeCord itself connects to the internet for these things: its update check on GitHub, in this fork's repository only, with no mirror (at most once an hour, you can turn it off), a newer Discord Phoenix build on Discord's servers when you start a Phoenix that PhoeCord installed (Windows), and a theme or an icon pack (and a theme's picture that is a link) from its site when you install one. The whole list: [what goes over the network](/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -79,6 +79,11 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "It never asks for your password, and it does not read or keep your token. There are no plugins to call Discord's API, so nothing needs it.",
         },
         {
+          id: "fingerprint-lock",
+          q: "Can I lock Discord with my fingerprint?",
+          a: "Yes, on Windows and macOS: turn on **Fingerprint lock** on PhoeCord's settings page inside Discord (off by default). Opening Discord through PhoeCord then asks for Windows Hello or Touch ID first; a PIN or the password works too, as the OS allows, and turning it on or off asks once there. No biometric data reaches PhoeCord. It guards PhoeCord's shortcut only: starting Phoenix directly, or editing `config.toml` by hand, still gets in, and nothing is encrypted. On Linux it cannot be turned on yet.",
+        },
+        {
           id: "decrypted",
           q: "Is my traffic decrypted?",
           a: "No. PhoeCord does not intercept, decrypt or rewrite any of your traffic. It changes what Phoenix draws on your screen, nothing on the wire.",
@@ -86,12 +91,12 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "genuine",
           q: "How do I know a download is genuine?",
-          a: "Every release has a `SHA256SUMS` file, and `SHA256SUMS` is signed with one of PhoeCord's minisign release keys (since 1.0.0 the second one). Check the hash of your file against it, and check the signature with `minisign -Vm SHA256SUMS -p update-key-2.pub` (`update-key.pub` for 0.10.4 and older; both are in `crates/phoecord-installer/` in the repository). Only download from [phoecord.dev](/download) or the [GitHub releases](" + REPO + "/releases).",
+          a: "Every release has a `SHA256SUMS` file, and `SHA256SUMS` is signed with one of PhoeCord's minisign release keys (since 1.0.0 the second one). Check the hash of your file against it, and check the signature with `minisign -Vm SHA256SUMS -p update-key-2.pub` (`update-key.pub` for 0.10.4 and older; both are in `crates/phoecord-installer/` in the repository). Only download from this site's [download page](/download) or the [GitHub releases](" + REPO + "/releases).",
         },
         {
           id: "vulnerability",
           q: "I found a vulnerability or a leak. What do I do?",
-          a: "Report it privately, never in a public issue: DM `nandak070` on Discord, as described in [SECURITY.md](" + REPO + "/blob/main/SECURITY.md).",
+          a: "Report it privately, never in a public issue, as described in [SECURITY.md](" + REPO + "/blob/main/SECURITY.md).",
         },
       ],
     },
@@ -122,7 +127,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "antivirus",
           q: "My antivirus flags `version.dll` (Windows Defender: `Trojan:Win32/Posilod`).",
-          a: "`version.dll` (in PhoeCord's `loader` folder) is PhoeCord's loader, the part that runs inside Discord Phoenix. Discord loads it instead of Windows' own `version.dll` and it then works inside Discord's process; real malware uses the same trick, so Microsoft's cloud heuristic (the `!cl` in the name) flags any unsigned file that does it. If the file's hash matches `SHA256SUMS`, it is a false positive. Until the vendor clears it: Windows Security → Virus & threat protection → **Protection history**, restore the file, then add `%LOCALAPPDATA%\\PhoeCord` under **Exclusions**. Tell us the release and the detection name in [Discord](" + DC + ") so it can be submitted to the vendor. If the hash does not match, do not run it and report it privately.",
+          a: "`version.dll` (in PhoeCord's `loader` folder) is PhoeCord's loader, the part that runs inside Discord Phoenix. `phoecord launch` injects it into Discord Phoenix, where it works inside Discord's process; real malware uses the same trick, so Microsoft's cloud heuristic (the `!cl` in the name) flags any unsigned file that does it. If the file's hash matches `SHA256SUMS`, it is a false positive. Until the vendor clears it: Windows Security → Virus & threat protection → **Protection history**, restore the file, then add `%LOCALAPPDATA%\\PhoeCord` under **Exclusions**. Tell us the release and the detection name in [Discord](" + DC + ") so it can be submitted to the vendor. If the hash does not match, do not run it and report it privately.",
         },
         {
           id: "self-update",
@@ -178,7 +183,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "linux",
           q: "Does PhoeCord run in Discord Phoenix on Linux?",
-          a: "Yes, since 1.0.0, on Discord Phoenix **Stable** (x86_64): " + list([STABLE, ...STABLE_OLDER], "en") + ". Install the `.deb` or `.rpm` (for the `.rpm`, signed since 1.6.12, import the key first: `sudo rpm --import https://phoecord.dev/phoecord-rpm.asc`), or on another distribution the `.AppImage` or the `.flatpak` (the Flatpak copies PhoeCord to your user folder and runs it outside its sandbox), open **PhoeCord** from the app menu, press **Install PhoeCord**, and start Discord with the **Discord Phoenix (PhoeCord)** entry. Themes, Quick CSS and the settings pages work there. Not on Linux: animated backgrounds and a few theme element rules. Phoenix itself needs `libxkbcommon-x11`.",
+          a: "Yes, since 1.0.0, on Discord Phoenix **Stable** (x86_64): " + list([STABLE, ...STABLE_OLDER], "en") + ". Install the `.deb` or `.rpm` (for the `.rpm`, signed since 1.6.12, import the key first: `sudo rpm --import https://raw.githubusercontent.com/Ebbline1013/phoecord/main/packaging/phoecord-rpm.asc`), or on another distribution the `.AppImage` or the `.flatpak` (the Flatpak copies PhoeCord to your user folder and runs it outside its sandbox), open **PhoeCord** from the app menu, press **Install PhoeCord**, and start Discord with the **Discord Phoenix (PhoeCord)** entry. Themes, Quick CSS and the settings pages work there. Not on Linux: animated backgrounds and a few theme element rules. Phoenix itself needs `libxkbcommon-x11`.",
         },
         {
           id: "settings-place",
@@ -253,7 +258,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "portable",
           q: "Is there a portable version?",
-          a: "Yes, on Windows. PhoeCord Portable (Discord Phoenix with PhoeCord in one folder, no installer, no admin rights) has its own [repository](https://github.com/phoecord/phoecord-portable). Unzip it anywhere and run `PhoeCord Portable.exe`: it downloads PhoeCord and Discord Phoenix on first start, updates itself and keeps your data in its `data` folder. It writes `data\\\\phoecord\\\\portable.log` if something stalls. The [Download](/download) page links the zip.",
+          a: "Not of this fork. PhoeCord Portable is an upstream download and carries the upstream build, with its plugin system; this fork is installed with the installer (or the CLI archive) from the [Download](/download) page. Portable mode itself (`portable.txt` beside the program) still works in this build.",
         },
         {
           id: "languages",
@@ -309,7 +314,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "update-refused",
           q: "An update was refused.",
-          a: "Nothing was installed, and that is by design: the download did not match `SHA256SUMS`, or `SHA256SUMS` was not signed with one of PhoeCord's release keys. **PhoeCord 0.10.3 and older** know only the first key and cannot verify releases since 1.0.0 (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): install the latest version once by hand from [phoecord.dev](/download), after that updates install by themselves. Otherwise run `phoecord upgrade` again; if it keeps failing, report it privately, with the release and file name.",
+          a: "Nothing was installed, and that is by design: the download did not match `SHA256SUMS`, or `SHA256SUMS` was not signed with one of PhoeCord's release keys. **PhoeCord 0.10.3 and older** know only the first key and cannot verify releases since 1.0.0 (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): install the latest version of this fork once by hand from the [download page](/download), after that updates install by themselves. Otherwise run `phoecord upgrade` again; if it keeps failing, report it privately, with the release and file name.",
         },
         {
           id: "green-stream",
@@ -370,7 +375,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "contribute",
           q: "How do I contribute?",
-          a: "Fork, branch, open a pull request: see [CONTRIBUTING.md](" + REPO + "/blob/main/CONTRIBUTING.md). Themes, tests, fixtures, docs and research are open to everyone. Every pull request is reviewed and merged by Nanda.",
+          a: "Fork, branch, open a pull request: see [CONTRIBUTING.md](" + REPO + "/blob/main/CONTRIBUTING.md). Themes, tests, fixtures, docs and research are open to everyone. Every pull request is reviewed and merged by this fork's owner.",
         },
         {
           id: "catalog",
@@ -434,7 +439,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "PhoeCord собирает мои данные? Есть ли телеметрия?",
-          a: "Ни телеметрии, ни аналитики, ни аккаунтов, и разработчикам ничего не отправляется. Сам PhoeCord выходит в интернет за этим: проверка обновлений на GitHub, а где GitHub не открывается, на phoecord.dev (не чаще раза в час, можно выключить), новая сборка Discord Phoenix на серверах Discord при запуске Phoenix, который установил PhoeCord (Windows), и тема или набор иконок (и картинка темы, которая является ссылкой) с их сайта, когда вы их ставите. Весь список: [что уходит в сеть](/ru/wiki/privacy#network).",
+          a: "Ни телеметрии, ни аналитики, ни аккаунтов, и разработчикам ничего не отправляется. Сам PhoeCord выходит в интернет за этим: проверка обновлений на GitHub, только в репозитории этого форка и без зеркала (не чаще раза в час, можно выключить), новая сборка Discord Phoenix на серверах Discord при запуске Phoenix, который установил PhoeCord (Windows), и тема или набор иконок (и картинка темы, которая является ссылкой) с их сайта, когда вы их ставите. Весь список: [что уходит в сеть](/ru/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -447,6 +452,11 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "Пароль он никогда не спрашивает, а токен не читает и не хранит. Плагинов, которые вызывали бы API Discord, нет, поэтому он никому не нужен.",
         },
         {
+          id: "fingerprint-lock",
+          q: "Можно ли закрыть Discord отпечатком пальца?",
+          a: "Да, в Windows и macOS: включите **замок по отпечатку** на странице настроек PhoeCord в Discord (по умолчанию выключен). Тогда открытие Discord через PhoeCord сначала попросит Windows Hello или Touch ID; PIN или пароль тоже подходят, как разрешает ОС, а включение и выключение спрашивают один раз там же. Биометрические данные в PhoeCord не попадают. Он охраняет только ярлык PhoeCord: прямой запуск Phoenix или ручная правка `config.toml` всё равно пускают внутрь, и ничего не шифруется. В Linux включить его пока нельзя.",
+        },
+        {
           id: "decrypted",
           q: "Мой трафик расшифровывается?",
           a: "Нет. PhoeCord не перехватывает, не расшифровывает и не переписывает никакой ваш трафик. Он меняет то, что Phoenix рисует на экране, а не то, что идёт по сети.",
@@ -454,12 +464,12 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "genuine",
           q: "Как убедиться, что файл настоящий?",
-          a: "У каждого релиза есть файл `SHA256SUMS`, и он подписан одним из ключей релизов PhoeCord (minisign; начиная с 1.0.0 вторым). Сверьте хэш файла с ним и проверьте подпись командой `minisign -Vm SHA256SUMS -p update-key-2.pub` (`update-key.pub` для 0.10.4 и старше; оба лежат в `crates/phoecord-installer/` в репозитории). Скачивайте только с [phoecord.dev](/ru/download) или из [релизов GitHub](" + REPO + "/releases).",
+          a: "У каждого релиза есть файл `SHA256SUMS`, и он подписан одним из ключей релизов PhoeCord (minisign; начиная с 1.0.0 вторым). Сверьте хэш файла с ним и проверьте подпись командой `minisign -Vm SHA256SUMS -p update-key-2.pub` (`update-key.pub` для 0.10.4 и старше; оба лежат в `crates/phoecord-installer/` в репозитории). Скачивайте только со [страницы скачивания](/ru/download) этого сайта или из [релизов GitHub](" + REPO + "/releases).",
         },
         {
           id: "vulnerability",
           q: "Нашёл уязвимость или утечку. Что делать?",
-          a: "Сообщите приватно, никогда не в публичном issue: напишите в личку `nandak070` в Discord, как описано в [SECURITY.md](" + REPO + "/blob/main/SECURITY.md).",
+          a: "Сообщите приватно, никогда не в публичном issue, как описано в [SECURITY.md](" + REPO + "/blob/main/SECURITY.md).",
         },
       ],
     },
@@ -546,7 +556,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "linux",
           q: "Работает ли PhoeCord в Discord Phoenix на Linux?",
-          a: "Да, с 1.0.0, в Discord Phoenix **Stable** (x86_64): " + list([STABLE, ...STABLE_OLDER], "ru") + ". Установите `.deb` или `.rpm` (для `.rpm`, подписанного с 1.6.12, сначала добавьте ключ: `sudo rpm --import https://phoecord.dev/phoecord-rpm.asc`), а в другом дистрибутиве `.AppImage` или `.flatpak` (Flatpak копирует PhoeCord в вашу папку и запускает его вне песочницы), откройте **PhoeCord** из меню приложений, нажмите **Установить PhoeCord** и запустите Discord через **Discord Phoenix (PhoeCord)**. Темы, Quick CSS и страницы настроек там работают. В Linux нет: анимированных фонов и нескольких правил элементов тем. Самому Phoenix нужен `libxkbcommon-x11`.",
+          a: "Да, с 1.0.0, в Discord Phoenix **Stable** (x86_64): " + list([STABLE, ...STABLE_OLDER], "ru") + ". Установите `.deb` или `.rpm` (для `.rpm`, подписанного с 1.6.12, сначала добавьте ключ: `sudo rpm --import https://raw.githubusercontent.com/Ebbline1013/phoecord/main/packaging/phoecord-rpm.asc`), а в другом дистрибутиве `.AppImage` или `.flatpak` (Flatpak копирует PhoeCord в вашу папку и запускает его вне песочницы), откройте **PhoeCord** из меню приложений, нажмите **Установить PhoeCord** и запустите Discord через **Discord Phoenix (PhoeCord)**. Темы, Quick CSS и страницы настроек там работают. В Linux нет: анимированных фонов и нескольких правил элементов тем. Самому Phoenix нужен `libxkbcommon-x11`.",
         },
         {
           id: "settings-place",
@@ -621,7 +631,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "portable",
           q: "Есть ли портативная версия?",
-          a: "Да, в Windows. У PhoeCord Portable (Discord Phoenix с PhoeCord в одной папке, без установки и прав администратора) есть свой [репозиторий](https://github.com/phoecord/phoecord-portable). Распакуйте его куда угодно и запустите `PhoeCord Portable.exe`: при первом запуске он скачает PhoeCord и Discord Phoenix, обновляется сам и хранит данные в своей папке `data`. Если что-то зависнет, он пишет `data\\\\phoecord\\\\portable.log`. Zip лежит на [странице скачивания](/ru/download).",
+          a: "У этого форка нет. PhoeCord Portable это загрузка исходного проекта с его сборкой и системой плагинов; этот форк ставится установщиком (или архивом CLI) со [страницы скачивания](/ru/download). Сам портативный режим (`portable.txt` рядом с программой) в этой сборке работает.",
         },
         {
           id: "languages",
@@ -677,7 +687,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "update-refused",
           q: "Обновление отклонено.",
-          a: "Ничего не установлено, и так задумано: загрузка не совпала с `SHA256SUMS`, либо `SHA256SUMS` не подписан ни одним из ключей релизов PhoeCord. **PhoeCord 0.10.3 и старше** знают только первый ключ и не могут проверить релизы начиная с 1.0.0 (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): один раз поставьте последнюю версию вручную с [phoecord.dev](/ru/download), дальше обновления снова ставятся сами. Иначе выполните `phoecord upgrade` ещё раз; если снова отказ, сообщите приватно, указав релиз и имя файла.",
+          a: "Ничего не установлено, и так задумано: загрузка не совпала с `SHA256SUMS`, либо `SHA256SUMS` не подписан ни одним из ключей релизов PhoeCord. **PhoeCord 0.10.3 и старше** знают только первый ключ и не могут проверить релизы начиная с 1.0.0 (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): один раз поставьте последнюю версию этого форка вручную со [страницы скачивания](/ru/download), дальше обновления снова ставятся сами. Иначе выполните `phoecord upgrade` ещё раз; если снова отказ, сообщите приватно, указав релиз и имя файла.",
         },
         {
           id: "green-stream",
@@ -802,7 +812,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "data",
           q: "PhoeCord verilerimi topluyor mu? Telemetri var mı?",
-          a: "Telemetri yok, analiz yok, hesap yok ve geliştiricilere hiçbir şey gönderilmez. PhoeCord'un kendisi internete şunlar için çıkar: GitHub'da güncelleme denetimi, GitHub açılmıyorsa phoecord.dev üzerinden (en çok saatte bir, kapatabilirsin), PhoeCord'un kurduğu bir Phoenix'i başlatırken Discord sunucularındaki daha yeni bir Discord Phoenix sürümü (Windows) ve bir tema veya simge paketi kurarken (ve bağlantı olan tema resmi) kendi sitesinden. Tam liste: [ağdan neler geçer](/tr/wiki/privacy#network).",
+          a: "Telemetri yok, analiz yok, hesap yok ve geliştiricilere hiçbir şey gönderilmez. PhoeCord'un kendisi internete şunlar için çıkar: GitHub'da güncelleme denetimi, yalnızca bu fork'un deposunda ve aynasız (en çok saatte bir, kapatabilirsin), PhoeCord'un kurduğu bir Phoenix'i başlatırken Discord sunucularındaki daha yeni bir Discord Phoenix sürümü (Windows) ve bir tema veya simge paketi kurarken (ve bağlantı olan tema resmi) kendi sitesinden. Tam liste: [ağdan neler geçer](/tr/wiki/privacy#network).",
         },
         {
           id: "certificate",
@@ -815,6 +825,11 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "Parolanı hiç sormaz, token'ını okumaz ve saklamaz. Discord API'sini çağıracak eklenti olmadığı için kimsenin ona ihtiyacı yok.",
         },
         {
+          id: "fingerprint-lock",
+          q: "Discord'u parmak izimle kilitleyebilir miyim?",
+          a: "Evet, Windows ve macOS'ta: Discord içindeki PhoeCord ayar sayfasında **parmak izi kilidini** aç (varsayılanı kapalı). O zaman Discord'u PhoeCord üzerinden açmak önce Windows Hello veya Touch ID ister; işletim sisteminin izin verdiği gibi PIN veya parola da olur, açıp kapatmak da orada bir kez sorar. Biyometrik veri PhoeCord'a ulaşmaz. Yalnızca PhoeCord kısayolunu korur: Phoenix'i doğrudan başlatmak veya `config.toml` dosyasını elle düzenlemek yine içeri sokar ve hiçbir şey şifrelenmez. Linux'ta henüz açılamaz.",
+        },
+        {
           id: "decrypted",
           q: "Trafiğim çözülüyor mu?",
           a: "Hayır. PhoeCord trafiğinin hiçbirini yakalamaz, çözmez veya yeniden yazmaz. Ağda gideni değil, Phoenix'in ekranda çizdiğini değiştirir.",
@@ -822,12 +837,12 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "genuine",
           q: "İndirdiğim dosyanın gerçek olduğunu nasıl anlarım?",
-          a: "Her sürümün bir `SHA256SUMS` dosyası var ve bu dosya PhoeCord'un minisign sürüm anahtarlarından biriyle imzalanır (1.0.0'dan beri ikincisiyle). Dosyanın özetini (hash) `SHA256SUMS` ile karşılaştır, imzayı da `minisign -Vm SHA256SUMS -p update-key-2.pub` ile kontrol et (0.10.4 ve öncesi için `update-key.pub`; ikisi de depodaki `crates/phoecord-installer/` klasöründe). Yalnızca [phoecord.dev](/tr/download) veya [GitHub sürümleri](" + REPO + "/releases) üzerinden indir.",
+          a: "Her sürümün bir `SHA256SUMS` dosyası var ve bu dosya PhoeCord'un minisign sürüm anahtarlarından biriyle imzalanır (1.0.0'dan beri ikincisiyle). Dosyanın özetini (hash) `SHA256SUMS` ile karşılaştır, imzayı da `minisign -Vm SHA256SUMS -p update-key-2.pub` ile kontrol et (0.10.4 ve öncesi için `update-key.pub`; ikisi de depodaki `crates/phoecord-installer/` klasöründe). Yalnızca bu sitenin [indirme sayfasından](/tr/download) veya [GitHub sürümleri](" + REPO + "/releases) üzerinden indir.",
         },
         {
           id: "vulnerability",
           q: "Bir güvenlik açığı veya sızıntı buldum. Ne yapmalıyım?",
-          a: "Herkese açık bir issue açma, özel olarak bildir: [SECURITY.md](" + REPO + "/blob/main/SECURITY.md) dosyasında anlatıldığı gibi Discord'da `nandak070` hesabına DM at.",
+          a: "Özel olarak bildir, asla herkese açık bir issue açma; [SECURITY.md](" + REPO + "/blob/main/SECURITY.md) dosyasında anlatıldığı gibi.",
         },
       ],
     },
@@ -914,7 +929,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "linux",
           q: "PhoeCord, Linux'taki Discord Phoenix'te çalışır mı?",
-          a: "Evet, 1.0.0'dan beri, Discord Phoenix **Stable** (x86_64) üzerinde: " + list([STABLE, ...STABLE_OLDER], "tr") + ". `.deb` veya `.rpm` kur (1.6.12'den beri imzalı `.rpm` için önce anahtarı ekle: `sudo rpm --import https://phoecord.dev/phoecord-rpm.asc`), başka bir dağıtımda `.AppImage` veya `.flatpak` kullan (Flatpak, PhoeCord'u kullanıcı klasörüne kopyalar ve korumalı alanın dışında çalıştırır), uygulama menüsünden **PhoeCord** programını aç, **PhoeCord'u kur** düğmesine bas ve Discord'u **Discord Phoenix (PhoeCord)** girişiyle başlat. Temalar, Quick CSS ve ayar sayfaları orada çalışır. Linux'ta olmayanlar: hareketli arka planlar ve birkaç tema öğe kuralı. Phoenix'in kendisinin `libxkbcommon-x11` paketine ihtiyacı var.",
+          a: "Evet, 1.0.0'dan beri, Discord Phoenix **Stable** (x86_64) üzerinde: " + list([STABLE, ...STABLE_OLDER], "tr") + ". `.deb` veya `.rpm` kur (1.6.12'den beri imzalı `.rpm` için önce anahtarı ekle: `sudo rpm --import https://raw.githubusercontent.com/Ebbline1013/phoecord/main/packaging/phoecord-rpm.asc`), başka bir dağıtımda `.AppImage` veya `.flatpak` kullan (Flatpak, PhoeCord'u kullanıcı klasörüne kopyalar ve korumalı alanın dışında çalıştırır), uygulama menüsünden **PhoeCord** programını aç, **PhoeCord'u kur** düğmesine bas ve Discord'u **Discord Phoenix (PhoeCord)** girişiyle başlat. Temalar, Quick CSS ve ayar sayfaları orada çalışır. Linux'ta olmayanlar: hareketli arka planlar ve birkaç tema öğe kuralı. Phoenix'in kendisinin `libxkbcommon-x11` paketine ihtiyacı var.",
         },
         {
           id: "settings-place",
@@ -989,7 +1004,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "portable",
           q: "Taşınabilir bir sürümü var mı?",
-          a: "Evet, Windows'ta. PhoeCord Portable (tek klasörde PhoeCord'lu Discord Phoenix, kurulum yok, yönetici izni gerekmez) kendi [deposuna](https://github.com/phoecord/phoecord-portable) sahip. İstediğin yere çıkar ve `PhoeCord Portable.exe` dosyasını çalıştır: ilk açılışta PhoeCord'u ve Discord Phoenix'i indirir, kendini günceller ve verilerini `data` klasöründe tutar. Bir şey takılırsa `data\\\\phoecord\\\\portable.log` yazar. Zip, [indirme](/tr/download) sayfasında.",
+          a: "Bu fork için yok. PhoeCord Portable, eklenti sistemiyle birlikte asıl projenin sürümünü taşıyan bir indirmedir; bu fork, [İndir](/tr/download) sayfasındaki kurulum dosyasıyla (veya CLI arşiviyle) kurulur. Taşınabilir modun kendisi (`portable.txt` programın yanında) bu sürümde çalışır.",
         },
         {
           id: "languages",
@@ -1045,7 +1060,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "update-refused",
           q: "Bir güncelleme reddedildi.",
-          a: "Hiçbir şey kurulmadı ve böyle olması gerekiyor: indirilen dosya `SHA256SUMS` ile eşleşmedi ya da `SHA256SUMS` PhoeCord'un sürüm anahtarlarından biriyle imzalanmamıştı. **PhoeCord 0.10.3 ve öncesi** yalnızca ilk anahtarı tanır ve 1.0.0'dan sonraki sürümleri doğrulayamaz (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): en son sürümü bir kez [phoecord.dev](/tr/download) üzerinden elle kur, ondan sonra güncellemeler kendiliğinden kurulur. Başka durumlarda `phoecord upgrade` komutunu yeniden çalıştır; yine olmazsa sürümü ve dosya adını yazarak özel olarak bildir.",
+          a: "Hiçbir şey kurulmadı ve böyle olması gerekiyor: indirilen dosya `SHA256SUMS` ile eşleşmedi ya da `SHA256SUMS` PhoeCord'un sürüm anahtarlarından biriyle imzalanmamıştı. **PhoeCord 0.10.3 ve öncesi** yalnızca ilk anahtarı tanır ve 1.0.0'dan sonraki sürümleri doğrulayamaz (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): bu fork'un en son sürümünü bir kez [indirme sayfasından](/tr/download) elle kur, ondan sonra güncellemeler kendiliğinden kurulur. Başka durumlarda `phoecord upgrade` komutunu yeniden çalıştır; yine olmazsa sürümü ve dosya adını yazarak özel olarak bildir.",
         },
         {
           id: "green-stream",
@@ -1106,7 +1121,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "contribute",
           q: "Nasıl katkıda bulunurum?",
-          a: "Depoyu fork'la, bir dal aç, pull request gönder: [CONTRIBUTING.md](" + REPO + "/blob/main/CONTRIBUTING.md) dosyasına bak. Temalar, testler, test verileri, belgeler ve araştırma herkese açık. Her pull request'i Nanda inceler ve birleştirir.",
+          a: "Depoyu fork'la, bir dal aç, pull request gönder: [CONTRIBUTING.md](" + REPO + "/blob/main/CONTRIBUTING.md) dosyasına bak. Temalar, testler, test verileri, belgeler ve araştırma herkese açık. Her pull request'i bu fork'un sahibi inceler ve birleştirir.",
         },
         {
           id: "catalog",

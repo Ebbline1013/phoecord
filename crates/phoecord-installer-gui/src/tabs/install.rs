@@ -26,6 +26,11 @@ impl App {
     }
 
     pub(crate) fn start_install(&mut self, target: Option<Target>, repair: bool) {
+        // One machine-changing flow at a time: a second start (a repeated
+        // click, a stale button) queues nothing behind the running one.
+        if matches!(self.flow, Flow::Installing { .. } | Flow::Uninstalling) {
+            return;
+        }
         let channel = target.as_ref().map(|t| t.channel);
         self.install_target = target.clone();
         let ctx = self.backend.ctx_clone();
@@ -338,9 +343,13 @@ impl App {
                     Some(0) => {
                         // Full Disk Access; `open` hands the link to System Settings. By full
                         // path, so a stray `open` earlier on PATH is never what runs.
-                        let _ = std::process::Command::new("/usr/bin/open")
+                        if let Err(e) = std::process::Command::new("/usr/bin/open")
                             .arg(FULL_DISK_ACCESS_URL)
-                            .spawn();
+                            .spawn()
+                        {
+                            let t = self.tr.f("gui-open-failed", &[("why", &e.to_string())]);
+                            self.toast(ui.ctx(), t, Tone::Danger);
+                        }
                     }
                     Some(1) => self.backend.refresh(),
                     _ => {}
@@ -527,6 +536,12 @@ impl App {
                         .as_deref()
                         .map(|v| self.tr.f("gui-version", &[("version", v)]))
                         .unwrap_or_else(|| self.tr.t("gui-version-unknown"));
+                    let ver = crate::dialogs::elide_text(
+                        p,
+                        &ver,
+                        theme::regular(theme::T_CAPTION),
+                        inner.width(),
+                    );
                     p.text(
                         inner.left_top() + vec2(0.0, title_h + 3.0),
                         Align2::LEFT_TOP,
@@ -640,10 +655,11 @@ impl App {
             } => (*channel, *phases, None, None, *repair),
             Flow::Failed {
                 channel,
+                repair,
                 phases,
                 failed,
                 error,
-            } => (*channel, *phases, *failed, Some(error.clone()), false),
+            } => (*channel, *phases, *failed, Some(error.clone()), *repair),
             _ => return,
         };
         let name = channel.map(|c| self.channel_name(c));
@@ -720,8 +736,9 @@ impl App {
                 ],
             ) {
                 Some(0) => {
+                    // Try again the same thing that failed, repair included.
                     let t = self.install_target.clone();
-                    self.start_install(t, false)
+                    self.start_install(t, repair)
                 }
                 Some(1) => {
                     ctx.copy_text(err.clone());
@@ -922,7 +939,12 @@ impl App {
         let back = self.tr.t("gui-back");
         let mut b = Vec::new();
         if channel.is_some() {
-            b.push(Button::new(&open, Kind::Primary).icon(icon::PLAY).big());
+            b.push(
+                Button::new(&open, Kind::Primary)
+                    .icon(icon::PLAY)
+                    .big()
+                    .busy(self.launching),
+            );
         }
         b.push(
             Button::new(
@@ -1055,6 +1077,9 @@ impl App {
     }
 
     pub(crate) fn confirm_uninstall(&mut self) {
+        if matches!(self.flow, Flow::Installing { .. } | Flow::Uninstalling) {
+            return;
+        }
         self.flow = Flow::Uninstalling;
         self.backend.uninstall();
     }

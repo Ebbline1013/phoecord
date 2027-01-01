@@ -207,6 +207,21 @@ impl Default for Phoenix {
 }
 
 impl Phoenix {
+    /// Record an explicit `gate_only` pick. Setting the field directly cannot say
+    /// "auto, replacing the unknown value kept in `extra`" (auto is also what an
+    /// unknown value reads as), so an explicit pick goes through here and drops
+    /// the kept value; the same for [`Phoenix::set_release`].
+    pub fn set_gate_only(&mut self, gate_only: GateOnly) {
+        self.gate_only = gate_only;
+        self.extra.remove("gate_only");
+    }
+
+    /// Record an explicit `release` pick (see [`Phoenix::set_gate_only`]).
+    pub fn set_release(&mut self, release: PhoenixRelease) {
+        self.release = release;
+        self.extra.remove("release");
+    }
+
     /// The SHA-256 recorded for each `also_inject` DLL (`[phoenix] also_inject_hashes`),
     /// by the path as written. Entries this build does not understand (another hash, a
     /// malformed value) are not returned, and are left in the file as they are.
@@ -214,12 +229,8 @@ impl Phoenix {
         let mut hashes = std::collections::BTreeMap::new();
         if let Some(toml::Value::Table(table)) = self.extra.get(ALSO_INJECT_HASHES) {
             for (path, value) in table {
-                if let toml::Value::String(hash) = value
-                    && let Some(hex) = hash.strip_prefix("sha256:")
-                    && hex.len() == 64
-                    && hex.bytes().all(|b| b.is_ascii_hexdigit())
-                {
-                    hashes.insert(path.clone(), hash.to_lowercase());
+                if let Some(hash) = valid_recorded_hash(value) {
+                    hashes.insert(path.clone(), hash);
                 }
             }
         }
@@ -227,19 +238,57 @@ impl Phoenix {
     }
 
     /// The `also_inject` DLLs whose recorded hash no longer matches the file at that path
-    /// (changed, replaced, or gone and so unverifiable). A DLL with no recorded hash is
-    /// not listed: it is pinned on the next save. Loading warns about these; refusing or
-    /// asking before injecting one is the launcher's call, made with this list.
+    /// (changed, replaced, or gone and so unverifiable). A recorded value this build
+    /// cannot read as a SHA-256 (a malformed entry, or `also_inject_hashes` not a table
+    /// at all) counts too: the DLL was pinned once and cannot be verified against what
+    /// is written, so it must not pass as merely unpinned. A DLL with no recorded hash
+    /// is not listed: it is pinned on the next save. Loading warns about these; refusing
+    /// or asking before injecting one is the launcher's call, made with this list.
     pub fn also_inject_hash_mismatches(&self) -> Vec<PathBuf> {
-        let hashes = self.also_inject_hashes();
+        let Some(recorded) = self.extra.get(ALSO_INJECT_HASHES) else {
+            return Vec::new();
+        };
+        let Some(table) = recorded.as_table() else {
+            return self.also_inject.clone();
+        };
         self.also_inject
             .iter()
-            .filter(|dll| match hashes.get(&dll.display().to_string()) {
-                Some(recorded) => sha256_file(dll).map_or(true, |now| &now != recorded),
-                None => false,
+            .filter(|dll| {
+                // Every entry naming this DLL (on Windows, under any spelling of the
+                // path) must verify: one good entry beside a bad one is not a pass.
+                for (path, value) in table {
+                    if !same_dll_path(path, &dll.display().to_string(), cfg!(windows)) {
+                        continue;
+                    }
+                    match valid_recorded_hash(value) {
+                        Some(hash) if sha256_file(dll).is_ok_and(|now| now == hash) => {}
+                        _ => return true,
+                    }
+                }
+                false
             })
             .cloned()
             .collect()
+    }
+}
+
+/// A recorded hash this build understands, lower-cased; `None` for anything else.
+fn valid_recorded_hash(value: &toml::Value) -> Option<String> {
+    let toml::Value::String(hash) = value else {
+        return None;
+    };
+    let hex = hash.strip_prefix("sha256:")?;
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_lowercase())
+}
+
+/// Whether two spellings name the same `also_inject` DLL. On Windows the filesystem
+/// folds case and treats `/` as `\\`, so a hash recorded under one spelling must
+/// still pin the DLL listed under another; elsewhere paths compare as written.
+fn same_dll_path(a: &str, b: &str, windows: bool) -> bool {
+    if windows {
+        a.replace('/', "\\").to_lowercase() == b.replace('/', "\\").to_lowercase()
+    } else {
+        a == b
     }
 }
 
@@ -481,7 +530,18 @@ fn parse(text: &str) -> Result<(Config, Vec<String>)> {
     let mut recovered = false;
     let mut config = Config::default();
     match table.remove("language") {
-        Some(toml::Value::String(language)) => config.language = Some(language),
+        Some(toml::Value::String(language)) => {
+            // A hand-edited `" ja "` or `""` names no language; the first is the pick
+            // it plainly means, the second is no pick at all (and is dropped, so the
+            // save that rewrites it backs the file up first).
+            let language = language.trim();
+            if language.is_empty() {
+                warnings.push("language is empty; the OS language is used".into());
+                recovered = true;
+            } else {
+                config.language = Some(language.to_string());
+            }
+        }
         Some(_) => {
             warnings.push("language is not a string; the OS language is used".into());
             recovered = true;
@@ -489,9 +549,13 @@ fn parse(text: &str) -> Result<(Config, Vec<String>)> {
         None => {}
     }
     match table.remove("language_generation") {
-        Some(toml::Value::Integer(g)) => {
-            config.language_generation = u32::try_from(g).ok();
-        }
+        Some(toml::Value::Integer(g)) => match u32::try_from(g) {
+            Ok(g) => config.language_generation = Some(g),
+            Err(_) => {
+                warnings.push("language_generation is out of range; ignored".into());
+                recovered = true;
+            }
+        },
         Some(_) => {
             warnings.push("language_generation is not a number; ignored".into());
             recovered = true;
@@ -499,7 +563,15 @@ fn parse(text: &str) -> Result<(Config, Vec<String>)> {
         None => {}
     }
     match table.remove("font") {
-        Some(toml::Value::String(font)) => config.font = Some(font),
+        Some(toml::Value::String(font)) => {
+            let font = font.trim();
+            if font.is_empty() {
+                warnings.push("font is empty; the automatic font is used".into());
+                recovered = true;
+            } else {
+                config.font = Some(font.to_string());
+            }
+        }
         Some(_) => {
             warnings.push("font is not a string; the automatic font is used".into());
             recovered = true;
@@ -539,7 +611,17 @@ fn parse_phoenix(
             for item in items {
                 match item {
                     toml::Value::String(path) if Path::new(&path).is_absolute() => {
-                        phoenix.also_inject.push(PathBuf::from(path));
+                        // The same DLL twice would be injected twice.
+                        if phoenix.also_inject.iter().any(|held| {
+                            same_dll_path(&held.display().to_string(), &path, cfg!(windows))
+                        }) {
+                            warnings.push(format!(
+                                "[phoenix] also_inject {path:?} is listed twice;                                  the second is dropped"
+                            ));
+                            *recovered = true;
+                        } else {
+                            phoenix.also_inject.push(PathBuf::from(path));
+                        }
                     }
                     toml::Value::String(path) => {
                         warnings.push(format!(
@@ -554,29 +636,73 @@ fn parse_phoenix(
         Some(_) => wrong("also_inject", "a list of paths", warnings, recovered),
         None => {}
     }
+    // `access_gate` reads exactly as it always has: a boolean, else the default.
+    match table.remove("access_gate") {
+        Some(toml::Value::Boolean(value)) => phoenix.access_gate = value,
+        Some(_) => wrong("access_gate", "true or false", warnings, recovered),
+        None => {}
+    }
     for (key, slot) in [
-        ("access_gate", &mut phoenix.access_gate),
         ("share_data", &mut phoenix.share_data),
         ("no_expiry", &mut phoenix.no_expiry),
         ("no_tray", &mut phoenix.no_tray),
-        ("fingerprint_lock", &mut phoenix.fingerprint_lock),
     ] {
         match table.remove(key) {
             Some(toml::Value::Boolean(value)) => *slot = value,
+            // A quoted `"true"` is a hand-editing slip, not a different setting.
+            Some(toml::Value::String(value)) => match value.trim().to_ascii_lowercase().as_str() {
+                "true" => *slot = true,
+                "false" => *slot = false,
+                _ => wrong(key, "true or false", warnings, recovered),
+            },
             Some(_) => wrong(key, "true or false", warnings, recovered),
             None => {}
         }
     }
+    match table.remove("fingerprint_lock") {
+        Some(toml::Value::Boolean(value)) => phoenix.fingerprint_lock = value,
+        Some(toml::Value::String(value)) => {
+            match value.trim().to_ascii_lowercase().as_str() {
+                "true" => phoenix.fingerprint_lock = true,
+                "false" => phoenix.fingerprint_lock = false,
+                // Present but unreadable: the lock fails closed, never open. A value
+                // somebody wrote here meant the lock to be considered, and reading it
+                // as off would silently drop the one setting that guards the start.
+                _ => {
+                    warnings.push(
+                        "[phoenix] fingerprint_lock is not true or false;                          the lock is treated as on"
+                            .into(),
+                    );
+                    *recovered = true;
+                    phoenix.fingerprint_lock = true;
+                }
+            }
+        }
+        Some(_) => {
+            warnings.push(
+                "[phoenix] fingerprint_lock is not true or false;                  the lock is treated as on"
+                    .into(),
+            );
+            *recovered = true;
+            phoenix.fingerprint_lock = true;
+        }
+        None => {}
+    }
     match table.remove("build") {
-        Some(toml::Value::String(build)) if !build.is_empty() => phoenix.build = Some(build),
-        Some(toml::Value::String(_)) => {}
+        Some(toml::Value::String(build)) if !build.trim().is_empty() => {
+            phoenix.build = Some(build.trim().to_string());
+        }
+        Some(toml::Value::String(_)) => {
+            warnings.push("[phoenix] build is empty; the installed build is used".into());
+            *recovered = true;
+        }
         Some(_) => wrong("build", "a string", warnings, recovered),
         None => {}
     }
     // An unknown enum value is kept as written in `extra`, and reads as the default here:
     // a newer PhoeCord's value survives a round trip through this build.
     match table.remove("gate_only") {
-        Some(toml::Value::String(value)) => match value.as_str() {
+        Some(toml::Value::String(value)) => match value.trim().to_ascii_lowercase().as_str() {
             "auto" => phoenix.gate_only = GateOnly::Auto,
             "on" => phoenix.gate_only = GateOnly::On,
             "off" => phoenix.gate_only = GateOnly::Off,
@@ -591,7 +717,7 @@ fn parse_phoenix(
         None => {}
     }
     match table.remove("release") {
-        Some(toml::Value::String(value)) => match value.as_str() {
+        Some(toml::Value::String(value)) => match value.trim().to_ascii_lowercase().as_str() {
             "stable" => phoenix.release = PhoenixRelease::Stable,
             "canary" => phoenix.release = PhoenixRelease::Canary,
             _ => {
@@ -602,6 +728,30 @@ fn parse_phoenix(
             }
         },
         Some(_) => wrong("release", "a string", warnings, recovered),
+        None => {}
+    }
+    // A hash record this build cannot read is said at load, not only when the
+    // launcher asks: it means a pinned DLL cannot be verified (see
+    // `also_inject_hash_mismatches`), and the save that would rewrite it backs the
+    // file up first. The record itself is kept exactly as written.
+    match table.get(ALSO_INJECT_HASHES) {
+        Some(toml::Value::Table(hashes)) => {
+            for (path, value) in hashes {
+                if valid_recorded_hash(value).is_none() {
+                    warnings.push(format!(
+                        "[phoenix] also_inject_hashes {path:?} is not a sha256 hash;                          that DLL cannot be verified"
+                    ));
+                    *recovered = true;
+                }
+            }
+        }
+        Some(_) => {
+            warnings.push(
+                "[phoenix] also_inject_hashes is not a table;                  no also_inject DLL can be verified"
+                    .into(),
+            );
+            *recovered = true;
+        }
         None => {}
     }
     phoenix.extra = table;
@@ -619,8 +769,15 @@ impl Config {
     /// Record an explicit language pick (`None`: the system's language), with the
     /// generation it was picked from.
     pub fn set_language(&mut self, language: Option<String>) {
-        self.language = language;
+        self.language = language
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty());
         self.language_generation = Some(LANGUAGE_GENERATION);
+    }
+
+    /// Record an explicit font pick (`None`: automatic). An empty name is automatic.
+    pub fn set_font(&mut self, font: Option<String>) {
+        self.font = font.map(|f| f.trim().to_string()).filter(|f| !f.is_empty());
     }
 
     /// The stored pick as it stands for a system speaking `os` (a supported code, as
@@ -636,6 +793,12 @@ impl Config {
             return Some(stored);
         }
         let Some(os) = os else { return Some(stored) };
+        let os = os
+            .split(['-', '_', '.', '@'])
+            .next()
+            .unwrap_or(os)
+            .to_ascii_lowercase();
+        let os = os.as_str();
         let primary = stored
             .split(['-', '_', '.', '@'])
             .next()
@@ -734,12 +897,36 @@ impl Config {
         ] {
             out.phoenix.extra.remove(key);
         }
-        if out.phoenix.gate_only != GateOnly::Auto {
+        // A field changed since the load replaces a kept unknown value even when
+        // the new value is the default it read as; an untouched one keeps it.
+        let gate_changed = self
+            .base
+            .as_ref()
+            .is_some_and(|base| base.phoenix.gate_only != self.phoenix.gate_only);
+        if out.phoenix.gate_only != GateOnly::Auto || gate_changed {
             out.phoenix.extra.remove("gate_only");
         }
-        if out.phoenix.release != PhoenixRelease::Stable {
+        let release_changed = self
+            .base
+            .as_ref()
+            .is_some_and(|base| base.phoenix.release != self.phoenix.release);
+        if out.phoenix.release != PhoenixRelease::Stable || release_changed {
             out.phoenix.extra.remove("release");
         }
+        // The same DLL twice would be injected twice, however it got listed twice.
+        let mut seen: Vec<String> = Vec::new();
+        out.phoenix.also_inject.retain(|dll| {
+            let key = dll.display().to_string();
+            if seen
+                .iter()
+                .any(|held| same_dll_path(held, &key, cfg!(windows)))
+            {
+                false
+            } else {
+                seen.push(key);
+                true
+            }
+        });
         out.base_hash = None;
         out.base = None;
         out.recovered = false;
@@ -773,9 +960,17 @@ impl Config {
             let mut merged = self.for_save();
             if let Some(bytes) = &current {
                 let changed = self.base_hash.is_some_and(|base| base != hash_of(bytes));
+                // Bytes that are not UTF-8 were never read whole, even when the
+                // lossy text happens to parse: overwriting them keeps a copy.
+                if std::str::from_utf8(bytes).is_err() {
+                    backup(path, bytes)?;
+                }
                 let text = String::from_utf8_lossy(bytes);
                 match parse(&text) {
                     Ok((fresh, _)) if changed => {
+                        if fresh.recovered {
+                            backup(path, bytes)?;
+                        }
                         if let Some(base) = &self.base {
                             merged = merge(fresh, base, &merged);
                         }
@@ -812,19 +1007,21 @@ impl Config {
     }
 }
 
-/// Records `[phoenix] also_inject_hashes` in the copy being saved. A DLL that was already
-/// listed when this copy was loaded keeps its recorded hash exactly, even if the file has
-/// changed since: re-pinning on every save would bless whatever is at the path now, which
-/// is the swap the pin exists to catch. A DLL added since the load, or one with no hash
-/// recorded yet (an older config's first save), is pinned as it is now. A DLL that cannot
-/// be read keeps any hash it had and gains none, with a warning. Entries for DLLs no
-/// longer listed go; entries in a form this build does not understand stay for a DLL
-/// still listed, unless a fresh pin replaces them.
-fn pin_also_inject_hashes(merged: &mut Config, base: Option<&Config>) {
-    let recorded = merged.phoenix.also_inject_hashes();
+/// Records `[phoenix] also_inject_hashes` in the copy being saved. A DLL with a hash
+/// already recorded keeps it exactly, even if the file has changed since: re-pinning
+/// would bless whatever is at the path now, which is the swap the pin exists to catch.
+/// Only a DLL with no entry at all (newly added, or an older config's first save) is
+/// pinned as it is now. A DLL that cannot be read gains none, with a warning. Entries
+/// for DLLs no longer listed go; entries in a form this build does not understand stay
+/// for a DLL still listed, and keep refusing it (see the mismatches list).
+fn pin_also_inject_hashes(merged: &mut Config, _base: Option<&Config>) {
+    // A record that is not a table is kept exactly as written: replacing it with
+    // fresh pins would bless whatever is at the listed paths now, which is the
+    // swap the pin exists to catch. The mismatches list already refuses them.
     let mut table = match merged.phoenix.extra.get(ALSO_INJECT_HASHES) {
         Some(toml::Value::Table(table)) => table.clone(),
-        _ => toml::Table::new(),
+        Some(_) => return,
+        None => toml::Table::new(),
     };
     let listed: Vec<String> = merged
         .phoenix
@@ -832,11 +1029,21 @@ fn pin_also_inject_hashes(merged: &mut Config, base: Option<&Config>) {
         .iter()
         .map(|dll| dll.display().to_string())
         .collect();
-    table.retain(|path, _| listed.iter().any(|listed| listed == path));
+    table.retain(|path, _| {
+        listed
+            .iter()
+            .any(|listed| same_dll_path(listed, path, cfg!(windows)))
+    });
     for dll in &merged.phoenix.also_inject {
         let key = dll.display().to_string();
-        let was_listed = base.is_some_and(|base| base.phoenix.also_inject.contains(dll));
-        if was_listed && recorded.contains_key(&key) {
+        // Any entry already naming this DLL stands, valid or not, whoever put it
+        // there: this copy, another process whose save was merged in, or a hand
+        // edit. Re-pinning over it would bless a swapped DLL. Accepting a new
+        // DLL is removing its entry (or the DLL, saving, and adding it back).
+        if table
+            .keys()
+            .any(|held| same_dll_path(held, &key, cfg!(windows)))
+        {
             continue;
         }
         match sha256_file(dll) {
@@ -861,7 +1068,6 @@ fn pin_also_inject_hashes(merged: &mut Config, base: Option<&Config>) {
             .insert(ALSO_INJECT_HASHES.into(), toml::Value::Table(table));
     }
 }
-
 /// `fresh` (what the file holds now) with the changes `mine` made since `base` applied:
 /// a key this copy did not touch keeps the newer file's value.
 fn merge(mut fresh: Config, base: &Config, mine: &Config) -> Config {
@@ -915,8 +1121,21 @@ fn merge(mut fresh: Config, base: &Config, mine: &Config) -> Config {
 
 fn merge_table(fresh: &mut toml::Table, base: &toml::Table, mine: &toml::Table) {
     for (key, value) in mine {
-        if base.get(key) != Some(value) {
-            fresh.insert(key.clone(), value.clone());
+        match (base.get(key), value) {
+            (Some(toml::Value::Table(base_table)), toml::Value::Table(mine_table)) => {
+                // Both sides edited inside the same table (a theme's name here,
+                // its colour there): merge key by key instead of one side's
+                // whole table replacing the other's.
+                if let Some(toml::Value::Table(fresh_table)) = fresh.get_mut(key) {
+                    merge_table(fresh_table, base_table, mine_table);
+                } else if base.get(key) != Some(value) {
+                    fresh.insert(key.clone(), value.clone());
+                }
+            }
+            _ if base.get(key) != Some(value) => {
+                fresh.insert(key.clone(), value.clone());
+            }
+            _ => {}
         }
     }
     for key in base.keys() {
@@ -925,7 +1144,6 @@ fn merge_table(fresh: &mut toml::Table, base: &toml::Table, mine: &toml::Table) 
         }
     }
 }
-
 fn render(config: &Config) -> Result<String> {
     // Through a `Value`, so a kept table beside kept scalars is ordered as TOML needs
     // instead of failing to serialize.
@@ -972,6 +1190,40 @@ fn create_exclusive(path: &Path, bytes: &[u8]) -> std::io::Result<bool> {
 /// The owner's only on Unix (`0600`), from creation, so the contents are never readable
 /// by other users on their way in.
 fn create_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    // Written whole beside the target and linked into place, so the name never
+    // exists with half its contents: a second first start racing `load_or_init`
+    // would otherwise read a truncated config, and a lock's token could be read
+    // half-written. A filesystem without hard links (a portable stick's FAT)
+    // falls back to creating the file directly, cleaned up on failure.
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".phoecord-new-{}-{n}.tmp", std::process::id()));
+    let staged = create_new_direct(&tmp, bytes);
+    match staged {
+        Ok(()) => match std::fs::hard_link(&tmp, path) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&tmp);
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(e)
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&tmp);
+                create_new_direct(path, bytes)
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            // A stale staging name of a crashed process with a reused pid: the
+            // direct create still answers AlreadyExists for the real target.
+            create_new_direct(path, bytes)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn create_new_direct(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[allow(unused_mut)] // mutated only on Unix, for the mode
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -981,16 +1233,23 @@ fn create_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
-    #[cfg(unix)]
-    {
-        // The mode above is masked by the umask; say it again before writing.
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    let written = (|| -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            // The mode above is masked by the umask; say it again before writing.
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    if written.is_err() {
+        drop(file);
+        // No half-written file left under a name that means "complete".
+        let _ = std::fs::remove_file(path);
     }
-    file.write_all(bytes)?;
-    file.sync_all()
+    written
 }
-
 /// A copy of a file that is about to be overwritten although it could not be read whole:
 /// `config.toml.bak`, or the next free `.bak.N`. A copy that already holds these bytes is
 /// left as the backup.
@@ -1016,7 +1275,11 @@ fn backup(path: &Path, bytes: &[u8]) -> Result<()> {
                 return Ok(());
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if std::fs::read(&candidate).is_ok_and(|held| held == bytes) {
+                // Only a plain file holding these bytes is the backup; a link or
+                // a pipe under the backup name is passed over, never read.
+                let plain =
+                    std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_file());
+                if plain && std::fs::read(&candidate).is_ok_and(|held| held == bytes) {
                     return Ok(());
                 }
             }
@@ -1028,11 +1291,17 @@ fn backup(path: &Path, bytes: &[u8]) -> Result<()> {
     bail!("no free backup name beside {}", path.display())
 }
 
-/// The save lock: `<config>.lock`, created exclusively, holding who took it. A lock older
-/// than half a minute is a crashed writer's and is taken over.
+/// The save lock: `<config>.lock`, created exclusively, holding who took it. A lock
+/// older than half a minute with no heartbeat is a crashed writer's and is taken
+/// over; a live holder refreshes the lock's time while it works, so a save that
+/// hashes a large DLL is never mistaken for a crashed one and stolen from.
 struct FileLock {
     path: PathBuf,
     token: String,
+    /// Tells the heartbeat to stop, and wakes it at once: dropping the lock
+    /// must not wait out the heartbeat's sleep.
+    stop: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    heartbeat: Option<std::thread::JoinHandle<()>>,
 }
 
 impl FileLock {
@@ -1042,18 +1311,76 @@ impl FileLock {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "config.toml".into());
         let path = config.with_file_name(format!("{name}.lock"));
+        static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let token = format!(
-            "{}-{}",
+            "{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
-                .unwrap_or(0)
+                .unwrap_or(0),
+            COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             match create_new(&path, token.as_bytes()) {
-                Ok(()) => return Ok(FileLock { path, token }),
+                Ok(()) => {
+                    let stop = std::sync::Arc::new((
+                        std::sync::Mutex::new(false),
+                        std::sync::Condvar::new(),
+                    ));
+                    let heartbeat = {
+                        let stop = std::sync::Arc::clone(&stop);
+                        let path = path.clone();
+                        let token = token.clone();
+                        std::thread::Builder::new()
+                            .name("phoecord-config-lock".into())
+                            .spawn(move || {
+                                loop {
+                                    // Woken at once when the lock is dropped,
+                                    // instead of sleeping the five seconds out.
+                                    let (stopped, wake) = &*stop;
+                                    let guard = stopped
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    // Checked before waiting too: the lock may
+                                    // already be dropped before this thread
+                                    // first runs, and its wake-up already sent.
+                                    if *guard {
+                                        break;
+                                    }
+                                    let (guard, waited) = wake
+                                        .wait_timeout(guard, std::time::Duration::from_secs(5))
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    if *guard {
+                                        break;
+                                    }
+                                    drop(guard);
+                                    if !waited.timed_out() {
+                                        continue;
+                                    }
+                                    // Only our own lock is refreshed.
+                                    let ours = std::fs::symlink_metadata(&path)
+                                        .is_ok_and(|m| m.file_type().is_file())
+                                        && std::fs::read_to_string(&path)
+                                            .is_ok_and(|held| held == token);
+                                    if ours
+                                        && let Ok(file) =
+                                            std::fs::OpenOptions::new().write(true).open(&path)
+                                    {
+                                        let _ = file.set_modified(std::time::SystemTime::now());
+                                    }
+                                }
+                            })
+                            .ok()
+                    };
+                    return Ok(FileLock {
+                        path,
+                        token,
+                        stop,
+                        heartbeat,
+                    });
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     let stale = std::fs::metadata(&path)
                         .and_then(|m| m.modified())
@@ -1061,8 +1388,7 @@ impl FileLock {
                             at.elapsed()
                                 .is_ok_and(|age| age > std::time::Duration::from_secs(30))
                         });
-                    if stale {
-                        let _ = std::fs::remove_file(&path);
+                    if stale && take_over_stale(&path, &token) {
                         continue;
                     }
                     if std::time::Instant::now() >= deadline {
@@ -1082,15 +1408,58 @@ impl FileLock {
     }
 }
 
+/// Moves a stale lock aside under a name only this taker uses, so two takers cannot
+/// both delete-and-create and end up holding the lock together: one rename wins,
+/// the other finds nothing to rename. The moved file is checked to still be the
+/// stale one observed; a fresh lock moved by mistake is linked back if the place
+/// is still free. `true` when the way is clear to try creating the lock again.
+fn take_over_stale(path: &Path, token: &str) -> bool {
+    let observed = std::fs::read_to_string(path).ok();
+    let aside = path.with_file_name(format!(
+        "{}.stale-{token}",
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "config.toml.lock".into())
+    ));
+    if std::fs::rename(path, &aside).is_err() {
+        return false;
+    }
+    let still_stale = std::fs::metadata(&aside)
+        .and_then(|m| m.modified())
+        .is_ok_and(|at| {
+            at.elapsed()
+                .is_ok_and(|age| age > std::time::Duration::from_secs(30))
+        })
+        && std::fs::read_to_string(&aside).ok() == observed;
+    if still_stale {
+        let _ = std::fs::remove_file(&aside);
+        true
+    } else {
+        // A live holder's lock was moved: put it back if nobody took the place.
+        let _ = std::fs::hard_link(&aside, path);
+        let _ = std::fs::remove_file(&aside);
+        false
+    }
+}
+
 impl Drop for FileLock {
     fn drop(&mut self) {
+        let (stopped, wake) = &*self.stop;
+        *stopped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        wake.notify_all();
+        if let Some(heartbeat) = self.heartbeat.take() {
+            let _ = heartbeat.join();
+        }
         // Only our own lock is removed; a taken-over one belongs to its new holder.
-        if std::fs::read_to_string(&self.path).is_ok_and(|held| held == self.token) {
+        // A link or pipe under the name is never read (a pipe would block).
+        let plain = std::fs::symlink_metadata(&self.path).is_ok_and(|m| m.file_type().is_file());
+        if plain && std::fs::read_to_string(&self.path).is_ok_and(|held| held == self.token) {
             let _ = std::fs::remove_file(&self.path);
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1491,6 +1860,204 @@ mod tests {
         assert!(back.phoenix.no_tray);
         assert_eq!(back.extra["theme"]["name"].as_str(), Some("b"));
         assert!(!dir.join("config.toml.lock").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dropping_the_lock_does_not_wait_out_the_heartbeat() {
+        let dir = temp("cfg-lock-drop");
+        let path = dir.join("config.toml");
+        let started = std::time::Instant::now();
+        drop(FileLock::acquire(&path).unwrap());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "the heartbeat wakes at once, not after its five-second sleep"
+        );
+        assert!(!dir.join("config.toml.lock").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_quoted_or_broken_fingerprint_lock_never_reads_as_off() {
+        let (c, _) = parse("[phoenix]\nfingerprint_lock = \"true\"\n").unwrap();
+        assert!(c.phoenix.fingerprint_lock);
+        let (c, _) = parse("[phoenix]\nfingerprint_lock = \"false\"\n").unwrap();
+        assert!(!c.phoenix.fingerprint_lock);
+        for bad in ["\"yes\"", "1", "[]"] {
+            let (c, warnings) = parse(&format!("[phoenix]\nfingerprint_lock = {bad}\n")).unwrap();
+            assert!(c.phoenix.fingerprint_lock, "{bad} must fail closed");
+            assert!(!warnings.is_empty());
+        }
+        // Other switches take the quoted spelling too.
+        let (c, _) = parse("[phoenix]\nno_tray = \"true\"\n").unwrap();
+        assert!(c.phoenix.no_tray);
+    }
+
+    #[test]
+    fn hand_edited_scalars_are_trimmed_and_empties_dropped() {
+        let (c, _) = parse(
+            "language = \" ja \"\nfont = \" onest \"\nlanguage_generation = -1\n\
+             [phoenix]\nbuild = \" 2.0 \"\ngate_only = \" ON \"\nrelease = \"Canary\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.language.as_deref(), Some("ja"));
+        assert_eq!(c.font.as_deref(), Some("onest"));
+        assert_eq!(c.language_generation, None);
+        assert_eq!(c.phoenix.build.as_deref(), Some("2.0"));
+        assert_eq!(c.phoenix.gate_only, GateOnly::On);
+        assert_eq!(c.phoenix.release, PhoenixRelease::Canary);
+        let (c, warnings) =
+            parse("language = \"\"\nfont = \" \"\n[phoenix]\nbuild = \"\"\n").unwrap();
+        assert_eq!(c.language, None);
+        assert_eq!(c.font, None);
+        assert_eq!(c.phoenix.build, None);
+        assert_eq!(warnings.len(), 3);
+        let mut c = Config::default();
+        c.set_language(Some("  ".into()));
+        assert_eq!(c.language, None);
+        c.set_font(Some(" sf-pro ".into()));
+        assert_eq!(c.font.as_deref(), Some("sf-pro"));
+        // The OS code is read the same way as the stored pick.
+        let (c, _) = parse("language = \"en\"\n").unwrap();
+        assert_eq!(c.effective_language(Some("JA-JP")), None);
+    }
+
+    #[test]
+    fn an_explicit_default_pick_replaces_a_kept_unknown_value() {
+        let dir = temp("cfg-enum-pick");
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            "[phoenix]\ngate_only = \"sometimes\"\nrelease = \"ptb\"\n",
+        )
+        .unwrap();
+        let mut c = Config::load(&path).unwrap();
+        c.phoenix.set_gate_only(GateOnly::Auto);
+        c.phoenix.set_release(PhoenixRelease::Stable);
+        c.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("sometimes"), "{text}");
+        assert!(!text.contains("ptb"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_malformed_hash_record_refuses_and_is_never_repinned() {
+        let dir = temp("cfg-bad-hash");
+        let path = dir.join("config.toml");
+        let dll = dir.join("other.dll");
+        std::fs::write(&dll, b"the mod").unwrap();
+        for record in [
+            format!(
+                "also_inject_hashes = {{ {:?} = \"sha256:nope\" }}",
+                dll.display().to_string()
+            ),
+            "also_inject_hashes = \"gone\"".to_string(),
+        ] {
+            std::fs::write(
+                &path,
+                format!(
+                    "[phoenix]\nalso_inject = [{:?}]\n{record}\n",
+                    dll.display().to_string()
+                ),
+            )
+            .unwrap();
+            let mut c = Config::load(&path).unwrap();
+            assert_eq!(
+                c.phoenix.also_inject_hash_mismatches(),
+                vec![dll.clone()],
+                "{record}"
+            );
+            c.language = Some("ja".into());
+            c.save(&path).unwrap();
+            let back = Config::load(&path).unwrap();
+            assert_eq!(
+                back.phoenix.also_inject_hash_mismatches(),
+                vec![dll.clone()],
+                "a save must not bless the DLL over a bad record: {record}"
+            );
+            assert!(dir.join("config.toml.bak").is_file());
+            let _ = std::fs::remove_file(dir.join("config.toml.bak"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_hash_recorded_by_another_save_is_not_repinned_by_a_merge() {
+        let dir = temp("cfg-merge-pin");
+        let path = dir.join("config.toml");
+        let dll = dir.join("other.dll");
+        std::fs::write(&dll, b"the mod").unwrap();
+        std::fs::write(&path, "language = \"en\"\n").unwrap();
+        let mut mine = Config::load(&path).unwrap();
+        // Another process adds and pins the DLL; then the DLL is swapped.
+        let mut other = Config::load(&path).unwrap();
+        other.phoenix.also_inject = vec![dll.clone()];
+        other.save(&path).unwrap();
+        std::fs::write(&dll, b"swapped").unwrap();
+        mine.phoenix.no_tray = true;
+        mine.save(&path).unwrap();
+        let back = Config::load(&path).unwrap();
+        assert!(back.phoenix.no_tray);
+        assert_eq!(back.phoenix.also_inject_hash_mismatches(), vec![dll]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_edits_inside_one_table_both_survive_the_merge() {
+        let dir = temp("cfg-merge-table");
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "[theme]\nname = \"a\"\ncolour = \"red\"\n").unwrap();
+        let mut one = Config::load(&path).unwrap();
+        let mut two = Config::load(&path).unwrap();
+        one.extra.insert(
+            "theme".into(),
+            toml::toml! { name = "b"
+            colour = "red" }
+            .into(),
+        );
+        one.save(&path).unwrap();
+        two.extra.insert(
+            "theme".into(),
+            toml::toml! { name = "a"
+            colour = "blue" }
+            .into(),
+        );
+        two.save(&path).unwrap();
+        let back = Config::load(&path).unwrap();
+        assert_eq!(back.extra["theme"]["name"].as_str(), Some("b"));
+        assert_eq!(back.extra["theme"]["colour"].as_str(), Some("blue"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_non_utf8_config_is_backed_up_before_it_is_overwritten() {
+        let dir = temp("cfg-non-utf8");
+        let path = dir.join("config.toml");
+        // Lossy text parses (the bad byte sits in a comment), but the file was
+        // never read whole.
+        let mut bytes = b"# caf\xff\nlanguage = \"ja\"\n".to_vec();
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(Config::load(&path).is_err());
+        Config::default().save(&path).unwrap();
+        assert_eq!(std::fs::read(dir.join("config.toml.bak")).unwrap(), bytes);
+        bytes.clear();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_same_dll_listed_twice_is_kept_once() {
+        let dir = temp("cfg-dup-dll");
+        let dll = dir.join("other.dll");
+        let text = format!(
+            "[phoenix]\nalso_inject = [{0:?}, {0:?}]\n",
+            dll.display().to_string()
+        );
+        let (c, warnings) = parse(&text).unwrap();
+        assert_eq!(c.phoenix.also_inject, vec![dll]);
+        assert!(!warnings.is_empty());
+        assert!(same_dll_path("C:/Mods/A.dll", "c:\\mods\\a.dll", true));
+        assert!(!same_dll_path("/Mods/A.dll", "/mods/a.dll", false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

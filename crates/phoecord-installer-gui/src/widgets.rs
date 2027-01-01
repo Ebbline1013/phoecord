@@ -304,7 +304,7 @@ pub fn pill(ui: &mut Ui, id: Id, text: &str, tone: Tone) -> Response {
     };
     let (fg, bg) = (anim(fg, "fg"), anim(bg, "bg"));
     let g = ui.painter().layout_no_wrap(text.to_string(), font, fg);
-    let size = vec2(g.size().x + 18.0, 22.0);
+    let size = vec2(g.size().x + 18.0, (g.size().y + 6.0).max(22.0));
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     resp.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
     let p = ui.painter();
@@ -330,9 +330,12 @@ pub fn switch_busy(ui: &mut Ui, on: bool, label: &str) -> Response {
 }
 
 fn switch_state(ui: &mut Ui, on: bool, label: &str, busy: bool) -> Response {
-    let size = vec2(40.0, 24.0);
-    let sense = if busy { Sense::hover() } else { Sense::click() };
-    let (rect, mut resp) = ui.allocate_exact_size(size, sense);
+    // A 32-point tall hit area around the 24-point track.
+    let (hit, mut resp) = ui.allocate_exact_size(
+        vec2(40.0, 32.0),
+        if busy { Sense::hover() } else { Sense::click() },
+    );
+    let rect = Rect::from_center_size(hit.center(), vec2(40.0, 24.0));
     resp.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, !busy, on, label));
     if resp.clicked() {
         resp.mark_changed();
@@ -396,6 +399,10 @@ fn switch_state(ui: &mut Ui, on: bool, label: &str, busy: bool) -> Response {
 /// Segmented tabs: the selected one sits on a raised pill that slides between them, with a rose
 /// underline. Returns the newly picked index when the user changes it.
 pub fn tabs(ui: &mut Ui, id: Id, labels: &[String], selected: usize, pad: f32) -> Option<usize> {
+    if labels.is_empty() {
+        return None;
+    }
+    let selected = selected.min(labels.len() - 1);
     let font = theme::medium(theme::T_BODY);
     let h = 30.0;
     let widths: Vec<f32> = labels
@@ -505,6 +512,18 @@ pub fn tabs(ui: &mut Ui, id: Id, labels: &[String], selected: usize, pad: f32) -
         if right && selected + 1 < labels.len() {
             picked = Some(selected + 1);
         }
+        let (home, end) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Home),
+                i.key_pressed(egui::Key::End),
+            )
+        });
+        if home {
+            picked = Some(0);
+        }
+        if end {
+            picked = Some(labels.len() - 1);
+        }
         if let Some(n) = picked {
             ctx.memory_mut(|m| m.request_focus(id.with(n)));
         }
@@ -597,7 +616,18 @@ pub fn banner(
                 ui.add_space(0.0);
                 ui.label(RichText::new(icon).font(theme::icon(20.0)).color(fg));
                 ui.add_space(theme::S2);
-                let text_w = ui.available_width() - if action.is_some() { 150.0 } else { 0.0 };
+                // Reserve what the action button really takes (its label
+                // plus padding), not a fixed guess a long translation
+                // overflows into the text.
+                let action_w = action.map_or(0.0, |a| {
+                    ui.painter()
+                        .layout_no_wrap(a.to_string(), theme::medium(theme::T_BODY), color::TEXT)
+                        .size()
+                        .x
+                        + theme::S4 * 2.0
+                        + theme::S2
+                });
+                let text_w = ui.available_width() - action_w;
                 ui.vertical(|ui| {
                     ui.set_max_width(text_w.max(120.0));
                     text(ui, title, theme::semibold(theme::T_BODY), color::TEXT);
@@ -624,6 +654,7 @@ pub fn field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) -> Respon
             .margin(egui::Margin::symmetric(12, 9))
             .desired_width(ui.available_width()),
     );
+    resp.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, label));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             resp.rect,

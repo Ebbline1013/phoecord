@@ -47,7 +47,8 @@ pub struct Found {
 fn quoted(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut chars = line.chars();
-    while chars.any(|c| c == '"') {
+    // A key and a value are all a line is read for.
+    while out.len() < 4 && chars.any(|c| c == '"') {
         let mut text = String::new();
         while let Some(c) = chars.next() {
             match c {
@@ -164,7 +165,7 @@ pub fn scan(steam: &Path) -> Vec<Wallpaper> {
     }
     let mut out: Vec<Wallpaper> = Vec::new();
     let mut seen = 0usize;
-    for library in libraries {
+    'libraries: for library in libraries {
         let items = library.join("steamapps/workshop/content").join(APP);
         let Ok(items) = std::fs::read_dir(items) else {
             continue;
@@ -172,14 +173,25 @@ pub fn scan(steam: &Path) -> Vec<Wallpaper> {
         for item in items.flatten() {
             seen += 1;
             if seen > MAX_ITEMS || out.len() >= MAX_KEPT {
-                break;
+                break 'libraries;
             }
             let folder = item.path();
             let found = read(&folder.join("project.json")).and_then(|j| video_of(&folder, &j));
             let Some(mut found) = found.filter(|w| w.video.is_file()) else {
                 continue;
             };
-            found.preview = found.preview.filter(|p| p.is_file());
+            // By real path inside the item's folder: a link in it that
+            // leads out is not the wallpaper's own file.
+            let contained = |path: &Path| {
+                let (Ok(folder), Ok(real)) = (folder.canonicalize(), path.canonicalize()) else {
+                    return false;
+                };
+                real.starts_with(&folder) && real.is_file()
+            };
+            if !contained(&found.video) {
+                continue;
+            }
+            found.preview = found.preview.filter(|p| contained(p));
             // The first library is often listed again in the file.
             if !out.iter().any(|w| w.id == found.id) {
                 out.push(found);

@@ -800,12 +800,16 @@ impl Backend {
                     let log = InstallLog::in_dir(&env.data_dir);
                     if on {
                         da::set_opted_out(&env, false)?;
-                        if let Some(t) = &target {
-                            // The user asked for it just now: no "disabled" state is
-                            // carried over.
-                            da::enable_explicit(&env, sys.as_ref(), &log, t)?;
+                        match &target {
+                            Some(t) => {
+                                // The user asked for it just now: no "disabled" state is
+                                // carried over.
+                                da::enable_explicit(&env, sys.as_ref(), &log, t)
+                            }
+                            // Nothing to start at sign-in: saying Ok would
+                            // flip the switch back with no word why.
+                            None => bail!("no Discord Phoenix install to open at sign-in"),
                         }
-                        Ok(())
                     } else {
                         da::disable(&env, sys.as_ref(), &log)
                     }
@@ -970,7 +974,15 @@ fn start_client(
         None => args.extend(["--channel", channel.name()]),
     }
     if let Some(client) = client {
-        args.extend(["--client", client.to_str().unwrap_or_default()]);
+        // A path that is not UTF-8 cannot ride in this argument; passing
+        // an empty one would start a different install silently.
+        let Some(client) = client.to_str() else {
+            return Err(LaunchFailure {
+                said: format!("{}: not a UTF-8 path", client.display()),
+                log: None,
+            });
+        };
+        args.extend(["--client", client]);
     }
     if let Some(build) = build {
         args.extend(["--build", build]);
@@ -1050,15 +1062,21 @@ fn strip_ansi(s: &str) -> String {
 
 /// Open a folder or file in the system's file manager / default app.
 pub fn open_path(p: &Path) -> Result<()> {
-    let (exe, args): (&str, Vec<&std::ffi::OsStr>) = if cfg!(windows) {
-        ("explorer", vec![p.as_os_str()])
+    // By full path where the system has one: a bare name is looked for
+    // beside this program's exe (and on PATH) first.
+    let exe: PathBuf = if cfg!(windows) {
+        std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .filter(|root| root.is_absolute())
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("explorer.exe")
     } else if cfg!(target_os = "macos") {
-        ("open", vec![p.as_os_str()])
+        PathBuf::from("/usr/bin/open")
     } else {
-        ("xdg-open", vec![p.as_os_str()])
+        PathBuf::from("xdg-open")
     };
-    std::process::Command::new(exe)
-        .args(args)
+    std::process::Command::new(&exe)
+        .arg(p.as_os_str())
         .spawn()
         .with_context(|| format!("opening {}", p.display()))?;
     Ok(())

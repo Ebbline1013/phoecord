@@ -144,11 +144,13 @@ struct Warmed {
 
 impl Warmed {
     fn load(file: &Path) -> Option<Warmed> {
-        serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+        serde_json::from_slice(&crate::shortcut::read_capped(file, 64 << 10)?).ok()
     }
 
     fn save(&self, file: &Path) -> std::io::Result<()> {
-        phoecord_core::atomic::write(file, &serde_json::to_vec(self)?)
+        // Replaced whole, never written through a link planted at the file.
+        crate::shortcut::write_file_replace(file, &serde_json::to_vec(self)?)
+            .map_err(|e| std::io::Error::other(e.to_string()))
     }
 
     /// What to write before `version` is started for `clients` at `now`; `None`: not (again).

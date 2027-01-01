@@ -139,7 +139,7 @@ export const OTHERS: Text = {
   ru: "И все остальные, кто внёс вклад в проект",
   tr: "Ve projeye katkıda bulunan herkes",
 };
-export const CONTRIBUTORS = "https://github.com/Nanda070/phoecord/graphs/contributors";
+export const CONTRIBUTORS = "https://github.com/Ebbline1013/phoecord/graphs/contributors";
 
 export const HELPED: Record<Lang, string[]> = {
   en: [

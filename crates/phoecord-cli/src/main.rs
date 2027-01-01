@@ -22,7 +22,7 @@ mod verbose_log;
 use anyhow::{Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use phoecord_core::biometric::Outcome as VerifyOutcome;
-use phoecord_i18n::{Args, Localizer, Resolved, resolve_language};
+use phoecord_i18n::{Args, Localizer, Resolved, is_yes, resolve_language};
 use phoecord_installer::log::Step;
 use phoecord_installer::portable_phoenix_dir;
 use phoecord_installer::shortcut::Outcome;
@@ -191,7 +191,7 @@ enum Cmd {
         profile: Option<String>,
         /// First wait for this process to end: how the loader restarts the client it is in.
         #[arg(long, value_name = "PID", hide = true)]
-        after_exit: Option<u32>,
+        after_exit: Option<std::num::NonZeroU32>,
         /// The client in this folder, when there are several Phoenix installs (PhoeCord's own
         /// next to the one ordinary Discord installs).
         #[arg(long, value_name = "DIR", hide = true)]
@@ -250,8 +250,8 @@ enum Cmd {
     Stop,
     Upgrade,
     Log {
-        #[arg(short, default_value_t = 20)]
-        n: usize,
+        #[arg(short, default_value_t = std::num::NonZeroUsize::new(20).unwrap())]
+        n: std::num::NonZeroUsize,
     },
     Check {
         exe: std::path::PathBuf,
@@ -584,7 +584,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
                 profiles::check_entered(name, l10n)?;
             }
             if let Some(pid) = after_exit {
-                wait_for_old_client(pid);
+                wait_for_old_client(pid.get());
             }
             let launch = Launch {
                 // A profile is a Discord Phoenix.
@@ -672,7 +672,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         Cmd::Uninstall => uninstall(l10n),
         Cmd::Stop => upgrade::stop(l10n),
         Cmd::Upgrade => upgrade::run(&paths, l10n),
-        Cmd::Log { n } => log::run(&paths, n, l10n),
+        Cmd::Log { n } => log::run(&paths, n.get(), l10n),
         Cmd::Dev { cmd } => dev::run(cmd, l10n),
         Cmd::Signatures { cmd } => signatures::run(cmd, l10n),
         Cmd::Theme { cmd } => theme::run(cmd, &paths, l10n),
@@ -840,7 +840,7 @@ fn launch_client(paths: Paths, l: Launch, l10n: &Localizer) -> Result<()> {
             .map(|v| (ENV_CLIENT.to_string(), v))
             .into_iter()
             .collect();
-        if upgrade::at_launch_start(&paths, l10n, env) {
+        if !l.dry_run && upgrade::at_launch_start(&paths, l10n, env) {
             return Ok(());
         }
         timing::step("PhoeCord update: apply a ready download");
@@ -1340,13 +1340,14 @@ fn also_inject(l: &Launch, cfg: &Config, l10n: &Localizer) -> Result<Vec<std::pa
     } else {
         &l.also_inject
     };
-    let checked = checked_also_inject(also, cfg!(unix)).map_err(|bad| {
-        anyhow::anyhow!(tf(
-            l10n,
-            "cli-err-also-inject-missing",
-            &[("path", &bad.display().to_string())]
-        ))
-    })?;
+    let checked =
+        checked_also_inject(also, cfg!(unix), cfg!(target_os = "linux")).map_err(|bad| {
+            anyhow::anyhow!(tf(
+                l10n,
+                "cli-err-also-inject-missing",
+                &[("path", &bad.display().to_string())]
+            ))
+        })?;
     if let Some(bad) = hash_mismatch(&checked, &cfg.phoenix.also_inject_hash_mismatches()) {
         anyhow::bail!(tf(
             l10n,
@@ -1371,10 +1372,12 @@ fn hash_mismatch(
 }
 
 /// [`also_inject`]'s check, plain: the canonical paths, or the first path refused.
-/// `preload` is the Linux/macOS rule (`:` and space split the preload variable).
+/// `preload` is the Linux/macOS rule (`:` splits the preload variable on both;
+/// a space splits it only on Linux, so `space_splits` is set there alone).
 fn checked_also_inject(
     also: &[std::path::PathBuf],
     preload: bool,
+    space_splits: bool,
 ) -> Result<Vec<std::path::PathBuf>, std::path::PathBuf> {
     let mut out = Vec::with_capacity(also.len());
     for path in also {
@@ -1388,7 +1391,10 @@ fn checked_also_inject(
         let real = strip_verbatim_prefix(real);
         if preload {
             let text = real.to_str().ok_or_else(|| path.clone())?;
-            if text.contains([':', ' ']) || text.chars().any(char::is_control) {
+            if text.contains(':')
+                || (space_splits && text.contains(' '))
+                || text.chars().any(char::is_control)
+            {
                 return Err(path.clone());
             }
         }
@@ -1606,8 +1612,10 @@ fn first_start_splash_at(data: &std::path::Path, lang: &str) {
     let now = phoecord_installer::update::now();
     let shown = if splash::window_open(data, now) {
         splash::mark_started(data, splash::PREPARING, now)
+    } else if let Some(window) = upgrade::window_exe() {
+        splash::start(data, &window, splash::PREPARING, lang, now)
     } else {
-        splash::start(data, &upgrade::window_exe(), splash::PREPARING, lang, now)
+        Ok(())
     };
     match shown {
         Ok(()) => tracing::info!("first-start splash shown: the client takes a while to prepare"),
@@ -1839,7 +1847,16 @@ fn config_line(l10n: &Localizer, paths: &Paths) -> String {
     )
 }
 
-/// Show the terms and ask for `yes` (also `да` in Russian) unless this version was accepted already.
+/// Whether an answer to the terms prompt is a yes: the shared judgement
+/// (`yes`, `はい`, `うん`, and the other supported languages, whatever the UI
+/// language).
+fn terms_accepted(answer: &str) -> bool {
+    is_yes(answer)
+}
+
+/// Show the terms and ask, unless this version was accepted already. Only a
+/// person at a terminal can answer; a pipe is a no, and `--accept-terms` is
+/// the way a script says it.
 fn ask_terms(l10n: &Localizer, lang: &str, flag: bool) -> Result<()> {
     use phoecord_installer::terms;
     let env = phoecord_installer::system::Env::system()?;
@@ -1847,21 +1864,16 @@ fn ask_terms(l10n: &Localizer, lang: &str, flag: bool) -> Result<()> {
         return Ok(());
     }
     if !flag {
+        use std::io::IsTerminal;
+        if !std::io::stdin().is_terminal() {
+            anyhow::bail!(l10n.t("terms-declined"));
+        }
         println!("{}\n", terms::text(lang));
         print!("{} ", l10n.t("terms-prompt"));
         std::io::Write::flush(&mut std::io::stdout())?;
         let mut answer = String::new();
         std::io::stdin().read_line(&mut answer)?;
-        let a = answer.trim().to_lowercase();
-        if !(a == "yes"
-            || (lang == "ru" && a == "да")
-            || (lang == "pl" && a == "tak")
-            || (lang == "es" && matches!(a.as_str(), "sí" | "si" | "s"))
-            || (lang == "tr" && matches!(a.as_str(), "evet" | "e"))
-            || (lang == "id" && matches!(a.as_str(), "ya" | "y"))
-            || (lang == "ar" && matches!(a.as_str(), "نعم" | "ن"))
-            || (lang == "ja" && matches!(a.as_str(), "はい" | "うん")))
-        {
+        if !terms_accepted(&answer) {
             anyhow::bail!(l10n.t("terms-declined"));
         }
     }
@@ -2182,24 +2194,28 @@ mod tests {
         // As the caller passes it: the preload spelling rules are Unix-only (a
         // Windows path's drive colon would always refuse).
         assert_eq!(
-            checked_also_inject(std::slice::from_ref(&good), cfg!(unix)),
+            checked_also_inject(
+                std::slice::from_ref(&good),
+                cfg!(unix),
+                cfg!(target_os = "linux")
+            ),
             Ok(vec![strip_verbatim_prefix(canonical)])
         );
         // Relative: would resolve inside the client, not here.
         let relative = std::path::PathBuf::from("mod.so");
         assert_eq!(
-            checked_also_inject(std::slice::from_ref(&relative), false),
+            checked_also_inject(std::slice::from_ref(&relative), false, false),
             Err(relative)
         );
         // Missing and a folder are refused too.
         let missing = t.path().join("nope.so");
         assert_eq!(
-            checked_also_inject(std::slice::from_ref(&missing), false),
+            checked_also_inject(std::slice::from_ref(&missing), false, false),
             Err(missing)
         );
         let dir = t.path().to_path_buf();
         assert_eq!(
-            checked_also_inject(std::slice::from_ref(&dir), false),
+            checked_also_inject(std::slice::from_ref(&dir), false, false),
             Err(dir)
         );
         // `:` and space split LD_PRELOAD / DYLD_INSERT_LIBRARIES: refused there,
@@ -2209,11 +2225,18 @@ mod tests {
             let split = t.path().join(name);
             std::fs::write(&split, b"so").unwrap();
             assert_eq!(
-                checked_also_inject(std::slice::from_ref(&split), true),
+                checked_also_inject(std::slice::from_ref(&split), true, true),
                 Err(split.clone()),
                 "{name}"
             );
-            assert!(checked_also_inject(std::slice::from_ref(&split), false).is_ok());
+            assert!(checked_also_inject(std::slice::from_ref(&split), false, false).is_ok());
+            // macOS's DYLD_INSERT_LIBRARIES is colon-separated only: a space is a
+            // path character there, a colon still splits.
+            assert_eq!(
+                checked_also_inject(std::slice::from_ref(&split), true, false).is_ok(),
+                name.contains(' '),
+                "{name}"
+            );
         }
     }
 
@@ -2340,21 +2363,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Every `"cli-…"` and `"cmd-…"` literal in the CLI sources.
+    /// Every `"cli-…"`, `"cmd-…"`, `"terms-…"` and `"dev-…"` literal in the
+    /// CLI sources, all of them: a key only theme or upgrade asks for is as
+    /// missing as one main asks for.
     fn requested_keys() -> Vec<String> {
         let mut keys = Vec::new();
         for src in [
             include_str!("main.rs"),
-            include_str!("log.rs"),
-            include_str!("help.rs"),
             include_str!("check.rs"),
-            include_str!("signatures.rs"),
-            include_str!("phoenix_release.rs"),
+            include_str!("detach.rs"),
+            include_str!("dev/inspect_pe.rs"),
+            include_str!("dev/mod.rs"),
             include_str!("early_access.rs"),
+            include_str!("help.rs"),
+            include_str!("linux_launch.rs"),
+            include_str!("log.rs"),
+            include_str!("phoenix_release.rs"),
+            include_str!("profiles.rs"),
+            include_str!("signatures.rs"),
+            include_str!("sigs.rs"),
+            include_str!("theme.rs"),
+            include_str!("timing.rs"),
+            include_str!("upgrade.rs"),
+            include_str!("verbose_log.rs"),
         ] {
             for part in src.split('"').skip(1).step_by(2) {
-                let ok = part.starts_with("cli-")
+                // `cli-also-` is half of a `concat!` in a test below and
+                // `cli-paths` is asserted absent from a rendered line: neither
+                // is a key anything asks for.
+                let ok = ["cli-", "cmd-", "terms-", "dev-"]
+                    .iter()
+                    .any(|prefix| part.starts_with(prefix))
                     && !part.ends_with('-')
+                    && part != "cli-paths"
                     && part
                         .chars()
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
@@ -2363,13 +2404,15 @@ mod tests {
                 }
             }
         }
+        keys.sort();
+        keys.dedup();
         keys
     }
 
     #[test]
     fn every_requested_key_exists_in_english_and_russian() {
         let keys = requested_keys();
-        assert!(keys.len() > 40, "scan found only {}", keys.len());
+        assert!(keys.len() > 200, "scan found only {}", keys.len());
         let (en, ru) = (Localizer::new("en"), Localizer::new("ru"));
         for k in keys {
             assert!(en.has(&k), "key {k} is missing in en");
@@ -2558,6 +2601,26 @@ mod tests {
             "{ru}"
         );
     }
+    #[test]
+    fn terms_take_yes_in_every_language_and_nothing_else() {
+        for yes in ["yes", "Y", "はい", "うん。", "ｙｅｓ", "да", "tak"] {
+            assert!(terms_accepted(yes), "{yes:?}");
+        }
+        for no in ["", "no", "いいえ", "yes please", "はいはい"] {
+            assert!(!terms_accepted(no), "{no:?}");
+        }
+    }
+
+    #[test]
+    fn zero_is_not_a_pid_or_a_line_count() {
+        assert!(
+            Cli::try_parse_from(["phoecord", "launch", "--after-exit", "0"]).is_err(),
+            "pid 0 waits for nobody and must not read as the old client being gone"
+        );
+        assert!(Cli::try_parse_from(["phoecord", "log", "-n", "0"]).is_err());
+        assert!(Cli::try_parse_from(["phoecord", "log", "-n", "1"]).is_ok());
+    }
+
     #[test]
     fn the_fingerprint_gate_asks_only_when_on_and_starting() {
         assert!(fingerprint_gate_needed(true, false));

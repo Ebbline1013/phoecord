@@ -2,7 +2,7 @@
 // release (.github/workflows/pages.yml), so the buttons always point at current files.
 // Any failure (offline, rate limit, a missing asset) falls back to the releases/latest page.
 
-export const REPO = "https://github.com/Nanda070/phoecord";
+export const REPO = "https://github.com/Ebbline1013/phoecord";
 export const LATEST = `${REPO}/releases/latest`;
 
 export type Target = "windows" | "macosArm" | "deb" | "rpm" | "archive" | "debArm" | "rpmArm" | "appimage" | "flatpak" | "appimageArm" | "flatpakArm";
@@ -56,7 +56,7 @@ async function load(): Promise<Release> {
   try {
     const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
     if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-    const res = await fetch("https://api.github.com/repos/Nanda070/phoecord/releases/latest", {
+    const res = await fetch("https://api.github.com/repos/Ebbline1013/phoecord/releases/latest", {
       headers,
       signal: AbortSignal.timeout(10_000),
     });
@@ -64,53 +64,16 @@ async function load(): Promise<Release> {
     const data = (await res.json()) as { tag_name: string; html_url: string; assets: { name: string; browser_download_url: string }[] };
     const out = fallback();
     out.tag = data.tag_name;
-    out.url = assetUrl(data.html_url.replace("/releases/tag/", "/releases/download/"), "Nanda070/phoecord")
+    out.url = assetUrl(data.html_url.replace("/releases/tag/", "/releases/download/"), "Ebbline1013/phoecord")
       ? data.html_url
       : LATEST;
     for (const [target, re] of Object.entries(PATTERNS) as [Target, RegExp][]) {
       const hit = data.assets.find((a) => re.test(a.name));
-      const url = hit ? assetUrl(hit.browser_download_url, "Nanda070/phoecord") : null;
+      const url = hit ? assetUrl(hit.browser_download_url, "Ebbline1013/phoecord") : null;
       if (url) out.assets[target] = url;
     }
     return out;
   } catch {
     return fallback();
-  }
-}
-
-// PhoeCord Portable (github.com/phoecord/phoecord-portable): its latest release. When GitHub does
-// not answer or the release has no zip, the button leads to the releases/latest page; only "no
-// release at all" (404) leaves `zip` null, and the download page then says "coming soon".
-export const PORTABLE_REPO = "https://github.com/phoecord/phoecord-portable";
-export const PORTABLE_LATEST = `${PORTABLE_REPO}/releases/latest`;
-
-export interface PortableRelease {
-  tag: string | null;
-  zip: string | null;
-}
-
-let portableCached: Promise<PortableRelease> | null = null;
-
-export function getPortableRelease(): Promise<PortableRelease> {
-  portableCached ??= loadPortable();
-  return portableCached;
-}
-
-async function loadPortable(): Promise<PortableRelease> {
-  try {
-    const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
-    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-    const res = await fetch("https://api.github.com/repos/phoecord/phoecord-portable/releases/latest", {
-      headers,
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (res.status === 404) return { tag: null, zip: null };
-    if (!res.ok) return { tag: null, zip: PORTABLE_LATEST };
-    const data = (await res.json()) as { tag_name: string; assets: { name: string; browser_download_url: string }[] };
-    const hit = data.assets.find((a) => /^PhoeCord-Portable-.*-win-x64\.zip$/.test(a.name));
-    const url = hit ? assetUrl(hit.browser_download_url, "phoecord/phoecord-portable") : null;
-    return { tag: data.tag_name, zip: url ?? PORTABLE_LATEST };
-  } catch {
-    return { tag: null, zip: PORTABLE_LATEST };
   }
 }

@@ -393,7 +393,9 @@ pub(crate) fn install_command(
             )
         );
         // One that stopped after its files were in place is finished here.
-        let chosen = record_release(&paths.config, None)?;
+        // An explicit `--release` is followed even when the files are already
+        // here; recording nothing left the old release in charge.
+        let chosen = record_release(&paths.config, Some(release))?;
         install_shortcuts(paths, &chosen)?;
         if machine {
             print_lines(&[done_line()]);
@@ -565,7 +567,7 @@ fn say_progress(
     said: &mut Option<u64>,
 ) {
     if let Progress::Downloading { done, total } = progress {
-        let step = done * 10 / total.max(1);
+        let step = progress_step(done, total);
         if *said != Some(step) {
             *said = Some(step);
             println!(
@@ -581,6 +583,13 @@ fn say_progress(
             );
         }
     }
+}
+
+/// The tenth of the download `done` of `total` has reached, 0..=10. Saturating:
+/// a bogus huge `done` must not overflow (a panic in a debug build, a wrapped
+/// percent in a release one).
+fn progress_step(done: u64, total: u64) -> u64 {
+    (done.saturating_mul(10) / total.max(1)).min(10)
 }
 
 /// `phoecord phoenix-update`: downloads the newest build of the release and checks it, so the
@@ -639,6 +648,16 @@ mod install_tests {
     fn lines(steps: &[Progress]) -> Vec<String> {
         let mut p = ProgressLines::default();
         steps.iter().flat_map(|s| p.feed(*s)).collect()
+    }
+
+    #[test]
+    fn progress_never_overflows_or_passes_the_whole() {
+        assert_eq!(progress_step(0, 100), 0);
+        assert_eq!(progress_step(55, 100), 5);
+        assert_eq!(progress_step(100, 100), 10);
+        assert_eq!(progress_step(u64::MAX, 1), 10);
+        assert_eq!(progress_step(u64::MAX, u64::MAX), 10);
+        assert_eq!(progress_step(5, 0), 10);
     }
 
     #[test]

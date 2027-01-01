@@ -7,7 +7,7 @@ type T = string | [en: string, ru: string, tr: string];
 type InThree<X> = X extends string ? T : X extends (infer I)[] ? InThree<I>[] : X extends object ? { [K in keyof X]: InThree<X[K]> } : X;
 
 const DC = "https://discord.gg/dV3pVd2aDY";
-const RELEASES = "https://github.com/Nanda070/phoecord/releases";
+const RELEASES = "https://github.com/Ebbline1013/phoecord/releases";
 const SHORTCUT = "**Discord Phoenix (PhoeCord)**";
 
 const CLOSE_ALL: T = [
@@ -86,9 +86,9 @@ const HOW: InThree<Guide>[] = [
           ] },
           { code: "# Windows (PowerShell)\nGet-FileHash .\\<file> -Algorithm SHA256\n# macOS\nshasum -a 256 <file>\n# Linux\nsha256sum -c SHA256SUMS --ignore-missing" },
           { p: [
-            "`SHA256SUMS` is signed too: `minisign -Vm SHA256SUMS -p update-key-2.pub`. The key is in [the repository](https://github.com/Nanda070/phoecord/tree/main/crates/phoecord-installer).",
-            "`SHA256SUMS` тоже подписан: `minisign -Vm SHA256SUMS -p update-key-2.pub`. Ключ лежит [в репозитории](https://github.com/Nanda070/phoecord/tree/main/crates/phoecord-installer).",
-            "`SHA256SUMS` de imzalıdır: `minisign -Vm SHA256SUMS -p update-key-2.pub`. Anahtar [depodadır](https://github.com/Nanda070/phoecord/tree/main/crates/phoecord-installer).",
+            "`SHA256SUMS` is signed too: `minisign -Vm SHA256SUMS -p update-key-2.pub`. The key is in [the repository](https://github.com/Ebbline1013/phoecord/tree/main/crates/phoecord-installer).",
+            "`SHA256SUMS` тоже подписан: `minisign -Vm SHA256SUMS -p update-key-2.pub`. Ключ лежит [в репозитории](https://github.com/Ebbline1013/phoecord/tree/main/crates/phoecord-installer).",
+            "`SHA256SUMS` de imzalıdır: `minisign -Vm SHA256SUMS -p update-key-2.pub`. Anahtar [depodadır](https://github.com/Ebbline1013/phoecord/tree/main/crates/phoecord-installer).",
           ] },
         ],
       },
@@ -97,9 +97,9 @@ const HOW: InThree<Guide>[] = [
       {
         q: ["Can I use PhoeCord without installing it?", "Можно ли пользоваться PhoeCord без установки?", "PhoeCord'u kurmadan kullanabilir miyim?"],
         a: [
-          "On Windows, yes: [PhoeCord Portable](/download#portable) is one folder with everything in it, and its data stays in that folder.",
-          "На Windows да: [PhoeCord Portable](/download#portable) это одна папка, где есть всё, и её данные остаются в этой папке.",
-          "Windows'ta evet: [PhoeCord Portable](/download#portable) her şeyi içeren tek bir klasördür ve verileri o klasörde kalır.",
+          "Not with a download of this fork: PhoeCord Portable is an upstream download carrying the upstream build. Portable mode (`portable.txt` beside the program) keeps this build's data in its folder.",
+          "Загрузки этого форка такой нет: PhoeCord Portable это загрузка исходного проекта с его сборкой. Портативный режим (`portable.txt` рядом с программой) держит данные этой сборки в её папке.",
+          "Bu fork'un böyle bir indirmesi yok: PhoeCord Portable, asıl projenin sürümünü taşıyan bir indirmedir. Taşınabilir mod (`portable.txt` programın yanında) bu sürümün verilerini klasöründe tutar.",
         ],
       },
       {
@@ -252,8 +252,8 @@ const HOW: InThree<Guide>[] = [
           ] },
           { code: "phoecord launch --channel phoenix --gate-only" },
           { p: [
-            `Discord opens this way but not the usual way? A part of PhoeCord is at fault. [Collect the logs](/guides/collect-logs) and tell us in [Discord](${DC}): then it can be fixed for everybody.`,
-            `Так Discord открывается, а обычным способом нет? Значит, виновата часть PhoeCord. [Соберите логи](/guides/collect-logs) и напишите нам в [Discord](${DC}): тогда это можно починить для всех.`,
+            `Discord opens this way but not the usual way? A part of PhoeCord is at fault. [Collect the logs](/guides/collect-logs) and open an [issue](https://github.com/Ebbline1013/phoecord/issues): then it can be fixed for everybody.`,
+            `Так Discord открывается, а обычным способом нет? Значит, виновата часть PhoeCord. [Соберите логи](/guides/collect-logs) и откройте [issue](https://github.com/Ebbline1013/phoecord/issues): тогда это можно починить для всех.`,
             `Discord böyle açılıyor ama her zamanki gibi açılmıyor mu? Sorun PhoeCord'un bir bölümündedir. [Günlükleri topla](/guides/collect-logs) ve bize [Discord](${DC}) üzerinden yaz: böylece herkes için düzeltilebilir.`,
           ] },
         ],

@@ -52,10 +52,14 @@ pub fn valid_name(name: &str) -> bool {
         return false;
     }
     let low = name.to_ascii_lowercase();
+    // Windows also keeps the superscript spellings (`COM¹`, `LPT²`) for devices.
     let device = matches!(low.as_str(), "con" | "prn" | "aux" | "nul")
         || ((low.starts_with("com") || low.starts_with("lpt"))
-            && low.len() == 4
-            && low.ends_with(|c: char| c.is_ascii_digit()));
+            && low.chars().count() == 4
+            && low.ends_with(|c: char| {
+                c.is_ascii_digit()
+                    || matches!(c, '⁰' | '¹' | '²' | '³' | '⁴' | '⁵' | '⁶' | '⁷' | '⁸' | '⁹')
+            }));
     !device
 }
 
@@ -347,5 +351,13 @@ mod tests {
             own.join("phoenix").join("roaming")
         );
         assert_eq!(get(ENV_MAIN_DATA), Path::new("m"));
+    }
+
+    #[test]
+    fn superscript_device_names_are_refused() {
+        for bad in ["com¹", "COM²", "lpt³"] {
+            assert!(!valid_name(bad), "{bad}");
+        }
+        assert!(valid_name("com10"));
     }
 }
