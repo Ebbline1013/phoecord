@@ -44,6 +44,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
   that know nothing of a local CA. Discord's manifest also no longer goes through a
   proxy left in the environment, and setup now removes the old Flow service and its
   driver too, not only at uninstall. Certificate verification itself is unchanged.
+- An empty or non-JSON manifest answer (a leftover proxy or filtering program
+  answering in Discord's place) is now asked again instead of failing as a bare
+  `EOF while parsing a value` JSON error, and if it stays, the error names the
+  status, the byte count and the start of what actually came back. Manifest
+  requests also ask for uncompressed JSON, since this build cannot decompress.
 
 ## [1.6.25] - 2026-12-30
 

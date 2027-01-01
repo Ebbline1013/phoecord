@@ -466,6 +466,25 @@ fn resolve_redirect(url: &str, location: &str) -> Option<String> {
     None
 }
 
+/// The first bytes of a body, for an error message: printable, one line, short.
+/// A manifest answer that is not JSON (an empty body, an interceptor's page) is
+/// undiagnosable from the parse error alone.
+fn body_snippet(body: &[u8]) -> String {
+    let mut out = String::new();
+    for ch in String::from_utf8_lossy(&body[..body.len().min(120)]).chars() {
+        if out.chars().count() >= 120 {
+            break;
+        }
+        out.push(if ch.is_control() { ' ' } else { ch });
+    }
+    let out = out.trim().to_string();
+    if out.is_empty() {
+        "(empty)".into()
+    } else {
+        out
+    }
+}
+
 impl Http for HttpRange {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
         // Redirects are followed by hand (at most five), each hop checked against
@@ -473,36 +492,69 @@ impl Http for HttpRange {
         if !redirect_allowed(url, url) {
             bail!("not a manifest host: {url}");
         }
-        let mut current = url.to_string();
-        for _ in 0..=5 {
-            let mut resp = HttpRange::agent(0)
-                .get(&current)
-                .call()
-                .map_err(|e| net(format!("{current}: {}", crate::update::describe(&e))))?;
-            let status = resp.status().as_u16();
-            if matches!(status, 301 | 302 | 303 | 307 | 308) {
-                let location = resp
-                    .headers()
-                    .get("location")
-                    .and_then(|v| v.to_str().ok())
-                    .ok_or_else(|| net(format!("{current}: a redirect with no Location")))?;
-                let next = resolve_redirect(&current, location)
-                    .filter(|next| redirect_allowed(url, next))
-                    .ok_or_else(|| net(format!("{current}: refused a redirect to {location}")))?;
-                current = next;
-                continue;
+        // An empty 200 (or a 429/5xx) is retried: a leftover local proxy or a
+        // filtering program can answer in the server's place with nothing, and
+        // one such answer used to surface as a bare JSON parse error.
+        let mut last = String::new();
+        for attempt in 0..RETRIES {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(500 * u64::from(attempt)));
             }
-            if status != 200 {
-                bail!("{current}: the server answered {status}");
+            let mut current = url.to_string();
+            let mut hops = 0;
+            let body = loop {
+                let mut resp = HttpRange::agent(0)
+                    .get(&current)
+                    .header("Accept", "application/json")
+                    // ureq is built without decompression; say so, lest an
+                    // intermediary answer compressed bytes nobody here reads.
+                    .header("Accept-Encoding", "identity")
+                    .call()
+                    .map_err(|e| net(format!("{current}: {}", crate::update::describe(&e))))?;
+                let status = resp.status().as_u16();
+                if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                    hops += 1;
+                    if hops > 5 {
+                        bail!("{url}: too many redirects");
+                    }
+                    let location = resp
+                        .headers()
+                        .get("location")
+                        .and_then(|v| v.to_str().ok())
+                        .ok_or_else(|| net(format!("{current}: a redirect with no Location")))?;
+                    let next = resolve_redirect(&current, location)
+                        .filter(|next| redirect_allowed(url, next))
+                        .ok_or_else(|| {
+                            net(format!("{current}: refused a redirect to {location}"))
+                        })?;
+                    current = next;
+                    continue;
+                }
+                let body = resp
+                    .body_mut()
+                    .with_config()
+                    .limit(limit)
+                    .read_to_vec()
+                    .map_err(|e| net(format!("{current}: {}", crate::update::describe(&e))))?;
+                break (status, body);
+            };
+            let (status, body) = body;
+            if status == 200 && !body.is_empty() {
+                return Ok(body);
             }
-            return resp
-                .body_mut()
-                .with_config()
-                .limit(limit)
-                .read_to_vec()
-                .map_err(|e| net(format!("{current}: {}", crate::update::describe(&e))));
+            last = if status == 200 {
+                format!("{current}: the server answered 200 with an empty body")
+            } else {
+                format!(
+                    "{current}: the server answered {status}: {}",
+                    body_snippet(&body)
+                )
+            };
+            if status != 200 && status != 429 && status < 500 {
+                break;
+            }
         }
-        bail!("{url}: too many redirects")
+        Err(net(last))
     }
 
     fn range(&self, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
@@ -657,8 +709,26 @@ pub fn latest(http: &dyn Http, release: Release) -> Result<Distro> {
         full: Full,
     }
     let url = latest_url(release);
-    let body = http.get(&url, supported::MAX_MANIFEST)?;
-    let latest: Latest = serde_json::from_slice(&body).map_err(|e| anyhow!("{url}: {e}"))?;
+    // A non-JSON answer (empty, an interceptor's page) is asked again before
+    // giving up, and the error names what actually came back.
+    let mut latest = None;
+    let mut last = String::new();
+    for attempt in 0..RETRIES {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(500 * u64::from(attempt)));
+        }
+        let body = http.get(&url, supported::MAX_MANIFEST)?;
+        match serde_json::from_slice::<Latest>(&body) {
+            Ok(parsed) => {
+                latest = Some(parsed);
+                break;
+            }
+            Err(e) => {
+                last = format!("{url}: {e} ({} bytes: {})", body.len(), body_snippet(&body));
+            }
+        }
+    }
+    let latest = latest.ok_or_else(|| net(last))?;
     if latest.full.host_version.is_empty() || latest.full.host_version.len() > 8 {
         bail!("{url}: an implausible host version");
     }
@@ -3567,6 +3637,43 @@ mod tests {
             latest_url_for(Release::Development, Platform::Win)
                 .contains("channel=development&platform=win")
         );
+    }
+
+    #[test]
+    fn an_empty_manifest_answer_is_asked_again_and_named_if_it_stays() {
+        use std::sync::atomic::AtomicUsize;
+        struct Flaky(AtomicUsize);
+        impl Http for Flaky {
+            fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
+                if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return Ok(Vec::new());
+                }
+                Channels.get(url, limit)
+            }
+            fn range(&self, _: &str, _: u64, _: u64) -> Result<Vec<u8>> {
+                bail!("not used")
+            }
+            fn size(&self, url: &str) -> Result<u64> {
+                Channels.size(url)
+            }
+        }
+        let d = latest(&Flaky(AtomicUsize::new(0)), Release::Ptb).unwrap();
+        assert_eq!(d.version, "2.0.101230");
+
+        struct Empty;
+        impl Http for Empty {
+            fn get(&self, _: &str, _: u64) -> Result<Vec<u8>> {
+                Ok(b"<html>blocked</html>".to_vec())
+            }
+            fn range(&self, _: &str, _: u64, _: u64) -> Result<Vec<u8>> {
+                bail!("not used")
+            }
+        }
+        let err = latest(&Empty, Release::Ptb).unwrap_err().to_string();
+        assert!(err.contains("20 bytes"), "{err}");
+        assert!(err.contains("<html>blocked</html>"), "{err}");
+        assert_eq!(body_snippet(b""), "(empty)");
+        assert_eq!(body_snippet(b"a\nb\tc"), "a b c");
     }
 
     #[test]
