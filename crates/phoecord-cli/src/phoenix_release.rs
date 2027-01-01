@@ -505,11 +505,7 @@ impl ProgressLines {
         let mut out = Vec::new();
         match progress {
             Progress::Downloading { done, total } => {
-                self.push(
-                    &mut out,
-                    "download",
-                    done.saturating_mul(100) / total.max(1),
-                );
+                self.push(&mut out, "download", percent_of(done, total, 100));
             }
             // The SHA-256 is checked as the last bytes arrive: the download has ended well.
             Progress::Unpacking if matches!(self.last, Some(("verify" | "unpack", _))) => {}
@@ -585,11 +581,17 @@ fn say_progress(
     }
 }
 
-/// The tenth of the download `done` of `total` has reached, 0..=10. Saturating:
-/// a bogus huge `done` must not overflow (a panic in a debug build, a wrapped
-/// percent in a release one).
+/// `done` of `total` scaled to 0..=`scale`, capped at `scale`. Computed in
+/// u128: saturating u64 multiplication would turn done == total == u64::MAX
+/// into 1 instead of the whole, and a bogus huge `done` must not overflow
+/// (a panic in a debug build, a wrapped percent in a release one).
+fn percent_of(done: u64, total: u64, scale: u64) -> u64 {
+    ((done as u128 * scale as u128) / total.max(1) as u128).min(scale as u128) as u64
+}
+
+/// The tenth of the download `done` of `total` has reached, 0..=10.
 fn progress_step(done: u64, total: u64) -> u64 {
-    (done.saturating_mul(10) / total.max(1)).min(10)
+    percent_of(done, total, 10)
 }
 
 /// `phoecord phoenix-update`: downloads the newest build of the release and checks it, so the

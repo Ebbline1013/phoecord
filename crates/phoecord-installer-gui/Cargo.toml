@@ -111,9 +111,8 @@ languages = ["English", "Russian", "Polish", "Spanish", "Turkish", "Indonesian",
 # (`nsis.custom_language_files` in its docs; the kebab-case key is singular in 0.11.)
 custom-language-file = { Russian = "assets/installer/nsis/Russian.nsh", Polish = "assets/installer/nsis/Polish.nsh", Spanish = "assets/installer/nsis/Spanish.nsh", Turkish = "assets/installer/nsis/Turkish.nsh", Indonesian = "assets/installer/nsis/Indonesian.nsh", Arabic = "assets/installer/nsis/Arabic.nsh", Japanese = "assets/installer/nsis/Japanese.nsh" }
 display-language-selector = true
-# An older setup must not silently replace a newer install (the template's
-# silent-downgrade check only exists with this off).
-allow-downgrades = false
+# Downgrades: cargo-packager has no allow-downgrades key; the NSIS template
+# hardcodes ALLOWDOWNGRADES "false" so an older setup cannot replace a newer install.
 
 [package.metadata.packager.dmg]
 background = "assets/installer/dmg-background.png"

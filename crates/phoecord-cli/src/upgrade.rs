@@ -40,7 +40,7 @@ fn auto_enabled(paths: &Paths) -> bool {
     if !paths.config.exists() {
         return true;
     }
-    Config::load(&paths.config).map_or(false, |c| update::auto_enabled(&c.extra))
+    Config::load(&paths.config).is_ok_and(|c| update::auto_enabled(&c.extra))
 }
 
 /// Records an update that went in; one line about it. The window and Discord's toast tell the
